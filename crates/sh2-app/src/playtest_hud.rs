@@ -32,12 +32,13 @@ pub(crate) struct ActiveFogTelemetry {
     pub fog_far_mm: f32,
 }
 
-/// EMA-smoothed per-phase frame-time breakdown recorded each frame in `frame.rs` (`SH2-225`).
+/// EMA-smoothed per-phase frame-time breakdown recorded each frame in `frame.rs` (`SH2-225`, `SH2-410`).
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct FramePhaseTelemetry {
     pub sim_ms: f32,
     pub encode_3d_ms: f32,
     pub hud_ui_ms: f32,
+    pub acquire_ms: f32,
     pub submit_present_ms: f32,
     initialized: bool,
     frame_start: Option<Instant>,
@@ -77,12 +78,14 @@ impl FramePhaseTelemetry {
         sim_ms: f32,
         encode_3d_ms: f32,
         hud_ui_ms: f32,
+        acquire_ms: f32,
         submit_present_ms: f32,
     ) {
         if !self.initialized {
             self.sim_ms = sim_ms;
             self.encode_3d_ms = encode_3d_ms;
             self.hud_ui_ms = hud_ui_ms;
+            self.acquire_ms = acquire_ms;
             self.submit_present_ms = submit_present_ms;
             self.initialized = true;
             return;
@@ -92,6 +95,7 @@ impl FramePhaseTelemetry {
         self.sim_ms = self.sim_ms * b + sim_ms * a;
         self.encode_3d_ms = self.encode_3d_ms * b + encode_3d_ms * a;
         self.hud_ui_ms = self.hud_ui_ms * b + hud_ui_ms * a;
+        self.acquire_ms = self.acquire_ms * b + acquire_ms * a;
         self.submit_present_ms = self.submit_present_ms * b + submit_present_ms * a;
     }
 
@@ -102,6 +106,7 @@ impl FramePhaseTelemetry {
             sim_ms: self.sim_ms,
             encode_3d_ms: self.encode_3d_ms,
             hud_ui_ms: self.hud_ui_ms,
+            acquire_ms: self.acquire_ms,
             submit_present_ms: self.submit_present_ms,
         }
     }
@@ -420,22 +425,25 @@ mod tests {
     #[test]
     fn frame_phase_telemetry_initializes_then_smooths_with_ema() {
         let mut tel = FramePhaseTelemetry::default();
-        tel.record_sample(1.0, 2.0, 0.5, 0.25);
+        tel.record_sample(1.0, 2.0, 0.5, 3.0, 0.25);
         let first = tel.snapshot();
         assert!((first.sim_ms - 1.0).abs() < 1e-6);
         assert!((first.encode_3d_ms - 2.0).abs() < 1e-6);
         assert!((first.hud_ui_ms - 0.5).abs() < 1e-6);
+        assert!((first.acquire_ms - 3.0).abs() < 1e-6);
         assert!((first.submit_present_ms - 0.25).abs() < 1e-6);
 
-        tel.record_sample(11.0, 12.0, 10.5, 10.25);
+        tel.record_sample(11.0, 12.0, 10.5, 13.0, 10.25);
         let second = tel.snapshot();
         let expected_sim = 1.0 * (1.0 - PHASE_EMA_ALPHA) + 11.0 * PHASE_EMA_ALPHA;
         let expected_enc = 2.0 * (1.0 - PHASE_EMA_ALPHA) + 12.0 * PHASE_EMA_ALPHA;
         let expected_hud = 0.5 * (1.0 - PHASE_EMA_ALPHA) + 10.5 * PHASE_EMA_ALPHA;
+        let expected_acq = 3.0 * (1.0 - PHASE_EMA_ALPHA) + 13.0 * PHASE_EMA_ALPHA;
         let expected_pres = 0.25 * (1.0 - PHASE_EMA_ALPHA) + 10.25 * PHASE_EMA_ALPHA;
         assert!((second.sim_ms - expected_sim).abs() < 1e-5);
         assert!((second.encode_3d_ms - expected_enc).abs() < 1e-5);
         assert!((second.hud_ui_ms - expected_hud).abs() < 1e-5);
+        assert!((second.acquire_ms - expected_acq).abs() < 1e-5);
         assert!((second.submit_present_ms - expected_pres).abs() < 1e-5);
     }
 

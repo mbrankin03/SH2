@@ -101,7 +101,7 @@ impl PlaytestOverlayState {
     }
 }
 
-/// Smoothed (EMA) per-phase CPU and presentation frame-time breakdown in milliseconds (`SH2-225`).
+/// Smoothed (EMA) per-phase CPU and presentation frame-time breakdown in milliseconds (`SH2-225`, `SH2-410`).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct PlaytestFramePhasesMs {
     /// Simulation, input, async-loader polling, and room/menu sync time (ms).
@@ -110,7 +110,10 @@ pub struct PlaytestFramePhasesMs {
     pub encode_3d_ms: f32,
     /// 2D HUD, subtitle, menu, and Playtest overlay rasterization + upload time (ms).
     pub hud_ui_ms: f32,
-    /// Swapchain acquire (`get_current_texture`), `queue.submit`, and `present` time (ms).
+    /// Swapchain acquire (`surface.get_current_texture()`) wait time (ms), isolating VSync /
+    /// compositor backpressure from GPU submit + present cost (`SH2-410`).
+    pub acquire_ms: f32,
+    /// `queue.submit` and `surface.present` time (ms), excluding `acquire_ms`.
     pub submit_present_ms: f32,
 }
 
@@ -374,6 +377,7 @@ impl PlaytestOverlaySnapshot {
         let sim_ms = sanitize_ms(self.frame_phases_ms.sim_ms);
         let enc_ms = sanitize_ms(self.frame_phases_ms.encode_3d_ms);
         let hud_ms = sanitize_ms(self.frame_phases_ms.hud_ui_ms);
+        let acq_ms = sanitize_ms(self.frame_phases_ms.acquire_ms);
         let pres_ms = sanitize_ms(self.frame_phases_ms.submit_present_ms);
         let pm_clean = sanitize_ascii(&self.present_mode);
         let pm_label = if pm_clean.is_empty() {
@@ -384,7 +388,7 @@ impl PlaytestOverlaySnapshot {
         lines.push(PlaytestOverlayLine {
             tone: PlaytestLineTone::Header,
             text: format!(
-                "PERF: sim {sim_ms:.2} | 3D {enc_ms:.2} | HUD {hud_ms:.2} | pres {pres_ms:.2} ms | {pm_label}"
+                "PERF: sim {sim_ms:.2} | 3D {enc_ms:.2} | HUD {hud_ms:.2} | acq {acq_ms:.2} | pres {pres_ms:.2} ms | {pm_label}"
             ),
         });
 

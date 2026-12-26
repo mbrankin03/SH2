@@ -55,3 +55,59 @@ fn sh2_277_title_menu_never_ticks_3d_room_or_combat_simulation() {
     assert!(!should_step_combat_arena_simulation(true, true));
     assert!(should_step_combat_arena_simulation(false, true));
 }
+
+#[test]
+fn sh2_410_resolve_event_loop_pacing_bypasses_wait_until_under_vsync_at_refresh() {
+    use super::resolve_event_loop_pacing;
+    use sh2_core::config::FrameRateCap;
+    use sh2_core::FramePacer;
+    use std::time::{Duration, Instant};
+    use winit::event_loop::ControlFlow;
+
+    let t0 = Instant::now();
+
+    // 1. VSync ON + 240 FPS cap on 240 Hz display -> Poll + single redraw (no WaitUntil drift)
+    let mut pacer = FramePacer::new(FrameRateCap::Fps240);
+    pacer.set_vsync_context(true, Some(240_000));
+    pacer.begin_frame(t0);
+    assert_eq!(
+        resolve_event_loop_pacing(&pacer, t0),
+        (ControlFlow::Poll, true)
+    );
+
+    // 2. VSync ON + explicit lower 60 FPS cap on 240 Hz display -> WaitUntil before deadline,
+    //    Poll + redraw once deadline is reached
+    pacer.set_cap(FrameRateCap::Fps60);
+    pacer.begin_frame(t0);
+    let deadline = pacer.next_deadline().expect("60 FPS lower cap deadline");
+    assert_eq!(
+        resolve_event_loop_pacing(&pacer, t0 + Duration::from_millis(2)),
+        (ControlFlow::WaitUntil(deadline), false)
+    );
+    assert_eq!(
+        resolve_event_loop_pacing(&pacer, deadline),
+        (ControlFlow::Poll, true)
+    );
+
+    // 3. VSync OFF + 240 FPS cap on 240 Hz display -> WaitUntil active before deadline
+    pacer.set_cap(FrameRateCap::Fps240);
+    pacer.set_vsync_context(false, Some(240_000));
+    pacer.begin_frame(t0);
+    let d240 = pacer.next_deadline().expect("240 FPS non-vsync deadline");
+    assert_eq!(
+        resolve_event_loop_pacing(&pacer, t0 + Duration::from_millis(1)),
+        (ControlFlow::WaitUntil(d240), false)
+    );
+    assert_eq!(
+        resolve_event_loop_pacing(&pacer, d240),
+        (ControlFlow::Poll, true)
+    );
+
+    // 4. Uncapped -> always Poll + redraw regardless of VSync
+    pacer.set_cap(FrameRateCap::Uncapped);
+    pacer.begin_frame(t0);
+    assert_eq!(
+        resolve_event_loop_pacing(&pacer, t0),
+        (ControlFlow::Poll, true)
+    );
+}

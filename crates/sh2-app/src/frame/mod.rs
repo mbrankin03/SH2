@@ -60,6 +60,69 @@ pub(crate) const fn should_tick_3d_room(is_in_game: bool) -> bool {
     is_in_game
 }
 
+/// Constructs [`sh2_core::FramePacer`] seeded with the window's active display refresh rate and
+/// compositor VSync setting (`SH2-410`).
+pub(crate) fn build_frame_pacer(
+    video: &sh2_core::config::VideoOptions,
+    window: &winit::window::Window,
+) -> sh2_core::FramePacer {
+    let mut pacer = sh2_core::FramePacer::new(video.framerate_cap);
+    let refresh_mhz = crate::bootstrap::gpu_init::detect_window_refresh_millihertz(window);
+    pacer.set_vsync_context(video.vsync, refresh_mhz);
+    tracing::info!(
+        "[FramePacer] cap={:?}, vsync={}, monitor_refresh_mhz={:?}, software_pacer_bypassed={}",
+        video.framerate_cap,
+        video.vsync,
+        refresh_mhz,
+        pacer.is_software_pacer_bypassed()
+    );
+    pacer
+}
+
+/// Refreshes [`AppState::frame_pacer`] VSync context against the current display monitor after
+/// bootstrap, resize, monitor move, DPI change, focus gain, or surface recreation (`SH2-410`).
+pub(crate) fn sync_frame_pacer_vsync(state: &mut AppState) {
+    let video = &state.menu_ctrl.committed_config().video;
+    let refresh_mhz = crate::bootstrap::gpu_init::detect_window_refresh_millihertz(&state.window);
+    let prev_refresh = state.frame_pacer.monitor_refresh_millihertz();
+    let prev_bypass = state.frame_pacer.is_software_pacer_bypassed();
+    state.frame_pacer.set_cap(video.framerate_cap);
+    state
+        .frame_pacer
+        .set_vsync_context(video.vsync, refresh_mhz);
+    let now_bypass = state.frame_pacer.is_software_pacer_bypassed();
+    if prev_refresh != refresh_mhz || prev_bypass != now_bypass {
+        tracing::info!(
+            "[FramePacer] cap={:?}, vsync={}, monitor_refresh_mhz={:?}, software_pacer_bypassed={}",
+            video.framerate_cap,
+            video.vsync,
+            refresh_mhz,
+            now_bypass
+        );
+    }
+}
+
+/// Resolves the `winit` [`winit::event_loop::ControlFlow`] and whether `window.request_redraw()`
+/// should be emitted from `ApplicationHandler::about_to_wait` (`SH2-410`).
+///
+/// When software pacing is bypassed (VSync pacing at or below display refresh, or `Uncapped`) or
+/// the software deadline has already been reached, returns `(ControlFlow::Poll, true)` so exactly
+/// one redraw is scheduled per frame without `WaitUntil` compositor phase drift. When an explicit
+/// lower software cap is still waiting for its deadline, returns `(ControlFlow::WaitUntil(d), false)`
+/// so `about_to_wait` does not prematurely queue a redundant redraw before the deadline.
+#[must_use]
+pub(crate) fn resolve_event_loop_pacing(
+    pacer: &sh2_core::FramePacer,
+    now: Instant,
+) -> (winit::event_loop::ControlFlow, bool) {
+    match pacer.next_deadline() {
+        Some(deadline) if !pacer.is_ready_for_frame(now) => {
+            (winit::event_loop::ControlFlow::WaitUntil(deadline), false)
+        }
+        _ => (winit::event_loop::ControlFlow::Poll, true),
+    }
+}
+
 /// Advances a single frame of simulation, room switching, 3D/FMV rendering, and 2D swapchain presentation.
 pub(crate) fn redraw_frame(state: &mut AppState) {
     let now = Instant::now();
@@ -285,20 +348,22 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
         .elapsed_sim_and_encode_ms(t_dispatch_start, Instant::now());
     let present_timings = present_to_surface(state, is_in_game, dt_sec);
     #[cfg(feature = "dev-tools")]
-    if let Some((hud_ui_ms, submit_present_ms)) = present_timings {
+    if let Some(timings) = present_timings {
         state.frame_phase_telemetry.record_sample(
             sim_ms,
             encode_3d_ms,
-            hud_ui_ms,
-            submit_present_ms,
+            timings.hud_ui_ms,
+            timings.acquire_ms,
+            timings.submit_present_ms,
         );
     }
     #[cfg(not(feature = "dev-tools"))]
     let _ = present_timings;
 
-    // 9. Enforce zero-jitter frame rate cap (30 / 60 / 120 / 144 / 240 FPS / Uncapped VRR)
+    // 9. Enforce zero-jitter frame rate cap (30 / 60 / 120 / 144 / 240 FPS / Uncapped VRR) when
+    //    software pacing is active (bypassed when `vsync == true` and cap >= monitor refresh Hz);
+    //    `runner.rs::about_to_wait` issues the single per-frame `window.request_redraw()` (`SH2-410`).
     state.frame_pacer.wait_for_deadline();
-    state.window.request_redraw();
 }
 
 /// Plays a single synchronized footstep SFX for a spawned loading-screen footprint (`SH2-75`).

@@ -54,7 +54,10 @@ pub use campaign::{
     AUTO_STAGE_DEMO_RULES, MAIN_SCENARIO_START_STAGE, PS2_DEFAULT_FADE_SPEED, SE_GAME_OVER,
     SH2EE_DELAYED_FADE_IN_START, WISH_SCENARIO_START_STAGE,
 };
-pub use clock::{EngineClock, FramePacer, DEFAULT_MAX_ACCUMULATED};
+pub use clock::{
+    should_bypass_software_pacer, EngineClock, FramePacer, DEFAULT_MAX_ACCUMULATED,
+    VSYNC_REFRESH_TOLERANCE_MHZ,
+};
 pub use collision::{
     listener_head_position, AcousticOcclusionHit, FloorSample, SurfaceMaterial,
     JAMES_HEAD_OFFSET_Y, MARIA_HEAD_OFFSET_Y,

@@ -17,6 +17,26 @@ pub(super) struct GpuSurfaceBundle {
     pub(super) blit_bind_group: wgpu::BindGroup,
 }
 
+/// Queries the active display monitor's refresh rate in millihertz (e.g. `240_000` for `240 Hz`),
+/// falling back to the primary or first enumerated monitor when `current_monitor()` has not yet
+/// been populated (e.g. before initial `wl_surface.enter` on Wayland) (`SH2-410`).
+#[must_use]
+pub(crate) fn detect_window_refresh_millihertz(window: &Window) -> Option<u32> {
+    window
+        .current_monitor()
+        .and_then(|m| m.refresh_rate_millihertz())
+        .or_else(|| {
+            window
+                .primary_monitor()
+                .and_then(|m| m.refresh_rate_millihertz())
+        })
+        .or_else(|| {
+            window
+                .available_monitors()
+                .find_map(|m| m.refresh_rate_millihertz())
+        })
+}
+
 /// Enumerates connected display monitor names for the `SH2-370` `[Display / Monitor]` selector,
 /// always placing `"Auto (Primary)"` first and deduplicating identical OS names.
 pub(crate) fn enumerate_display_monitors_from_iter(

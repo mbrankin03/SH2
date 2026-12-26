@@ -212,6 +212,7 @@ pub(crate) fn ensure_examine_tex_loaded(state: &mut AppState, item_id: u8, coin_
     let (prefer_sh2ee, apply_4k) = quality_flags(state);
     let loader = mod_aware_loader(state);
     if let Ok(cut) = loader.load_cutaway_texture_for_quality(tex_path, prefer_sh2ee, apply_4k) {
+        state.ingame_menus.cached_examine_backdrop_gpu = None;
         state.ingame_menus.cached_examine_tex = Some((
             item_id,
             coin_side,

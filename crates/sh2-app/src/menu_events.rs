@@ -414,6 +414,10 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
         target_h,
     );
     state.menu_ctrl.options_menu.set_display_monitors(monitors);
+    let refresh_mhz = crate::bootstrap::gpu_init::detect_window_refresh_millihertz(&state.window);
+    state
+        .frame_pacer
+        .set_vsync_context(cfg.video.vsync, refresh_mhz);
 
     if state.surface_config.present_mode != new_present_mode {
         state.surface_config.present_mode = new_present_mode;

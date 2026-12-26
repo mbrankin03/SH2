@@ -97,6 +97,9 @@ impl SilentHillApp {
             &state.render_ctx.device,
             state.surface_config.format,
         );
+        state.ingame_menus.invalidate_gpu_backdrops();
+        state.title_logo_gpu = None;
+        state.software_cursor_gpu = None;
         state.blit_bind_group = state
             .render_ctx
             .create_present_blit_bind_group(&state.blitter);
@@ -118,6 +121,7 @@ impl SilentHillApp {
         );
         let aspect = new_w.max(1) as f32 / new_h.max(1) as f32;
         state.sim_core.set_viewport_aspect(aspect, &cfg.controls);
+        crate::frame::sync_frame_pacer_vsync(state);
 
         if let Some(master_vol) = self.suspended_audio_volume.take() {
             if let Some(ref mut audio) = state.audio_engine {
@@ -363,6 +367,8 @@ impl ApplicationHandler for SilentHillApp {
                     {
                         state.bug_reporter_hud.modifiers = winit::keyboard::ModifiersState::empty();
                     }
+                } else {
+                    crate::frame::sync_frame_pacer_vsync(state);
                 }
                 state.sync_cursor_grab_for_camera();
                 let mute_in_bg = state
@@ -408,12 +414,14 @@ impl ApplicationHandler for SilentHillApp {
                     let aspect = new_size.width as f32 / new_size.height as f32;
                     let controls_cfg = state.menu_ctrl.committed_config().controls.clone();
                     state.sim_core.set_viewport_aspect(aspect, &controls_cfg);
+                    crate::frame::sync_frame_pacer_vsync(state);
                 }
             }
             WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 // Dragging the window across SDR/HDR monitors or changing display scale may
-                // change surface capabilities; invalidate the HDR request cache (`SH2-311`).
+                // change surface capabilities or refresh rate; invalidate HDR & sync pacer (`SH2-311`, `SH2-410`).
                 state.last_hdr_swapchain_request = None;
+                crate::frame::sync_frame_pacer_vsync(state);
             }
             WindowEvent::RedrawRequested => {
                 if !self.lifecycle.should_render() {
@@ -476,12 +484,14 @@ impl ApplicationHandler for SilentHillApp {
             return;
         }
         if let Some(ref state) = self.state {
-            if let Some(deadline) = state.frame_pacer.next_deadline() {
-                event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
-            } else {
-                event_loop.set_control_flow(ControlFlow::Poll);
+            let (flow, request_redraw) = crate::frame::resolve_event_loop_pacing(
+                &state.frame_pacer,
+                std::time::Instant::now(),
+            );
+            event_loop.set_control_flow(flow);
+            if request_redraw {
+                state.window.request_redraw();
             }
-            state.window.request_redraw();
         }
     }
 }

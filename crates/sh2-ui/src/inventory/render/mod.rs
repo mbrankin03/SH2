@@ -24,17 +24,21 @@
 //! - **Bottom navigation row (`font_print` @ `0x001d5c50..0x001d5ca8`, `y = 0x1ac = 428`):**
 //!   `Option`, `Map`, `Memo`.
 
+mod examine;
 mod overlays;
 mod panels;
 
 use crate::atlas_font::AtlasFont;
 use crate::fingerprint::UiFingerprintHasher;
 use crate::font::TextRasterizer;
-use crate::inventory::widgets::{draw_look_combine, Ps2Canvas};
+use crate::inventory::widgets::{draw_look_combine, item_allay_brightness, Ps2Canvas};
 use crate::inventory::{ExaminePhase, InventoryFocus, InventoryPlayerSnapshot, InventoryScreen};
-use overlays::{
-    draw_bottom_nav_bar, draw_examine_overlay, draw_inline_examine_popup, draw_item_footer,
+use examine::draw_examine_overlay;
+pub use examine::{
+    draw_fullscreen_examine_foreground, fullscreen_examine_backdrop_srgb_brightness,
+    fullscreen_examine_backdrop_viewport, fullscreen_examine_fade_scrim_alpha,
 };
+use overlays::{draw_bottom_nav_bar, draw_inline_examine_popup, draw_item_footer};
 use panels::{
     draw_carousel_arc, draw_command_column, draw_equipped_weapon_panel, draw_top_headers,
 };
@@ -60,11 +64,13 @@ fn fmt_u32_stack(mut val: u32, buf: &mut [u8; 16]) -> &str {
     std::str::from_utf8(&buf[i..]).unwrap_or("0")
 }
 
-/// Computes a deterministic 64-bit state fingerprint for [`draw_inventory_screen`] (`SH2-177`).
+/// Computes a deterministic 64-bit state fingerprint for [`draw_inventory_screen`] (`SH2-177`, `SH2-410`).
 ///
 /// Captures every field affecting rendered pixels: carousel selection & animation offset,
-/// focus zone & reticle/trail rects, command list & glow, health ECG sweep/pulse/static frame,
-/// examine overlay phase/dim/popup rect, fade scrim, player snapshot, and texture identities.
+/// focus zone & reticle/trail rects, command list & glow, `health_ecg.pulse_brightness` (skipping
+/// unused `sweep_x`/`pulse_timer` and GPU-blitted `static_frame`), `tab_pulse` exclusively when
+/// a tab bar is focused, `item_allay` arrow brightness exclusively when arrows are visible,
+/// examine overlay state, fade scrim, player snapshot, and texture identities.
 #[must_use]
 pub fn inventory_render_fingerprint(
     screen: &InventoryScreen,
@@ -73,6 +79,30 @@ pub fn inventory_render_fingerprint(
     item_atlas_rgba: Option<(&[u8], usize, usize)>,
     examine_tex_rgba: Option<(&[u8], usize, usize)>,
     viewport: (usize, usize),
+) -> u64 {
+    inventory_render_fingerprint_with_fade(
+        screen,
+        inventory,
+        snapshot,
+        item_atlas_rgba,
+        examine_tex_rgba,
+        viewport,
+        true,
+    )
+}
+
+/// Computes a deterministic 64-bit state fingerprint for [`draw_inventory_screen_with_fade`],
+/// optionally excluding `screen.screen_fade_alpha` when `sh2-app` composites the fullscreen black
+/// fade scrim on the GPU (`SH2-410`).
+#[must_use]
+pub fn inventory_render_fingerprint_with_fade(
+    screen: &InventoryScreen,
+    inventory: &InventoryManager,
+    snapshot: &InventoryPlayerSnapshot,
+    item_atlas_rgba: Option<(&[u8], usize, usize)>,
+    examine_tex_rgba: Option<(&[u8], usize, usize)>,
+    viewport: (usize, usize),
+    include_fade_scrim: bool,
 ) -> u64 {
     let mut h = UiFingerprintHasher::with_tag(0x494E_5645_4E54_4F52);
     h.write_usize(viewport.0);
@@ -97,7 +127,9 @@ pub fn inventory_render_fingerprint(
             h.write_f32(v);
         }
         h.write_u8(screen.examine_coin_side);
-        h.write_f32(screen.screen_fade_alpha);
+        if include_fade_scrim {
+            h.write_f32(screen.screen_fade_alpha);
+        }
         if let Some(sel_id) = screen.selected_item_id() {
             h.write_u8(sel_id);
         }
@@ -128,16 +160,33 @@ pub fn inventory_render_fingerprint(
     }
     h.write_f32(screen.combine_fade);
     h.write_f32(screen.selected_scale);
-    h.write_f32(screen.arrow_pulse);
-    h.write_f32(screen.arrow_fade);
-    h.write_f32(screen.tab_pulse);
+    // `item_allay` (`0x001d7640`): arrows render only when `owned_items.len() > 1` and
+    // `(arrow_fade as i32) > 0`; hash exact quantized draw values so hidden arrow ticks never
+    // invalidate cached 4K frames (`SH2-410`).
+    if screen.owned_items.len() > 1 && (screen.arrow_fade as i32) > 0 {
+        h.write_u8(1);
+        h.write_u8(item_allay_brightness(screen.arrow_pulse));
+        h.write_u8((screen.arrow_fade * 2.0).round().clamp(0.0, 255.0) as u8);
+        h.write_u8((screen.arrow_fade * 10.0).round().clamp(0.0, 255.0) as u8);
+    } else {
+        h.write_u8(0);
+    }
+    // `sprite` (`0x001d8890`, `otn_itemmain.c:3029-3036`): `tab_pulse` modulates RGB exclusively
+    // when a top or bottom tab bar is active (`CommandWindow`, `RadioVolume`, or `Corner(_)`).
+    let has_active_tab = matches!(
+        screen.focus,
+        InventoryFocus::CommandWindow | InventoryFocus::RadioVolume | InventoryFocus::Corner(_)
+    );
+    if has_active_tab {
+        h.write_f32(screen.tab_pulse);
+    }
     h.write_f32(screen.command_cursor_y);
     h.write_f32(screen.command_glow);
     h.write_u8(screen.radio_volume);
-    h.write_f32(screen.health_ecg.sweep_x);
-    h.write_f32(screen.health_ecg.pulse_timer);
+    // `look_hp` (`0x001d9660`): CPU `draw_snapshot_tint` depends strictly on `pulse_brightness`
+    // (constant `1.0` when `hp >= 0.8 * max_hp`); `sweep_x`/`pulse_timer` are unused by the
+    // renderer and `static_frame` glitch strips are blitted directly on the GPU (`SH2-410`).
     h.write_f32(screen.health_ecg.pulse_brightness);
-    h.write_u32(screen.health_ecg.static_frame);
     match screen.status_toast.as_deref() {
         Some(t) => {
             h.write_u8(1);
@@ -173,7 +222,9 @@ pub fn inventory_render_fingerprint(
     for v in screen.prev_focus_rect {
         h.write_f32(v);
     }
-    h.write_f32(screen.screen_fade_alpha);
+    if include_fade_scrim {
+        h.write_f32(screen.screen_fade_alpha);
+    }
     h.write_f32(snapshot.hp);
     h.write_f32(snapshot.max_hp);
     h.write_u8(snapshot.equipped_weapon_item_id.unwrap_or(0));
@@ -191,6 +242,38 @@ pub fn inventory_render_fingerprint(
     h.finish()
 }
 
+/// Computes a deterministic 64-bit state fingerprint for the GPU-composited fullscreen Examine
+/// foreground text pass ([`draw_fullscreen_examine_foreground`], `SH2-410`).
+///
+/// Unlike [`inventory_render_fingerprint`], excludes `examine_rgb` (modulated on GPU via
+/// `SurfaceBlitter` uniform tint), `screen_fade_alpha` (rendered on GPU via fullscreen scrim),
+/// `examine_tex_rgba` (cached GPU texture), and all occluded background inventory animations so
+/// dimming (`128 -> 69`) and fade transitions trigger zero CPU rasterization or PCIe uploads.
+#[must_use]
+pub fn fullscreen_examine_foreground_fingerprint(
+    screen: &InventoryScreen,
+    viewport: (usize, usize),
+) -> u64 {
+    let mut h = UiFingerprintHasher::with_tag(0x4558_414D_4647_3431);
+    h.write_usize(viewport.0);
+    h.write_usize(viewport.1);
+    h.write_bool(screen.is_open);
+    h.write_usize(
+        screen
+            .localized_messages
+            .as_ref()
+            .map_or(0, |m| std::sync::Arc::as_ptr(m) as usize),
+    );
+    h.write_u8(screen.examine_phase as u8);
+    if screen.examine_phase == ExaminePhase::FullscreenReading {
+        h.write_usize(screen.examine_page);
+        if let Some(sel_id) = screen.selected_item_id() {
+            h.write_u8(sel_id);
+        }
+    }
+    h.finish()
+}
+
 /// Renders the authentic 1:1 PS2 Status & Inventory screen onto `rasterizer`.
 ///
 /// The rasterizer begins fully transparent so the frozen 3D gameplay snapshot blitted into
@@ -205,6 +288,32 @@ pub fn draw_inventory_screen(
     examine_tex_rgba: Option<(&[u8], usize, usize)>,
     font: &AtlasFont,
     rasterizer: &mut TextRasterizer,
+) {
+    draw_inventory_screen_with_fade(
+        screen,
+        inventory,
+        snapshot,
+        item_atlas_rgba,
+        examine_tex_rgba,
+        font,
+        rasterizer,
+        true,
+    );
+}
+
+/// Renders the authentic 1:1 PS2 Status & Inventory screen onto `rasterizer`, optionally skipping
+/// the CPU fullscreen fade-in/fade-out scrim when `sh2-app` composites `screen_fade_alpha` on the
+/// GPU (`SH2-410`).
+#[allow(clippy::too_many_arguments)]
+pub fn draw_inventory_screen_with_fade(
+    screen: &InventoryScreen,
+    inventory: &InventoryManager,
+    snapshot: &InventoryPlayerSnapshot,
+    item_atlas_rgba: Option<(&[u8], usize, usize)>,
+    examine_tex_rgba: Option<(&[u8], usize, usize)>,
+    font: &AtlasFont,
+    rasterizer: &mut TextRasterizer,
+    include_fade_scrim: bool,
 ) {
     if !screen.is_open {
         return;
@@ -278,7 +387,7 @@ pub fn draw_inventory_screen(
     }
 
     // 10. Inventory fade-in / fade-out scrim (`SLUS_202.28` `itemmain` `0x001cdb40` & `item_fade_out` `0x001db0e0`)
-    if screen.screen_fade_alpha > 0.001 {
+    if include_fade_scrim && screen.screen_fade_alpha > 0.001 {
         let a = (screen.screen_fade_alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
         rasterizer.fill_rect(0, 0, rasterizer.width, rasterizer.height, [0, 0, 0, a]);
     }

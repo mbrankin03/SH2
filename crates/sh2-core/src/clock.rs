@@ -10,6 +10,43 @@ use std::time::{Duration, Instant};
 /// stalls when a window is dragged, minimized, or breakpoints are hit.
 pub const DEFAULT_MAX_ACCUMULATED: Duration = Duration::from_nanos(250_000_005);
 
+/// Tolerance in millihertz (`1_000` mHz = `1.0` Hz) when comparing a configured [`FrameRateCap`]
+/// against the active monitor's reported refresh rate so fractional crystal modes (e.g.
+/// `240.02 Hz` / `239.96 Hz` vs `Fps240`, or `60.02 Hz` / `59.94 Hz` vs `Fps60`) still defer
+/// cleanly to compositor VSync (`native-upgrade`).
+pub const VSYNC_REFRESH_TOLERANCE_MHZ: u32 = 1_000;
+
+/// Returns `true` when software deadline pacing ([`FramePacer::wait_for_deadline`] and
+/// `ControlFlow::WaitUntil`) should be bypassed because compositor VSync (`PresentMode::AutoVsync`)
+/// already paces presentation at or below `cap` (`native-upgrade`).
+///
+/// Running a CPU sleep/spin loop at the same cadence as compositor VSync creates a phase beat
+/// against display vblanks and causes periodic missed vblanks (e.g. `~213 FPS` on a `240 Hz`
+/// panel). Software pacing stays active whenever `vsync == false` or when the user selects an
+/// explicit cap strictly below the display refresh rate (e.g. `30`/`60`/`120`/`144` FPS on a
+/// `240 Hz` display), or when the display refresh rate is unavailable (`None`).
+#[must_use]
+pub const fn should_bypass_software_pacer(
+    cap: FrameRateCap,
+    vsync: bool,
+    monitor_refresh_millihertz: Option<u32>,
+) -> bool {
+    let Some(cap_fps) = cap.target_fps() else {
+        return true;
+    };
+    if !vsync {
+        return false;
+    }
+    let Some(refresh_mhz) = monitor_refresh_millihertz else {
+        return false;
+    };
+    if refresh_mhz == 0 {
+        return false;
+    }
+    let cap_mhz = (cap_fps as u64) * 1_000;
+    cap_mhz + (VSYNC_REFRESH_TOLERANCE_MHZ as u64) >= (refresh_mhz as u64)
+}
+
 #[derive(Debug, Clone)]
 pub struct EngineClock {
     /// Target simulation ticks per second (clamped to at least 1 TPS).
@@ -84,6 +121,10 @@ impl EngineClock {
 pub struct FramePacer {
     /// Active frame rate cap mode.
     pub cap: FrameRateCap,
+    /// Whether compositor VSync (`PresentMode::AutoVsync`) is enabled.
+    vsync_enabled: bool,
+    /// Active display monitor refresh rate in millihertz (e.g. `240_000` for `240 Hz`).
+    monitor_refresh_millihertz: Option<u32>,
     /// Monotonic deadline for the next frame presentation.
     next_deadline: Option<Instant>,
     /// Timestamp of the most recent frame start.
@@ -109,6 +150,8 @@ impl FramePacer {
             .unwrap_or(16.666_668);
         Self {
             cap,
+            vsync_enabled: false,
+            monitor_refresh_millihertz: None,
             next_deadline: None,
             last_frame_instant: None,
             ema_frame_time_ms: default_ms,
@@ -124,6 +167,40 @@ impl FramePacer {
         }
     }
 
+    /// Updates the compositor VSync flag and active display refresh rate (in millihertz) used by
+    /// [`should_bypass_software_pacer`] (`native-upgrade`).
+    ///
+    /// Clears any queued software deadline whenever software pacing transitions into or out of
+    /// bypass mode so stale deadlines never stall the first post-switch frame.
+    pub fn set_vsync_context(&mut self, vsync: bool, monitor_refresh_millihertz: Option<u32>) {
+        let was_bypassed = self.is_software_pacer_bypassed();
+        self.vsync_enabled = vsync;
+        self.monitor_refresh_millihertz = monitor_refresh_millihertz;
+        let is_bypassed = self.is_software_pacer_bypassed();
+        if is_bypassed || was_bypassed != is_bypassed {
+            self.next_deadline = None;
+        }
+    }
+
+    /// Returns the last reported display monitor refresh rate in millihertz, if known.
+    #[inline]
+    #[must_use]
+    pub const fn monitor_refresh_millihertz(&self) -> Option<u32> {
+        self.monitor_refresh_millihertz
+    }
+
+    /// Returns `true` when software deadline pacing is currently bypassed in favor of compositor
+    /// VSync or `FrameRateCap::Uncapped`.
+    #[inline]
+    #[must_use]
+    pub const fn is_software_pacer_bypassed(&self) -> bool {
+        should_bypass_software_pacer(
+            self.cap,
+            self.vsync_enabled,
+            self.monitor_refresh_millihertz,
+        )
+    }
+
     /// Records the start of a rendered frame at `now`, updating frame-time and jitter telemetry
     /// and advancing the monotonic deadline for the next frame.
     pub fn begin_frame(&mut self, now: Instant) {
@@ -135,7 +212,9 @@ impl FramePacer {
         }
         self.last_frame_instant = Some(now);
 
-        if let Some(interval) = self.cap.target_frame_duration() {
+        if self.is_software_pacer_bypassed() {
+            self.next_deadline = None;
+        } else if let Some(interval) = self.cap.target_frame_duration() {
             let next = match self.next_deadline {
                 Some(prev_deadline) => {
                     let candidate = prev_deadline + interval;
@@ -271,5 +350,119 @@ mod tests {
         pacer.begin_frame(t0 + interval * 2);
         assert_eq!(pacer.next_deadline(), None);
         assert!(pacer.is_ready_for_frame(t0));
+    }
+
+    #[test]
+    fn sh2_410_vsync_pacer_bypass_policy_prevents_dual_pacing_phase_beat() {
+        // 1. VSync ON + cap >= monitor Hz (including fractional crystal modes) -> bypass software pacer
+        assert!(should_bypass_software_pacer(
+            FrameRateCap::Uncapped,
+            true,
+            Some(240_000)
+        ));
+        assert!(should_bypass_software_pacer(
+            FrameRateCap::Fps240,
+            true,
+            Some(240_000)
+        ));
+        assert!(should_bypass_software_pacer(
+            FrameRateCap::Fps240,
+            true,
+            Some(239_960)
+        ));
+        assert!(should_bypass_software_pacer(
+            FrameRateCap::Fps240,
+            true,
+            Some(240_020)
+        ));
+        assert!(should_bypass_software_pacer(
+            FrameRateCap::Fps240,
+            true,
+            Some(144_000)
+        ));
+        assert!(should_bypass_software_pacer(
+            FrameRateCap::Fps60,
+            true,
+            Some(59_940)
+        ));
+
+        // 2. VSync ON + explicit lower cap (30/60/120/144 on 240 Hz) -> keep software pacer active
+        for cap in [
+            FrameRateCap::Fps30,
+            FrameRateCap::Fps60,
+            FrameRateCap::Fps120,
+            FrameRateCap::Fps144,
+        ] {
+            assert!(
+                !should_bypass_software_pacer(cap, true, Some(240_000)),
+                "{cap:?} on 240 Hz display must keep FramePacer active"
+            );
+        }
+
+        // 3. VSync OFF -> software pacer stays active for every finite cap; only Uncapped bypasses
+        assert!(!should_bypass_software_pacer(
+            FrameRateCap::Fps240,
+            false,
+            Some(240_000)
+        ));
+        assert!(!should_bypass_software_pacer(
+            FrameRateCap::Fps60,
+            false,
+            Some(60_000)
+        ));
+        assert!(should_bypass_software_pacer(
+            FrameRateCap::Uncapped,
+            false,
+            Some(240_000)
+        ));
+
+        // 4. Unknown / zero monitor refresh rate -> safe fallback keeps finite caps active
+        assert!(!should_bypass_software_pacer(
+            FrameRateCap::Fps240,
+            true,
+            None
+        ));
+        assert!(!should_bypass_software_pacer(
+            FrameRateCap::Fps240,
+            true,
+            Some(0)
+        ));
+        assert!(should_bypass_software_pacer(
+            FrameRateCap::Uncapped,
+            true,
+            None
+        ));
+
+        // 5. End-to-end FramePacer deadline + EMA telemetry behavior across mode switches
+        let mut pacer = FramePacer::new(FrameRateCap::Fps240);
+        let t0 = Instant::now();
+        pacer.set_vsync_context(true, Some(240_000));
+        assert!(pacer.is_software_pacer_bypassed());
+        pacer.begin_frame(t0);
+        assert_eq!(pacer.next_deadline(), None);
+        assert!(pacer.is_ready_for_frame(t0));
+        // EMA frame-time telemetry still advances normally while bypassed
+        pacer.begin_frame(t0 + Duration::from_micros(4_167));
+        assert!(pacer.ema_frame_time_ms > 0.0);
+
+        // Lowering cap to 120 FPS on 240 Hz re-engages monotonic software deadlines
+        pacer.set_cap(FrameRateCap::Fps120);
+        assert!(!pacer.is_software_pacer_bypassed());
+        let t1 = t0 + Duration::from_micros(8_334);
+        pacer.begin_frame(t1);
+        assert_eq!(
+            pacer.next_deadline(),
+            Some(t1 + FrameRateCap::Fps120.target_frame_duration().unwrap())
+        );
+
+        // Turning VSync off with 240 FPS cap also keeps deadlines active
+        pacer.set_cap(FrameRateCap::Fps240);
+        pacer.set_vsync_context(false, Some(240_000));
+        assert!(!pacer.is_software_pacer_bypassed());
+        pacer.begin_frame(t1);
+        assert_eq!(
+            pacer.next_deadline(),
+            Some(t1 + FrameRateCap::Fps240.target_frame_duration().unwrap())
+        );
     }
 }

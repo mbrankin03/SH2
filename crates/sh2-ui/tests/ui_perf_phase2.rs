@@ -149,10 +149,20 @@ fn inventory_fingerprint_invalidates_on_animation_and_cursor_changes() {
         inventory_render_fingerprint(&screen, &inv, &snap, None, None, (1920, 1440))
     );
 
+    // `tab_pulse` must NOT invalidate when no tab bar is active (`Carousel` focus, `SH2-410`)
     screen.tab_pulse = 0.4;
-    let fp_pulse = inventory_render_fingerprint(&screen, &inv, &snap, None, None, (1920, 1440));
-    assert_ne!(fp0, fp_pulse);
+    let fp_carousel_pulse =
+        inventory_render_fingerprint(&screen, &inv, &snap, None, None, (1920, 1440));
+    assert_eq!(fp0, fp_carousel_pulse);
 
+    // Focusing a tab (`CommandWindow`) makes `tab_pulse` invalidate cleanly
+    screen.focus = sh2_ui::inventory::InventoryFocus::CommandWindow;
+    let fp_cmd0 = inventory_render_fingerprint(&screen, &inv, &snap, None, None, (1920, 1440));
+    screen.tab_pulse = 0.8;
+    let fp_cmd1 = inventory_render_fingerprint(&screen, &inv, &snap, None, None, (1920, 1440));
+    assert_ne!(fp_cmd0, fp_cmd1);
+
+    screen.focus = sh2_ui::inventory::InventoryFocus::Carousel;
     screen.tab_pulse = 0.0;
     screen.selected_index = 1;
     let fp_sel = inventory_render_fingerprint(&screen, &inv, &snap, None, None, (1920, 1440));

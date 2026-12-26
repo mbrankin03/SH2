@@ -29,7 +29,12 @@ pub use health_ecg::{HealthEcgState, HealthStatus, RedCrossIconState, RED_CROSS_
 pub use localized_strings::{
     ITEM_MSG_BAD_COMBINATION, ITEM_MSG_CANT_USE_HERE, ITEM_MSG_NO_USE_JUST_THIS,
 };
-pub use render::{draw_inventory_screen, inventory_render_fingerprint};
+pub use render::{
+    draw_fullscreen_examine_foreground, draw_inventory_screen, draw_inventory_screen_with_fade,
+    fullscreen_examine_backdrop_srgb_brightness, fullscreen_examine_backdrop_viewport,
+    fullscreen_examine_fade_scrim_alpha, fullscreen_examine_foreground_fingerprint,
+    inventory_render_fingerprint, inventory_render_fingerprint_with_fade,
+};
 pub use state::InventoryScreen;
 
 /// Computes the centered 4:3 PS2 UI canvas `(origin_x, origin_y, canvas_w, canvas_h)` inside

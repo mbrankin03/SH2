@@ -236,7 +236,23 @@ pub fn evaluate_stage_fog_for_scenario(
         .get(..2)
         .zip(trimmed.get(2..).and_then(|s| s.parse::<u16>().ok()))
     {
-        resolve_raw_draw_env_and_night_mode(prefix, room_no, ctx.is_night_time_of_day, scenario)
+        // SH2:EE `CemeteryLightingASM` (`Patches/LightingPatch.cpp:33-36`, `sh2pc.exe` `0x0047C2DB`):
+        // remap `ca14` (`CA_DrawEnvData[0]`, `FOGCOL = [165, 165, 165]`) -> `ca13`
+        // (`CA_DrawEnvData[1]`, Day default `FOGCOL = [70, 70, 70]`) when SH2:EE world fixes are
+        // enabled so walking across `X = 0` between `ca14` and `ca11`/`ca13` in the graveyard
+        // matches `apply_draw_env_fixes` without a two-tone fog snap (`SH2-405`).
+        let effective_room_no =
+            if enable_sh2ee_world_fixes && prefix.eq_ignore_ascii_case("ca") && room_no == 14 {
+                13
+            } else {
+                room_no
+            };
+        resolve_raw_draw_env_and_night_mode(
+            prefix,
+            effective_room_no,
+            ctx.is_night_time_of_day,
+            scenario,
+        )
     } else if ctx.is_night_time_of_day {
         (None, true)
     } else {

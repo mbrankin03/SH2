@@ -84,6 +84,26 @@ pub fn inventory_render_fingerprint(
             .as_ref()
             .map_or(0, |m| std::sync::Arc::as_ptr(m) as usize),
     );
+    // When full-screen Item Examine is active (`screen.is_fullscreen_examine()`), the underlying
+    // inventory carousel, ECG pulse, and command glow are completely occluded behind the opaque
+    // black examine backdrop. Hashing only examine-visible fields avoids dirtying the UI cache
+    // every frame and eliminates 4K CPU rasterization stalls on static examine screens (`SH2-405`).
+    if screen.is_fullscreen_examine() {
+        h.write_u8(0xEE);
+        h.write_usize(screen.examine_page);
+        h.write_u8(screen.examine_phase as u8);
+        h.write_f32(screen.examine_rgb);
+        for v in screen.examine_popup_rect {
+            h.write_f32(v);
+        }
+        h.write_u8(screen.examine_coin_side);
+        h.write_f32(screen.screen_fade_alpha);
+        if let Some(sel_id) = screen.selected_item_id() {
+            h.write_u8(sel_id);
+        }
+        h.write_opt_texture(examine_tex_rgba);
+        return h.finish();
+    }
     h.write_usize(screen.owned_items.len());
     h.write_bytes(&screen.owned_items);
     h.write_usize(screen.selected_index);

@@ -506,3 +506,34 @@ fn sh2_238_nighttime_town_disables_outdoor_fog_and_uses_black_darkness() {
         assert_eq!(night_eval.fog_color, [0.0, 0.0, 0.0, 1.0]);
     }
 }
+
+#[test]
+fn sh2_405_ca14_cemetery_lighting_asm_matches_ca11_in_enhanced_and_preserves_vanilla() {
+    let ctx_ca11 = RoomFogContext {
+        room_id: room_id_from_stage_code("ca11"),
+        ..Default::default()
+    };
+    let ctx_ca14 = RoomFogContext {
+        room_id: room_id_from_stage_code("ca14"),
+        ..Default::default()
+    };
+
+    // With SH2:EE world fixes enabled (`CemeteryLightingASM` `Patches/LightingPatch.cpp:33-36`),
+    // `ca14` must remap to `CA_DrawEnvData[1]` (`[70, 70, 70]`) matching `ca11`/`ca13` so walking
+    // across `X = 0` in the graveyard never causes a two-tone fog snap.
+    let ca11_enh = evaluate_stage_fog_with_fixes("ca11", &ctx_ca11, true);
+    let ca14_enh = evaluate_stage_fog_with_fixes("ca14", &ctx_ca14, true);
+    assert_eq!(
+        ca14_enh.fog_color, ca11_enh.fog_color,
+        "ca14 and ca11 must share identical fog_color when SH2:EE CemeteryLightingASM is enabled"
+    );
+
+    // Strict 1:1 Vanilla PS2/PC (`enable_sh2ee_world_fixes == false`) must preserve retail
+    // `CA_DrawEnvData[0]` (`[165, 165, 165]`) on `ca14`.
+    let ca14_vanilla = evaluate_stage_fog_with_fixes("ca14", &ctx_ca14, false);
+    assert_eq!(
+        ca14_vanilla.fog_color,
+        [165.0 / 255.0, 165.0 / 255.0, 165.0 / 255.0, 1.0],
+        "strict Vanilla ca14 must preserve retail CA_DrawEnvData[0] FOGCOL [165, 165, 165]"
+    );
+}

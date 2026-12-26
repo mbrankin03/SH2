@@ -134,6 +134,10 @@ impl RenderContext {
                 .spray_mist_particle_count
                 .load(std::sync::atomic::Ordering::Relaxed)
                 > 0;
+            let has_post_fog_fx = self
+                .billboard_fx_batches
+                .lock()
+                .is_ok_and(|g| !g.post_fog_alpha.is_empty());
             let water_active = self.is_water_surface_active();
             let geo_bg = self.geometry_bind_group();
             let decal_bg = if active_mirror.is_some_and(|m| m.should_clip_post_fog_decals()) {
@@ -143,7 +147,7 @@ impl RenderContext {
             };
 
             if !water_active {
-                if has_maps || has_blood || has_skel_transparent || has_spray {
+                if has_maps || has_blood || has_skel_transparent || has_spray || has_post_fog_fx {
                     let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("Post-Depth-Fog Depth-Tested Merged Pass (SH2-296)"),
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -174,6 +178,9 @@ impl RenderContext {
                             vis_filter,
                             main_frustum,
                         );
+                    }
+                    if has_post_fog_fx {
+                        self.draw_post_fog_billboard_fx_in_pass(&mut rpass);
                     }
                     if has_blood {
                         self.draw_blood_in_pass(&mut rpass);
@@ -217,6 +224,9 @@ impl RenderContext {
                             vis_filter,
                             main_frustum,
                         );
+                    }
+                    if has_post_fog_fx {
+                        self.draw_post_fog_billboard_fx_in_pass(&mut rpass);
                     }
                     if has_blood {
                         self.draw_blood_in_pass(&mut rpass);
@@ -262,43 +272,7 @@ impl RenderContext {
                 }
             }
 
-            // Merged depthless post-fog overlay pass (`fog_color_view`, `depth_stencil: None`,
-            // `SH2-296`): 3D Fog Particles -> Screen Fog (`fog_view_screen_fog`, `SH2-197`) ->
-            // Additive 7-Sprite Lens Flares (`SH2-81`, `SH2-275`).
-            let particle_count = self
-                .fog_particle_count
-                .load(std::sync::atomic::Ordering::Relaxed);
-            let screen_fog_active = self
-                .screen_fog_active
-                .load(std::sync::atomic::Ordering::Relaxed);
-            let flare_count = self
-                .lens_flare_quad_count
-                .load(std::sync::atomic::Ordering::Relaxed);
-            if particle_count > 0 || screen_fog_active || flare_count > 0 {
-                let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("Post-Depth-Fog Depthless Overlay Pass (SH2-296)"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &self.fog_color_view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                });
-                if particle_count > 0 {
-                    self.draw_fog_particles_in_pass(&mut rpass, particle_count);
-                }
-                if screen_fog_active {
-                    self.draw_screen_fog_in_pass(&mut rpass);
-                }
-                if flare_count > 0 {
-                    self.draw_lens_flare_in_pass(&mut rpass, flare_count);
-                }
-            }
+            self.encode_post_fog_depthless_overlays(encoder);
         } else {
             // Even when `FogComputePipeline` is disabled, draw `Effect2` blood and spray/acid-spit
             // billboards in 1 merged depth-attached pass (`SH2-296`), followed by depthless lens

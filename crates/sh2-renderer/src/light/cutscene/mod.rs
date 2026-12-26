@@ -99,12 +99,31 @@ pub fn build_cutscene_light_uniforms(
 /// Extended entry point for [`build_cutscene_light_uniforms`] that also accepts James's live
 /// chest-bone pocket flashlight (`sh2gfw_Store_SpotLight` `0x0017dcd0` ->
 /// `shGetJamesLightPosOriginal` `0x0010f0c0`) and active gunshot flash intensity
-/// (`sh2gfw_Set_JmsGunLight` `0x0028e220` / `sh2gfw_Get_GunLight` `0x0028e290`).
+/// (`sh2gfw_Set_JmsGunLight` `0x0028e220` / `sh2gfw_Get_GunLight` `0x0028e290`), using strict
+/// [`sh2_core::config::LightingProfile::Ps2Authentic`].
 pub fn build_cutscene_light_uniforms_with_extras(
     pool: &mut CharacterLightPool,
     input: &CutsceneLightInput<'_>,
     james_flashlight: Option<&CutsceneJamesFlashlight>,
     gun_light: f32,
+) -> SpotlightUniforms {
+    build_cutscene_light_uniforms_with_profile(
+        pool,
+        input,
+        james_flashlight,
+        gun_light,
+        sh2_core::config::LightingProfile::Ps2Authentic,
+    )
+}
+
+/// Full entry point for cutscene lighting that honors the active user [`sh2_core::config::LightingProfile`]
+/// alongside James's chest-bone pocket flashlight and gunshot flash intensity (`SH2-407`).
+pub fn build_cutscene_light_uniforms_with_profile(
+    pool: &mut CharacterLightPool,
+    input: &CutsceneLightInput<'_>,
+    james_flashlight: Option<&CutsceneJamesFlashlight>,
+    gun_light: f32,
+    lighting_profile: sh2_core::config::LightingProfile,
 ) -> SpotlightUniforms {
     let scaled_ambient_tint = [
         input.ambient_tint[0],
@@ -129,8 +148,11 @@ pub fn build_cutscene_light_uniforms_with_extras(
 
     let mut next_point_slot = 3usize;
     if let Some(env) = input.draw_env {
+        // Enforce `DrawEnvData +0x04` (`para_num`) directional light suppression
+        // (`SLUS_202.28` `SetupDrawEnvData` `0x00251370:308-323`, `sh2pc.exe` `FUN_0047b990:9009-9032`):
+        // `para_num == 1` (`ap72`, `ap84`, `ap199`) zeros `dir[2]`; `>= 2` zeros `dir[1..=2]`.
         for (i, dl) in env.directional_lights.iter().enumerate() {
-            let col = Vec3::from_array(dl.color);
+            let col = Vec3::from_array(env.effective_directional_light_color(i));
             if col.max_element() > 1e-4 {
                 pool.set_parallel(i, Vec3::from_array(dl.direction), col);
             }
@@ -146,6 +168,20 @@ pub fn build_cutscene_light_uniforms_with_extras(
                     pt.far_dist,
                 );
                 next_point_slot += 1;
+            }
+        }
+        // Unpack `DrawEnvData +0x06` (`fake_point_light_count`, `SLUS_202.28` `0x00130d20:1085-1093`,
+        // `sh2pc.exe` `FUN_00508e40:6042-6060`) into parallel slots `1..=2` before `.dds` overrides.
+        for (i, fpt) in env.active_fake_point_lights().iter().take(2).enumerate() {
+            let col = Vec3::from_array(fpt.color);
+            if col.max_element() > 1e-4 && fpt.far_dist > 0.0 && fpt.far_dist >= fpt.near_dist {
+                pool.set_fake_point(
+                    1 + i,
+                    Vec3::from_array(fpt.position),
+                    col,
+                    fpt.near_dist,
+                    fpt.far_dist,
+                );
             }
         }
         pool.set_reflection(
@@ -211,7 +247,8 @@ pub fn build_cutscene_light_uniforms_with_extras(
         }
     }
 
-    // 3. Evaluate `CharacterLightPool` matrices & top-3 extra point lights around the cutscene actor
+    // 3. Evaluate `CharacterLightPool` fake lights, parallel matrices & top-3 extra point lights
+    pool.update_fake_lights(input.actor_pos);
     pool.update_parallels();
     pool.update_reflections(view_dir, Vec3::NEG_Y);
     pool.update_extras(MODEL3_LIGHT_ENV_RADIUS_MM, input.actor_pos);
@@ -343,13 +380,7 @@ pub fn build_cutscene_light_uniforms_with_extras(
     if let Some(env) = input.draw_env {
         // Cutscenes always pass `dark_trim = 0.0`, while `gun_light` (`sh2gfw_Get_GunLight`
         // `0x0028e290`) adds `gun_light * 2.0` to ambient per `sh2gfw_setsp1para2LGT_blk` (`0x0017ddd0:633`).
-        u.set_draw_env_constants(
-            env,
-            gun_light,
-            0.0,
-            input.is_dark_room,
-            sh2_core::config::LightingProfile::Ps2Authentic,
-        );
+        u.set_draw_env_constants(env, gun_light, 0.0, input.is_dark_room, lighting_profile);
     }
     u
 }

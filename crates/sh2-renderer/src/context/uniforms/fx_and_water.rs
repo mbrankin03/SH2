@@ -147,12 +147,25 @@ impl RenderContext {
         additive_batches: &[(effects::FxTextureSlot, &[effects::GpuFxQuad])],
         alpha_batches: &[(effects::FxTextureSlot, &[effects::GpuFxQuad])],
     ) {
+        self.update_billboard_fx_batches_with_unfogged(additive_batches, alpha_batches, &[]);
+    }
+
+    /// Uploads additive, fogged alpha, and post-fog unfogged (`D3DRS_FOGENABLE = 0`) alpha 3D FX
+    /// batches in a single buffer write (e.g. `ru73` Vanilla stairwell black pit cover quad
+    /// `sh2pc.exe` `0x004413ad..0x0044159d`).
+    pub fn update_billboard_fx_batches_with_unfogged(
+        &self,
+        additive_batches: &[(effects::FxTextureSlot, &[effects::GpuFxQuad])],
+        alpha_batches: &[(effects::FxTextureSlot, &[effects::GpuFxQuad])],
+        post_fog_alpha_batches: &[(effects::FxTextureSlot, &[effects::GpuFxQuad])],
+    ) {
         let Ok(mut guard) = self.billboard_fx_batches.lock() else {
             return;
         };
         let effects::FxDrawBatches {
             ref mut additive,
             ref mut alpha,
+            ref mut post_fog_alpha,
             ref mut staged_scratch,
         } = *guard;
 
@@ -166,6 +179,11 @@ impl RenderContext {
         }
 
         effects::FxDrawBatches::pack_ranges_into(alpha_batches, alpha, staged_scratch);
+        effects::FxDrawBatches::append_ranges_into(
+            post_fog_alpha_batches,
+            post_fog_alpha,
+            staged_scratch,
+        );
         if !staged_scratch.is_empty() {
             self.queue.write_buffer(
                 &self.billboard_fx_alpha_buffer,

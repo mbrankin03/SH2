@@ -75,8 +75,11 @@ pub(super) fn sync_flashlight_and_character_pool(
     let refl_color =
         glam::Vec3::from_array(sh2_renderer::light::BASE_REFLECTION_HIGHLIGHT_RGB) * refl_scale;
     if let Some(env) = draw_env {
+        // Enforce `DrawEnvData +0x04` (`para_num`) directional light suppression
+        // (`SLUS_202.28` `SetupDrawEnvData` `0x00251370:308-323`, `sh2pc.exe` `FUN_0047b990:9009-9032`):
+        // `para_num == 1` (`ap72`, `ap84`, `ap199`) zeros `dir[2]`; `>= 2` zeros `dir[1..=2]`.
         for (i, dl) in env.directional_lights.iter().enumerate() {
-            let col = glam::Vec3::from_array(dl.color);
+            let col = glam::Vec3::from_array(env.effective_directional_light_color(i));
             if col.max_element() > 1e-4 {
                 state
                     .char_light_pool
@@ -94,6 +97,20 @@ pub(super) fn sync_flashlight_and_character_pool(
                     col,
                     pt.near_dist,
                     pt.far_dist,
+                );
+            }
+        }
+        // Unpack `DrawEnvData +0x06` (`fake_point_light_count`, `SLUS_202.28` `0x00130d20:1085-1093`,
+        // `sh2pc.exe` `FUN_00508e40:6042-6060`) into parallel slots `1..=2` (`PS[12/16/17]`, `RU[15]`).
+        for (i, fpt) in env.active_fake_point_lights().iter().take(2).enumerate() {
+            let col = glam::Vec3::from_array(fpt.color);
+            if col.max_element() > 1e-4 && fpt.far_dist > 0.0 && fpt.far_dist >= fpt.near_dist {
+                state.char_light_pool.set_fake_point(
+                    1 + i,
+                    glam::Vec3::from_array(fpt.position),
+                    col,
+                    fpt.near_dist,
+                    fpt.far_dist,
                 );
             }
         }

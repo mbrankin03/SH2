@@ -8,7 +8,9 @@ mod tests;
 mod water;
 
 pub(crate) use effects::update_post_process_uniforms;
-pub(crate) use fog_params::{evaluate_effective_room_fog, resolve_ps2_room_id};
+pub(crate) use fog_params::{
+    evaluate_effective_room_fog, resolve_active_atmosphere_room_code, resolve_ps2_room_id,
+};
 use fog_params::{fcl_env_to_runtime_params, load_or_get_stage_fcl};
 
 use crate::state::AppState;
@@ -60,7 +62,19 @@ pub(crate) fn update_atmosphere_fog_uniforms(
     }
     state.fog_uniforms.time += fog_dt;
 
-    // Step 1:1 `fog_view_screen_fog` (`SLUS_202.28` `0x0016c1c0`) camera/view lookup
+    // Step 1:1 `fog_view_screen_fog` (`SLUS_202.28` `0x0016c1c0`) camera/view lookup and resolve
+    // the active room code from the locking `DramaDemo` `stage_name` (e.g. `"ap84"` during
+    // `knife_agl`) rather than stale `ScenarioState::current_room` (`"ap92"`, `SH2-407`).
+    let active_cutscene_stage_name = state
+        .drama_demo_session
+        .as_ref()
+        .filter(|s| s.player.locks_gameplay_input())
+        .map(|s| s.player.info.stage_name);
+    let active_room_owned = resolve_active_atmosphere_room_code(
+        state.sim_core.scenario.current_room.as_str(),
+        active_cutscene_stage_name,
+    )
+    .to_string();
     let (cam_eye, view_mat) = state
         .drama_demo_session
         .as_ref()
@@ -73,10 +87,7 @@ pub(crate) fn update_atmosphere_fog_uniforms(
             )
         });
     let player_pos = state.sim_core.scenario.player_position;
-    let ps2_room_id = resolve_ps2_room_id(
-        &state.sim_core.scenario.current_room,
-        state.active_test_room,
-    );
+    let ps2_room_id = resolve_ps2_room_id(&active_room_owned, state.active_test_room);
 
     let video = &state.menu_ctrl.options_menu.original_config.video;
     let enable_sh2ee_world_fixes = state
@@ -88,7 +99,7 @@ pub(crate) fn update_atmosphere_fog_uniforms(
     let is_night_time_of_day = state.sim_core.scenario.has_flag(251);
     let (mut effective_fog, mut room_eval) = evaluate_effective_room_fog(
         &state.fog_uniforms,
-        &state.sim_core.scenario.current_room,
+        &active_room_owned,
         ps2_room_id,
         player_pos.y,
         cam_eye.y,
@@ -161,7 +172,7 @@ pub(crate) fn update_atmosphere_fog_uniforms(
     if effective_fog.layer2_params[3] > 0.5 && effective_fog.density > 0.0 {
         let env_params = if let Some(fcl) = load_or_get_stage_fcl(
             &mut state.cached_stage_fcl,
-            &state.sim_core.scenario.current_room,
+            &active_room_owned,
             [player_pos.x, player_pos.y, player_pos.z],
             state.active_test_room,
         ) {

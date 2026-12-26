@@ -350,8 +350,9 @@ fn stage_fog_controllers_ob01_ca_cb_cd_golden_vectors() {
 fn sh2_387_ru73_rooftop_vs_stairwell_predraw_lighting_matches_sh2pc_00440660() {
     let mut state = StageDrawHookState::default();
 
-    // Rooftop arena (`cam_y <= -16000.0`, `0x00440755`): storm ambient `0.55`, point_light_count `1`,
-    // no directional light overrides.
+    // Rooftop arena (`cam_y <= -16000.0`, `0x00440755`): storm ambient `0.55` (`c19`),
+    // `base_color = 22.4` (`c20`), `base_ambient = 0.8` (`c21`), `vertex_ambient = 1/2.8` (`c22`),
+    // `point_light_count = 1`, no directional light overrides.
     let roof_in = StagePreDrawInput {
         packed_map_id: MAP_ID_RU73,
         cam_pos_mm: [58_173.0, -16_737.5, 56_254.0],
@@ -359,11 +360,30 @@ fn sh2_387_ru73_rooftop_vs_stairwell_predraw_lighting_matches_sh2pc_00440660() {
     };
     let roof_out = evaluate_stage_predraw_hooks(&mut state, &roof_in);
     assert_eq!(roof_out.ambient_override, Some(RU73_ROOFTOP_AMBIENT_RGB));
+    assert_eq!(
+        roof_out.base_color_override,
+        Some(RU73_ROOFTOP_BASE_COLOR_RGB)
+    );
+    assert_eq!(
+        roof_out.base_ambient_override,
+        Some(RU73_ROOFTOP_BASE_AMBIENT_RGB)
+    );
+    assert_eq!(
+        roof_out.vertex_ambient_override,
+        Some(RU73_ROOFTOP_VERTEX_AMBIENT_RGB)
+    );
     assert_eq!(roof_out.point_light_count_override, Some(1));
     assert_eq!(roof_out.dir_lights, [None, None, None]);
 
-    // Lower metal stairwell (`cam_y > -16000.0`, `0x00440814`): ambient `0.725`, point_light_count `0`,
-    // dir lights 0 & 1 zeroed (`0x007b15e0` / `.bss 0x009329d8`), dir light 2 set (`1.7`).
+    let mut roof_env = *lookup_draw_env("RU", 73).expect("RU_DrawEnvData[15]");
+    roof_out.apply_to_draw_env(&mut roof_env);
+    assert_eq!(roof_env.ambient, [0.55, 0.55, 0.55]);
+    assert_eq!(roof_env.base_color, [22.4, 22.4, 22.4]);
+    assert_eq!(roof_env.base_ambient, [0.8, 0.8, 0.8]);
+    assert!((roof_env.vertex_ambient[0] - f32::from_bits(0x3eb6_db6e)).abs() < 1e-7);
+
+    // Lower metal stairwell (`cam_y > -16000.0`, `0x00440814`): `c19 = 0.725`, `c20 = 11.4`,
+    // `c21 = 2.745`, `c22 = 0.05`, `point_light_count = 0`, dir lights 0 & 1 zeroed, dir light 2 = `1.7`.
     let stair_in = StagePreDrawInput {
         packed_map_id: MAP_ID_RU73,
         cam_pos_mm: [62_267.0, -2_515.6, 59_731.0],
@@ -371,6 +391,18 @@ fn sh2_387_ru73_rooftop_vs_stairwell_predraw_lighting_matches_sh2pc_00440660() {
     };
     let stair_out = evaluate_stage_predraw_hooks(&mut state, &stair_in);
     assert_eq!(stair_out.ambient_override, Some(RU73_STAIRWELL_AMBIENT_RGB));
+    assert_eq!(
+        stair_out.base_color_override,
+        Some(RU73_STAIRWELL_BASE_COLOR_RGB)
+    );
+    assert_eq!(
+        stair_out.base_ambient_override,
+        Some(RU73_STAIRWELL_BASE_AMBIENT_RGB)
+    );
+    assert_eq!(
+        stair_out.vertex_ambient_override,
+        Some(RU73_STAIRWELL_VERTEX_AMBIENT_RGB)
+    );
     assert_eq!(stair_out.point_light_count_override, Some(0));
     let dl0 = stair_out.dir_lights[0].expect("ru73 stairwell dir light 0 zeroed");
     assert_eq!(dl0.direction, RU73_STAIRWELL_DIR_LIGHT_01_DIR);
@@ -382,8 +414,21 @@ fn sh2_387_ru73_rooftop_vs_stairwell_predraw_lighting_matches_sh2pc_00440660() {
     assert_eq!(dl2.direction, RU73_STAIRWELL_DIR_LIGHT_2_DIR);
     assert_eq!(dl2.color, RU73_STAIRWELL_DIR_LIGHT_2_COLOR);
 
+    let mut stair_env = *lookup_draw_env("RU", 73).expect("RU_DrawEnvData[15]");
+    stair_out.apply_to_draw_env(&mut stair_env);
+    assert_eq!(stair_env.ambient, [0.725, 0.725, 0.725]);
+    assert_eq!(stair_env.base_color, [11.4, 11.4, 11.4]);
+    assert_eq!(stair_env.base_ambient, [2.745, 2.745, 2.745]);
+    assert_eq!(stair_env.vertex_ambient, [0.05, 0.05, 0.05]);
+    // Fake point light in `RU[15]` must remain accessible even after `point_light_count = 0`.
+    assert_eq!(stair_env.active_fake_point_lights().len(), 1);
+    assert_eq!(
+        stair_env.active_fake_point_lights()[0].position,
+        [60_000.0, 600.0, 60_000.0]
+    );
+
     // `flag(510)` (`0x01f7aa1c & 0x40000000`, `0x0044071b`): suppresses the entire `ru73`
-    // dynamic lighting override block in both rooftop and stairwell regions.
+    // dynamic lighting override block (`c19..c22`, `point_light_count`, `dir_lights`).
     let suppressed_in = StagePreDrawInput {
         packed_map_id: MAP_ID_RU73,
         cam_pos_mm: [58_173.0, -16_737.5, 56_254.0],
@@ -392,6 +437,9 @@ fn sh2_387_ru73_rooftop_vs_stairwell_predraw_lighting_matches_sh2pc_00440660() {
     };
     let suppressed_out = evaluate_stage_predraw_hooks(&mut state, &suppressed_in);
     assert_eq!(suppressed_out.ambient_override, None);
+    assert_eq!(suppressed_out.base_color_override, None);
+    assert_eq!(suppressed_out.base_ambient_override, None);
+    assert_eq!(suppressed_out.vertex_ambient_override, None);
     assert_eq!(suppressed_out.point_light_count_override, None);
     assert_eq!(suppressed_out.dir_lights, [None, None, None]);
 }

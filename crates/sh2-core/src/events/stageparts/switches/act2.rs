@@ -245,12 +245,25 @@ pub(super) fn apply_act2_switches(
         // Stages 48..=51: Lakeview Hotel Final Boss (`stg_end_recovery` `EvAllTime` `sh2pc.exe`
         // `0x00440968..0x00440a8a`): player Y-altitude visibility for Room `0x49` (`ru73`,
         // bits `0..=4`) and Room `0x4c` (`ru74`, bit `0` vs `-1`).
+        // With SH2:EE `RunFinalBossRoomFix` (`FinalBossRoomFix.cpp:28-41`, patching `0x006388f8`
+        // & `0x006388f4` to `-30000.0` when `y < -14600.0`), bottom floor `geo[3]` (`Y = +4000`)
+        // and bottom walkway `geo[2]` stay spawned on the rooftop so looking down through the
+        // metal grating never reveals clear-color void. Strict Vanilla PS2 preserves `-4000.0` / `-8000.0`.
         48..=51 => {
             let y = ctx.player_y_mm;
-            if y > -4000.0 {
+            let (bottom_floor_y, bottom_walkway_y) = if ctx.enable_sh2ee_fixes {
+                let fix = crate::cutscene::FinalBossRoomFixState::evaluate(
+                    crate::cutscene::R_FINAL_BOSS_RM_ID,
+                    y,
+                );
+                (fix.bottom_floor_spawn_y, fix.bottom_walkway_spawn_y)
+            } else {
+                (-4000.0, -8000.0)
+            };
+            if y > bottom_floor_y {
                 list.entry(ctx.stage_id, 0x49, 3);
             }
-            if y > -8000.0 {
+            if y > bottom_walkway_y {
                 list.entry(ctx.stage_id, 0x49, 2);
             }
             if y > -14_000.0 && y < 0.0 {

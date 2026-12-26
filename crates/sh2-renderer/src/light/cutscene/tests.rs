@@ -219,3 +219,71 @@ fn sh2_355_dark_room_cutscene_uses_james_chest_flashlight_when_no_dds_spot_and_a
         "suppressed flashlight must fall back to Parallel3"
     );
 }
+
+#[test]
+fn sh2_407_ap84_para_num_suppresses_dir2_and_ru73_fake_point_and_c19_c22_wire_cleanly() {
+    // 1. `ap84` (`AP_DrawEnvData[10]`): `para_num == 1` (`+0x04`) suppresses `dir[2]` (`[1.4; 3]`).
+    let ap84 = sh2_core::lighting::lookup_draw_env("AP", 84).expect("AP[10] ap84");
+    assert_eq!(ap84.para_num, 1);
+    let mut pool = CharacterLightPool::new();
+    let u_ap84 = build_cutscene_light_uniforms_with_profile(
+        &mut pool,
+        &CutsceneLightInput {
+            draw_env: Some(ap84),
+            demo_lights: &[],
+            ambient_tint: [1.0, 1.0, 1.0, 1.0],
+            base_amb_scale: 1.0,
+            is_dark_room: false,
+            cam_eye: Vec3::new(60_750.0, -557.0, -98_771.0),
+            actor_pos: Vec3::new(60_448.0, -31.0, -99_636.0),
+            flashlight_suppressed: false,
+        },
+        None,
+        0.0,
+        sh2_core::config::LightingProfile::NativeEnhanced,
+    );
+    assert_eq!(
+        u_ap84.parallel_dirs[2][3], 0.0,
+        "ap84 para_num == 1 must disable parallel slot 2"
+    );
+    assert_eq!(u_ap84.parallel_colors[2], [0.0; 4]);
+
+    // 2. `ru73` (`RU[15]`) `stage_end_recovery` `PreDraw` `c19..c22` + `+0x06` fake point light.
+    let mut ru73 = *sh2_core::lighting::lookup_draw_env("RU", 73).expect("RU[15] ru73");
+    let mut hook_state = sh2_core::lighting::stage_draw_hooks::StageDrawHookState::default();
+    let predraw = sh2_core::lighting::stage_draw_hooks::evaluate_stage_predraw_hooks(
+        &mut hook_state,
+        &sh2_core::lighting::stage_draw_hooks::StagePreDrawInput {
+            packed_map_id: sh2_core::lighting::stage_draw_hooks::MAP_ID_RU73,
+            cam_pos_mm: [61_275.0, -16_813.0, 56_321.0],
+            ..Default::default()
+        },
+    );
+    predraw.apply_to_draw_env(&mut ru73);
+    // Place actor inside `RU[15]` fake point light range (`(60000, 600, 60000)`, `4000..8000` mm).
+    let u_ru73 = build_cutscene_light_uniforms_with_profile(
+        &mut pool,
+        &CutsceneLightInput {
+            draw_env: Some(&ru73),
+            demo_lights: &[],
+            ambient_tint: [1.0, 1.0, 1.0, 1.0],
+            base_amb_scale: 1.0,
+            is_dark_room: false,
+            cam_eye: Vec3::new(60_000.0, -2_000.0, 58_000.0),
+            actor_pos: Vec3::new(60_000.0, -1_400.0, 60_000.0),
+            flashlight_suppressed: false,
+        },
+        None,
+        0.0,
+        sh2_core::config::LightingProfile::EnhancedEdition,
+    );
+    assert!((u_ru73.map_ambient_c19[0] - 0.55 * 4.0 * 0.125).abs() < 1e-5);
+    assert!((u_ru73.map_base_color_c20[0] - 22.4 * 0.0625).abs() < 1e-5);
+    assert!((u_ru73.map_base_ambient_c21[0] - 0.8 * 0.0625).abs() < 1e-5);
+    assert!((u_ru73.map_vertex_ambient_c22[0] - f32::from_bits(0x3eb6_db6e) * 0.25).abs() < 1e-5);
+    // At distance 2000 mm (< 4000 mm near knee), `RU[15]` fake point light contributes full `[0.4, 0.42, 0.46]` on slot 1.
+    assert_eq!(u_ru73.parallel_dirs[1][3], 1.0);
+    assert!((u_ru73.parallel_colors[1][0] - 0.4).abs() < 1e-4);
+    assert!((u_ru73.parallel_colors[1][1] - 0.42).abs() < 1e-4);
+    assert!((u_ru73.parallel_colors[1][2] - 0.46).abs() < 1e-4);
+}

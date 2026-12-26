@@ -225,5 +225,46 @@ fn sh2_259_area4a_stages_48_to_51_ru73_ru74_y_boundaries_match_sh2pc() {
         assert!(out_roof.visibility.is_batch_visible(0x49, 0, 1)); // bit 0
         assert!(out_roof.visibility.is_batch_visible(0x49, 0, 5)); // bit 4
         assert!(out_roof.visibility.is_batch_visible(0x4c, 0, 1)); // ru74 bit 0 visible
+
+        // `SH2-407` (`FinalBossRoomFix.cpp:28-41`): at rooftop `Y = -16005.0`, strict Vanilla
+        // hides bottom walkway (`bit 2` -> `geo_id 3`) & bottom floor (`bit 3` -> `geo_id 4`),
+        // while `enable_sh2ee_fixes: true` keeps both spawned so looking down through the grating
+        // seals the shaft bottom (`Y = +4000`).
+        let out_top_vanilla = stageparts_tick(
+            &mut state,
+            &StagePartsContext {
+                stage_id,
+                room_id: 0x49,
+                player_y_mm: -16_005.0,
+                player_pos_xz: [61_318.0, 56_255.0],
+                cutscene_id: 0,
+                cutscene_frame: 0.0,
+                dt_secs: 0.0,
+                flags: &flags,
+                has_blue_gem: false,
+                enable_sh2ee_fixes: false,
+            },
+        );
+        assert!(!out_top_vanilla.visibility.is_batch_visible(0x49, 0, 3)); // bit 2 hidden in Vanilla
+        assert!(!out_top_vanilla.visibility.is_batch_visible(0x49, 0, 4)); // bit 3 hidden in Vanilla
+
+        let out_top_sh2ee = stageparts_tick(
+            &mut state,
+            &StagePartsContext {
+                stage_id,
+                room_id: 0x49,
+                player_y_mm: -16_005.0,
+                player_pos_xz: [61_318.0, 56_255.0],
+                cutscene_id: 0,
+                cutscene_frame: 0.0,
+                dt_secs: 0.0,
+                flags: &flags,
+                has_blue_gem: false,
+                enable_sh2ee_fixes: true,
+            },
+        );
+        assert!(out_top_sh2ee.visibility.is_batch_visible(0x49, 0, 3)); // bit 2 bottom walkway visible
+        assert!(out_top_sh2ee.visibility.is_batch_visible(0x49, 0, 4)); // bit 3 bottom floor visible
+        assert!(!out_top_sh2ee.visibility.is_batch_visible(0x4c, 0, 1)); // ru74 bed still hidden at -16005
     }
 }

@@ -281,3 +281,73 @@ fn boss_tour_catalog_parity_guards() {
         mary_pos[1]
     );
 }
+
+#[test]
+fn cutscenes_tour_stops_match_demo_room_start_chain_at_zero_and_spawn_in_room() {
+    use sh2_core::campaign::room_name::room_name_for_stage_pos;
+    use sh2_core::cutscene::{sequence_chain_for_stage_demo, CutsceneSequenceStep};
+
+    let stops = QaTourPlaylistKind::Cutscenes.stops();
+    assert_eq!(
+        stops.len(),
+        20,
+        "Cutscenes QA Tour must contain all 20 stops"
+    );
+
+    for stop in stops {
+        let cs_id = stop
+            .cutscene_id
+            .unwrap_or_else(|| panic!("Cutscenes stop '{}' missing cutscene_id", stop.id));
+        let info = find_drama_demo_by_id(cs_id).unwrap_or_else(|| {
+            panic!(
+                "Cutscenes stop '{}' cutscene_id '{}' missing from DramaDemo catalog",
+                stop.id, cs_id
+            )
+        });
+
+        // 1. Explicit `room_id` must match `DramaDemoPlayInfo::stage_name` 1:1.
+        assert_eq!(
+            stop.room_id,
+            Some(info.stage_name),
+            "Cutscenes stop '{}' room_id {:?} must equal DramaDemoPlayInfo::stage_name '{}'",
+            stop.id,
+            stop.room_id,
+            info.stage_name
+        );
+
+        // 2. Any chained cutscene must start at index 0 of its `sequence_chain`.
+        let chain = sequence_chain_for_stage_demo(stop.stage_id, info.demo_no);
+        if let Some(first_step) = chain.first() {
+            assert_eq!(
+                *first_step,
+                CutsceneSequenceStep::InEngineDemo {
+                    demo_no: info.demo_no,
+                },
+                "Cutscenes stop '{}' ('{}', demo_no={}) must start at index 0 of sequence_chain",
+                stop.id,
+                cs_id,
+                info.demo_no
+            );
+        }
+
+        // 3. Spawn pose must land inside a valid room cell (`RoomName != 0`) and resolve to the
+        //    matching `DramaDemoPlayInfo::stage_name` room (outdoor grid tables always run, and
+        //    indoor `.cld` floor checks run whenever retail assets are present).
+        let (pos, _) = stop.resolve_spawn_pose();
+        assert_ne!(
+            room_name_for_stage_pos(stop.stage_id, pos),
+            0,
+            "Cutscenes stop '{}' spawn pose {pos:?} resolved to invalid PS2 RoomName 0",
+            stop.id
+        );
+        if let Some(resolved) =
+            sh2_core::campaign::resolve_room_id_for_stage_pos(stop.stage_id, pos)
+        {
+            assert_eq!(
+                resolved, info.stage_name,
+                "Cutscenes stop '{}' spawn pose {pos:?} resolved to '{}' instead of '{}'",
+                stop.id, resolved, info.stage_name
+            );
+        }
+    }
+}

@@ -247,6 +247,28 @@ impl CampaignOrchestrator {
         };
     }
 
+    /// Resolves the initial `sequence_chain` cursor for `demo_no` so starting a mid-chain entry
+    /// (e.g. `deai` `demo_no = 22` at index `2` of `SEQ_DEAI` or `papa_agl` `demo_no = 68` at
+    /// index `1` of `SEQ_PAPA_AGL`) never starts at cursor `0` and replays Part 2 twice (`SH2-411`).
+    fn initial_sequence_chain_cursor(&self, demo_no: u32) -> usize {
+        let demo_u16 = demo_no as u16;
+        let chain = self
+            .active_manifest
+            .as_ref()
+            .map(|m| crate::cutscene::sequence_chain_for_stage_demo(m.stage_id, demo_u16))
+            .unwrap_or_else(|| crate::cutscene::sequence_chain_for_demo_no(demo_u16));
+        chain
+            .iter()
+            .position(|step| {
+                matches!(
+                    step,
+                    crate::cutscene::CutsceneSequenceStep::InEngineDemo { demo_no: step_no }
+                        if *step_no == demo_u16
+                )
+            })
+            .unwrap_or(0)
+    }
+
     /// Explicitly triggers a `.dds` real-time 3D cutscene (`DramaDemoMain` `0x001b0f00`).
     ///
     /// Checks [`pre_demo_fmv_for_demo_no`] (`sh2pc.exe` `EvSubMovieReady` `0x004a2fc0` preceding
@@ -254,6 +276,7 @@ impl CampaignOrchestrator {
     /// `gero` -> `13`, `knife` -> `18`, `deai` -> `21`, `saikai` -> `45`) play their leading
     /// `.bik` FMV first and hand off into the preloaded `.dds` cutscene on natural EOF.
     pub fn start_drama_demo(&mut self, trigger: DramaDemoTrigger, effects: &mut CampaignEffects) {
+        let initial_cursor = self.initial_sequence_chain_cursor(trigger.demo_no);
         if let Some(pre_fmv) = pre_demo_fmv_for_demo_no(trigger.demo_no) {
             let post_pos = trigger.post_pos;
             let post_yaw = trigger.post_yaw;
@@ -272,13 +295,13 @@ impl CampaignOrchestrator {
                     audio_track: None,
                     post_ending_stage: None,
                     completion_flag,
-                    chain_cursor: 0,
+                    chain_cursor: initial_cursor,
                 },
                 effects,
             );
             return;
         }
-        self.start_drama_demo_at_cursor(trigger, 0, effects);
+        self.start_drama_demo_at_cursor(trigger, initial_cursor, effects);
     }
 
     pub(super) fn start_drama_demo_at_cursor(

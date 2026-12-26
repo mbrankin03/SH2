@@ -150,6 +150,7 @@ impl EnemyActor {
                 }
                 _ => 1.0,
             };
+            self.fallback_anim.set_playback_rate_scale(anim_speed_mult);
             self.fallback_anim.update(dt * anim_speed_mult, yaw);
         }
         if self.is_downed() && !self.is_dead() {
@@ -212,6 +213,108 @@ impl EnemyActor {
             _ => 600,
         };
         ticks as f32 / 60.0
+    }
+
+    /// Advance boss grapple animation sub-states while `is_grappling_player == true` so
+    /// `FleshLips` (`GRAB_DESCEND` -> `GRAB_LATCH` -> `CHOKE_HOLD`, `enIKECtrlAttack` `0x00151f70`),
+    /// `PyramidHead` (`SEIZE_REACH` -> `CHOKE_LIFT` -> `CHOKE_HOLD`, `enREDCtrlSeize` `0x0015e7d0`),
+    /// `AbstractDaddy` (`LUNGE_GRAB` -> `STRUGGLE_HOLD`, `enPAPCtrlAttack` `0x0015b160`), and
+    /// `MaryBoss` (`LUNGE_CATCH` -> `LIFT_CARRY` -> `CHOKE_HOLD`, `enBOSCtrlAttack` `0x001404a0`)
+    /// progress cleanly instead of freezing on their initial descend/reach clip (`SH2-408`).
+    pub fn advance_grapple_anim_substate(&mut self) {
+        if !self.is_grappling_player {
+            return;
+        }
+        let clip_finished = self.anim().is_clip_finished();
+        let mut transitioned = false;
+        match &mut self.controller {
+            ActiveEnemy::FleshLips(e) => {
+                e.is_hugging_player = true;
+                if e.state == IkeState::Attack {
+                    match e.sub_state {
+                        0 => {
+                            e.was_grab_hit = true;
+                            e.anim_finished = false;
+                            e.sub_state = 1;
+                            transitioned = true;
+                        }
+                        1 if e.anim_finished || clip_finished => {
+                            e.was_grab_hit = true;
+                            e.anim_finished = false;
+                            e.sub_state = 2;
+                            transitioned = true;
+                        }
+                        2 if e.anim_finished || clip_finished => {
+                            e.anim_finished = false;
+                            e.sub_state = 3;
+                            transitioned = true;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            ActiveEnemy::PyramidHead(e) => {
+                e.is_hugging_player = true;
+                if e.state == RedState::Grab {
+                    match e.sub_state {
+                        0 => {
+                            e.anim_finished = false;
+                            e.sub_state = 1;
+                            transitioned = true;
+                        }
+                        1 if e.anim_finished || clip_finished => {
+                            e.anim_finished = false;
+                            e.sub_state = 2;
+                            transitioned = true;
+                        }
+                        2 if e.anim_finished || clip_finished => {
+                            e.anim_finished = false;
+                            e.sub_state = 3;
+                            transitioned = true;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            ActiveEnemy::AbstractDaddy(e) => {
+                e.is_hugging_player = true;
+                if e.state == PapState::Attack
+                    && e.sub_state <= 1
+                    && (e.anim_finished || clip_finished)
+                {
+                    e.anim_finished = false;
+                    e.sub_state = 2;
+                    transitioned = true;
+                }
+            }
+            ActiveEnemy::MaryBoss(e) => {
+                e.is_hugging_player = true;
+                if e.state == BosState::Attack {
+                    match e.sub_state {
+                        0 => {
+                            e.anim_finished = false;
+                            e.sub_state = 1;
+                            transitioned = true;
+                        }
+                        1 if e.anim_finished || clip_finished => {
+                            e.anim_finished = false;
+                            e.sub_state = 2;
+                            transitioned = true;
+                        }
+                        2 if e.anim_finished || clip_finished => {
+                            e.anim_finished = false;
+                            e.sub_state = 3;
+                            transitioned = true;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+        if transitioned && self.controller.anim().is_none() {
+            self.sync_fallback_anim_only();
+        }
     }
 
     /// Force an enemy into attacking or non-attacking state (used by grapple sessions & tests).
@@ -344,6 +447,15 @@ impl EnemyActor {
                 } else {
                     InsectState::Approach
                 };
+            }
+        }
+        if attacking && self.controller.anim().is_none() {
+            self.sync_fallback_anim_only();
+            if let Some(atk_id) = self.active_attack_id() {
+                if let Some(atk) = crate::combat::attack_list::get_attack_spec(atk_id as usize) {
+                    self.fallback_anim
+                        .seek_relative_frame(u32::from(atk.first_hit_frame));
+                }
             }
         }
     }

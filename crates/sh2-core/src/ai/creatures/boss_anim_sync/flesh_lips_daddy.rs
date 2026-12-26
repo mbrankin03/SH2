@@ -35,35 +35,49 @@ impl CreatureAnimationController {
                 );
             }
             PapState::Attack => {
-                // `enPAPCtrlAttack` (`SLUS 0x0015b160`):
-                // - `sub 0|1`: `LUNGE_GRAB` (`0x1c`, `50..=69`)
-                // - `sub 2` (or `is_hugging_player`): `STRUGGLE_HOLD` (`0x03`, `70..=93`)
-                // - `sub >= 3`: `STRUGGLE_RELEASE` (`0x1d`, `94..=113`)
-                if ctrl.is_hugging_player || ctrl.sub_state == 2 {
+                // `enPAPCtrlAttack` (`SLUS 0x0015b160` / `sh2pc 0x004b75f0`):
+                // - `sub 0|1`: `LUNGE_GRAB` (`0x1c`, `50..=69`) or `REAR_LUNGE_GRAB` (`0x1f`, `622..=641`)
+                // - `sub 2`: `STRUGGLE_HOLD` (`0x03`, `70..=93`) or `REAR_STRUGGLE_HOLD` (`0x04`, `642..=665`)
+                // - `sub >= 3`: `STRUGGLE_RELEASE` (`0x1d`, `94..=113`) or `REAR_STRUGGLE_RELEASE` (`0x20`, `666..=685`)
+                if ctrl.sub_state == 2 {
+                    let clip = if ctrl.is_rear_grab {
+                        AbstractDaddyAnimClips::REAR_STRUGGLE_HOLD
+                    } else {
+                        AbstractDaddyAnimClips::STRUGGLE_HOLD
+                    };
                     self.transition_to(
                         CreatureAnimStateKind::AttackSecondary,
-                        AbstractDaddyAnimClips::STRUGGLE_HOLD,
+                        clip,
                         0.0,
                         None,
                         None,
                     );
                 } else if ctrl.sub_state >= 3 {
-                    self.transition_to(
-                        CreatureAnimStateKind::Recovery,
-                        AbstractDaddyAnimClips::STRUGGLE_RELEASE,
-                        0.0,
-                        None,
-                        None,
-                    );
+                    let clip = if ctrl.is_rear_grab {
+                        AbstractDaddyAnimClips::REAR_STRUGGLE_RELEASE
+                    } else {
+                        AbstractDaddyAnimClips::STRUGGLE_RELEASE
+                    };
+                    self.transition_to(CreatureAnimStateKind::Recovery, clip, 0.0, None, None);
                 } else {
-                    self.transition_to(
-                        CreatureAnimStateKind::AttackPrimary,
-                        AbstractDaddyAnimClips::LUNGE_GRAB,
-                        0.0,
-                        Some((
+                    let clip = if ctrl.is_rear_grab {
+                        AbstractDaddyAnimClips::REAR_LUNGE_GRAB
+                    } else {
+                        AbstractDaddyAnimClips::LUNGE_GRAB
+                    };
+                    let hit = if ctrl.is_rear_grab {
+                        (clip.start_frame, clip.end_frame)
+                    } else {
+                        (
                             AbstractDaddyAnimClips::ATTACK_HIT_START,
                             AbstractDaddyAnimClips::ATTACK_HIT_END,
-                        )),
+                        )
+                    };
+                    self.transition_to(
+                        CreatureAnimStateKind::AttackPrimary,
+                        clip,
+                        0.0,
+                        Some(hit),
                         None,
                     );
                 }

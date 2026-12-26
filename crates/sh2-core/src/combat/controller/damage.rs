@@ -209,23 +209,23 @@ impl CombatController {
         self.anim_frame = 0.0;
     }
 
-    /// Process struggle escape input during grab (`PlayerCheckHuggingButton`, `SLUS_202.28` `0x0021c360`).
+    /// Process struggle escape input during grab (`PlayerCheckHuggingButton`, `SLUS_202.28`
+    /// `0x0021c360`, `sh2pc.exe` `FUN_00556970` `0x00556970`).
     ///
-    /// Authentic 1:1 behavior: each triggered button/stick input subtracts `dt` (`shGetDT()`) from
-    /// `struggle_meter`. There is **zero** passive decay when `button_press_count == 0`.
-    pub fn process_struggle_inputs(
-        &mut self,
-        button_press_count: u32,
-        dt: f32,
-        _is_beginner: bool,
-    ) {
+    /// Authentic 1:1 behavior:
+    /// - Each triggered button/stick input subtracts `dt` (`shGetDT()`) from `struggle_meter`.
+    /// - On Beginner difficulty (`is_beginner`, retail PC `DAT_01dbbff4 == '\0'` at `0x00556970`),
+    ///   adds `1 * dt` passive drain per tick even with 0 presses.
+    /// - On Easy/Normal/Hard (`!is_beginner`), there is **zero** passive decay when `button_press_count == 0`.
+    pub fn process_struggle_inputs(&mut self, button_press_count: u32, dt: f32, is_beginner: bool) {
         if self.mode != CombatMode::Held {
             return;
         }
 
-        if button_press_count > 0 {
-            let drain_from_presses = (button_press_count as f32) * dt;
-            self.struggle_meter = (self.struggle_meter - drain_from_presses).max(0.0);
+        let effective_presses = button_press_count.saturating_add(u32::from(is_beginner));
+        if effective_presses > 0 {
+            let drain = (effective_presses as f32) * dt;
+            self.struggle_meter = (self.struggle_meter - drain).max(0.0);
         }
 
         if self.struggle_meter <= 0.0 {

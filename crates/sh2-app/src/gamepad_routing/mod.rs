@@ -11,6 +11,9 @@
 //!    otherwise hand `frame_gamepad_snapshot` to Campaign / CombatArena / `SimulationCore`.
 
 mod activity;
+mod struggle;
+
+pub(crate) use struggle::GamepadStruggleTracker;
 
 use activity::has_gamepad_activity;
 use winit::keyboard::KeyCode;
@@ -92,6 +95,7 @@ pub(crate) fn poll_and_route_gamepad(state: &mut AppState, dt_sec: f32) {
     if !state.window_focused {
         state.gamepad.clear_held_state();
         state.pad_menu_repeat.reset();
+        state.gamepad_struggle_tracker.reset();
         state.frame_gamepad_snapshot = None;
         return;
     }
@@ -132,6 +136,7 @@ pub(crate) fn poll_and_route_gamepad(state: &mut AppState, dt_sec: f32) {
 
     if !gp.connected {
         state.pad_menu_repeat.reset();
+        state.gamepad_struggle_tracker.reset();
         state.frame_gamepad_snapshot = None;
         return;
     }
@@ -162,22 +167,27 @@ pub(crate) fn poll_and_route_gamepad(state: &mut AppState, dt_sec: f32) {
             }
             #[cfg(not(feature = "dev-tools"))]
             state.pad_menu_repeat.reset();
+            state.gamepad_struggle_tracker.reset();
             state.frame_gamepad_snapshot = None;
         }
         GamepadRouteTarget::TitleSaveLoad => {
             route_save_load_gamepad(state, &gp, dt_sec);
+            state.gamepad_struggle_tracker.reset();
             state.frame_gamepad_snapshot = None;
         }
         GamepadRouteTarget::TitleMenu => {
             route_title_menu_gamepad(state, &gp, dt_sec);
+            state.gamepad_struggle_tracker.reset();
             state.frame_gamepad_snapshot = None;
         }
         GamepadRouteTarget::InGamePauseMenu => {
             route_pause_menu_gamepad(state, &gp, dt_sec);
+            state.gamepad_struggle_tracker.reset();
             state.frame_gamepad_snapshot = None;
         }
         GamepadRouteTarget::InGameSubMenu => {
             route_ingame_submenu_gamepad(state, &gp, dt_sec);
+            state.gamepad_struggle_tracker.reset();
             state.frame_gamepad_snapshot = None;
         }
         GamepadRouteTarget::Gameplay => {
@@ -457,6 +467,26 @@ fn route_gameplay_hotkeys_or_store(state: &mut AppState, gp: GamepadSnapshot) {
     }
 
     if state.is_3d_gameplay_room() {
+        // `PlayerCheckHuggingButton` (`SLUS_202.28` `0x0021c360` / `sh2pc.exe` `0x00556970`) &
+        // `PlayerCheckKeyLStickTrg` (`0x0021c260` / `0x0052e260`): detect controller struggle
+        // rising edges (Action, Run/Guard, D-pad, Strafe L/R, L-stick sign crossings) BEFORE
+        // locomotion lock suppresses stick/strafe axes for `sim_core` (`SH2-408`).
+        if state.combat_arena.player.mode == sh2_core::combat::CombatMode::Held {
+            let bindings = state
+                .menu_ctrl
+                .committed_config()
+                .controls
+                .ps2_bindings
+                .actions;
+            let count = state
+                .gamepad_struggle_tracker
+                .sample_struggle_triggers(&gp, &bindings);
+            state.struggle_button_press_count =
+                state.struggle_button_press_count.saturating_add(count);
+        } else {
+            state.gamepad_struggle_tracker.reset();
+        }
+
         // `SLUS_202.28` `EventMain` (`0x001a7810`, `Event/event.c:258-302`):
         // suppress Pause/Inventory/Map hotkeys while player is dying/dead, in Game Over,
         // in FMV/DramaDemo, or during DoorTransition/RoomLoading (`SH2-340`).

@@ -104,13 +104,14 @@ pub(super) fn try_receive_boss_hit(
     };
 
     let regular_down_secs = actor.down_time_seconds(difficulty);
-    actor.attack_work.init();
-    actor.maria_attack_work.init();
+    let mut reset_attack_work = false;
 
-    match &mut actor.controller {
+    let result = match &mut actor.controller {
         // `enREDSetDamage` (`SLUS 0x0015f480` / `sh2pc 0x004bf270`):
         // Never applies `enSetHitBack` or flinch; non-boss drains endurance only; boss drains HP
         // and enters `Leave` when HP <= 0 (letting an active `Attack` swing finish first per `en_red.c:648-651`).
+        // IMPORTANT (`SH2-408`): never reset `attack_work` mid-swing while `RedState::Attack`
+        // continues so Great Knife swept blade tracking (`prev_weapon_tip`) stays intact.
         ActiveEnemy::PyramidHead(e) => {
             if e.is_boss_encounter {
                 e.stats.reduce_hp(scaled_ap);
@@ -125,6 +126,7 @@ pub(super) fn try_receive_boss_hit(
                 e.state = RedState::Leave;
                 e.sub_state = 0;
                 e.active_attack_id = None;
+                reset_attack_work = true;
             }
             Some(None)
         }
@@ -139,6 +141,9 @@ pub(super) fn try_receive_boss_hit(
             }
             let entered_damage = e.state == IkeState::Damage;
             let entered_dead = e.state == IkeState::Dead;
+            if entered_damage || entered_dead || e.state == IkeState::Kick {
+                reset_attack_work = true;
+            }
             if entered_damage {
                 actor.apply_reaction_clip(EnemyReactionKind::Flinch, atk.id, rel_angle);
             } else if entered_dead {
@@ -149,19 +154,26 @@ pub(super) fn try_receive_boss_hit(
             Some(None)
         }
 
-        // `enPAPCtrlDamage` (`SLUS 0x0015b640`) & `enPAPCtrlRush` (`0x0015ae80`):
-        // Light hits (`1 | 2`) during Rush deal `0.4×` damage without interrupting Rush unless lethal.
+        // `enPAPCtrlDamage` (`SLUS 0x0015b640` / `sh2pc 0x004b78f0`) & `enPAPCtrlRush`
+        // (`0x0015ae80` / `sh2pc 0x004b7390`):
+        // Light hits (`1 | 2`) during Rush deal `0.4×` damage without interrupting Rush until
+        // lethal or the 8th hit (`rush_hit_count >= 8` at `sh2pc 0x004b7411..0x004b7417`).
         // Boss `PapState::Down` uses `0.0` floor timer (`en_pap.c:914-915` / `sh2pc 0x004b7be0`).
         ActiveEnemy::AbstractDaddy(e) => {
             e.last_damage_kind = proto_atk;
             if e.state == PapState::Rush && matches!(proto_atk, 1 | 2) {
                 e.stats.reduce_hp(scaled_ap * 0.4);
-                if e.stats.health > 0.0 {
+                e.rush_hit_count = e.rush_hit_count.saturating_add(1);
+                if e.stats.health > 0.0
+                    && e.rush_hit_count
+                        < crate::ai::creatures::abstract_daddy::PAP_RUSH_ARMOR_BREAK_HITS_PC
+                {
                     return Some(None);
                 }
             } else {
                 e.stats.reduce_hp(scaled_ap);
             }
+            reset_attack_work = true;
             if atk.sp > 0.0 && !matches!(proto_atk, 0x12 | 0x17 | 0x18) {
                 e.stats.set_hit_back(attack_dir_xz, atk.sp);
             } else {
@@ -195,6 +207,7 @@ pub(super) fn try_receive_boss_hit(
             } else {
                 e.stats.flinch_timer = 0.5;
                 e.state = PapState::Damage;
+                e.sub_state = 1;
                 actor.apply_reaction_clip(EnemyReactionKind::Flinch, atk.id, rel_angle);
             }
             Some(None)
@@ -213,6 +226,7 @@ pub(super) fn try_receive_boss_hit(
             }
             if e.state == EdbState::Damage {
                 e.active_attack_id = None;
+                reset_attack_work = true;
                 let reaction = if e.stats.health <= 0.0 && e.phase == 1 {
                     EnemyReactionKind::Death
                 } else {
@@ -221,6 +235,7 @@ pub(super) fn try_receive_boss_hit(
                 actor.apply_reaction_clip(reaction, atk.id, rel_angle);
             } else if e.state != prev_state {
                 e.active_attack_id = None;
+                reset_attack_work = true;
             }
             Some(None)
         }
@@ -234,6 +249,7 @@ pub(super) fn try_receive_boss_hit(
             let overflow = t.receive_hit(scaled_ap, proto_atk, false, 0, difficulty);
             if t.state == OniState::Damage {
                 t.active_attack_id = None;
+                reset_attack_work = true;
                 actor.apply_reaction_clip(EnemyReactionKind::Flinch, atk.id, rel_angle);
             }
             Some((overflow > 0.0).then_some((twin_id, overflow)))
@@ -247,8 +263,12 @@ pub(super) fn try_receive_boss_hit(
             e.receive_hit(scaled_ap, proto_atk, false, 0);
             if e.state == BosState::Dead {
                 e.active_attack_id = None;
+                reset_attack_work = true;
                 actor.apply_reaction_clip(EnemyReactionKind::Death, atk.id, rel_angle);
             } else if !matches!(proto_atk, 1 | 2) || prev_state == BosState::Approach {
+                if e.state != prev_state {
+                    reset_attack_work = true;
+                }
                 // `sh2pc 0x004b4d90`: play slot 8 (`5807`) damage flinch on qualifying hits.
                 actor.apply_reaction_clip(EnemyReactionKind::Flinch, atk.id, rel_angle);
             }
@@ -256,7 +276,13 @@ pub(super) fn try_receive_boss_hit(
         }
 
         _ => None,
+    };
+
+    if reset_attack_work {
+        actor.attack_work.init();
+        actor.maria_attack_work.init();
     }
+    result
 }
 
 /// Try applying a Hyper Spray aerosol hit to a boss via its authentic 1:1 PS2/PC handler.

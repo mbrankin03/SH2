@@ -61,6 +61,9 @@ pub struct CreatureAnimationController {
     hit_window: Option<(u32, u32)>,
     /// Optional particle spawn window `(start_frame, end_frame)` (e.g. acid spray).
     particle_window: Option<(u32, u32)>,
+    /// Active Q12 playback rate scale (`work+0xc / 4096.0`, default `1.0`) so sub-tick
+    /// `evaluate_*_cursor_at_alpha` interpolation matches the real tick rate (`SH2-408`).
+    playback_rate_scale: f32,
 }
 
 impl CreatureAnimationController {
@@ -81,6 +84,7 @@ impl CreatureAnimationController {
             root_motion_per_frame,
             hit_window: None,
             particle_window: None,
+            playback_rate_scale: 1.0,
         }
     }
 
@@ -304,6 +308,29 @@ impl CreatureAnimationController {
         }
     }
 
+    /// Set the active Q12 playback rate multiplier (`work+0xc / 4096.0`) applied to sub-tick
+    /// `evaluate_*_cursor_at_alpha` extrapolation so slow-motion states (e.g. Pyramid Head `0.25×`
+    /// endurance slowdown) interpolate smoothly at 120–240 FPS without sawtooth stutter (`SH2-408`).
+    #[inline]
+    pub fn set_playback_rate_scale(&mut self, scale: f32) {
+        self.playback_rate_scale = scale.max(0.0);
+    }
+
+    /// Returns the active sub-tick playback rate multiplier (`1.0` at normal speed).
+    #[inline]
+    pub fn playback_rate_scale(&self) -> f32 {
+        self.playback_rate_scale
+    }
+
+    /// Seek playhead directly to a relative keyframe offset within `current_clip`.
+    pub fn seek_relative_frame(&mut self, rel_frame: u32) {
+        if self.current_clip.fps > 0.0 {
+            let max_t = self.current_clip.duration_seconds();
+            let target = (rel_frame as f32) / self.current_clip.fps;
+            self.clip_time = if max_t > 0.0 { target.min(max_t) } else { 0.0 };
+        }
+    }
+
     /// Evaluates current sampling frame cursor `(frame_0, frame_1, alpha)`.
     pub fn evaluate_sample_cursor(&self) -> FrameCursor {
         Self::calc_cursor(&self.current_clip, self.clip_time)
@@ -311,8 +338,11 @@ impl CreatureAnimationController {
 
     /// Evaluates continuous sub-tick sampling frame cursor `(frame_0, frame_1, alpha)`
     /// interpolated by `sim_alpha` (`0.0..1.0`) between 60 Hz simulation ticks for 120–240 Hz+ rendering.
+    ///
+    /// Scales `sub_dt` by `self.playback_rate_scale` so slowed bosses (e.g. Pyramid Head `0.25×`
+    /// endurance slowdown in `enREDGetSpeed` `0x0015ff60`) never extrapolate 4× ahead and snap back.
     pub fn evaluate_sample_cursor_at_alpha(&self, sim_alpha: f32) -> FrameCursor {
-        let sub_dt = sim_alpha.clamp(0.0, 1.0) * (1.0 / 60.0);
+        let sub_dt = sim_alpha.clamp(0.0, 1.0) * (1.0 / 60.0) * self.playback_rate_scale;
         let clip_dur = self.current_clip.duration_seconds();
         let effective_time = if clip_dur > 0.0 {
             let t = self.clip_time + sub_dt;
@@ -344,7 +374,7 @@ impl CreatureAnimationController {
         if clamped_alpha <= 0.0 {
             return self.evaluate_blended_cursor();
         }
-        let sub_dt = clamped_alpha * (1.0 / 60.0);
+        let sub_dt = clamped_alpha * (1.0 / 60.0) * self.playback_rate_scale;
         let cur = self.evaluate_sample_cursor_at_alpha(clamped_alpha);
         let effective_blend = if self.blend_factor < 1.0 {
             (self.blend_factor + sub_dt / self.transition_duration).min(1.0)

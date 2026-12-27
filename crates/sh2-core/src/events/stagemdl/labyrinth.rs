@@ -92,9 +92,12 @@ pub(super) fn tick_stage34_labyrinth_w(
                 + dt * LABYRINTH_ELEVATOR_GATE_ACCEL_MM_PER_SEC2)
                 .min(LABYRINTH_ELEVATOR_GATE_SPEED_MM_PER_SEC);
             if el.gate_offset_mm == travel {
+                // `sh2pc.exe` `FUN_00582d60` (`0x00582f18..0x00582f45`):
+                // `FUN_00515580(0x4654, 0, 0)` spawns `0x4654` silently at volume `0.0`
+                // before `FUN_005169f0` fades it up (follow-up if per-tick fade is wired).
                 out.audio_cues.push(StageModelAudioCue {
                     sound_id: SE_LABYRINTH_ELEVATOR_STOP,
-                    volume: base_volume,
+                    volume: 0.0,
                 });
             }
             let next = el.gate_offset_mm - dt * el.gate_velocity_mm_per_sec;

@@ -298,7 +298,10 @@ fn test_sh2_413_labyrinth_elevator_gate_flag_machine_fun_00582d60() {
     flags.set(FLAG_LABYRINTH_ELEVATOR_PAUSE, false);
     let out_c0 = mgr.tick(&tick_input(34, 0.5, &flags));
     assert!(out_c0.audio_cues.iter().any(|c| c.sound_id == 0x4653));
-    assert!(out_c0.audio_cues.iter().any(|c| c.sound_id == 0x4654));
+    assert!(out_c0
+        .audio_cues
+        .iter()
+        .any(|c| c.sound_id == 0x4654 && c.volume == 0.0));
     assert!((mgr.labyrinth_elevator.gate_velocity_mm_per_sec - 400.0).abs() < 1e-3);
     assert!((mgr.labyrinth_elevator.gate_offset_mm - 250.0).abs() < 1e-3);
 

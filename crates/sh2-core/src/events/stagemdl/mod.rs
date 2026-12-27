@@ -99,10 +99,13 @@ impl StageModelManager {
     }
 
     /// Commands the Labyrinth Elevator gates (`Stage 34`) to open or close, returning the audio cue.
+    ///
+    /// Both `0x4655` (`0x00582e0d`) and `0x4653` (`0x00582ed2`) are always triggered at `1.0f`
+    /// (`LabyrinthElevatorVolumeFix` only NOPs the `0.8` scale on `0x4654` at `0x00582f5e`).
     pub fn set_labyrinth_gate_open(
         &mut self,
         open: bool,
-        enable_sh2ee_fixes: bool,
+        _enable_sh2ee_fixes: bool,
     ) -> StageModelAudioCue {
         self.labyrinth_elevator.gate_target_open = open;
         self.labyrinth_elevator.gate_offset_mm = if open {
@@ -117,7 +120,7 @@ impl StageModelManager {
             } else {
                 SE_LABYRINTH_GATE_CLOSE
             },
-            volume: if enable_sh2ee_fixes { 1.0 } else { 0.8 },
+            volume: 1.0,
         }
     }
 

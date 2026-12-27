@@ -31,7 +31,11 @@ pub(super) fn tick_stage34_labyrinth_w(
     // SH2:EE `LabyrinthElevatorVolumeFix` (`Patches/LabyrinthElevatorVolumeFix.cpp:24, 65`):
     // Uses 1/60 s (60 FPS) vs 1/30 s (30 FPS) frame time for audio fade and full `1.0`
     // volume instead of vanilla `0.8`, while physical gate & cabin motion uses real `dt`.
-    let base_volume = if input.enable_sh2ee_fixes { 1.0 } else { 0.8 };
+    let base_volume = if input.enable_sh2ee_fixes {
+        1.0
+    } else {
+        LABYRINTH_ELEVATOR_VANILLA_LOOP_VOLUME
+    };
     let audio_fade_dt = if input.enable_sh2ee_fixes {
         if input.sixty_fps_mode {
             1.0 / 60.0
@@ -45,22 +49,24 @@ pub(super) fn tick_stage34_labyrinth_w(
     // Exact 1:1 port of `sh2pc.exe` `FUN_00582d60` (`0x00582d60..0x00582fda`):
     // - `flag(653)` pauses gate update completely.
     // - `!flag(312) && !flag(314)` forces `gate_offset_mm = 450.0` (WIDE OPEN).
-    // - `flag(312)` closes with `vel = (vel + 800*dt).min(1000)`, emits SE `0x4653`/`0x4654`,
-    //   and after 2.0 s at `0.0 mm` raises `flag(313)`.
-    // - `flag(314)` emits SE `0x4656`, waits 2.0 s, emits SE `0x4655`, opens to `450.0 mm`,
+    // - `flag(312)` closes with `vel = (vel + 800*dt).min(1000)`, emits `0x4653` (1.0) &
+    //   `0x4654` (0.0), fades `0x4654` via `FUN_005169f0` (`0x00582f48..0x00582f6c`), and after
+    //   2.0 s at `0.0 mm` raises `flag(313)`.
+    // - `flag(314)` emits `0x4656`, waits 2.0 s, emits `0x4655`, opens to `450.0 mm`,
     //   and raises `flag(315)` past `292.5 mm`.
     let travel = mgr.labyrinth_elevator.gate_travel_mm.max(1.0);
     let paused = input.flags.get(FLAG_LABYRINTH_ELEVATOR_PAUSE);
     let f_close = input.flags.get(FLAG_LABYRINTH_ELEVATOR_CLOSE);
     let f_open = input.flags.get(FLAG_LABYRINTH_ELEVATOR_OPEN);
     let el = &mut mgr.labyrinth_elevator;
+    let mut emitted_loop_fade = false;
 
     if !paused {
         if f_open {
             if el.open_wait_secs == 0.0 {
                 out.audio_cues.push(StageModelAudioCue {
-                    sound_id: SE_LABYRINTH_GATE_CLOSE,
-                    volume: base_volume,
+                    sound_id: SE_LABYRINTH_ELEVATOR_STOP,
+                    volume: 1.0,
                 });
             }
             el.open_wait_secs += dt;
@@ -68,7 +74,7 @@ pub(super) fn tick_stage34_labyrinth_w(
                 if el.gate_offset_mm == 0.0 {
                     out.audio_cues.push(StageModelAudioCue {
                         sound_id: SE_LABYRINTH_GATE_OPEN,
-                        volume: base_volume,
+                        volume: 1.0,
                     });
                 }
                 el.gate_velocity_mm_per_sec = (el.gate_velocity_mm_per_sec
@@ -83,9 +89,10 @@ pub(super) fn tick_stage34_labyrinth_w(
             el.gate_target_open = true;
         } else if f_close {
             if el.gate_offset_mm == travel {
+                // `sh2pc.exe` `0x00582ecb..0x00582edc`: `FUN_00516e90(0x4653, 1.0, &DAT_008d1738, 0)`.
                 out.audio_cues.push(StageModelAudioCue {
-                    sound_id: SE_LABYRINTH_ELEVATOR_LOOP,
-                    volume: base_volume,
+                    sound_id: SE_LABYRINTH_GATE_CLOSE,
+                    volume: 1.0,
                 });
             }
             el.gate_velocity_mm_per_sec = (el.gate_velocity_mm_per_sec
@@ -93,13 +100,24 @@ pub(super) fn tick_stage34_labyrinth_w(
                 .min(LABYRINTH_ELEVATOR_GATE_SPEED_MM_PER_SEC);
             if el.gate_offset_mm == travel {
                 // `sh2pc.exe` `FUN_00582d60` (`0x00582f18..0x00582f45`):
-                // `FUN_00515580(0x4654, 0, 0)` spawns `0x4654` silently at volume `0.0`
-                // before `FUN_005169f0` fades it up (follow-up if per-tick fade is wired).
+                // `FUN_00515580(0x4654, 0, 0)` spawns `0x4654` silently at volume `0.0`.
                 out.audio_cues.push(StageModelAudioCue {
-                    sound_id: SE_LABYRINTH_ELEVATOR_STOP,
+                    sound_id: SE_LABYRINTH_ELEVATOR_LOOP,
                     volume: 0.0,
                 });
             }
+            // `sh2pc.exe` `0x00582f48..0x00582f6c`:
+            // `FUN_005169f0(0x4654, (_DAT_01d835e4 / (dt * 500.0)) * base_volume, 0, 0)`
+            // where `0x0069f3ec = 0.8` vanilla (NOP'd to `1.0` by `LabyrinthElevatorVolumeFix.cpp:65`).
+            let max_frame_mm = audio_fade_dt * LABYRINTH_ELEVATOR_SPEED_MM_PER_SEC;
+            let fade_ratio = if max_frame_mm > 0.0 {
+                (el.audio_speed_frame_mm / max_frame_mm).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            out.audio_volume_updates
+                .push((SE_LABYRINTH_ELEVATOR_LOOP, fade_ratio * base_volume));
+            emitted_loop_fade = true;
             let next = el.gate_offset_mm - dt * el.gate_velocity_mm_per_sec;
             if next < 0.0 {
                 el.gate_offset_mm = 0.0;
@@ -121,29 +139,34 @@ pub(super) fn tick_stage34_labyrinth_w(
     }
     el.gate_open_ratio = (el.gate_offset_mm / travel).clamp(0.0, 1.0);
 
-    // Animate elevator descent toward -45600.0 mm (`sh2pc.exe` `0x00583164..0x005832a2`).
+    // Animate elevator descent toward -45600.0 mm (`sh2pc.exe` `0x00583164..0x005833d0`).
     if mgr.labyrinth_elevator.descending {
         mgr.labyrinth_elevator.audio_fade_secs += audio_fade_dt;
-        // `sh2pc.exe` `0x00583224..0x00583230`: fade ramp `0.2 + 0.3 * progress` clamped to `1.0`.
-        let fade_gain = (0.2 + 0.3 * mgr.labyrinth_elevator.audio_fade_secs).min(1.0);
-        let loop_volume = base_volume * fade_gain;
+        // `sh2pc.exe` `0x00583383..0x005833d0`: ramp `_DAT_01d835e4` by `dt * 6.0` (`0x0069f344`),
+        // clamped to `dt * 500.0` (`0x0062d230`).
+        let max_frame_mm = audio_fade_dt * LABYRINTH_ELEVATOR_SPEED_MM_PER_SEC;
+        mgr.labyrinth_elevator.audio_speed_frame_mm = (mgr.labyrinth_elevator.audio_speed_frame_mm
+            + audio_fade_dt * LABYRINTH_ELEVATOR_SPEED_RAMP_FACTOR)
+            .min(max_frame_mm);
+        let fade_ratio = if max_frame_mm > 0.0 {
+            (mgr.labyrinth_elevator.audio_speed_frame_mm / max_frame_mm).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
 
         mgr.labyrinth_elevator.cabin_y_mm -= LABYRINTH_ELEVATOR_SPEED_MM_PER_SEC * dt;
         if mgr.labyrinth_elevator.cabin_y_mm <= LABYRINTH_ELEVATOR_BOTTOM_Y_MM {
             mgr.labyrinth_elevator.cabin_y_mm = LABYRINTH_ELEVATOR_BOTTOM_Y_MM;
             mgr.labyrinth_elevator.descending = false;
+            mgr.labyrinth_elevator.audio_speed_frame_mm = 0.0;
             if !mgr.labyrinth_elevator.arrived {
                 mgr.labyrinth_elevator.arrived = true;
-                out.audio_cues.push(StageModelAudioCue {
-                    sound_id: SE_LABYRINTH_ELEVATOR_STOP,
-                    volume: base_volume,
-                });
+                // `sh2pc.exe` `0x005831ad..0x005831b2`: `FUN_00515f10(0x4654)` stops looping rumble.
+                out.stop_sound_ids.push(SE_LABYRINTH_ELEVATOR_LOOP);
             }
-        } else {
-            out.audio_cues.push(StageModelAudioCue {
-                sound_id: SE_LABYRINTH_ELEVATOR_LOOP,
-                volume: loop_volume,
-            });
+        } else if !emitted_loop_fade {
+            out.audio_volume_updates
+                .push((SE_LABYRINTH_ELEVATOR_LOOP, fade_ratio * base_volume));
         }
     }
 

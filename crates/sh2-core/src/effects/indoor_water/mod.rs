@@ -77,8 +77,9 @@ pub struct IndoorWaterRoomSpec {
     /// `Object_Draw` `0x00266f30:199-204`), rather than tiling per cell pitch (`Water_01..15`).
     pub stretch_uv_01: bool,
     /// When `true`, evaluate `SpecularRGBA_Calculator` (`0x00266ef0`) unconditionally even when
-    /// `wave_height_mm == 0.0` (and in strict Vanilla PS2, even when `spot_ratio == 0.0`,
-    /// `hh_class_water_30.c:224-233`).
+    /// `wave_height_mm == 0.0`, and in strict Vanilla PS2 (`ClassicPs2`) use `ambient_rgba`
+    /// (`amb_base_rgb * ambient_rgb`, `a = 64.0`) at `spot_ratio == 0.0` per `hh_class_water_30.c`
+    /// (`0x00266f30:205-207, 278-286`).
     pub unconditional_specular: bool,
 }
 

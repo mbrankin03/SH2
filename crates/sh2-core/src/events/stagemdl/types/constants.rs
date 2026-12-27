@@ -1,8 +1,7 @@
-//! Constants and data types for animated stage-placed `.mdl` props (`stagemdl.c`).
+//! Stage-placed `.mdl` prop identifiers, story flags, placements, and retail `sh2pc.exe`
+//! tuning constants (`stagemdl.c`).
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
-
-use crate::events::EventFlags;
 
 /// Model kind ID for Lakeview Hotel Lobby Music Box (`Stage 40`, `sh2pc.exe` `0x0088a910`, `data/chr/item/org.mdl`).
 pub const MODEL_KIND_HOTEL_MUSIC_BOX: u16 = 0x0524;
@@ -194,8 +193,10 @@ pub const LABYRINTH_CUBE_ALIGNMENT_TABLE: [u8; 16] =
 
 /// Labyrinth Elevator bottom floor Y coordinate in PS2 mm (`-45600.0`, `sh2pc.exe` `0x0071eb68`).
 pub const LABYRINTH_ELEVATOR_BOTTOM_Y_MM: f32 = -45_600.0;
-/// Labyrinth Elevator speed factor (`500.0 mm/s`, `sh2pc.exe` `0x0062d230`).
+/// Labyrinth Elevator max speed factor (`500.0 mm/s`, `sh2pc.exe` `0x0062d230`).
 pub const LABYRINTH_ELEVATOR_SPEED_MM_PER_SEC: f32 = 500.0;
+/// Labyrinth Elevator per-frame displacement ramp (`6.0 * dt` mm/frame^2, `sh2pc.exe` `0x0069f344` at `0x00583388`/`0x0058339b`).
+pub const LABYRINTH_ELEVATOR_SPEED_RAMP_FACTOR: f32 = 6.0;
 /// Labyrinth Elevator Gate travel distance in PS2 mm (`450.0` = `0x43e10000`, `sh2pc.exe` `0x00582fd0`).
 pub const LABYRINTH_ELEVATOR_GATE_TRAVEL_MM: f32 = 450.0;
 /// Labyrinth Elevator Gate translation speed in PS2 mm/s (`1000.0` = `0x447a0000`, `sh2pc.exe` `0x00582f06`).
@@ -206,12 +207,23 @@ pub const LABYRINTH_ELEVATOR_GATE_ACCEL_MM_PER_SEC2: f32 = 800.0;
 pub const LABYRINTH_ELEVATOR_GATE_WAIT_SECS: f32 = 2.0;
 /// Labyrinth Elevator Gate opening threshold in PS2 mm that sets `flag(315)` (`292.5`, `sh2pc.exe` `0x0071eb6c` at `0x00582e64`).
 pub const LABYRINTH_ELEVATOR_GATE_OPEN_FLAG_MM: f32 = 292.5;
+/// Vanilla Labyrinth Elevator `0x4654` volume scale (`0.8`, `sh2pc.exe` `0x0069f3ec` at `0x00582f5e`;
+/// NOP'd to `1.0` by SH2:EE `LabyrinthElevatorVolumeFix.cpp:65`).
+pub const LABYRINTH_ELEVATOR_VANILLA_LOOP_VOLUME: f32 = 0.8;
 
-/// Labyrinth Elevator sound IDs (`sh2pc.exe` `0x005831ad` & `Patches/LabyrinthElevatorVolumeFix.cpp:48`).
-pub const SE_LABYRINTH_ELEVATOR_LOOP: u16 = 0x4653;
-pub const SE_LABYRINTH_ELEVATOR_STOP: u16 = 0x4654;
+/// Gate-close one-shot sound played at `1.0` when `flag(312)` starts closing at `450.0 mm`
+/// (`sh2pc.exe` `0x00582ecb..0x00582edc`: `FUN_00516e90(0x4653, 1.0, &DAT_008d1738, 0)`).
+pub const SE_LABYRINTH_GATE_CLOSE: u16 = 0x4653;
+/// Looping elevator rumble spawned silently at `0.0` (`0x00582f37..0x00582f40`: `FUN_00515580(0x4654, 0, 0)`),
+/// faded via `FUN_005169f0` (`0x00582f48..0x00582f6c`), and stopped on arrival via `FUN_00515f10(0x4654)`
+/// (`0x005831ad..0x005831b2`).
+pub const SE_LABYRINTH_ELEVATOR_LOOP: u16 = 0x4654;
+/// Gate-open one-shot sound played at `1.0` when `flag(314)` starts opening after `2.0 s`
+/// (`sh2pc.exe` `0x00582e06..0x00582e17`: `FUN_00516e90(0x4655, 1.0, &DAT_008d1738, 0)`).
 pub const SE_LABYRINTH_GATE_OPEN: u16 = 0x4655;
-pub const SE_LABYRINTH_GATE_CLOSE: u16 = 0x4656;
+/// Elevator-arrived / unlock one-shot sound played at `1.0` when `flag(314)` first triggers
+/// (`sh2pc.exe` `0x00582d94..0x00582da5`: `FUN_00516e90(0x4656, 1.0, &DAT_008d1748, 0)`).
+pub const SE_LABYRINTH_ELEVATOR_STOP: u16 = 0x4656;
 
 /// Maria resting world position in Brookhaven Room S3 in PS2 mm (`sh2pc.exe` `0x008d85fc`).
 pub const MARIA_ROOM_S3_POS_MM: [f32; 3] = [99_742.56, 203.282_56, 58_623.12];
@@ -222,296 +234,3 @@ pub const MARIA_ROOM_S3_YAW_RAD: f32 = PI;
 pub const MARIA_ROOM_S3_ANIM_ID: u16 = 0x0d49;
 /// Maria resting `.anm` relative path under `data/` (`sh2pc.exe` `0x008d8bbc` + `0x08` -> `0x007d54c8` -> `0x006675fc`).
 pub const MARIA_ROOM_S3_ANM_REL_PATH: &str = "demo/mar_hagureru/hhh_mar.anm";
-
-/// Identifies which stage-placed `.mdl` prop an instance represents.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum StageModelKind {
-    /// Hotel Lobby Music Box (`Stage 40`, `0x0524`, `data/chr/item/org.mdl`).
-    HotelMusicBox,
-    /// Hotel 3F Corridor Key orbiting on Music Box (`Stage 40`, `0x0747`, `data/chr/item/x_key3f.mdl`).
-    HotelKey3F,
-    /// Labyrinth Rotating Cube Room (`Stage 34`, `0x0522`, `data/chr/item/cub.mdl`).
-    LabyrinthRotatingCube,
-    /// Labyrinth Spinning Fan (`Stage 34`, `0x0523`, `data/chr/item/fan.mdl`).
-    LabyrinthFan,
-    /// Labyrinth Elevator Gate (`Stage 34`, `0x0530`, `data/chr/item/b_ell.mdl`).
-    LabyrinthElevatorGate,
-    /// Labyrinth Hanging Noose Ropes (`Stage 36`, `0x041c`, `data/chr/item/b_rop.mdl`, 6 instances).
-    LabyrinthRope,
-    /// Labyrinth Prisoner Cage (`Stage 36`, `0x043a`, `data/chr/item/b_ori.mdl`).
-    LabyrinthCage,
-    /// Hotel 2F Employee Elevator (`Stage 41`, `0x0556`, `data/chr/item/evj.mdl`).
-    HotelEmployeeElevator,
-    /// Otherworld Hotel BF Elevator (`Stage 43`, `0x0519`, `data/chr/item/evk.mdl`).
-    HotelOtherworldElevator,
-    /// Final Boss Rooftop Bed/Frame (`Stages 48..=51`, `0x0517`, `data/chr/item/lsi.mdl`).
-    RooftopBedFrame,
-    /// BFW Baldwin Mansion 1F Door (`Stage 55`, `0x0572`, `data/chr2/item/b_d2x.mdl`).
-    BfwMansionDoor,
-    /// BFW Baldwin Mansion 1F Intact Statue (`Stage 55`, `0x0566`, `data/chr2/item/s0x.mdl`).
-    BfwStatueIntact,
-    /// BFW Baldwin Mansion 1F Moved Statue (`Stage 55`, `0x0567`, `data/chr2/item/s1x.mdl`).
-    BfwStatueMoved,
-    /// Old Man Coin in Garbage Chute (`Stage 13`, `0x071f`, `data/chr/item/x_coinelder.mdl`).
-    OldManCoin,
-    /// Maria Resting in Brookhaven Room S3 (`Stage 20`, `0x0106`, `data/chr/mar/hhh_mar.mdl`).
-    MariaRestingRoomS3,
-    /// Abstract Daddy Room 24-Bone Wall Pistons (`Stage 35`, `ps97`, `0x051f`, `data/chr/item/cda.mdl`).
-    AbstractDaddyPistons,
-    /// Eddie Boss Room 2 (`ps193`) Hanging Meat Carcasses (`Stage 37`, `0x0421`, `data/chr/item/b_nik.mdl`, 11 instances).
-    EddieHangingMeat,
-}
-
-impl StageModelKind {
-    /// Returns the original PS2/PC `chara_data_load` model kind ID.
-    #[inline]
-    #[must_use]
-    pub const fn model_kind_id(self) -> u16 {
-        match self {
-            Self::HotelMusicBox => MODEL_KIND_HOTEL_MUSIC_BOX,
-            Self::HotelKey3F => MODEL_KIND_HOTEL_KEY_3F,
-            Self::LabyrinthRotatingCube => MODEL_KIND_LABYRINTH_CUBE,
-            Self::LabyrinthFan => MODEL_KIND_LABYRINTH_FAN,
-            Self::LabyrinthElevatorGate => MODEL_KIND_LABYRINTH_ELEVATOR_GATE,
-            Self::LabyrinthRope => MODEL_KIND_LABYRINTH_ROPE,
-            Self::LabyrinthCage => MODEL_KIND_LABYRINTH_CAGE,
-            Self::HotelEmployeeElevator => MODEL_KIND_HOTEL_EMPLOYEE_ELEVATOR,
-            Self::HotelOtherworldElevator => MODEL_KIND_HOTEL_OTHERWORLD_ELEVATOR,
-            Self::RooftopBedFrame => MODEL_KIND_ROOFTOP_BED_FRAME,
-            Self::BfwMansionDoor => MODEL_KIND_BFW_MANSION_DOOR,
-            Self::BfwStatueIntact => MODEL_KIND_BFW_STATUE_INTACT,
-            Self::BfwStatueMoved => MODEL_KIND_BFW_STATUE_MOVED,
-            Self::OldManCoin => MODEL_KIND_OLD_MAN_COIN,
-            Self::MariaRestingRoomS3 => MODEL_KIND_MARIA_RESTING,
-            Self::AbstractDaddyPistons => MODEL_KIND_ABSTRACT_DADDY_PISTONS,
-            Self::EddieHangingMeat => super::eddie_meat::MODEL_KIND_EDDIE_HANGING_MEAT,
-        }
-    }
-
-    /// Returns the canonical relative `.mdl` path under `data/` (`sh2pc.exe` `item_list` `0x0088a910`
-    /// and `0x008d8bbc` for Maria Room S3 `0x0106`).
-    #[inline]
-    #[must_use]
-    pub const fn asset_rel_path(self) -> &'static str {
-        match self {
-            Self::HotelMusicBox => "chr/item/org.mdl",
-            Self::HotelKey3F => "chr/item/x_key3f.mdl",
-            Self::LabyrinthRotatingCube => "chr/item/cub.mdl",
-            Self::LabyrinthFan => "chr/item/fan.mdl",
-            Self::LabyrinthElevatorGate => "chr/item/b_ell.mdl",
-            Self::LabyrinthRope => "chr/item/b_rop.mdl",
-            Self::LabyrinthCage => "chr/item/b_ori.mdl",
-            Self::HotelEmployeeElevator => "chr/item/evj.mdl",
-            Self::HotelOtherworldElevator => "chr/item/evk.mdl",
-            Self::RooftopBedFrame => "chr/item/lsi.mdl",
-            Self::BfwMansionDoor => "chr2/item/b_d2x.mdl",
-            Self::BfwStatueIntact => "chr2/item/s0x.mdl",
-            Self::BfwStatueMoved => "chr2/item/s1x.mdl",
-            Self::OldManCoin => "chr/item/x_coinelder.mdl",
-            Self::MariaRestingRoomS3 => "chr/mar/hhh_mar.mdl",
-            Self::AbstractDaddyPistons => "chr/item/cda.mdl",
-            Self::EddieHangingMeat => "chr/item/b_nik.mdl",
-        }
-    }
-
-    /// Returns the optional relative `.anm` path under `data/` for skeletally animated stage models.
-    #[inline]
-    #[must_use]
-    pub const fn anm_rel_path(self) -> Option<&'static str> {
-        match self {
-            Self::MariaRestingRoomS3 => Some(MARIA_ROOM_S3_ANM_REL_PATH),
-            Self::EddieHangingMeat => Some(super::eddie_meat::EDDIE_MEAT_ANM_REL_PATH),
-            _ => None,
-        }
-    }
-}
-
-/// Per-bone local transform override applied to a stage-placed `.mdl` skeleton.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BoneTransformOverride {
-    /// Target bone index in the `.mdl` skeleton.
-    pub bone_index: u8,
-    /// Local translation offset in PS2 mm `[x, y, z]`.
-    pub translation_mm: [f32; 3],
-    /// Local Euler rotation in radians `[pitch_x, yaw_y, roll_z]`.
-    pub rotation_rad: [f32; 3],
-}
-
-/// Positional sound cue emitted by an animated stage model (e.g. Labyrinth lift gates & descent).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct StageModelAudioCue {
-    /// Retail `sddata.bin` sound effect ID (`0x4653`..`0x4656`).
-    pub sound_id: u16,
-    /// Normalized playback volume (`1.0` with SH2:EE `LabyrinthElevatorVolumeFix`, `0.8` vanilla).
-    pub volume: f32,
-}
-
-/// Runtime descriptor for a placed stage `.mdl` prop ready for `sh2-renderer` consumption.
-#[derive(Debug, Clone, PartialEq)]
-pub struct StageModelInstance {
-    /// Prop kind identifier.
-    pub kind: StageModelKind,
-    /// Per-kind instance index (e.g. `0..=5` for Stage 36's 6 `b_rop.mdl` hanging ropes).
-    pub instance_id: u8,
-    /// Original PS2/PC `chara_data_load` model kind ID.
-    pub model_kind_id: u16,
-    /// Relative `.mdl` path under `data/`.
-    pub asset_rel_path: &'static str,
-    /// Optional relative `.anm` path under `data/` when driven by a skeletal clip (`anim_id`).
-    pub anm_rel_path: Option<&'static str>,
-    /// Whether this prop should currently be rendered.
-    pub visible: bool,
-    /// World-space position in PS2 mm `[x, y, z]`.
-    pub position_mm: [f32; 3],
-    /// World-space Euler rotation in radians `[pitch_x, yaw_y, roll_z]`.
-    pub rotation_rad: [f32; 3],
-    /// Optional skeletal animation ID (e.g. `0x0d49` for Maria resting on bed, `8301..=8303` for `b_nik.anm`).
-    pub anim_id: Option<u16>,
-    /// Initial frame offset within `anim_id`'s clip applied when the instance first initializes its
-    /// animation clock (`_920` `SLUS_202.28` `0x0034c470` / `sh2pc.exe` `0x00555594`).
-    pub anim_start_frame_offset: u16,
-    /// Per-bone local transform overrides (cylinder, figurines, rotating cube bone 1, lift gates).
-    pub bone_overrides: Vec<BoneTransformOverride>,
-}
-
-/// Hotel Lobby Music Box runtime animation state (`Stage 40`, `sh2pc.exe` `0x0057b400..0x0057ba50`).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct MusicBoxAnimState {
-    /// Whether the music box tune is currently playing.
-    pub playing: bool,
-    /// Elapsed playback time in seconds (`0x01d83350`).
-    pub elapsed_secs: f32,
-    /// Total tune duration in seconds.
-    pub duration_secs: f32,
-    /// Base/cylinder bone `0` rotation angle in radians (`0x01d83354`).
-    pub cylinder_angle_rad: f32,
-    /// Lid/crank bone `2` rotation angle in radians (`0x01d8335c`, clamps to `PI` at `>= 0.9 * dur`).
-    pub lid_angle_rad: f32,
-    /// Per-figurine Y rotation angles for bones `6`, `7`, `8` (`0x01d8336c`, `0x01d83370`, `0x01d83374`).
-    pub figurine_angles_rad: [f32; 3],
-    /// Hotel 3F Corridor Key (`0x0747`) bone 0 Z-spin angle in radians (`0x01d83384`).
-    pub key_3f_angle_rad: f32,
-}
-
-/// Labyrinth Rotating Cube Room state (`Stage 34`, `sh2pc.exe` `0x00582bd0`).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct LabyrinthCubeState {
-    /// Quarter-turn index around X axis (`0..=3`, `edi`).
-    pub x_quarter_turns: u8,
-    /// Quarter-turn index around Y axis (`0..=3`, `ebx`).
-    pub y_quarter_turns: u8,
-    /// Doorway alignment bit `0x20` (`table[x*4 + y] > 0`).
-    pub doorway_flag_20: bool,
-    /// Doorway alignment bit `0x40` (`table[x*4 + y] > 1`).
-    pub doorway_flag_40: bool,
-}
-
-/// Labyrinth Elevator Gates & Cabin descent state (`Stage 34`, `sh2pc.exe` `0x00582d60`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LabyrinthElevatorState {
-    /// Whether the elevator cabin is currently descending.
-    pub descending: bool,
-    /// Current cabin Y position in PS2 mm (`0.0` top -> `-45600.0` bottom).
-    pub cabin_y_mm: f32,
-    /// Gate open ratio (`0.0` closed -> `1.0` fully open). Default `1.0` (`450.0 mm`, wide open).
-    pub gate_open_ratio: f32,
-    /// Target gate open state (`true` = opening, `false` = closing).
-    pub gate_target_open: bool,
-    /// Gate translation travel in PS2 mm when fully open (`450.0 mm`, `0x006c86e0`).
-    pub gate_travel_mm: f32,
-    /// Current gate offset in PS2 mm (`_DAT_01d83610`: `450.0` open -> `0.0` closed).
-    pub gate_offset_mm: f32,
-    /// Current gate speed in PS2 mm/s (`_DAT_01d83614`, ramps by `800*dt` capped at `1000`).
-    pub gate_velocity_mm_per_sec: f32,
-    /// Delay timer after gate closes before setting `flag(313)` (`_DAT_01d83618`, `> 2.0 s`).
-    pub close_wait_secs: f32,
-    /// Delay timer after `flag(314)` before gate opens (`_DAT_01d8361c`, `> 2.0 s`).
-    pub open_wait_secs: f32,
-    /// Tracks whether the arrival stop sound (`0x4654`) has already fired.
-    pub arrived: bool,
-    /// Accumulated audio fade time in seconds (`0x01d835e4`, stepped by `LabyrinthElevatorVolumeFix` `1/60` vs `1/30`).
-    pub audio_fade_secs: f32,
-}
-
-impl Default for LabyrinthElevatorState {
-    fn default() -> Self {
-        Self {
-            descending: false,
-            cabin_y_mm: 0.0,
-            gate_open_ratio: 1.0,
-            gate_target_open: true,
-            gate_travel_mm: LABYRINTH_ELEVATOR_GATE_TRAVEL_MM,
-            gate_offset_mm: LABYRINTH_ELEVATOR_GATE_TRAVEL_MM,
-            gate_velocity_mm_per_sec: 0.0,
-            close_wait_secs: 0.0,
-            open_wait_secs: 0.0,
-            arrived: false,
-            audio_fade_secs: 0.0,
-        }
-    }
-}
-
-/// Sliding two-leaf elevator door state for Stage 41 (`evj.mdl`, `0x01d83348`) and
-/// Stage 43 (`evk.mdl`, `0x01d83140`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct HotelElevatorDoorState {
-    /// Current per-leaf Z opening distance in PS2 mm (`0.0` closed -> `max_open_mm` open).
-    pub open_offset_mm: f32,
-    /// Whether the doors are actively opening (`true`) or closing (`false`).
-    pub target_open: bool,
-    /// Tracks whether the initial flag-based state has been synchronized.
-    pub initialized: bool,
-}
-
-impl Default for HotelElevatorDoorState {
-    fn default() -> Self {
-        Self {
-            open_offset_mm: 0.0,
-            target_open: true,
-            initialized: false,
-        }
-    }
-}
-
-/// Rooftop Final Boss Bed/Frame (`0x0517`, `lsi.mdl`, Stages `48..=51`) collapse timers
-/// (`sh2pc.exe` `0x0093295c` for Flag `503`, `0x00932910` for Flag `504`).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct RooftopBedFrameState {
-    /// Elapsed collapse time in seconds for phase 1 (bones `0x12, 0x13, 0x32, 0x33`).
-    pub phase1_secs: f32,
-    /// Elapsed collapse time in seconds for phase 2 (bones `0x1e, 0x1f, 0x3e, 0x3f`).
-    pub phase2_secs: f32,
-}
-
-/// Inputs to [`super::StageModelManager::tick`] for one simulation step.
-#[derive(Debug, Clone, Copy)]
-pub struct StageModelTickInput<'a> {
-    /// Retail stage ID (`1..=58`).
-    pub stage_id: u16,
-    /// Delta time in seconds (e.g. `1.0 / 60.0` or `1.0 / 30.0`).
-    pub dt_secs: f32,
-    /// Global `16384`-bit story progression flag bank.
-    pub flags: &'a EventFlags,
-    /// Whether SH2:EE fixes (`OldManCoinFix`, `LabyrinthElevatorVolumeFix`) are enabled.
-    pub enable_sh2ee_fixes: bool,
-    /// Whether the game is running in 60 FPS mode (used by `LabyrinthElevatorVolumeFix`).
-    pub sixty_fps_mode: bool,
-    /// Optional active indoor room numeric ID (`ConnectCharaWorkAdminIn` `0x001cb8c0:422`) used to
-    /// scope multi-room stage props (e.g. Stage 37 `ps193` hanging meats vs `ps189`).
-    pub room_id: Option<u16>,
-    /// Optional active camera world position in PS2 mm (`vwGetViewPosition` in `enNIKCtrlMain`
-    /// `0x0014ddd0:2427-2437`) for `< 300.0 mm` camera proximity hiding.
-    pub camera_pos_mm: Option<[f32; 3]>,
-}
-
-/// Output produced by [`super::StageModelManager::tick`] for the current frame.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct StageModelTickOutput {
-    /// Active stage-placed `.mdl` prop instances for the current stage.
-    pub instances: Vec<StageModelInstance>,
-    /// Sound effect cues triggered during this frame.
-    pub audio_cues: Vec<StageModelAudioCue>,
-    /// Global `EventFlags` bits raised by stage model state machines this frame (e.g. `flag(313)`,
-    /// `flag(315)` from `FUN_00582d60`).
-    pub set_flags: Vec<usize>,
-}

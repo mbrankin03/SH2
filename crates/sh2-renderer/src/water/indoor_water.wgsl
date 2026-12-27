@@ -118,16 +118,20 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 
     var rgba_255: vec4<f32>;
     if (spot_ratio <= 0.0) {
-        rgba_255 = clamp(u_water.ambient_off_rgba, vec4<f32>(0.0), vec4<f32>(255.0));
         if (u_water.surface_offset_mm.w > 0.5 && u_water.enhance_params.x < 0.5) {
-            // `SLUS_202.28` `hh_class_water_30.c:224-233` (`Object_Draw` `0x00266f30` +
-            // `SpecularRGBA_Calculator` `0x00266ef0`): PS2 applies specular unconditionally even
-            // when `spot_ratio == 0.0` (note: retail PC `sh2pc.exe` `0x004e2799..0x004e27d5` jumps
-            // past `0x4d1d80` when `spot_ratio <= 0.0`, keeping `[19, 19, 19, 192]`).
+            // Strict 1:1 `SLUS_202.28` `Effect2/hh_class_water_30.c` `Object_Draw`
+            // (`0x00266f30:205-207, 278-286`): PS2 has no `ambient_off_rgba` override branch —
+            // at `spot_ratio == 0.0` it evaluates `amb_base_rgb * ambient_rgb` (`a = 64.0`) and
+            // unconditionally adds `SpecularRGBA_Calculator` (`0x00266ef0`).
+            // Note: retail PC `sh2pc.exe` (`0x004e2799..0x004e27d5`) drifted to write
+            // `ambient_off_rgba = [19, 19, 19, 192]` and skip `0x4d1d80` when `|spot_ratio| <= 5e-6`.
+            rgba_255 = clamp(u_water.ambient_rgba, vec4<f32>(0.0), vec4<f32>(255.0));
             let view_dir = normalize(u_water.cam_pos_and_flash.xyz - world);
             let light_dir = normalize(u_water.spot_dir_and_range.xyz);
             let spec_ratio = ps2_indoor_specular(view_dir, light_dir, vec3<f32>(0.0, -1.0, 0.0), u_water.caustics_and_shore.w);
             rgba_255 = clamp(rgba_255 + u_water.specular_rgba * spec_ratio, vec4<f32>(0.0), vec4<f32>(255.0));
+        } else {
+            rgba_255 = clamp(u_water.ambient_off_rgba, vec4<f32>(0.0), vec4<f32>(255.0));
         }
     } else {
         let lit = vec4<f32>(

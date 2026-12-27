@@ -33,11 +33,12 @@ fn lens_flare_size_scale_and_y_aspect_match_slus_00184bf0() {
 }
 
 #[test]
-fn lens_flare_shader_guards_offscreen_and_behind_far_center_depth() {
+fn lens_flare_shader_guards_offscreen_and_out_of_range_center_depth() {
     assert!(LensFlarePipeline::WGSL_SHADER.contains("in.center_depth.x < 0.0"));
     assert!(LensFlarePipeline::WGSL_SHADER.contains("in.center_depth.x > 1.0"));
     assert!(LensFlarePipeline::WGSL_SHADER.contains("in.center_depth.y < 0.0"));
     assert!(LensFlarePipeline::WGSL_SHADER.contains("in.center_depth.y > 1.0"));
     assert!(LensFlarePipeline::WGSL_SHADER.contains("in.center_depth.z < 0.0"));
+    assert!(LensFlarePipeline::WGSL_SHADER.contains("in.center_depth.z > 1.0"));
     assert!(LensFlarePipeline::WGSL_SHADER.contains("discard;"));
 }

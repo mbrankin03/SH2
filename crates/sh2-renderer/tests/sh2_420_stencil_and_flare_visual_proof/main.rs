@@ -1,6 +1,6 @@
 //! Standalone headless GPU visual-proof, empirical `.kg2`/`.map` offset audit, and regression
 //! suite for `SH2-420`:
-//! 1. Empirical planar `.kg2` vs `.map` distance audit on retail `ap34` & `ps21`.
+//! 1. Exact point-to-triangle `.kg2` vs `.map` planar distance audit on retail `ap34` & `ps21`.
 //! 2. Watertight Z-fail stencil shadows across exact playtest 2026-12-27 coordinates:
 //!    - `ap34` `#13` vs `#14` (FPS wall self-shadow pop-in/out)
 //!    - `ps21` `#26` vs `#27` (Rail pillars flipping lit/shadowed)
@@ -10,19 +10,19 @@
 //! 3. Z-fail beyond-far back-cap test (`DEPTH_CLIP_CONTROL` / `vs_volume_far_clamped` +
 //!    `CompareFunction::GreaterEqual`): foreground geometry inside volume darkens while sky
 //!    (`z_buf == 0.0`) remains undarkened.
-//! 4. Reverse-Z lens flare GPU Z-buffer occlusion & off-screen `center_depth` discard guard
-//!    (`SLUS_202.28` `shLensFlareLightCenterIsVisible` `0x00187090`,
+//! 4. Reverse-Z lens flare GPU Z-buffer occlusion & off-screen / out-of-range `center_depth` discard
+//!    guards (`SLUS_202.28` `shLensFlareLightCenterIsVisible` `0x00187090`,
 //!    `shLensFlareSetLightSeed` `0x00187180`).
 
 #[allow(dead_code)]
-#[path = "renderer_suite/harness.rs"]
+#[path = "../renderer_suite/harness.rs"]
 mod harness;
+mod kg2_audit;
 
 use std::path::{Path, PathBuf};
 
 use glam::{Mat4, Vec3};
-use sh2_assets::formats::kg::{parse_kg2, KgStripGeometry};
-use sh2_assets::formats::map::{BatchGroup, MapFile};
+use sh2_assets::formats::kg::parse_kg2;
 use sh2_assets::TextureLoader;
 use sh2_core::config::ShadowQualityMode;
 use sh2_renderer::effects::GpuLensFlareQuad;
@@ -35,6 +35,7 @@ use sh2_renderer::shadow::{
 use sh2_renderer::{RenderContext, RendererConfig};
 
 use harness::{readback_ldr_rgba8, save_png_rgba, upload_parsed_map_for_tier};
+use kg2_audit::{audit_kg2_vs_map_planar_offsets, changed_pixel_pct, print_planar_audit_report};
 
 fn find_retail_data_dir() -> Option<PathBuf> {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -72,76 +73,6 @@ fn rect_mean_luma(rgba: &[u8], w: u32, x0: u32, y0: u32, x1: u32, y1: u32) -> f3
         }
     }
     (sum / count.max(1) as f64) as f32
-}
-
-/// Computes signed plane distance from each retail `.kg2` planar wall vertex to the nearest
-/// nearly-coplanar opaque `.map` triangle (using `.kg2`'s stored inward-pointing normal `N_stored`).
-fn audit_kg2_vs_map_planar_offsets(kg2_path: &Path, map: &MapFile) -> (usize, f32, f32, f32) {
-    let kg2 = parse_kg2(&std::fs::read(kg2_path).expect("read kg2")).expect("parse kg2");
-    let mut map_planes: Vec<(Vec3, Vec3)> = Vec::new();
-    for batch in &map.batches {
-        if batch.group != BatchGroup::Opaque {
-            continue;
-        }
-        for tri in batch.indices.as_chunks::<3>().0 {
-            let v0 = Vec3::from_array(batch.positions[tri[0] as usize]);
-            let v1 = Vec3::from_array(batch.positions[tri[1] as usize]);
-            let v2 = Vec3::from_array(batch.positions[tri[2] as usize]);
-            let n = (v1 - v0).cross(v2 - v0);
-            if n.length_squared() > 1e-3 {
-                map_planes.push(((v0 + v1 + v2) * (1.0 / 3.0), n.normalize()));
-            }
-        }
-    }
-
-    let mut signed_dists = Vec::new();
-    for part in &kg2.parts {
-        let mat = if part.has_embedded_matrix() {
-            Mat4::from_cols_array_2d(&part.world_matrix)
-        } else {
-            Mat4::IDENTITY
-        };
-        for strip in &part.strips {
-            if !matches!(strip.strip_type, 1 | 2 | 7) {
-                continue;
-            }
-            let KgStripGeometry::PlanarPolygon { normal, vertices } = &strip.geometry else {
-                continue;
-            };
-            let n_world = mat
-                .transform_vector3(Vec3::from_array(*normal))
-                .normalize_or_zero();
-            if n_world.length_squared() < 0.5 {
-                continue;
-            }
-            for v in vertices {
-                let p = mat.transform_point3(Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32));
-                let mut best_signed = f32::INFINITY;
-                for &(mp, mn) in &map_planes {
-                    if mn.dot(n_world).abs() < 0.99 {
-                        continue;
-                    }
-                    if (mp - p).length_squared() > 2500.0 * 2500.0 {
-                        continue;
-                    }
-                    // Positive means `.kg2` is already inside the shadowed side relative to `.map`.
-                    let d = (p - mp).dot(n_world);
-                    if d.abs() < best_signed.abs() {
-                        best_signed = d;
-                    }
-                }
-                if best_signed.is_finite() && best_signed.abs() <= 200.0 {
-                    signed_dists.push(best_signed);
-                }
-            }
-        }
-    }
-    signed_dists.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let n = signed_dists.len();
-    if n == 0 {
-        return (0, 0.0, 0.0, 0.0);
-    }
-    (n, signed_dists[0], signed_dists[n / 2], signed_dists[n - 1])
 }
 
 #[derive(Clone, Copy)]
@@ -203,7 +134,7 @@ fn render_room_shot(
         ..Default::default()
     });
 
-    // First render baseline without shadows so we can prove shadows don't black-out lit walls.
+    // Baseline render without shadows for pixel-diff and self-shadow inspection.
     ctx.update_shadow_volumes(&[], &[], opacity);
     ctx.render_scene(Some(&gpu_map), Some(&tex_bgs), &[]);
     let base_rgba = readback_ldr_rgba8(ctx);
@@ -242,8 +173,10 @@ fn render_room_shot(
     ctx.render_scene(Some(&gpu_map), Some(&tex_bgs), &[]);
     let rgba = readback_ldr_rgba8(ctx);
     let tier = if enhanced { "enhanced" } else { "vanilla" };
+    let diff_gt0 = changed_pixel_pct(&base_rgba, &rgba, 0);
+    let diff_gt2 = changed_pixel_pct(&base_rgba, &rgba, 2);
     println!(
-        "  [{}/{}] parts_extruded={} verts={} base_luma={base_luma:.2} shad_luma={:.2} env_flag={} dist={:.0} batches={}",
+        "  [{}/{}] parts={} verts={} base_luma={base_luma:.2} shad_luma={:.2} diff(>0)={diff_gt0:.3}% diff(>2)={diff_gt2:.3}% env_flag={} dist={:.0}",
         shot.label,
         tier,
         bg_res.parts_extruded,
@@ -251,7 +184,6 @@ fn render_room_shot(
         rect_mean_luma(&rgba, ctx.config.width, 0, 0, ctx.config.width, ctx.config.height),
         bg_res.bg_env.flag,
         bg_res.bg_env.dist_mm,
-        map.batches.len(),
     );
     if !enhanced {
         save_if_requested(
@@ -280,7 +212,7 @@ fn test_sh2_420_retail_kg2_offsets_and_playtest_room_renders() {
     let out_dir = proof_dir();
     let loader = TextureLoader::new(&data_dir, None::<&Path>);
 
-    // 1. Empirical `.kg2` vs `.map` planar wall offset audit on `ap34` & `ps21`.
+    // 1. Exact point-to-triangle `.kg2` vs `.map` planar wall offset audit on `ap34` & `ps21`.
     for (name, kg2_rel, map_rel, room) in [
         ("ap34", "bg/ap/ap34.kg2", "bg/ap/ap34.map", "ap34"),
         ("ps21", "bg/ps/ps21.kg2", "bg/ps/ps21.map", "ps21"),
@@ -288,12 +220,12 @@ fn test_sh2_420_retail_kg2_offsets_and_playtest_room_renders() {
         let map = loader
             .load_map_for_enhancement(map_rel, room, false, false)
             .expect("load map");
-        let (count, min_d, med_d, max_d) =
-            audit_kg2_vs_map_planar_offsets(&data_dir.join(kg2_rel), &map);
-        println!(
-            "SH2-420 empirical {name} planar .kg2 vs .map offset (n={count}): min={min_d:.2}mm med={med_d:.2}mm max={max_d:.2}mm"
+        let report = audit_kg2_vs_map_planar_offsets(&data_dir.join(kg2_rel), &map);
+        print_planar_audit_report(name, &report);
+        assert!(
+            !report.strict_same_wall.is_empty(),
+            "{name} should have strict point-to-triangle matched planar wall verts"
         );
-        assert!(count > 0, "{name} should have matched planar wall verts");
     }
 
     // 2. Render exact playtest 2026-12-27 coordinates in BOTH Vanilla & Enhanced modes.
@@ -406,6 +338,47 @@ fn test_sh2_420_retail_kg2_offsets_and_playtest_room_renders() {
             light_dir: rr87_dir,
             fov_deg: 65.0,
         },
+        // Grazing/lateral lit-wall stress shots: separate light from camera eye so planar `.kg2`
+        // front caps face the viewer and any negative-offset self-shadowing is fully exposed.
+        RoomShot {
+            label: "ap34_grazing",
+            map_rel: "bg/ap/ap34.map",
+            kg2_rel: "bg/ap/ap34.kg2",
+            room_code: "ap34",
+            stage_id: 7,
+            room_id: 0x16,
+            cam_eye: Vec3::new(-19_310.6, -845.7, 59_534.7),
+            look_at: Vec3::new(-18_550.0, -700.0, 59_675.4),
+            light_pos: Vec3::new(-18_350.0, -700.0, 60_500.0),
+            light_dir: Vec3::new(-0.20, 0.0, -0.98).normalize(),
+            fov_deg: 60.0,
+        },
+        RoomShot {
+            label: "ap34_lit_graze",
+            map_rel: "bg/ap/ap34.map",
+            kg2_rel: "bg/ap/ap34.kg2",
+            room_code: "ap34",
+            stage_id: 7,
+            room_id: 0x16,
+            cam_eye: Vec3::new(-19_310.6, -845.7, 59_534.7),
+            look_at: Vec3::new(-19_310.6, -845.7, 59_534.7) + ap34_dir * 2000.0,
+            light_pos: Vec3::new(-19_050.0, -845.7, 59_100.0),
+            light_dir: Vec3::new(-0.82, 0.0, 0.57).normalize(),
+            fov_deg: 65.0,
+        },
+        RoomShot {
+            label: "ps21_grazing",
+            map_rel: "bg/ps/ps21.map",
+            kg2_rel: "bg/ps/ps21.kg2",
+            room_code: "ps21",
+            stage_id: 31,
+            room_id: 0x6c,
+            cam_eye: Vec3::new(-60_122.3, -1800.0, 63_125.6),
+            look_at: Vec3::new(-59_800.0, -700.0, 64_900.0),
+            light_pos: Vec3::new(-61_400.0, -1000.0, 63_300.0),
+            light_dir: Vec3::new(0.89, 0.0, 0.45).normalize(),
+            fov_deg: 55.0,
+        },
     ];
 
     for shot in &shots {
@@ -471,8 +444,7 @@ fn test_sh2_420_zfail_beyond_far_back_cap_and_reverse_z_flare_occlusion() {
         .expect("ps97.map");
     let (gpu_map, tex_bgs) = upload_parsed_map_for_tier(&ctx, &loader, &map, "ps97", false);
 
-    // 1. Z-fail volume whose back cap extends 5x beyond `z_far` (`20_000` mm -> back cap `-100_000` mm):
-    // foreground geometry in `ps97` must still darken, proving `DEPTH_CLIP_CONTROL` + `GreaterEqual`.
+    // 1. Z-fail volume whose back cap extends 5x beyond `z_far` (`20_000` mm -> `-100_000` mm).
     let eye = Vec3::new(20_702.4, -1584.0, 61_294.3);
     let look = Vec3::new(20_068.6, -900.0, 59_422.2);
     let view = Mat4::look_at_rh(eye, look, Vec3::NEG_Y);
@@ -515,7 +487,7 @@ fn test_sh2_420_zfail_beyond_far_back_cap_and_reverse_z_flare_occlusion() {
         "beyond-far Z-fail volume must darken foreground geometry (base={base_l:.2}, shad={shad_l:.2})"
     );
 
-    // 2. Reverse-Z lens flare GPU occlusion & off-screen discard guard (measure identical rect!).
+    // 2. Reverse-Z lens flare GPU occlusion & off-screen / out-of-range Z discard guards.
     let base_center_l = rect_mean_luma(&base, 320, 130, 90, 190, 150);
     ctx.update_shadow_volumes(&[], &[], 170.0 / 255.0);
     let white_quad = GpuLensFlareQuad::from_rect(
@@ -523,34 +495,47 @@ fn test_sh2_420_zfail_beyond_far_back_cap_and_reverse_z_flare_occlusion() {
         [0.0, 0.0, 0.5, 0.5],
         [1.0, 1.0, 1.0, 1.0],
     );
-    // Occluded: light center Reverse-Z depth `0.001` (far behind room geometry near center) -> discarded!
-    ctx.update_lens_flares(&[white_quad.with_center_depth([0.5, 0.5], 0.001)]);
-    ctx.render_scene(Some(&gpu_map), Some(&tex_bgs), &[]);
-    let occluded = readback_ldr_rgba8(&ctx);
-    save_if_requested(
-        out_dir.as_deref(),
-        "SH2-420_flare_reverse_z_occluded.png",
-        320,
-        240,
-        &occluded,
-    );
-    let occ_l = rect_mean_luma(&occluded, 320, 130, 90, 190, 150);
-    assert!(
-        (occ_l - base_center_l).abs() < 1.0,
-        "Reverse-Z occluded flare must be completely discarded (base={base_center_l:.2}, occ={occ_l:.2})"
-    );
+    for (label, uv, depth, filename) in [
+        (
+            "occluded",
+            [0.5, 0.5],
+            0.001,
+            "SH2-420_flare_reverse_z_occluded.png",
+        ),
+        (
+            "offscreen",
+            [-0.25, 0.5],
+            0.999,
+            "SH2-420_flare_offscreen_discarded.png",
+        ),
+        (
+            "z_lt_0",
+            [0.5, 0.5],
+            -0.1,
+            "SH2-420_flare_z_lt_0_discarded.png",
+        ),
+        (
+            "z_gt_1",
+            [0.5, 0.5],
+            1.1,
+            "SH2-420_flare_z_gt_1_discarded.png",
+        ),
+    ] {
+        ctx.update_lens_flares(&[white_quad.with_center_depth(uv, depth)]);
+        ctx.render_scene(Some(&gpu_map), Some(&tex_bgs), &[]);
+        let frame = readback_ldr_rgba8(&ctx);
+        save_if_requested(out_dir.as_deref(), filename, 320, 240, &frame);
+        let luma = rect_mean_luma(&frame, 320, 130, 90, 190, 150);
+        println!(
+            "  [flare/{label}] uv={uv:?} depth={depth:.3} base={base_center_l:.2} luma={luma:.2}"
+        );
+        assert!(
+            (luma - base_center_l).abs() < 1.0,
+            "flare case '{label}' must be discarded (base={base_center_l:.2}, luma={luma:.2})"
+        );
+    }
 
-    // Off-screen UV (`-0.25, 0.5`) with unoccluded near depth (`0.999`) -> STILL discarded!
-    ctx.update_lens_flares(&[white_quad.with_center_depth([-0.25, 0.5], 0.999)]);
-    ctx.render_scene(Some(&gpu_map), Some(&tex_bgs), &[]);
-    let offscreen = readback_ldr_rgba8(&ctx);
-    let off_l = rect_mean_luma(&offscreen, 320, 130, 90, 190, 150);
-    assert!(
-        (off_l - base_center_l).abs() < 1.0,
-        "off-screen lens flare center_depth.xy must be discarded (base={base_center_l:.2}, off={off_l:.2})"
-    );
-
-    // Unoccluded: light center Reverse-Z depth `0.999` (in front of geometry) -> brightly visible!
+    // Unoccluded: light center Reverse-Z depth `0.999` (in front of geometry) -> brightly visible.
     ctx.update_lens_flares(&[white_quad.with_center_depth([0.5, 0.5], 0.999)]);
     ctx.render_scene(Some(&gpu_map), Some(&tex_bgs), &[]);
     let visible = readback_ldr_rgba8(&ctx);
@@ -562,6 +547,7 @@ fn test_sh2_420_zfail_beyond_far_back_cap_and_reverse_z_flare_occlusion() {
         &visible,
     );
     let vis_l = rect_mean_luma(&visible, 320, 130, 90, 190, 150);
+    println!("  [flare/visible] uv=[0.5, 0.5] depth=0.999 base={base_center_l:.2} luma={vis_l:.2}");
     assert!(
         vis_l > base_center_l + 5.0,
         "unoccluded Reverse-Z flare must render brightly (base={base_center_l:.2}, vis={vis_l:.2})"

@@ -31,10 +31,11 @@ fn vs_volume(in: VertexInput) -> @builtin(position) vec4<f32> {
     return camera.view_proj * vec4<f32>(in.position, 1.0);
 }
 
-/// Far-plane Reverse-Z clamp fallback used when `wgpu::Features::DEPTH_CLIP_CONTROL` is
-/// unavailable: projects beyond-far shadow volume back caps onto `z = 0.0` (the cleared far depth
-/// plane) so `CompareFunction::GreaterEqual` keeps sky pixels (`0.0 >= 0.0`) and Z-fails geometry
-/// pixels (`0.0 >= z_buf > 0.0` -> `IncrementWrap`).
+// Far-plane Reverse-Z clamp fallback used when `wgpu::Features::DEPTH_CLIP_CONTROL` is
+// unavailable: projects beyond-far shadow volume back caps (`clip.w > 0.0`) onto `z = 0.0` (the
+// cleared far depth plane) so `CompareFunction::GreaterEqual` keeps sky pixels (`0.0 >= 0.0`) and
+// Z-fails geometry pixels (`0.0 >= z_buf > 0.0` -> `IncrementWrap`). Vertices behind the eye
+// (`clip.w < 0.0`) still rely on near-plane clipping.
 @vertex
 fn vs_volume_far_clamped(in: VertexInput) -> @builtin(position) vec4<f32> {
     var clip = camera.view_proj * vec4<f32>(in.position, 1.0);

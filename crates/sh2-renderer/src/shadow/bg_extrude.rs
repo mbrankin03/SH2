@@ -31,9 +31,10 @@ pub const BG_SPOT_CULL_RANGE_MM: f32 = 5_000.0;
 /// `SLUS_202.28` `sh2shd_renew_outdoor_man` `0x001a1810:610`: `0x43960000`).
 pub const BG_SPOT_CULL_PULLBACK_MM: f32 = 300.0;
 
-/// GPU Z-fail inward offset along the transformed stored normal (`N_stored`, pointing into the
-/// shadowed side) for planar `.kg2` wall strips (`strip_type == 1 | 2 | 7`) in PS2 world mm
-/// (`2.0` mm), preventing coplanar wall self-shadowing (`ap34`, `ps21`, `SH2-420`).
+/// GPU Z-fail numerical-precision bias (no PS2/PC binary counterpart): inward offset along the
+/// transformed stored normal (`N_stored`, pointing into the shadowed side) for planar `.kg2` wall
+/// strips (`strip_type == 1 | 2 | 7`) in PS2 world mm (`2.0` mm), preventing coplanar wall
+/// self-shadowing in both `ClassicPs2Stencil` and Enhanced modes (`ap34`, `ps21`, `SH2-420`).
 pub const PLANAR_FRONT_CAP_INWARD_BIAS_MM: f32 = 2.0;
 
 /// `strip_type == 4` spotlight vertical clamp slope factor (`0.75`, `sh2pc.exe` `FUN_00444830`
@@ -97,6 +98,23 @@ pub fn compute_kg2_billboard_basis(light_local: Vec3) -> Mat4 {
     )
 }
 
+#[inline]
+fn expanded_cone_passes(
+    delta: Vec3,
+    light_dir: Vec3,
+    radius: f32,
+    cos_outer: f32,
+    sin_outer: f32,
+) -> bool {
+    let safe_sin = if sin_outer.is_finite() && sin_outer.abs() > 1e-5 {
+        sin_outer.abs()
+    } else {
+        1e-5
+    };
+    let expanded = delta + light_dir * (radius / safe_sin);
+    expanded.normalize_or(light_dir).dot(light_dir) >= cos_outer
+}
+
 /// Evaluates the **part-level** bounding-sphere spotlight cull matching `sh2pc.exe` `FUN_00444960`
 /// (`0x00444a40..0x00444b08`): uses **2D XZ horizontal distance** (`_DAT_00932afc <= 5000.0 + R`)
 /// and the expanded-cone dot check (`>= cos_outer`) with **NO** `proj < 0.0` reject so room-sized
@@ -123,8 +141,7 @@ pub fn part_passes_bg_spot_cull(
     if horiz_dist > BG_SPOT_CULL_RANGE_MM + radius {
         return false;
     }
-    let expanded = delta + light_dir * (radius / sin_outer);
-    expanded.normalize_or(light_dir).dot(light_dir) >= cos_outer
+    expanded_cone_passes(delta, light_dir, radius, cos_outer, sin_outer)
 }
 
 /// Evaluates the **per-strip** bounding-sphere spotlight cull matching `sh2pc.exe` `FUN_00444960`
@@ -156,8 +173,7 @@ pub fn strip_passes_bg_spot_cull(
     if dist > BG_SPOT_CULL_RANGE_MM + radius {
         return false;
     }
-    let expanded = delta + light_dir * (radius / sin_outer);
-    expanded.normalize_or(light_dir).dot(light_dir) >= cos_outer
+    expanded_cone_passes(delta, light_dir, radius, cos_outer, sin_outer)
 }
 
 /// Computes the 2D XZ side-sign (`_DAT_00932b04`) from `sh2pc.exe` `FUN_00444960:2131-2132`.

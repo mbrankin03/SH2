@@ -213,8 +213,10 @@ impl StencilShadowPipeline {
         // depth-clamp to `0.0` instead of clipping; otherwise fall back to `vs_volume_far_clamped`.
         // `CompareFunction::GreaterEqual` matches `sh2pc.exe` `FUN_00442530` (`D3DRS_ZFUNC = D3DCMP_LESSEQUAL`)
         // in Reverse-Z and keeps clamped far caps on sky pixels (`0.0 >= 0.0 -> Keep`) while Z-failing
-        // on geometry (`0.0 >= z_buf > 0.0 -> IncrementWrap`). Negative Reverse-Z depth bias nudges
-        // volume faces slightly away from the camera to prevent coplanar self-shadow acne (`SH2-420`).
+        // on geometry (`0.0 >= z_buf > 0.0 -> IncrementWrap`).
+        // GPU Z-fail numerical-precision bias (no PS2/PC binary counterpart): negative Reverse-Z
+        // `DepthBiasState { constant: -2, slope_scale: -2.0, clamp: 0.0 }` nudges volume faces
+        // slightly away from the camera in both `ClassicPs2Stencil` and Enhanced modes (`SH2-420`).
         let has_depth_clip_control = device
             .features()
             .contains(wgpu::Features::DEPTH_CLIP_CONTROL);

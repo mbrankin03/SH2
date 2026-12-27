@@ -284,11 +284,12 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if (in.center_depth.w > 0.5) {
-        // Off-screen / behind-far guard (`SLUS_202.28` `shLensFlareSetLightSeed` `0x00187180`,
-        // `Lens/lens_flare.c:96-114`): discard rather than clamping onto edge depth pixels.
+        // Off-screen / behind-far / in-front-of-near guard (`SLUS_202.28`
+        // `shLensFlareSetLightSeed` `0x00187180`, `Lens/lens_flare.c:96-114`): discard rather than
+        // clamping onto edge depth pixels or passing `z > 1.0` unconditionally in Reverse-Z.
         if (in.center_depth.x < 0.0 || in.center_depth.x > 1.0 ||
             in.center_depth.y < 0.0 || in.center_depth.y > 1.0 ||
-            in.center_depth.z < 0.0) {
+            in.center_depth.z < 0.0 || in.center_depth.z > 1.0) {
             discard;
         }
         let dims = vec2<i32>(textureDimensions(scene_depth));

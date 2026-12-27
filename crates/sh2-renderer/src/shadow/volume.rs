@@ -42,14 +42,16 @@ pub const PC_DROP_SHADOW_FLOOR_BIAS_MM: f32 = 16.0;
 /// `FUN_005a4b50` (`0x005a4b50`) where `L_x / L_y = -0.1` and `L_z / L_y = -0.1`.
 pub const PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR: [f32; 3] = [-1_000.0, 10_000.0, -1_000.0];
 
-/// GPU Z-fail front-cap offset along the extrusion ray in PS2 world mm (`4.0` mm) for triangle
-/// strips (`strip_type 5 | 6 | 8 | 9` and `.kg1`) and billboards (`3 | 4 | 10`), pushing front
-/// caps and side-quad near edges slightly behind coplanar surface depth to prevent Z-fighting
-/// self-shadow acne while keeping volumes watertight (`SH2-420`).
+/// GPU Z-fail numerical-precision bias (no PS2/PC binary counterpart): front-cap offset along the
+/// extrusion ray in PS2 world mm (`4.0` mm) for triangle strips (`strip_type 5 | 6 | 8 | 9` and
+/// `.kg1`) and billboards (`3 | 4 | 10`), pushing front caps and side-quad near edges slightly
+/// behind coplanar surface depth in both `ClassicPs2Stencil` and Enhanced modes while keeping
+/// volumes watertight (`SH2-420`).
 pub const FRONT_CAP_RAY_BIAS_MM: f32 = 4.0;
 
-/// Maximum fraction of `extrude_dist` allowed for [`FRONT_CAP_RAY_BIAS_MM`] so short shadow
-/// volumes never invert front and back caps (`SH2-420`).
+/// GPU Z-fail numerical-precision bias (no PS2/PC binary counterpart): maximum fraction of
+/// `extrude_dist` allowed for [`FRONT_CAP_RAY_BIAS_MM`] so short shadow volumes never invert front
+/// and back caps (`SH2-420`).
 pub const FRONT_CAP_MAX_BIAS_FRACTION: f32 = 0.25;
 
 /// Compact 16-byte vertex for shadow volume and drop-shadow GPU buffers.

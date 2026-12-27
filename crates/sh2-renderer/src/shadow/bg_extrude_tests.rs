@@ -436,3 +436,60 @@ fn planar_wall_shifts_inward_along_stored_normal_and_stays_watertight() {
         .iter()
         .all(|&z| (z - (-PLANAR_FRONT_CAP_INWARD_BIAS_MM)).abs() < 1e-4));
 }
+
+#[test]
+fn part_and_strip_spot_cull_guard_degenerate_sin_outer_without_nan_or_panic() {
+    let sphere = KgBoundingSphere {
+        cx: 0,
+        cy: 0,
+        cz: 1000,
+        radius: 250,
+    };
+    let light_pos = Vec3::ZERO;
+    let light_dir = Vec3::Z;
+
+    for sin_outer in [0.0_f32, -0.0_f32, 1e-7_f32, f32::NAN, f32::INFINITY] {
+        // Sphere directly along spotlight axis with degenerate cone (`cos_outer = 1.0`):
+        // must evaluate cleanly to `true` without `inf`/`NaN` turning the dot check false.
+        assert!(part_passes_bg_spot_cull(
+            sphere,
+            Mat4::IDENTITY,
+            light_pos,
+            light_dir,
+            1.0,
+            sin_outer
+        ));
+        assert!(strip_passes_bg_spot_cull(
+            sphere,
+            Mat4::IDENTITY,
+            light_pos,
+            light_dir,
+            1.0,
+            sin_outer
+        ));
+    }
+
+    // Off-axis sphere well outside a tight cone (`cos_outer = 1.0`, `sin_outer = 0.0`) still culls.
+    let off_axis = KgBoundingSphere {
+        cx: 2000,
+        cy: 0,
+        cz: 1000,
+        radius: 10,
+    };
+    assert!(!part_passes_bg_spot_cull(
+        off_axis,
+        Mat4::IDENTITY,
+        light_pos,
+        light_dir,
+        1.0,
+        0.0
+    ));
+    assert!(!strip_passes_bg_spot_cull(
+        off_axis,
+        Mat4::IDENTITY,
+        light_pos,
+        light_dir,
+        1.0,
+        0.0
+    ));
+}

@@ -171,6 +171,7 @@ fn sh2_339_ca12_rail_ots_fps_fog_parity() {
                 cam_eye: eye,
                 actor_pos: plr,
                 flashlight_suppressed: false,
+                dark_trim: 0.0,
             },
         );
         ctx.update_spotlight(&light);

@@ -354,6 +354,7 @@ fn sh2_206_haka_agl_cam2_shots_occlude_3d_fog_particles_and_solidify_hair_vanill
                     cam_eye: eye,
                     actor_pos: actor.position,
                     flashlight_suppressed: false,
+                    dark_trim: 0.0,
                 },
             );
             ctx.update_spotlight(&spot);

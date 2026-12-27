@@ -27,6 +27,12 @@ pub const MODERN_CAMERA_HEAD_ANCHOR_Y_MM: f32 = -745.0;
 /// mode crossfades ramp fog smoothly.
 pub const MODERN_CAMERA_RAIL_DAMPER_TAU_SECS: f32 = 0.5;
 
+/// Exponential damper time constant in seconds for ramping modern-camera depth-fog compensation
+/// back in after a cutscene exits (`SH2-412` modern-camera UX smoothing; `tau = 0.4 / 3.0` reaches
+/// ~95% settled at `0.4 s`, with no binary counterpart and strictly bypassed in `ClassicPs2Rail`
+/// and cutscenes).
+pub const MODERN_CAMERA_CUTSCENE_EXIT_TAU_SECS: f32 = 0.4 / 3.0;
+
 /// Player teleport threshold in SH2 world mm (`5000.0` mm = `10 m`, matching `atmosphere.rs`
 /// screen-fog teleport clamp) above which [`ModernCameraFogDamper`] snaps immediately to the new
 /// room's PS2 Rail baseline instead of lagging across room transitions.
@@ -170,6 +176,7 @@ pub struct ModernCameraFogDamper {
     last_room_id: String,
     last_player_pos: Option<Vec3>,
     tau_secs: f32,
+    cutscene_exit_blend: f32,
 }
 
 impl Default for ModernCameraFogDamper {
@@ -187,6 +194,7 @@ impl ModernCameraFogDamper {
             last_room_id: String::new(),
             last_player_pos: None,
             tau_secs: tau_secs.max(1e-3),
+            cutscene_exit_blend: 1.0,
         }
     }
 
@@ -194,6 +202,33 @@ impl ModernCameraFogDamper {
     pub fn reset(&mut self) {
         self.smoothed_rail_dist_mm = None;
         self.last_player_pos = None;
+        self.cutscene_exit_blend = 1.0;
+    }
+
+    /// Returns the current cutscene-exit fog compensation blend factor in `[0.0, 1.0]`.
+    #[inline]
+    #[must_use]
+    pub fn cutscene_exit_blend(&self) -> f32 {
+        self.cutscene_exit_blend
+    }
+
+    /// Updates the ~0.4 s exponential cutscene-exit ramp (`SH2-412`): holds `0.0` while any
+    /// cutscene/external override is active, then ramps smoothly toward `1.0` after exit so
+    /// OTS/FPS depth-fog compensation never snaps abruptly on the first post-cutscene frame.
+    pub fn step_cutscene_exit_blend(&mut self, cutscene_active: bool, dt_secs: f32) -> f32 {
+        if cutscene_active {
+            self.cutscene_exit_blend = 0.0;
+            return 0.0;
+        }
+        if self.cutscene_exit_blend < 1.0 && dt_secs > 0.0 {
+            let alpha =
+                1.0 - (-dt_secs.clamp(0.0, 0.25) / MODERN_CAMERA_CUTSCENE_EXIT_TAU_SECS).exp();
+            self.cutscene_exit_blend += (1.0 - self.cutscene_exit_blend) * alpha;
+            if self.cutscene_exit_blend > 0.999 {
+                self.cutscene_exit_blend = 1.0;
+            }
+        }
+        self.cutscene_exit_blend
     }
 
     /// Returns the currently smoothed PS2 Rail eye-to-head distance in mm, if initialized.

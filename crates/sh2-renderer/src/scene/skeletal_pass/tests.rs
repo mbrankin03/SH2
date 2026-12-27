@@ -195,8 +195,9 @@ fn sh2_356_clustered_gameplay_zeroes_character_point_slots_but_cutscene_and_vani
         "Vanilla gameplay must populate per-character room point light"
     );
 
-    // 2. NativeEnhanced gameplay (`clustered = true, is_cutscene = false`): zeroes `point_positions`
-    //    because `sync_clustered_lights` already uploads room `draw_env` point lights.
+    // 2. NativeEnhanced gameplay (`clustered = true, is_cutscene = false`): STILL populates
+    //    `point_positions` because `sync_clustered_lights` no longer uploads `draw_env` point lights
+    //    to BG geometry (`sh2gfw_LightSet_ForBG` `0x0017daf0`, `SH2-412`).
     let clustered_gp = apply_character_light_pool_to_uniforms_with_scratch(
         base_u,
         &base_pool,
@@ -206,11 +207,12 @@ fn sh2_356_clustered_gameplay_zeroes_character_point_slots_but_cutscene_and_vani
         false,
         true,
     );
-    assert_eq!(
-        clustered_gp.point_positions, [[0.0; 4]; 3],
-        "Clustered gameplay must zero point_positions to prevent 2x double-lighting in skinning.wgsl"
+    assert!(
+        clustered_gp.point_colors[0][3] > clustered_gp.point_positions[0][3],
+        "Clustered gameplay must preserve character-only point lights"
     );
-    assert_eq!(clustered_gp.point_colors, [[0.0; 4]; 3]);
+    assert_eq!(clustered_gp.point_positions, vanilla_gp.point_positions);
+    assert_eq!(clustered_gp.point_colors, vanilla_gp.point_colors);
 
     // 3. NativeEnhanced cutscene (`clustered = true, is_cutscene = true`): preserves character-only
     //    `.dds`/room point lights since `sync_clustered_lights` excludes them during cutscenes.
@@ -264,6 +266,7 @@ fn sh2_407_fake_point_lights_are_character_only_and_preserved_when_dir0_is_zero(
             cam_eye: glam::Vec3::new(60_000.0, -4_000.0, 58_000.0),
             actor_pos: char_pos,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
         None,
         0.0,
@@ -306,6 +309,7 @@ fn sh2_407_fake_point_lights_are_character_only_and_preserved_when_dir0_is_zero(
             cam_eye: ps_fpt_pos + glam::Vec3::new(0.0, -500.0, 2_000.0),
             actor_pos: ps_fpt_pos,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
         None,
         0.0,

@@ -231,7 +231,7 @@ impl AppConfig {
                 self.video.shadow_quality = ShadowQualityMode::NativePcss;
                 self.video.lighting_profile = LightingProfile::NativeEnhanced;
                 self.video.outdoor_streaming_mode = OutdoorStreamingMode::NativeWholeTown;
-                self.video.aces_tonemapping = true;
+                self.video.aces_tonemapping = false;
                 self.video.water_quality = WaterQualityMode::NativeEnhanced;
                 self.video.enable_water_reflections = true;
                 self.video.enable_oar_ripples = true;
@@ -241,7 +241,7 @@ impl AppConfig {
                 self.video.enable_enhanced_title_screen = true;
                 self.video.enable_forward_fog_parallax = true;
                 self.video.modern_camera_fog_compensation = true;
-                self.video.contact_gtao = true;
+                self.video.contact_gtao = false;
                 self.video.clustered_lighting = true;
                 self.video.anti_aliasing = AntiAliasingMode::SmaaHigh;
                 self.video.film_grain_style = FilmGrainStyle::Sh2EeVirtualScaled;
@@ -407,7 +407,7 @@ impl AppConfig {
             && self.video.shadow_quality == ShadowQualityMode::NativePcss
             && self.video.lighting_profile == LightingProfile::NativeEnhanced
             && self.video.outdoor_streaming_mode == OutdoorStreamingMode::NativeWholeTown
-            && self.video.aces_tonemapping
+            && !self.video.aces_tonemapping
             && self.video.water_quality == WaterQualityMode::NativeEnhanced
             && self.video.enable_water_reflections
             && self.video.enable_oar_ripples
@@ -416,7 +416,7 @@ impl AppConfig {
             && self.video.enable_enhanced_rain
             && self.video.enable_forward_fog_parallax
             && self.video.modern_camera_fog_compensation
-            && self.video.contact_gtao
+            && !self.video.contact_gtao
             && self.video.clustered_lighting
             && self.video.anti_aliasing == AntiAliasingMode::SmaaHigh
             && self.video.film_grain_style == FilmGrainStyle::Sh2EeVirtualScaled

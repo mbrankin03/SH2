@@ -213,6 +213,7 @@ fn er01_gameplay_mirror_and_room_lighting_match_sh2pc_draw_env() {
             cam_eye,
             actor_pos: james_pos,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&spot);

@@ -16,6 +16,7 @@ fn first_toilet_er01_with_zero_dds_lights_preserves_room_draw_env_lights() {
             cam_eye: Vec3::new(-19650.0, -1100.0, 18750.0),
             actor_pos: Vec3::new(-19500.0, -900.0, 18700.0),
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
 
@@ -64,6 +65,7 @@ fn dds_directional_light_overrides_parallel_slot_1_while_keeping_room_slot_0() {
             cam_eye: Vec3::new(-19650.0, -1100.0, 18750.0),
             actor_pos: Vec3::new(-19500.0, -900.0, 18700.0),
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
 
@@ -104,6 +106,7 @@ fn dds_point_and_spot_lights_apply_in_dark_room_cutscene() {
             cam_eye: Vec3::new(0.0, -1500.0, 2000.0),
             actor_pos: Vec3::new(0.0, -900.0, 0.0),
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
 
@@ -111,7 +114,22 @@ fn dds_point_and_spot_lights_apply_in_dark_room_cutscene() {
         u.position[3], 1.0,
         "dark room with .dds spot uses Spot1Parallel2"
     );
-    assert!(u.color_outer[3] > 0.0, "spot outer cosine must be positive");
+    let expected_outer =
+        ((std::f32::consts::FRAC_PI_2 - demo_spot.cone[0].cos()).max(0.0) * 0.5).cos();
+    assert!(
+        (u.direction_inner[3] - 1.0).abs() < 1e-6,
+        "FUN_005b3b00 inner_cos = 1.0"
+    );
+    assert!(
+        (u.color_outer[3] - expected_outer).abs() < 1e-6,
+        "FUN_0047a420 -> FUN_005b3b00 outer_cos mismatch: got {}, expected {}",
+        u.color_outer[3],
+        expected_outer
+    );
+    assert_eq!(
+        u.map_vertex_ambient_c22[3], 0.0,
+        ".dds spot must use 0.25 BG primary scale"
+    );
     assert!((u.color_outer[0] - 1.2 * CHARACTER_POOL_LINEAR_SCALE).abs() < 1e-4);
     assert!(
         u.point_colors[0][3] > u.point_positions[0][3],
@@ -153,6 +171,7 @@ fn flashlight_suppression_blocks_demo_spot_while_preserving_draw_env_and_dds_lig
             cam_eye: Vec3::ZERO,
             actor_pos: Vec3::ZERO,
             flashlight_suppressed: true,
+            dark_trim: 0.0,
         },
     );
     assert_eq!(u.position[3], 0.0);
@@ -190,6 +209,7 @@ fn sh2_355_dark_room_cutscene_uses_james_chest_flashlight_when_no_dds_spot_and_a
         cam_eye: Vec3::new(-21_350.0, -1_250.0, -101_500.0),
         actor_pos: Vec3::new(-21_350.0, 0.0, -101_400.0),
         flashlight_suppressed: false,
+        dark_trim: 0.0,
     };
 
     // 1. With James's chest-bone flashlight active and gun_light = 0.75 (`sh2gfw_Set_JmsGunLight`):
@@ -200,6 +220,10 @@ fn sh2_355_dark_room_cutscene_uses_james_chest_flashlight_when_no_dds_spot_and_a
     );
     assert!((u.position[0] - jms_fl.position.x).abs() < 1e-3);
     assert!((u.color_outer[0] - 1.1).abs() < 1e-4);
+    assert_eq!(
+        u.map_vertex_ambient_c22[3], 1.0,
+        "James pocket flashlight is pre-scaled 2x"
+    );
     assert!(
         (u.gun_and_dark_trim[0] - 0.75 * crate::light::GUN_LIGHT_NORMALIZED_AMBIENT_MULTIPLIER)
             .abs()
@@ -237,6 +261,7 @@ fn sh2_407_ap84_para_num_suppresses_dir2_and_ru73_fake_point_and_c19_c22_wire_cl
             cam_eye: Vec3::new(60_750.0, -557.0, -98_771.0),
             actor_pos: Vec3::new(60_448.0, -31.0, -99_636.0),
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
         None,
         0.0,
@@ -272,6 +297,7 @@ fn sh2_407_ap84_para_num_suppresses_dir2_and_ru73_fake_point_and_c19_c22_wire_cl
             cam_eye: Vec3::new(60_000.0, -2_000.0, 58_000.0),
             actor_pos: Vec3::new(60_000.0, -1_400.0, 60_000.0),
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
         None,
         0.0,
@@ -305,6 +331,7 @@ fn sh2_407_ap84_para_num_suppresses_dir2_and_ru73_fake_point_and_c19_c22_wire_cl
             cam_eye: Vec3::new(0.0, -1_200.0, 0.0),
             actor_pos: Vec3::ZERO,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
         None,
         0.0,
@@ -316,4 +343,63 @@ fn sh2_407_ap84_para_num_suppresses_dir2_and_ru73_fake_point_and_c19_c22_wire_cl
             "ps189 BG SpotlightUniforms slot {slot} must not leak PS[16] fake_point [0.8, 2.0, 1.6]: {color:?}"
         );
     }
+}
+
+#[test]
+fn sh2_412_ru25_red_taiketsu_dds_cone_scale_and_dark_trim_0_75_match_sh2pc() {
+    let resolver = sh2_assets::AssetPathResolver::resolve();
+    let dds_path = resolver.data_dir.join("demo/red_taiketsu/red_taiketsu.dds");
+    if !dds_path.exists() {
+        eprintln!("[SH2-412] Skipping red_taiketsu.dds test: retail asset absent");
+        return;
+    }
+    let bytes = std::fs::read(&dds_path).expect("read red_taiketsu.dds");
+    let dds = sh2_assets::formats::demo::parse_demo_dds(&bytes).expect("parse red_taiketsu.dds");
+    let mut eval = sh2_assets::formats::demo::DemoDdsEvaluator::new(dds);
+    let (kf, _) = eval.sample_at(60.0, 0.0, 0.0);
+    let spot = kf
+        .lights
+        .iter()
+        .find(|l| l.kind == sh2_assets::formats::demo::DemoLightKind::Spot && l.visible)
+        .expect("red_taiketsu.dds must have a visible Spot light at frame 60");
+
+    let ru25 = sh2_core::lighting::lookup_draw_env("RU", 25).expect("RU[?] ru25 DrawEnvData");
+    assert!((ru25.ambient[0] - 0.25).abs() < 1e-5);
+    let mut pool = CharacterLightPool::new();
+    let u = build_cutscene_light_uniforms_with_profile(
+        &mut pool,
+        &CutsceneLightInput {
+            draw_env: Some(ru25),
+            demo_lights: &kf.lights,
+            ambient_tint: [1.0, 1.0, 1.0, 1.0],
+            base_amb_scale: 1.0,
+            is_dark_room: true,
+            cam_eye: Vec3::new(-19_002.338, -622.19073, 23_180.207),
+            actor_pos: Vec3::new(-20_000.0, -25.0, 25_200.0),
+            flashlight_suppressed: false,
+            dark_trim: 0.75,
+        },
+        None,
+        0.0,
+        sh2_core::config::LightingProfile::NativeEnhanced,
+    );
+
+    let expected_outer = ((std::f32::consts::FRAC_PI_2 - spot.cone[0].cos()).max(0.0) * 0.5).cos();
+    assert!((u.direction_inner[3] - 1.0).abs() < 1e-6);
+    assert!(
+        (u.color_outer[3] - expected_outer).abs() < 1e-6,
+        "red_taiketsu.dds frame 60 outer_cos={} != expected {expected_outer} (cone={:?})",
+        u.color_outer[3],
+        spot.cone
+    );
+    // `.dds` spot is NOT pre-scaled 2x -> `geometry.wgsl` applies `0.25` (`oD0 = 0.5x`).
+    assert_eq!(u.map_vertex_ambient_c22[3], 0.0);
+    // `FUN_0047a090` (`0x0047a090`) with `ambient = 0.25`, `dark_trim = 0.75`:
+    // `c19 = (0.25 * 4.0 + 2.0 * 0.75 * 0.25) * 0.125 = 0.171875`.
+    assert!(
+        (u.map_ambient_c19[0] - 0.171_875).abs() < 1e-6,
+        "ru25 c19 = {} != 0.171875",
+        u.map_ambient_c19[0]
+    );
+    assert!((u.gun_and_dark_trim[1] - 0.75).abs() < 1e-6);
 }

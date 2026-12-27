@@ -86,6 +86,7 @@ fn setup_town_east_scene(ctx: &RenderContext, eye: glam::Vec3, target: glam::Vec
                 cam_eye: eye,
                 actor_pos: target,
                 flashlight_suppressed: false,
+                dark_trim: 0.0,
             },
         );
         if room_no == 54 {

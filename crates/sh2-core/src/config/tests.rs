@@ -98,7 +98,8 @@ fn test_config_defaults_and_cycling() {
     assert_eq!(preset_cfg.detect_enhanced_preset(), EnhancedPreset::Sh2ee);
 
     preset_cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
-    assert!(preset_cfg.video.contact_gtao);
+    assert!(!preset_cfg.video.aces_tonemapping);
+    assert!(!preset_cfg.video.contact_gtao);
     assert_eq!(preset_cfg.video.anti_aliasing, AntiAliasingMode::SmaaHigh);
     assert_eq!(
         preset_cfg.video.film_grain_style,
@@ -333,7 +334,8 @@ fn test_handheld_low_ram_profile_and_ps2_authentic_untouched() {
     let mut cfg = AppConfig::default();
     cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
     assert!(cfg.video.clustered_lighting);
-    assert!(cfg.video.contact_gtao);
+    assert!(!cfg.video.contact_gtao);
+    assert!(!cfg.video.aces_tonemapping);
     assert!(cfg.video.volumetric_light);
     assert!(cfg.video.enable_water_reflections);
     assert!(!cfg.video.handheld_low_ram_mode);

@@ -570,6 +570,7 @@ fn headless_render_er01_sh2ee_camera_has_intact_concrete_wall_and_zero_clear_sea
             cam_eye: eye,
             actor_pos: Vec3::new(-19_475.0, 0.0, 20_429.6),
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&spot);

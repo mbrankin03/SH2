@@ -90,6 +90,7 @@ fn sh2_243_cb54_floor_blood_decals_vanilla_and_4k_visual_proof() {
             cam_eye: eye,
             actor_pos: target,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     let dir = (target - eye).normalize();
@@ -207,6 +208,7 @@ fn sh2_243_ap22_door_zero_holes_vanilla_and_4k_visual_proof() {
             cam_eye: eye,
             actor_pos: target,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     spot.position = [eye.x, eye.y, eye.z, 1.0];

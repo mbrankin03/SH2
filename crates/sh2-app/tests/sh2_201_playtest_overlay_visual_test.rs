@@ -209,6 +209,7 @@ fn playtest_overlay_visual_parity_dark_indoor_er01_and_bright_fog_ob01() {
             cam_eye: er01_eye,
             actor_pos: er01_player,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     ctx_er01.update_spotlight(&er01_spot);
@@ -315,6 +316,7 @@ fn playtest_overlay_visual_parity_dark_indoor_er01_and_bright_fog_ob01() {
             cam_eye: ob01_eye,
             actor_pos: ob01_player,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     ctx_ob01.update_spotlight(&ob01_spot);

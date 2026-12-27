@@ -2,6 +2,7 @@
 //! and PS2 room darkness/shadow uniform synchronization (`SH2-93`, `SH2-136`).
 
 mod character_pool;
+mod cutscene_uniforms;
 mod gameplay_uniforms;
 mod shadow_volumes;
 mod stage_hooks;
@@ -64,35 +65,36 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
                 .iter()
                 .find(|a| a.actor_name.contains("agl"))
                 .map_or(0.0, |a| a.position.z);
-            (
-                s.player.info.stage_name,
-                s.player.atmosphere.ambient_tint_rgba,
-                s.player.camera.eye,
-                s.player
+            cutscene_uniforms::ActiveDemoLightSnapshot {
+                stage_name: s.player.info.stage_name,
+                ambient_tint: s.player.atmosphere.ambient_tint_rgba,
+                cam_eye: s.player.camera.eye,
+                actor_pos: s
+                    .player
                     .player_handoff_transform()
                     .map(|(pos, _)| pos)
                     .unwrap_or(state.sim_core.scenario.player_position),
-                s.player.closet_fix.flashlight_suppressed
+                flashlight_suppressed: s.player.closet_fix.flashlight_suppressed
                     || sh2_core::lighting::should_disable_cutscene_flashlight(
                         u32::from(s.player.info.demo_no),
                         lighting_profile,
                     ),
                 demo_lights,
-                u32::from(s.player.info.demo_no),
-                s.player.scene_frame,
+                demo_id: u32::from(s.player.info.demo_no),
+                scene_frame: s.player.scene_frame,
                 angela_z_mm,
-                s.cached_james_chest_light,
-            )
+                cached_james_chest_light: s.cached_james_chest_light,
+            }
         });
     let ambient_tint = active_demo_snapshot
         .as_ref()
-        .map(|(_, tint, _, _, _, _, _, _, _, _)| *tint)
+        .map(|s| s.ambient_tint)
         .unwrap_or([1.0, 1.0, 1.0, 1.0]);
 
     let video = &state.menu_ctrl.options_menu.original_config.video;
     let effective_room_code = active_demo_snapshot
         .as_ref()
-        .map(|(stage, _, _, _, _, _, _, _, _, _)| *stage)
+        .map(|s| s.stage_name)
         .unwrap_or(state.sim_core.scenario.current_room.as_str());
     let effective_room_owned = effective_room_code.to_string();
     let (stage_code, room_num) = parse_ps2_stage_and_room(effective_room_code);
@@ -110,7 +112,7 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
         .and_then(sh2_core::lighting::packed_map_id_from_draw_env);
     let (pre_demo_id, pre_demo_frame, pre_cam_eye) = active_demo_snapshot
         .as_ref()
-        .map(|(_, _, cam_eye, _, _, _, d, f, _, _)| (*d, *f, *cam_eye))
+        .map(|s| (s.demo_id, s.scene_frame, s.cam_eye))
         .unwrap_or_else(|| (0, 0.0, state.sim_core.active_camera_eye(alpha)));
     let stage_predraw = stage_hooks::evaluate_runtime_stage_predraw(
         state,
@@ -144,12 +146,8 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
         )
     };
     let enemy_reveal_scale = sh2_core::lighting::evaluate_enemy_reveal_lighting(
-        active_demo_snapshot
-            .as_ref()
-            .map(|(_, _, _, _, _, _, d, _, _, _)| *d),
-        active_demo_snapshot
-            .as_ref()
-            .map_or(0.0, |(_, _, _, _, _, _, _, f, _, _)| *f),
+        active_demo_snapshot.as_ref().map(|s| s.demo_id),
+        active_demo_snapshot.as_ref().map_or(0.0, |s| s.scene_frame),
         &effective_room_owned,
         state.jms_spot_man.spot_on,
         video.lighting_profile,
@@ -157,123 +155,25 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
     let base_amb_scale = sh2_core::lighting::resolve_base_ambient_scale(enemy_reveal_scale);
 
     let is_demo_active = active_demo_snapshot.is_some();
-    let demo_meta = active_demo_snapshot.as_ref().map(
-        |(_, _, cam_eye, _, _, _, demo_id, demo_frame, angela_z, _)| {
-            (*demo_id, *demo_frame, *angela_z, *cam_eye)
-        },
-    );
+    let demo_meta = active_demo_snapshot
+        .as_ref()
+        .map(|s| (s.demo_id, s.scene_frame, s.angela_z_mm, s.cam_eye));
     let demo_lights_for_clustered: Option<Vec<sh2_assets::formats::demo::DemoLightState>> =
-        active_demo_snapshot
-            .as_ref()
-            .map(|(_, _, _, _, _, lights, _, _, _, _)| lights.clone());
-    let mut spot_uniforms = if let Some((
-        _,
-        _,
-        cam_eye,
-        actor_pos,
-        flashlight_suppressed,
-        demo_lights,
-        _,
-        _,
-        _,
-        cached_james_chest_light,
-    )) = active_demo_snapshot
-    {
-        // `SLUS_202.28` `sh2gfw_LightSet_ForBG` (`0x0017daf0`) & `sh2gfw_Store_SpotLight`
-        // (`0x0017dcd0` -> `shGetJamesLightPosOriginal` `0x0010f0c0`): in dark rooms with no
-        // `.dds` spotlight override, James's chest-bone flashlight remains active when ON, and
-        // `sh2pc.exe` `FUN_0047a090` (`0x0047a090`) dark-room ambient modulation
-        // (`0.5 + 0.25 * s_flash_level`) applies identically to gameplay (`SH2-356`).
-        let chapter = match state.sim_core.scenario.scenario {
-            sh2_core::scenario::ScenarioKind::LetterFromSilentHeaven => {
-                sh2_core::lighting::ShadowChapter::MainScenario
-            }
-            sh2_core::scenario::ScenarioKind::BornFromAWish => {
-                sh2_core::lighting::ShadowChapter::BornFromAWish
-            }
-        };
-        let has_flashlight = state.sim_core.scenario.has_flashlight();
-        let has_visible_demo_spot = !flashlight_suppressed
-            && demo_lights.iter().any(|dl| {
-                dl.kind == sh2_assets::formats::demo::DemoLightKind::Spot
-                    && dl.visible
-                    && dl.color[0].max(dl.color[1]).max(dl.color[2]) > 1e-4
-            });
-        let jms_flashlight_on = is_dark_room
-            && !flashlight_suppressed
-            && has_flashlight
-            && state.sim_core.scenario.flashlight_on;
-        let darkness =
-            sh2_core::lighting::evaluate_room_darkness(&sh2_core::lighting::RoomDarknessInput {
-                packed_map_id,
-                room_id: sh2_core::lighting::darkness_room_id_from_code(&effective_room_owned),
-                chapter,
-                is_dark_room,
-                has_flashlight,
-                flashlight_on: has_visible_demo_spot || jms_flashlight_on,
-                flag_625_set: state.sim_core.scenario.has_flag(u32::from(
-                    sh2_core::lighting::FLAG_WOODSIDE_FLASHLIGHT_PICKUP,
-                )),
-                world_color_rgb,
-                lighting_profile: video.lighting_profile,
-            });
-        let cutscene_amb_scale = if is_dark_room {
-            base_amb_scale * darkness.ambient_scale
-        } else {
-            base_amb_scale
-        };
-        let jms_flashlight = if jms_flashlight_on {
-            let (fl_pos, fl_dir) = cached_james_chest_light.unwrap_or((spot_pos, light_dir));
-            let fl_rgb = sh2_core::lighting::evaluate_ps2_flashlight_rgb(
-                draw_env.as_ref(),
-                1.0,
-                video.lighting_profile,
-            );
-            Some(sh2_renderer::light::CutsceneJamesFlashlight {
-                position: fl_pos,
-                direction: fl_dir,
-                color_rgb: fl_rgb,
-                inner_cos: sh2_core::lighting::PS2_FLASHLIGHT_INNER_COS,
-                outer_cos,
-                near_mm: sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
-                far_mm: darkness.flashlight_reach_mm,
-            })
-        } else {
-            None
-        };
-        let gun_light = state.jms_spot_man.gun_light();
-        state
-            .render_ctx
-            .update_jms_gun_light(state.jms_spot_man.jms_gun_light());
-        let mut u = sh2_renderer::light::build_cutscene_light_uniforms_with_profile(
-            &mut state.char_light_pool,
-            &sh2_renderer::light::CutsceneLightInput {
-                draw_env: draw_env.as_ref(),
-                demo_lights: &demo_lights,
-                ambient_tint,
-                base_amb_scale: cutscene_amb_scale,
-                is_dark_room,
-                cam_eye,
-                actor_pos,
-                flashlight_suppressed,
-            },
-            jms_flashlight.as_ref(),
-            gun_light,
-            video.lighting_profile,
-        );
-        // Upload the active cutscene `CharacterLightPool` (`is_cutscene = true`) so skeletal
-        // actors use the cutscene stage's `DrawEnvData` + `.dds` lights + `fake_point_lights`
-        // instead of any stale prior-room gameplay pool (`SH2-407`).
-        state.render_ctx.update_gameplay_character_light_pool(Some((
-            state.char_light_pool.clone(),
+        active_demo_snapshot.as_ref().map(|s| s.demo_lights.clone());
+    let mut spot_uniforms = if let Some(snapshot) = active_demo_snapshot {
+        cutscene_uniforms::build_cutscene_spotlight_uniforms(
+            state,
+            snapshot,
+            &effective_room_owned,
+            draw_env.as_ref(),
+            packed_map_id,
+            world_color_rgb,
             is_dark_room,
-            true,
-        )));
-        if is_dark_room {
-            u.fill_and_range[0] = darkness.camera_fill_k;
-            u.fill_and_range[2] = darkness.flash_level;
-        }
-        u
+            base_amb_scale,
+            spot_pos,
+            light_dir,
+            outer_cos,
+        )
     } else {
         gameplay_uniforms::build_gameplay_spotlight_uniforms(
             state,

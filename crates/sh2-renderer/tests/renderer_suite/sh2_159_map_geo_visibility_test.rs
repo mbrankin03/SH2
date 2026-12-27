@@ -246,6 +246,7 @@ fn ob01_car_seat_map_geo_id_0x0201_toggles_with_flag_24_and_renders_before_after
             cam_eye,
             actor_pos: target,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&spot);

@@ -390,6 +390,7 @@ fn sh2_197_angela_bangs_closeup_and_midfar_fog_parity_vanilla_and_enhanced() {
                 cam_eye: eye,
                 actor_pos: actor.position,
                 flashlight_suppressed: false,
+                dark_trim: 0.0,
             },
         );
         ctx.update_spotlight(&spot);

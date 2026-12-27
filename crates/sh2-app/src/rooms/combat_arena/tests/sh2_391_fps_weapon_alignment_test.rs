@@ -143,6 +143,7 @@ fn sh2_391_fps_viewmodel_rifle_and_weapons_left_hand_pose_parity() {
                 cam_eye: eye,
                 actor_pos: glam::Vec3::new(0.0, -700.0, 200.0),
                 flashlight_suppressed: false,
+                dark_trim: 0.0,
             },
         );
         ctx.update_spotlight(&light);

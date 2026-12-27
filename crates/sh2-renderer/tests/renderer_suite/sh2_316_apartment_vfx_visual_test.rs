@@ -93,6 +93,7 @@ fn sh2_316_ap34_butterfly_room_moths_and_ap30_no_dust_visual_proof() {
             cam_eye,
             actor_pos: cam_target,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     ap34_spot.position = [cam_eye.x, cam_eye.y, cam_eye.z, 1.0];
@@ -177,6 +178,7 @@ fn sh2_316_ap34_butterfly_room_moths_and_ap30_no_dust_visual_proof() {
             cam_eye: ap30_eye,
             actor_pos: ap30_target,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     ap30_spot.position = [ap30_eye.x, ap30_eye.y, ap30_eye.z, 1.0];

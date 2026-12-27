@@ -127,6 +127,7 @@ fn render_act1b_room(
             cam_eye,
             actor_pos: cam_target,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&spot);

@@ -283,6 +283,7 @@ fn ob01_gameplay_and_tenbou_cutscene_visual_lighting_fog_parity() {
                 cam_eye: shot.cam_eye,
                 actor_pos: shot.james_pos,
                 flashlight_suppressed: false,
+                dark_trim: 0.0,
             },
         );
         ctx.update_spotlight(&spot);
@@ -392,6 +393,7 @@ fn ob01_gameplay_and_tenbou_cutscene_visual_lighting_fog_parity() {
                 cam_eye: player.camera.eye,
                 actor_pos: actor.position,
                 flashlight_suppressed: false,
+                dark_trim: 0.0,
             },
         );
         ctx.update_spotlight(&spot);

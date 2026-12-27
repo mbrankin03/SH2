@@ -223,6 +223,7 @@ fn sh2_356_ap104_kagikeri_cutscene_lighting_visual_proof() {
                 cam_eye: cam.eye,
                 actor_pos: cam.interest,
                 flashlight_suppressed: false,
+                dark_trim: 0.0,
             },
             Some(&jms_fl),
             0.0,

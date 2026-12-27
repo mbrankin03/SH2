@@ -341,6 +341,7 @@ fn test_sh2_407_ru73_and_ap84_lighting_visual_proof() {
             cam_eye: ap84_eye,
             actor_pos: glam::Vec3::new(60_448.7, -31.0, -99_636.0),
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
         None,
         0.0,

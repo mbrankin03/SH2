@@ -148,6 +148,7 @@ fn sh2_234_ca12_report1_background_fog_parity() {
                 cam_eye: cam,
                 actor_pos: plr,
                 flashlight_suppressed: false,
+                dark_trim: 0.0,
             },
         );
         ctx.update_spotlight(&light);

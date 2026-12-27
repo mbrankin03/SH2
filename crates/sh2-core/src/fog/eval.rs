@@ -162,7 +162,33 @@ pub fn evaluate_room_fog_with_fixes(
             // Town East (`cb*`) & Town West (`cc*`) match retail `data/bg/cb/cbGB.fcl` (`Env[0]` @ `0x29e4`)
             // and `data/bg/cc/ccGB.fcl` (`Env[0]` @ `0x2984`): `count = 400`, `area = 2000 mm`,
             // `size = 300 mm`, `y_fix = -100 mm`, `flags = 0x00`, `subdiv = 1`, `alpha = 0x10`.
+            // Town West (`cc*`, `CC_DrawEnvData[0]` `sh2pc.exe` `0x007f4990`, `SH2-412`) overrides
+            // depth-fog bounds to `1675/5525`, `fog_max = 23.0`, `fog_min = 240.0`, and
+            // `FOGCOL = [125, 125, 125]` (`127.0 * 0.984252 = 125.0`, matching `0x006bcda0 = 125.0`).
             let is_forest = ctx.room_id == R_FOREST_CEMETERY_ID;
+            let is_town_west = ctx.room_id == R_TOWN_WEST_ID;
+            let (fog_color, fog_near_mm, fog_far_mm, fog_min, fog_max) = if is_town_west {
+                (
+                    [125.0 / 255.0, 125.0 / 255.0, 125.0 / 255.0, 1.0],
+                    1_675.0,
+                    5_525.0,
+                    (255.0 - 240.0) / 255.0,
+                    (255.0 - 23.0) / 255.0,
+                )
+            } else {
+                (
+                    [
+                        PS2_DAYTIME_DEFAULT_FOG_COLOR_F32,
+                        PS2_DAYTIME_DEFAULT_FOG_COLOR_F32,
+                        PS2_DAYTIME_DEFAULT_FOG_COLOR_F32,
+                        1.0,
+                    ],
+                    PS2_DAYTIME_DEFAULT_FOG_NEAR_MM,
+                    PS2_DAYTIME_DEFAULT_FOG_FAR_MM,
+                    PS2_DAYTIME_DEFAULT_FOG_MIN_NORM,
+                    PS2_DAYTIME_DEFAULT_FOG_MAX_NORM,
+                )
+            };
             let particle_count = if is_forest {
                 CA_FOG_ENV_PARTICLE_COUNT
             } else {
@@ -189,16 +215,11 @@ pub fn evaluate_room_fog_with_fixes(
                 PS2_DEFAULT_FOG_ENV_ALPHA_U8
             };
             RoomFogEvaluation {
-                fog_color: [
-                    PS2_DAYTIME_DEFAULT_FOG_COLOR_F32,
-                    PS2_DAYTIME_DEFAULT_FOG_COLOR_F32,
-                    PS2_DAYTIME_DEFAULT_FOG_COLOR_F32,
-                    1.0,
-                ],
-                fog_near_mm: PS2_DAYTIME_DEFAULT_FOG_NEAR_MM,
-                fog_far_mm: PS2_DAYTIME_DEFAULT_FOG_FAR_MM,
-                fog_min: PS2_DAYTIME_DEFAULT_FOG_MIN_NORM,
-                fog_max: PS2_DAYTIME_DEFAULT_FOG_MAX_NORM,
+                fog_color,
+                fog_near_mm,
+                fog_far_mm,
+                fog_min,
+                fog_max,
                 density: 1.0,
                 curve: FogFalloffCurve::Linear,
                 speed_mult,

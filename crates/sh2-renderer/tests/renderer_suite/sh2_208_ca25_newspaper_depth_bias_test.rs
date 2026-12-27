@@ -404,8 +404,7 @@ fn sh2_208_ca25_tunnel_newspaper_no_shimmer_or_two_tone_bleed() {
         let is_dark_room = env_lum < 0.45;
         ctx.set_room_clear_color(is_dark_room, None);
 
-        // Pass `draw_env: None` to isolate the dark ambient-only `.fcl #1` fog stability pass
-        // (`SH2-259` fixed `flashlight_suppressed: true` to preserve `DrawEnvData` room lights).
+        // Pass `draw_env: None` to isolate dark ambient-only `.fcl #1` fog (`SH2-259`).
         let light = build_cutscene_light_uniforms(
             &mut light_pool,
             &CutsceneLightInput {
@@ -417,6 +416,7 @@ fn sh2_208_ca25_tunnel_newspaper_no_shimmer_or_two_tone_bleed() {
                 cam_eye: CA25_TUNNEL_CAM_EYE,
                 actor_pos: CA25_NEWSPAPER_TARGET,
                 flashlight_suppressed: true,
+                dark_trim: 0.0,
             },
         );
         ctx.update_spotlight(&light);

@@ -231,8 +231,13 @@ pub fn evaluate_town_west_cc_cutscene_fog(
 }
 
 /// Applies Town West (`cc*`) `PreDraw` (`0x005952e0`) into `out`.
+///
+/// Mirrors `sh2pc.exe` persistent global state (`FUN_0047c760`..`FUN_0047c790`, `DAT_00942a50`,
+/// `DAT_00942c50`): when the player enters the Rosewater Park X-band (`21000..=25000`) outside
+/// the Z-corridor (`40000..=45500`, e.g. `cc68` at `X = 24750, Z = -60267`), `sh2pc.exe` leaves
+/// the last applied fog/ambient/clear color intact instead of resetting to defaults (`SH2-412`).
 pub(super) fn apply_town_west_predraw(
-    state: &StageDrawHookState,
+    state: &mut StageDrawHookState,
     input: &StagePreDrawInput,
     out: &mut StagePreDrawOutput,
 ) {
@@ -249,12 +254,16 @@ pub(super) fn apply_town_west_predraw(
                     + (ROSEWATER_FOG_NEAR_END_MM - TOWN_WEST_SUNSET_FOG_NEAR_MM) * zt;
                 let fog_far = TOWN_WEST_SUNSET_FOG_FAR_MM
                     + (ROSEWATER_FOG_FAR_END_MM - TOWN_WEST_SUNSET_FOG_FAR_MM) * zt;
-                out.fog_override = Some(StageFogOverride {
-                    fog_far_mm: Some(fog_far),
-                    fog_near_mm: Some(fog_near),
-                    ..Default::default()
-                });
+                let mut fog = state.town_west_last_fog.unwrap_or_default();
+                fog.fog_far_mm = Some(fog_far);
+                fog.fog_near_mm = Some(fog_near);
+                state.town_west_last_fog = Some(fog);
+                out.fog_override = Some(fog);
+            } else {
+                out.fog_override = state.town_west_last_fog;
             }
+            out.ambient_override = state.town_west_last_ambient;
+            out.clear_color_rgb_override = state.town_west_last_clear_rgb;
             out.dir_lights[1] = Some(DynamicDirectionalLightOverride {
                 slot: 1,
                 direction: TOWN_WEST_DIR_START,
@@ -275,14 +284,7 @@ pub(super) fn apply_town_west_predraw(
             input.flag_town_west_sunset_complete,
         );
         let sunset = evaluate_town_west_sunset(t * TOWN_WEST_SUNSET_DURATION_SECS);
-        out.ambient_override = Some(sunset.ambient_rgb);
-        out.dir_lights[1] = Some(DynamicDirectionalLightOverride {
-            slot: 1,
-            direction: sunset.dir_light_1_dir,
-            color: sunset.dir_light_1_color,
-        });
-        out.clear_color_rgb_override = Some(sunset.fog_and_clear_rgb);
-        out.fog_override = Some(StageFogOverride {
+        let fog = StageFogOverride {
             fog_far_mm: Some(TOWN_WEST_SUNSET_FOG_FAR_MM),
             fog_near_mm: Some(TOWN_WEST_SUNSET_FOG_NEAR_MM),
             fog_max_gs: Some(TOWN_WEST_SUNSET_FOG_MAX_GS),
@@ -290,7 +292,18 @@ pub(super) fn apply_town_west_predraw(
             clip_far_mm: Some(TOWN_WEST_SUNSET_CLIP_FAR_MM),
             fog_color_rgb: Some(sunset.fog_and_clear_rgb),
             particle_color_rgb: Some(sunset.particle_color_rgb),
+        };
+        state.town_west_last_fog = Some(fog);
+        state.town_west_last_ambient = Some(sunset.ambient_rgb);
+        state.town_west_last_clear_rgb = Some(sunset.fog_and_clear_rgb);
+        out.ambient_override = Some(sunset.ambient_rgb);
+        out.dir_lights[1] = Some(DynamicDirectionalLightOverride {
+            slot: 1,
+            direction: sunset.dir_light_1_dir,
+            color: sunset.dir_light_1_color,
         });
+        out.clear_color_rgb_override = Some(sunset.fog_and_clear_rgb);
+        out.fog_override = Some(fog);
     } else if let Some(cc_fog) = evaluate_town_west_cc_cutscene_fog(
         input.demo_id,
         input.demo_frame,

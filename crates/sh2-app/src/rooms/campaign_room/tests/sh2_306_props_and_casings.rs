@@ -218,6 +218,7 @@ fn test_sh2_306_layer4_cb54_radio_in_hands_offscreen_png() {
                 cam_eye: cam.eye,
                 actor_pos: cam.interest,
                 flashlight_suppressed: true,
+                dark_trim: 0.0,
             },
         );
         ctx.update_spotlight(&light);
@@ -417,6 +418,7 @@ fn test_sh2_306_layer4_ap54_lit_shell_casings_offscreen_png() {
             cam_eye: eye,
             actor_pos: lit_center,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     light.position = [spot_pos.x, spot_pos.y, spot_pos.z, 1.0];

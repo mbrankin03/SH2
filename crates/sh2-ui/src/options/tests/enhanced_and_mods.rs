@@ -62,13 +62,14 @@ fn test_enhanced_tab_version_presets_and_custom_detection() {
         ShadowQualityMode::EnhancedEditionSoft
     );
 
-    // Next preset: Native Enhanced
+    // Next preset: Native Enhanced (ACES Tonemapping & Contact GTAO default OFF for 1:1 lighting parity, SH2-412)
     menu.adjust_value(1);
     assert_eq!(
         menu.draft_config.detect_enhanced_preset(),
         EnhancedPreset::NativeEnhanced
     );
-    assert!(menu.draft_config.video.aces_tonemapping);
+    assert!(!menu.draft_config.video.aces_tonemapping);
+    assert!(!menu.draft_config.video.contact_gtao);
     assert_eq!(
         menu.draft_config.video.shadow_quality,
         ShadowQualityMode::NativePcss
@@ -86,13 +87,13 @@ fn test_enhanced_tab_version_presets_and_custom_detection() {
     menu.selected_index = 11;
     assert_eq!(menu.item_display(11).unwrap().0, "ACES Tonemapping");
     menu.adjust_value(1);
-    assert!(!menu.draft_config.video.aces_tonemapping);
+    assert!(menu.draft_config.video.aces_tonemapping);
     assert_eq!(
         menu.draft_config.detect_enhanced_preset(),
         EnhancedPreset::Custom
     );
     menu.adjust_value(1);
-    assert!(menu.draft_config.video.aces_tonemapping);
+    assert!(!menu.draft_config.video.aces_tonemapping);
     assert_eq!(
         menu.draft_config.detect_enhanced_preset(),
         EnhancedPreset::NativeEnhanced

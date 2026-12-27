@@ -154,6 +154,7 @@ fn setup_camera_and_lighting(
             cam_eye: eye,
             actor_pos: target,
             flashlight_suppressed,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&spot);

@@ -201,6 +201,13 @@ impl Default for StagePreDrawInput {
 pub struct StageDrawHookState {
     /// Timestamp (`DAT_01f7addc`) when Town West sunset began (`0.0` until `flag 152` is set).
     pub town_west_sunset_start_secs: f32,
+    /// Cached Town West (`cc*`) fog override mirroring persistent `sh2pc.exe` globals written by
+    /// `FUN_0047c760`..`FUN_0047c790` so early returns in `0x00595364` preserve active state (`SH2-412`).
+    pub town_west_last_fog: Option<StageFogOverride>,
+    /// Cached Town West ambient RGB (`DAT_00942a50..58`, `SH2-412`).
+    pub town_west_last_ambient: Option<[f32; 3]>,
+    /// Cached Town West `FOGCOL` / `clearcolor` RGB (`DAT_00942c50..52`, `SH2-412`).
+    pub town_west_last_clear_rgb: Option<[u8; 3]>,
     /// `ru21` Angela burning staircase dual Verlet fire-light oscillator (`0x00575670`).
     pub ru21_fire: Ru21FireLightState,
     /// Labyrinth `ps89` (`0x005835f0`) camera-tracking directional light state.
@@ -219,6 +226,9 @@ impl Default for StageDrawHookState {
     fn default() -> Self {
         Self {
             town_west_sunset_start_secs: 0.0,
+            town_west_last_fog: None,
+            town_west_last_ambient: None,
+            town_west_last_clear_rgb: None,
             ru21_fire: Ru21FireLightState::new(),
             lab_ps89: CameraTrackDirLightState::new(true),
             lab_main: CameraTrackDirLightState::new(true),
@@ -352,6 +362,12 @@ pub fn evaluate_stage_predraw_hooks(
     // Track Town West sunset start timestamp (`DAT_01f7addc`) once `flag 152` rises.
     if input.flag_town_west_sunset_started && state.town_west_sunset_start_secs <= 0.0001 {
         state.town_west_sunset_start_secs = input.play_time_secs.max(0.001);
+    }
+    // Clear cached Town West state when leaving Area 3 (`Set_DrawEnvData` resets globals on stage change).
+    if area_id != 0x03 {
+        state.town_west_last_fog = None;
+        state.town_west_last_ambient = None;
+        state.town_west_last_clear_rgb = None;
     }
 
     match area_id {

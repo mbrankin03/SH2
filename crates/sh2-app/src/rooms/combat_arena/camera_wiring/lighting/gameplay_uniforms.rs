@@ -114,6 +114,7 @@ pub(super) fn build_gameplay_spotlight_uniforms(
             darkness.flashlight_reach_mm,
             false,
         );
+        u.set_primary_spot_prescaled_2x(true);
         u.set_gun_and_dark_trim(pool.gun_light, pool.dark_trim, ctx.is_dark_room);
         u.set_reflection(
             pool.refl_dir.to_array(),
@@ -167,18 +168,15 @@ pub(super) fn build_gameplay_spotlight_uniforms(
         // Dark room, James's Flashlight OFF, BG fake spotlight ON (`sh2gde_CheckSpot_JmsOrBG`
         // `0x00175700`, `sh2pc.exe` `0x0059bae0` Room 205 `ap30` glowing dress beam at
         // `[-20000, -720, 20000]` mm + permanent `ru05`/`ru09` spotlights `0x0047c910`).
-        let scale = sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE;
+        // Retail `sh2pc.exe` `FUN_0047a420` (`0x0047a420:8121`) + `EnhancedFlashlight.cpp:38-76`:
+        // BG spotlights use `4.0f` (`0.25` in `geometry.wgsl`), NOT James's `1.2/4.0 = 0.3x`
+        // `PS2_FLASHLIGHT_COLOR_SCALE` (`SH2-412`).
         let bg_outer = bg.cos_outer;
         let bg_inner = sh2_core::lighting::PS2_FLASHLIGHT_INNER_COS;
         let mut u = SpotlightUniforms {
             position: [bg.position[0], bg.position[1], bg.position[2], 1.0],
             direction_inner: [bg.direction[0], bg.direction[1], bg.direction[2], bg_inner],
-            color_outer: [
-                bg.color[0] * scale,
-                bg.color[1] * scale,
-                bg.color[2] * scale,
-                bg_outer,
-            ],
+            color_outer: [bg.color[0], bg.color[1], bg.color[2], bg_outer],
             ambient_tint: [
                 ctx.ambient_tint[0],
                 ctx.ambient_tint[1],

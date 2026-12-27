@@ -53,6 +53,7 @@ pub const WATER_30_AREAS: [IndoorWaterAreaRect; 1] = [IndoorWaterAreaRect {
 ///
 /// Texture slot `0x0b` (`HH_Class_Prefix_Water_30` `0x00267800`) loads `pic/effect/apstair00.tbn2`;
 /// lighting vectors `0x00370450 = [48,48,48]`, `0x00370460 = [64,64,64]`, `0x00370470 = [128,128,128,64]`,
+/// `ambient_off_rgba = [19,19,19,192]` (`sh2pc.exe` `0x0089c16c..0x0089c178`, `0x004e2799..0x004e27d1`),
 /// `amb_alpha = 64.0` (`0x00370480`), `light_alpha = 32.0` (`0x00370488`), UV scroll
 /// `degree = 40.0` (`0x0089c1d8`), `base_move = 8.0` (`0x0089c1d4`), `center = 0.0` (`0x0089c1dc`).
 pub const WATER_30_APART_STAIRWELL: IndoorWaterRoomSpec = IndoorWaterRoomSpec {
@@ -61,7 +62,7 @@ pub const WATER_30_APART_STAIRWELL: IndoorWaterRoomSpec = IndoorWaterRoomSpec {
     texture_rel_path: "pic/effect/apstair00.tbn2",
     light_base_rgb: [48.0, 48.0, 48.0],
     amb_base_rgb: [64.0, 64.0, 64.0],
-    ambient_off_rgba: [19.0, 19.0, 19.0, 255.0],
+    ambient_off_rgba: [19.0, 19.0, 19.0, 192.0],
     specular_rgba: [128.0, 128.0, 128.0, 64.0],
     cos_beta_min: WATER_30_COS_BETA_MIN,
     amb_alpha: 64.0,
@@ -71,6 +72,8 @@ pub const WATER_30_APART_STAIRWELL: IndoorWaterRoomSpec = IndoorWaterRoomSpec {
     uv_center: 0.0,
     uv_base_move: 8.0,
     cull_min_y_mm: None,
+    stretch_uv_01: true,
+    unconditional_specular: true,
 };
 
 /// Deterministic 1:1 drain animation state for Blue Creek Stairwell `HH_Class_Water_30`
@@ -207,6 +210,8 @@ pub const WATER_10_FINAL_BOSS: IndoorWaterRoomSpec = IndoorWaterRoomSpec {
     uv_center: 128.0,
     uv_base_move: 128.0,
     cull_min_y_mm: Some(-6_000.0),
+    stretch_uv_01: false,
+    unconditional_specular: false,
 };
 
 /// Complete room spec for `HH_Class_Water_11` (`0x00260b60`, `R_HTL_ALT_BAR` `0xB6`).
@@ -226,6 +231,8 @@ pub const WATER_11_HOTEL_BAR: IndoorWaterRoomSpec = IndoorWaterRoomSpec {
     uv_center: 0.0,
     uv_base_move: 8.0,
     cull_min_y_mm: None,
+    stretch_uv_01: false,
+    unconditional_specular: false,
 };
 
 /// Complete room spec for `HH_Class_Water_12` (`0x00262050`, `R_HTL_ALT_BAR_KITCHEN` `0xB7`).
@@ -245,6 +252,8 @@ pub const WATER_12_HOTEL_KITCHEN: IndoorWaterRoomSpec = IndoorWaterRoomSpec {
     uv_center: 0.0,
     uv_base_move: 8.0,
     cull_min_y_mm: None,
+    stretch_uv_01: false,
+    unconditional_specular: false,
 };
 
 /// Complete room spec for `HH_Class_Water_13` (`0x00263510`, `R_HTL_ALT_EMPLOYEE_STAIRS` `0xAB`, `0x370910[35]`).
@@ -264,6 +273,8 @@ pub const WATER_13_HOTEL_STAIRS: IndoorWaterRoomSpec = IndoorWaterRoomSpec {
     uv_center: 0.0,
     uv_base_move: 8.0,
     cull_min_y_mm: None,
+    stretch_uv_01: false,
+    unconditional_specular: false,
 };
 
 /// Complete room spec for `HH_Class_Water_14` (`0x00264760`, `R_HTL_ALT_ELEVATOR` `0xB8`, `0x370910[36]`).
@@ -283,6 +294,8 @@ pub const WATER_14_HOTEL_ELEVATOR: IndoorWaterRoomSpec = IndoorWaterRoomSpec {
     uv_center: 0.0,
     uv_base_move: 8.0,
     cull_min_y_mm: None,
+    stretch_uv_01: false,
+    unconditional_specular: false,
 };
 
 /// Complete room spec for `HH_Class_Water_15` (`0x00265b00`, `R_HTL_ALT_EMPLOYEE_HALL_BF` `0xB9`).
@@ -302,4 +315,6 @@ pub const WATER_15_HOTEL_HALL_BF: IndoorWaterRoomSpec = IndoorWaterRoomSpec {
     uv_center: 0.0,
     uv_base_move: 8.0,
     cull_min_y_mm: None,
+    stretch_uv_01: false,
+    unconditional_specular: false,
 };

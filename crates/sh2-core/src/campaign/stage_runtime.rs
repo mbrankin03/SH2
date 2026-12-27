@@ -213,13 +213,29 @@ pub fn tick_stage_runtime(
         camera_pos_mm: Some(camera_eye_mm),
     });
     effects.active_stage_models = mdl_out.instances;
+    for flag_bit in mdl_out.set_flags {
+        sim.scenario.flags.set(flag_bit, true);
+    }
     for cue in mdl_out.audio_cues {
+        // Managed 2D flag (`SE_FLAG_MANAGED_2D = 8`) keeps looping `0x4654` addressable by
+        // `effects.looping_se_volumes` (`audio_dispatch.rs:303-309`).
+        let flags = if cue.sound_id == crate::events::stagemdl::SE_LABYRINTH_ELEVATOR_LOOP {
+            8
+        } else {
+            0
+        };
         effects.stage_positional_sounds.push(StagePositionalSound {
             se_id: u32::from(cue.sound_id),
             pos: None,
             volume: cue.volume,
-            flags: 0,
+            flags,
         });
+    }
+    for (se_id, volume) in mdl_out.audio_volume_updates {
+        effects.looping_se_volumes.push((u32::from(se_id), volume));
+    }
+    for se_id in mdl_out.stop_sound_ids {
+        effects.stop_sound_effects.push(u32::from(se_id));
     }
 
     // 4. Evaluate dynamic `DrawEnvData` BG fake spotlight (Room 205 `ap30` glowing dress beam

@@ -250,8 +250,11 @@ fn golden_sh2_386_water_30_apart_stairwell_spec_and_drain() {
     assert_eq!((spec.areas[0].nx, spec.areas[0].nz), (20, 16));
     assert_eq!(spec.light_base_rgb, [48.0, 48.0, 48.0]);
     assert_eq!(spec.amb_base_rgb, [64.0, 64.0, 64.0]);
+    assert_eq!(spec.ambient_off_rgba, [19.0, 19.0, 19.0, 192.0]);
     assert_eq!(spec.specular_rgba, [128.0, 128.0, 128.0, 64.0]);
     assert_eq!(spec.cos_beta_min, WATER_30_COS_BETA_MIN);
+    assert!(spec.stretch_uv_01);
+    assert!(spec.unconditional_specular);
 
     let mut drain = StairwellWaterDrainState::default();
     assert_eq!(drain.step(1.0, false, false), (0.0, false));

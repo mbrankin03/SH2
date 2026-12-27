@@ -1,14 +1,14 @@
 //! Act 1 Chapter QA Tour catalogs: Town, Wood Side, Blue Creek, and Brookhaven Hospital (`SH2-379`).
 
 use crate::dev_console::checkpoints::act_flags::{
-    FLAGS_NIGHT_TOWN, FLAGS_POST_INTRO, FLAGS_POST_ROSEWATER_MARIA, FLAGS_POST_WOODSIDE_FLASHLIGHT,
-    GEAR_APARTMENTS, GEAR_HOSPITAL, GEAR_OPENING, GEAR_TOWN_EAST, ITEM_HANDGUN, ITEM_SHOTGUN,
-    ITEM_WOODEN_PLANK,
+    FLAGS_NIGHT_TOWN, FLAGS_POST_FLESH_LIPS_OTHERWORLD, FLAGS_POST_INTRO,
+    FLAGS_POST_ROSEWATER_MARIA, FLAGS_POST_WOODSIDE_FLASHLIGHT, GEAR_APARTMENTS, GEAR_HOSPITAL,
+    GEAR_OPENING, GEAR_TOWN_EAST, ITEM_HANDGUN, ITEM_SHOTGUN, ITEM_WOODEN_PLANK,
 };
 
 use super::catalog_campaign::{
-    gameplay_stop, TOWN_WEST_NIGHT_CC50_POSE, WOODSIDE_ROOM202_AP34_POSE,
-    WOODSIDE_ROOM205_AP30_POSE,
+    gameplay_stop, HOSPITAL_OTHERWORLD_1F_HP178_POSE, TOWN_WEST_NIGHT_CC50_POSE,
+    WOODSIDE_ROOM202_AP34_POSE, WOODSIDE_ROOM205_AP30_POSE,
 };
 use super::QaTourStop;
 
@@ -271,10 +271,10 @@ pub const STOPS_HOSPITAL: &[QaTourStop] = &[
         "Brookhaven Otherworld 1F (hp178)",
         "Otherworld grate floors, rust walls & darkness",
         22,
-        Some("hp41"),
-        None,
+        Some("hp178"),
+        Some(HOSPITAL_OTHERWORLD_1F_HP178_POSE),
         GEAR_HOSPITAL,
-        FLAGS_POST_ROSEWATER_MARIA,
+        FLAGS_POST_FLESH_LIPS_OTHERWORLD,
         Some(true),
         Some(ITEM_SHOTGUN),
     ),

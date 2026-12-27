@@ -272,6 +272,114 @@ fn test_labyrinth_cube_alignment_table_matches_pc_0x8d14d4() {
 }
 
 #[test]
+fn test_sh2_413_labyrinth_elevator_gate_flag_machine_fun_00582d60() {
+    let mut mgr = StageModelManager::new();
+    let mut flags = EventFlags::new();
+
+    // Default (!flag 312 && !flag 314): gate is WIDE OPEN at 450.0 mm (`0x00582fd0`).
+    let out_default = mgr.tick(&tick_input(34, 1.0 / 60.0, &flags));
+    let gate = out_default
+        .instances
+        .iter()
+        .find(|m| m.kind == StageModelKind::LabyrinthElevatorGate)
+        .unwrap();
+    assert!((gate.bone_overrides[0].translation_mm[2] - (-450.0)).abs() < 1e-3);
+    assert!((gate.bone_overrides[1].translation_mm[2] - 450.0).abs() < 1e-3);
+    assert_eq!(mgr.labyrinth_elevator.gate_offset_mm, 450.0);
+
+    // Flag 653 pauses updates completely (`0x00582d60`).
+    flags.set(FLAG_LABYRINTH_ELEVATOR_CLOSE, true);
+    flags.set(FLAG_LABYRINTH_ELEVATOR_PAUSE, true);
+    let out_paused = mgr.tick(&tick_input(34, 0.5, &flags));
+    assert_eq!(mgr.labyrinth_elevator.gate_offset_mm, 450.0);
+    assert!(out_paused.audio_cues.is_empty());
+
+    // Unpause with flag 312 set: emits 0x4653 (1.0) & 0x4654 (0.0) + initial fade update 0.0,
+    // and closes with vel=(vel+800*dt).min(1000).
+    flags.set(FLAG_LABYRINTH_ELEVATOR_PAUSE, false);
+    let out_c0 = mgr.tick(&tick_input(34, 0.5, &flags));
+    assert!(out_c0
+        .audio_cues
+        .iter()
+        .any(|c| c.sound_id == SE_LABYRINTH_GATE_CLOSE && c.sound_id == 0x4653 && c.volume == 1.0));
+    assert!(out_c0
+        .audio_cues
+        .iter()
+        .any(|c| c.sound_id == SE_LABYRINTH_ELEVATOR_LOOP
+            && c.sound_id == 0x4654
+            && c.volume == 0.0));
+    assert!(out_c0
+        .audio_volume_updates
+        .iter()
+        .any(|&(id, vol)| id == SE_LABYRINTH_ELEVATOR_LOOP && vol == 0.0));
+    assert!((mgr.labyrinth_elevator.gate_velocity_mm_per_sec - 400.0).abs() < 1e-3);
+    assert!((mgr.labyrinth_elevator.gate_offset_mm - 250.0).abs() < 1e-3);
+
+    // Continue closing past 0.0 -> waits 2.0 s -> emits flag(313).
+    let out_c1 = mgr.tick(&tick_input(34, 0.5, &flags));
+    assert_eq!(mgr.labyrinth_elevator.gate_offset_mm, 0.0);
+    assert!(out_c1.set_flags.is_empty());
+    let _ = mgr.tick(&tick_input(34, 1.0, &flags));
+    assert!((mgr.labyrinth_elevator.close_wait_secs - 1.5).abs() < 1e-3);
+    let out_c2 = mgr.tick(&tick_input(34, 0.6, &flags));
+    assert!(out_c2
+        .set_flags
+        .contains(&FLAG_LABYRINTH_ELEVATOR_CLOSED_READY));
+
+    // Verify `FUN_005169f0` fade-up of `0x4654` during `f_close` + descent (`0x00582f48..0x00582f6c`
+    // runs before `0x00583383..0x005833d0` increments `_DAT_01d835e4`):
+    // tick 1 emits `0.0` and ramps to `6.0*dt`, tick 2 emits `6/500`, tick 3 (vanilla) `(12/500)*0.8`.
+    mgr.start_labyrinth_elevator_descent();
+    let mut vanilla_in = tick_input(34, 1.0 / 60.0, &flags);
+    vanilla_in.enable_sh2ee_fixes = false;
+    let out_desc_0 = mgr.tick(&vanilla_in);
+    let vol0 = out_desc_0
+        .audio_volume_updates
+        .iter()
+        .find(|&&(id, _)| id == SE_LABYRINTH_ELEVATOR_LOOP)
+        .expect("f_close must emit 0x4654 fade update")
+        .1;
+    assert_eq!(vol0, 0.0);
+    let out_desc_ee = mgr.tick(&tick_input(34, 1.0 / 60.0, &flags));
+    let ee_vol = out_desc_ee
+        .audio_volume_updates
+        .iter()
+        .find(|&&(id, _)| id == SE_LABYRINTH_ELEVATOR_LOOP)
+        .expect("SH2:EE f_close must emit 0x4654 fade update")
+        .1;
+    assert!((ee_vol - (6.0 / 500.0)).abs() < 1e-5);
+    let out_desc_van = mgr.tick(&vanilla_in);
+    let van_vol = out_desc_van
+        .audio_volume_updates
+        .iter()
+        .find(|&&(id, _)| id == SE_LABYRINTH_ELEVATOR_LOOP)
+        .expect("vanilla f_close must emit 0x4654 fade update")
+        .1;
+    assert!((van_vol - (12.0 / 500.0) * 0.8).abs() < 1e-5);
+    // Arrival stops `0x4654` via `FUN_00515f10(0x4654)` (`0x005831ad`).
+    let out_arrive = mgr.tick(&tick_input(34, 100.0, &flags));
+    assert!(out_arrive
+        .stop_sound_ids
+        .contains(&SE_LABYRINTH_ELEVATOR_LOOP));
+
+    // Set flag 314: emits 0x4656, waits 2.0 s, emits 0x4655, opens past 292.5 -> sets flag(315).
+    flags.set(FLAG_LABYRINTH_ELEVATOR_OPEN, true);
+    let out_o0 = mgr.tick(&tick_input(34, 1.0, &flags));
+    assert!(out_o0
+        .audio_cues
+        .iter()
+        .any(|c| c.sound_id == SE_LABYRINTH_ELEVATOR_STOP && c.sound_id == 0x4656));
+    assert_eq!(mgr.labyrinth_elevator.gate_offset_mm, 0.0);
+    let out_o1 = mgr.tick(&tick_input(34, 1.1, &flags));
+    assert!(out_o1
+        .audio_cues
+        .iter()
+        .any(|c| c.sound_id == SE_LABYRINTH_GATE_OPEN && c.sound_id == 0x4655));
+    assert_eq!(mgr.labyrinth_elevator.gate_offset_mm, 450.0);
+    assert!(out_o1.set_flags.contains(&FLAG_LABYRINTH_ELEVATOR_OPENED));
+}
+
+#[test]
 fn test_static_stage_props_excludes_all_dynamic_stagemdl_kinds_no_double_render() {
     let flags = EventFlags::new();
     for (stage_id, excluded) in [

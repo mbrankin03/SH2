@@ -244,6 +244,7 @@ fn sh2_408_gpu_visual_proof_pistons_flesh_lips_and_ph_cleave() {
                     Some(cda_mdl.inv_initial_matrices[i]),
                     [0.0; 3],
                     tr,
+                    false,
                 )
             } else {
                 let local = [

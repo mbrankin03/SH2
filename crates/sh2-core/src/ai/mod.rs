@@ -19,6 +19,7 @@ pub mod pathfinding;
 pub mod radio;
 pub mod sensory;
 pub mod spawn;
+pub mod sway;
 #[cfg(test)]
 mod tests;
 mod update;
@@ -91,15 +92,16 @@ pub struct AiSubsystem {
     /// True while James is hurt, held, dying/dead, or post-hit invulnerable (`enCheckNoDamageHuman`
     /// `SLUS_202.28` `0x001427e0` -> `shBattleNoDamageHumanJames` `0x00124d10`).
     pub player_no_damage: bool,
+    /// True while James is actively swinging a melee weapon (`sh2pc.exe` `FUN_004a6730`,
+    /// `0x004b4940` Mary hover descent gate & `0x004b4790` Beginner/Easy mercy guard).
+    pub player_melee_swinging: bool,
     /// Player collision radius in mm (`enGetPlayerSize()`, `200.0` mm for James).
     pub player_radius_mm: f32,
     /// `--dev` 1-Hit Kill playtest assist (`SH2-380`): when `true`, any enemy hit deals lethal
     /// damage (`100_000.0` AP). Always `false` in normal Vanilla PS2 gameplay.
     pub dev_one_hit_kill: bool,
-    /// Deterministic LCG state (`shRandI` equivalent for `TwinPyramidHead` spin-loop rolls).
+    /// Deterministic 31-bit ANSI-LCG state (`rand_seed` in `shSway1f` `SLUS 0x0016f0a0` / `sh2pc 0x00448770`).
     rng_state: u32,
-    /// Accumulated phase for `MaryBoss` hover sway (`shSway1f(-250.0, 0.1)` `enBOSMoveExec` `0x00140df0`).
-    sway_phase: f32,
     /// Next synthetic ID assigned to dynamically spawned Mary moth swarm insects.
     next_dynamic_id: u32,
     /// Reusable scratch buffers to keep `update_filtered` 100% zero-allocation per tick.
@@ -133,10 +135,10 @@ impl Default for AiSubsystem {
             player_weapon: crate::combat::attack_list::WeaponGrip::None,
             player_is_aiming: false,
             player_no_damage: false,
+            player_melee_swinging: false,
             player_radius_mm: 200.0,
             dev_one_hit_kill: false,
             rng_state: 0x1999_0901,
-            sway_phase: 0.0,
             next_dynamic_id: 10_000,
             scratch_hostile_positions: Vec::with_capacity(32),
             scratch_radio_samples: Vec::with_capacity(32),
@@ -149,16 +151,6 @@ impl Default for AiSubsystem {
 }
 
 impl AiSubsystem {
-    /// Deterministic uniform `[0.0, 1.0)` roll (`shRandF` equivalent for `enSCUCtrlAttack`,
-    /// `enMKNCtrlAttack`, and `enNSECtrlAttack`).
-    #[inline]
-    fn step_rng_f32(rng_state: &mut u32) -> f32 {
-        *rng_state = rng_state
-            .wrapping_mul(1_664_525)
-            .wrapping_add(1_013_904_223);
-        ((*rng_state >> 8) as f32) * (1.0 / 16_777_216.0)
-    }
-
     /// Load active room forbidden rectangles and room flags for `(stage_id, room_id)`
     /// (`enRoomForbiddenArea` `SLUS_202.28` `0x00147000` / `sh2pc.exe` `0x004a84a0`).
     pub fn set_room_forbidden_areas(&mut self, stage_id: u32, room_id: u32, retail_pc: bool) {

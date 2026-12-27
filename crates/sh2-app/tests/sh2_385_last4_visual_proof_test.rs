@@ -282,7 +282,7 @@ fn sh2_385_last4_live_pipeline_and_gpu_visual_proof() {
     ike_arena.ai.enemies[0].set_attacking(true);
     assert!(ike_arena.initiate_grapple_from_hit(0));
     for _ in 0..30 {
-        ike_arena.process_grapple_lifecycle(1.0 / 30.0);
+        ike_arena.process_grapple_lifecycle(None, 1.0 / 30.0);
     }
     let expected_y = -1640.0 + PS2_HUGGING_POS[0][1];
     assert!(

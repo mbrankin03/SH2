@@ -32,6 +32,36 @@ impl EddieController {
         player_is_aiming: bool,
         dt: f32,
     ) {
+        self.update_with_search_context(
+            target,
+            difficulty,
+            wall_source,
+            forbidden,
+            path_sway_sample,
+            0.0,
+            1.0,
+            player_weapon,
+            player_is_aiming,
+            dt,
+        );
+    }
+
+    /// Advance Eddie Boss AI with explicit ANSI-LCG `Search` sway & random shoot samples
+    /// (`enEDBCtrlSearch` `SLUS_202.28` `0x0014ac80`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_with_search_context(
+        &mut self,
+        target: &PerceivableTarget,
+        difficulty: DifficultyLevel,
+        wall_source: AiWallSource<'_>,
+        forbidden: Option<&RoomForbiddenAreas>,
+        path_sway_sample: f32,
+        search_sway_sample: f32,
+        search_rand_f32: f32,
+        player_weapon: WeaponGrip,
+        player_is_aiming: bool,
+        dt: f32,
+    ) {
         let ticks = dt * 60.0;
         let idx = difficulty.as_index();
         self.speed_scale = (self.speed_scale + dt * 0.5).min(1.0);
@@ -53,8 +83,19 @@ impl EddieController {
             0.0
         };
         let body_radius = self.radius_mm;
+        let phase = self.phase;
         let check_ray = |from: Vec3, to: Vec3| -> f32 {
-            check_path_ray_with_source(from, to, body_radius, wall_source, forbidden)
+            let wall_d = check_path_ray_with_source(from, to, body_radius, wall_source, forbidden);
+            if phase != 1 {
+                return wall_d;
+            }
+            let meat_d = ray_nearest_eddie_meat_hit_inflated(from, to, body_radius);
+            match (wall_d >= 0.0, meat_d >= 0.0) {
+                (true, true) => wall_d.min(meat_d),
+                (true, false) => wall_d,
+                (false, true) => meat_d,
+                (false, false) => -1.0,
+            }
         };
 
         // `enEDBAutoRecovery` (`SLUS 0x0014d950` / `sh2pc 0x004b0fc0`): runs across all 8 active
@@ -76,6 +117,8 @@ impl EddieController {
             ticks,
             dt,
             path_sway_sample,
+            search_sway_sample,
+            search_rand_f32,
             player_weapon,
             has_walls: !wall_source.is_empty(),
         };
@@ -177,91 +220,9 @@ impl EddieController {
                 }
             },
 
-            EdbState::Search => {
-                if self.sub_state == 0 {
-                    self.path.init(self.yaw);
-                    self.mark_ring = [-1, -1, -1];
-                    self.sub_state = 1;
-                }
-                match see {
-                    3 => self.transition(EdbState::Punch),
-                    2 => self.transition(EdbState::Shoot),
-                    1 if self.punch_count < EDB_PUNCH_LIMIT_PC[idx] => {
-                        self.transition(EdbState::Punch)
-                    }
-                    0 if dist < 1500.0 => self.transition(EdbState::Punch),
-                    _ => {
-                        let frame_ticks = (ticks.round() as i16).max(1);
-                        self.path.set_path(
-                            PathEnemyType::Eddie,
-                            self.position,
-                            target.position,
-                            path_sway_sample,
-                            frame_ticks,
-                            check_ray,
-                        );
-                        let diff = normalize_angle(self.path.target_angle - self.path.cur_angle);
-                        let step =
-                            diff.clamp(-EDB_TURN_STEP_RAD * ticks, EDB_TURN_STEP_RAD * ticks);
-                        self.path.cur_angle = normalize_angle(self.path.cur_angle + step);
-                        self.yaw = self.path.cur_angle;
-                        self.position.x += self.yaw.sin() * 1000.0 * dt;
-                        self.position.z += self.yaw.cos() * 1000.0 * dt;
-                    }
-                }
-            }
+            EdbState::Search => self.step_search(&ctx, &check_ray),
 
-            EdbState::Shoot => match self.sub_state {
-                0 => {
-                    self.anim_finished = false;
-                    if self.ammo == 0 {
-                        self.cartridge_eject_fx_event = true;
-                        self.sub_state = 5;
-                    } else {
-                        self.add_afford(idx);
-                        self.sub_state = 2;
-                    }
-                }
-                2 => {
-                    // Retail PC `0x004b34a0`: widens collision radius from 200 -> 250 mm while aiming.
-                    self.radius_mm = 250.0;
-                    let aim_rot = EDB_TURN_STEP_RAD * EDB_AIM_ROT_MULT_PC[idx] * ticks;
-                    self.turn_towards(player_dir, aim_rot);
-                    if self.anim_finished {
-                        self.anim_finished = false;
-                        self.ammo = self.ammo.saturating_sub(1);
-                        self.punch_count = 0;
-                        self.gun_fire_fx_event = true;
-                        self.sub_state = 3;
-                    }
-                }
-                3 => {
-                    self.active_attack_id = Some(EDB_ATTACK_ID_SHOOT_PC);
-                    if self.anim_finished {
-                        self.anim_finished = false;
-                        self.add_afford(idx);
-                        if self.phase == 0 {
-                            self.transition(EdbState::Approach);
-                        } else if self.afford <= 0 || self.ammo == 0 || see < 2 {
-                            // Retail PC `0x004b34a0`: low-HP hide threshold raised 20% -> 30%.
-                            self.transition(if hp_pct < EDB_LOW_HP_HIDE_PCT_PC {
-                                EdbState::Hidden
-                            } else {
-                                EdbState::Search
-                            });
-                        } else {
-                            self.sub_state = 2;
-                        }
-                    }
-                }
-                _ => {
-                    if self.anim_finished {
-                        self.anim_finished = false;
-                        self.ammo = 6;
-                        self.sub_state = 0;
-                    }
-                }
-            },
+            EdbState::Shoot => self.step_shoot(&ctx),
 
             EdbState::Punch => self.step_punch(&ctx, &check_ray),
 

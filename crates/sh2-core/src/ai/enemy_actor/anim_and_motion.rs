@@ -120,13 +120,13 @@ impl EnemyActor {
                 ActiveEnemy::Eddie(e) => {
                     if e.state == EdbState::Dead {
                         0.125
-                    } else if e.state == EdbState::Shoot
-                        && e.sub_state == 2
-                        && e.stats.health >= e.stats.max_health
-                    {
-                        // Retail PC `sh2pc.exe 0x004b34a0:1318`: Eddie's first full-HP aim runs at
-                        // `1/3×` speed so James has time to raise his weapon on encounter start.
-                        (e.speed_scale / 3.0).max(0.0)
+                    } else if matches!(
+                        (e.state, e.sub_state),
+                        (EdbState::Shoot, 2 | 4) | (EdbState::Escape, 6) | (EdbState::Escape2, 4)
+                    ) {
+                        // Retail PC `sh2pc.exe` `FUN_004b1110` (`0x004b1110`) + `0x004b34a0:1318`,
+                        // computed inside `EddieController::compute_hold_speed_scale`.
+                        e.hold_anim_speed_scale.max(0.0)
                     } else {
                         e.speed_scale.max(0.0)
                     }

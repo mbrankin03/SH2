@@ -1,4 +1,17 @@
+//! Primary 60 Hz AI simulation update loop (`enExecTask` `SLUS_202.28` `0x001413f0`).
+
+mod post_step;
+
 use super::*;
+use crate::ai::sway::{sh_rand_f32, sh_sway1f};
+
+/// `enBOSMoveExec` (`SLUS_202.28` `0x00140df0` / `sh2pc.exe` `0x004b4a70`): Mary hover sway args.
+const MARY_HOVER_SWAY_MAX: f32 = -250.0;
+const MARY_HOVER_SWAY_CURVE: f32 = 0.1;
+
+/// `enEDBCtrlSearch` (`SLUS_202.28` `0x0014ac80`): Eddie search wander sway args (`-1 deg`, `0.02`).
+const EDDIE_SEARCH_SWAY_MAX_RAD: f32 = -0.017_453_292;
+const EDDIE_SEARCH_SWAY_CURVE: f32 = 0.02;
 
 impl AiSubsystem {
     /// Primary 60 Hz AI simulation update loop (`enExecTask` `SLUS_202.28` `0x001413f0`).
@@ -22,8 +35,7 @@ impl AiSubsystem {
         );
     }
 
-    /// Update AI simulation, optionally isolating execution to a single enemy index
-    /// (used by the Combat Arena single-target test mode).
+    /// Update AI simulation, optionally isolating execution to a single enemy index.
     #[allow(clippy::too_many_arguments)]
     pub fn update_filtered(
         &mut self,
@@ -47,8 +59,7 @@ impl AiSubsystem {
         );
     }
 
-    /// Update AI simulation with optional `.cld` [`crate::collision::CollisionWorld`] floor probing
-    /// (for Mandarin `enCheckFloor` grating checks) and cross-entity loopbacks.
+    /// Update AI simulation with optional `.cld` [`crate::collision::CollisionWorld`] floor probing.
     #[allow(clippy::too_many_arguments)]
     pub fn update_filtered_with_collision(
         &mut self,
@@ -61,7 +72,6 @@ impl AiSubsystem {
         collision: Option<&crate::collision::CollisionWorld>,
         dt: f32,
     ) {
-        // Collect active enemy positions for radio and companion awareness (zero-alloc scratch)
         self.scratch_hostile_positions.clear();
         for e in &self.enemies {
             if !e.is_dead() {
@@ -78,14 +88,11 @@ impl AiSubsystem {
             dt,
         );
 
-        // 2. Target arbitration and enemy updates (`0x542ad0`)
         let player_target =
             PerceivableTarget::new(player_pos, player_yaw, is_flashlight_on, is_running);
-
         let maria_target =
             PerceivableTarget::new(self.maria.position, self.maria.yaw, false, false);
 
-        // Pre-capture cross-entity snapshots into reusable scratch buffers (zero heap allocation).
         self.scratch_twin_snapshots.clear();
         self.scratch_flesh_lips_info.clear();
         self.scratch_mandarin_positions.clear();
@@ -99,8 +106,6 @@ impl AiSubsystem {
                         .push((t.id, t.snapshot(player_pos)));
                 }
                 ActiveEnemy::FleshLips(f) => {
-                    // `enIKECountActive` (`SLUS_202.28` `0x00152b20`): counts only active
-                    // Flesh Lips (`state != Wait && state != Dead`), NOT waiting ceiling spawns.
                     self.scratch_flesh_lips_info.push((
                         f.id,
                         !matches!(f.state, IkeState::Wait | IkeState::Dead),
@@ -127,15 +132,12 @@ impl AiSubsystem {
             }
         }
 
-        // Advance Mary hover sway (`shSway1f(-250.0, 0.1)` `enBOSMoveExec` `0x00140df0`).
-        self.sway_phase += dt * 60.0 * 0.1;
-        let mary_sway_y_sample = self.sway_phase.sin() * 250.0;
-        let path_sway_sample = (self.sway_phase.sin() * 0.5).clamp(-0.5, 0.5);
+        // Exact ANSI-LCG `shSway1f` (`SLUS 0x0016f080` / `sh2pc 0x00448770`) samples for Mary's
+        // hover sway (`enBOSMoveExec` `0x00140df0`) and `enSetPath` wall-follow duration.
+        let path_sway_sample = sh_sway1f(&mut self.rng_state, -0.5, 0.1).clamp(-0.5, 0.5);
         let has_collision_floors = collision.is_some_and(|c| c.all_floors().next().is_some());
         let walls = collision.map_or(&[][..], |c| c.walls.as_slice());
 
-        // Update bit 0 of room forbidden-area flags (`enExecTask` `SLUS 0x001413f0`):
-        // true when player is standing inside an active forbidden rectangle.
         self.forbidden_areas.flags.player_in_forbidden = self
             .forbidden_areas
             .rects
@@ -156,17 +158,36 @@ impl AiSubsystem {
                 continue;
             }
 
-            self.rng_state = self
-                .rng_state
-                .wrapping_mul(1_664_525)
-                .wrapping_add(1_013_904_223);
-            let rng_bits = self.rng_state;
-            let attack_roll = Self::step_rng_f32(&mut self.rng_state);
-            let repeat_attack_roll = Self::step_rng_f32(&mut self.rng_state);
+            let rng_bits = crate::ai::sway::sh_rand_step(&mut self.rng_state);
+            let attack_roll = sh_rand_f32(&mut self.rng_state);
+            let repeat_attack_roll = sh_rand_f32(&mut self.rng_state);
+            let enemy_species = self.enemies[idx].species();
+            let mary_sway_y_sample = if enemy_species == EnemySpecies::MaryBoss {
+                sh_sway1f(
+                    &mut self.rng_state,
+                    MARY_HOVER_SWAY_MAX,
+                    MARY_HOVER_SWAY_CURVE,
+                )
+            } else {
+                0.0
+            };
+            let (eddie_search_sway_sample, eddie_search_rand_f32) =
+                if enemy_species == EnemySpecies::Eddie {
+                    (
+                        sh_sway1f(
+                            &mut self.rng_state,
+                            EDDIE_SEARCH_SWAY_MAX_RAD,
+                            EDDIE_SEARCH_SWAY_CURVE,
+                        ),
+                        sh_rand_f32(&mut self.rng_state),
+                    )
+                } else {
+                    (0.0, 1.0)
+                };
+
             let enemy = &mut self.enemies[idx];
             enemy.record_prev_pose();
 
-            // Outdoor sleep culling (`enCheckSleepIn` 15000mm / `enCheckSleepOut` 7500mm)
             let dist_to_player = (enemy.position() - player_pos).length();
             if enemy.is_sleeping {
                 if en_check_sleep_out(dist_to_player, self.is_outdoor, true) {
@@ -179,9 +200,6 @@ impl AiSubsystem {
                 continue;
             }
 
-            // Drive loopback fields from EnemyActor animation & grapple state (`*(i32*)(work+0x14) == -1`, `enCheckHuggedPlayer`)
-            // and feed fresh `shRandF()` rolls into `enSCUCtrlAttack` (`0x00162910`), `enMKNCtrlAttack`
-            // (`0x00155620`), and `enNSECtrlAttack` (`0x001583a0`).
             let clip_finished = enemy.anim().is_clip_finished();
             let is_grappling = enemy.is_grappling_player;
             match &mut enemy.controller {
@@ -189,7 +207,7 @@ impl AiSubsystem {
                     e.attack_roll = attack_roll;
                     e.repeat_attack_roll = repeat_attack_roll;
                     if e.state == ScuState::Down {
-                        e.recovery_roll = Self::step_rng_f32(&mut self.rng_state);
+                        e.recovery_roll = sh_rand_f32(&mut self.rng_state);
                     }
                 }
                 ActiveEnemy::Mannequin(e) => {
@@ -197,9 +215,7 @@ impl AiSubsystem {
                     e.attack_roll = attack_roll;
                     e.repeat_attack_roll = repeat_attack_roll;
                 }
-                ActiveEnemy::Nurse(e) => {
-                    e.attack_roll = attack_roll;
-                }
+                ActiveEnemy::Nurse(e) => e.attack_roll = attack_roll,
                 ActiveEnemy::PyramidHead(e) => {
                     e.anim_finished |= clip_finished;
                     e.is_hugging_player = is_grappling;
@@ -212,12 +228,8 @@ impl AiSubsystem {
                     e.anim_finished |= clip_finished;
                     e.is_hugging_player = is_grappling;
                 }
-                ActiveEnemy::Mandarin(e) => {
-                    e.anim_finished |= clip_finished;
-                }
-                ActiveEnemy::Eddie(e) => {
-                    e.anim_finished |= clip_finished;
-                }
+                ActiveEnemy::Mandarin(e) => e.anim_finished |= clip_finished,
+                ActiveEnemy::Eddie(e) => e.anim_finished |= clip_finished,
                 ActiveEnemy::TwinPyramidHead(e) => {
                     e.anim_finished |= clip_finished;
                     e.spin_loop_rand_bits = rng_bits;
@@ -229,17 +241,12 @@ impl AiSubsystem {
                         && e.state == crate::ai::creatures::mary::BosState::Generate
                         && e.sub_state == 1
                     {
-                        // `enBOSCtrlGenerate` (`SLUS 0x00140090:334-337`): advance `sub 1 -> sub 2`
-                        // on moth-hug engagement so breaking free runs `sub 2 -> sub 3` + escape.
                         e.sub_state = 2;
                     }
                 }
                 _ => {}
             }
 
-            // While grappling James, `GrappleSession` owns enemy anchoring & pose, while
-            // `advance_grapple_anim_substate` progresses `GRAB_DESCEND` -> `GRAB_LATCH` ->
-            // `CHOKE_HOLD` (and equivalent PH/AbstractDaddy/Mary clips) instead of freezing (`SH2-408`).
             if enemy.is_grappling_player {
                 enemy.advance_grapple_anim_substate();
                 enemy.tick_fallback_anim(dt);
@@ -285,7 +292,10 @@ impl AiSubsystem {
                 player_weapon: self.player_weapon,
                 player_is_aiming: self.player_is_aiming,
                 player_no_damage: self.player_no_damage,
+                player_melee_swinging: self.player_melee_swinging,
                 mary_sway_y_sample,
+                eddie_search_sway_sample,
+                eddie_search_rand_f32,
                 walls,
                 collision,
                 forbidden_areas: (!self.forbidden_areas.rects.is_empty())
@@ -321,7 +331,6 @@ impl AiSubsystem {
                             let probe = m.forward_grating_probe_pos();
                             let hit = world
                                 .sample_floor_surface(probe.x, probe.z, probe.y, 1000.0, 2000.0);
-                            // `enCheckFloor` (`0x00145a80`): returns `2` for material `9` or `0xb`, `0` for none, `1` for solid.
                             ctx.mandarin_over_grating =
                                 hit.is_none_or(|h| matches!(h.raw_material & 0x0F, 9 | 11));
                         }
@@ -344,9 +353,6 @@ impl AiSubsystem {
                 .controller
                 .update_with_context(target, self.lighting, self.difficulty, ctx, dt);
             enemy.step_hitback();
-            // `SLUS_202.28` `enMoveExec` (`0x00143aa0`, `en_common.c:2145-2155`) ->
-            // `enSetHitColumn` (`0x001440c0`, `en_common.c:2183-2335`): resolve grounded enemy
-            // XZ movement and hitback against `.cld` walls & BG columns (cars/props).
             if let Some(world) = collision {
                 if enemy.should_resolve_world_collision() {
                     let sz = enemy.size();
@@ -371,15 +377,10 @@ impl AiSubsystem {
             }
             let curr_swing_token = enemy.attack_swing_token();
             if curr_swing_token.is_some() && curr_swing_token != prev_swing_token {
-                // `enAttackStart` (`0x00142830`) -> `shBattleAttackHitCheckInit` (`0x00123130`):
-                // reset per-swing hit-check state and restart attack clip on every swing start.
                 enemy.on_attack_swing_start();
             }
             enemy.tick_fallback_anim(dt);
 
-            // Post tribe communication alerts on aggro/wake transitions
-            // (`enSetCommunication` `SLUS 0x00146d80`: SCU `en_scu.c:572` 4000mm/120t,
-            // MKN `en_mkn.c:344,382` 1000mm/2t, TYU `en_tyu.c:821` 5000mm/300t).
             let dark_world = matches!(self.lighting, RoomLighting::NightLightOff);
             let is_outdoor = self.is_outdoor;
             let enemy_alive = !enemy.is_dead();
@@ -394,7 +395,6 @@ impl AiSubsystem {
                         && e.sub_state == 1
                         && e.anim.is_in_particle_window()
                     {
-                        // `SLUS_202.28` `Enemy/en_scu.c` `enSCUAnimeExec` `0x001642f0` lines 1885–1904:
                         let origin = Vec3::new(
                             e.position.x,
                             e.position.y + crate::lighting::POISON_FOG_ORIGIN_Y_OFFSET_MM,
@@ -447,49 +447,13 @@ impl AiSubsystem {
             }
         }
 
-        // Decay existing tribe alert TTLs (`enExecTask` `0x001413f0` lines 272–282), then post
-        // newly emitted alerts so same-frame listeners can observe them on the next tick.
-        self.tribe_bus.tick();
-        for &(radius, tribe_id, msg_type, pos, ttl) in &self.scratch_pending_tribe_posts {
-            self.tribe_bus.post(radius, tribe_id, msg_type, pos, ttl);
-        }
-
-        if force_moths_escape && !insects_despawn_all {
-            for e in &mut self.enemies {
-                if let ActiveEnemy::RoomInsect(i) = &mut e.controller {
-                    if matches!(i.state, InsectState::Approach | InsectState::Attack) {
-                        i.state = InsectState::Escape;
-                        i.sub_state = 0;
-                    }
-                }
-            }
-        }
-        if insects_despawn_all {
-            self.enemies
-                .retain(|e| !matches!(e.controller, ActiveEnemy::RoomInsect(_)));
-            for e in &mut self.enemies {
-                if let ActiveEnemy::MaryBoss(m) = &mut e.controller {
-                    m.moth_swarm_active = false;
-                }
-            }
-        } else if let Some((spawn_pos, spawn_yaw)) = mary_swarm_spawn {
-            // `enBOSCtrlGenerate` (`0x00140090`): spawn RoomInsect swarm up to the 32-slot `enLocalWork` cap.
-            let available_slots = 32usize.saturating_sub(self.enemies.len());
-            for _ in 0..available_slots {
-                let id = self.next_dynamic_id;
-                self.next_dynamic_id = self.next_dynamic_id.wrapping_add(1);
-                self.spawn_enemy(EnemySpecies::RoomInsect, id, spawn_pos, spawn_yaw);
-            }
-        }
-
-        // Advance active Lying Figure poison-fog & Hyper Spray mist particles (`enEfctMovePoisonFog`
-        // `0x0014eb70` / `enEfctMoveSpray` `0x0014fcb0`).
-        self.spray_emitter.update(dt);
-
-        // 3. Update Pocket Radio proximity static (`RadioNoise` `0x001ab300` & `enSetRadioVolume` `0x00143890`)
-        self.step_radio_only(radio_enabled, player_pos, dt);
-
-        // 4. Advance post-death enemy camera timers (`vcSetAllNpcDeadTimer` `SLUS_202.28` `0x001962a0`)
-        self.step_camera_dead_timers(dt);
+        self.finalize_update_tick(
+            player_pos,
+            radio_enabled,
+            force_moths_escape,
+            insects_despawn_all,
+            mary_swarm_spawn,
+            dt,
+        );
     }
 }

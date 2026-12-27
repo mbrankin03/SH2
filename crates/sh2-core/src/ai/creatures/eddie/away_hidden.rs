@@ -22,6 +22,8 @@ pub(super) struct EdbTickCtx<'a> {
     pub ticks: f32,
     pub dt: f32,
     pub path_sway_sample: f32,
+    pub search_sway_sample: f32,
+    pub search_rand_f32: f32,
     pub player_weapon: WeaponGrip,
     pub has_walls: bool,
 }

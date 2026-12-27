@@ -87,6 +87,23 @@ const FLAGS_EDDIE_PHASE2_BOSS: &[usize] = &[
     378,
 ];
 
+/// Mary / Maria Final Boss active flags (`FLAGS_POST_ROOM312_TAPE` + `flag(531)` / `0x0213`
+/// from `sh2pc.exe` `0x0043fd37`/`0x00440af8`/`0x0043e9c7`/`0x0057473b`, unmuting `end/bgm_002.adx`
+/// Page 42 from situation `14` to `4`).
+const FLAGS_MARY_BOSS: &[usize] = &[
+    FLAG_INTRO_TOILET_DONE,
+    FLAG_INTRO_TENBOU_DONE,
+    FLAG_TENBOU_BGM_SWITCH,
+    FLAG_TENBOU_POST_A,
+    FLAG_TENBOU_POST_B,
+    FLAG_WOODSIDE_FLASHLIGHT_PICKUP,
+    FLAG_MET_MARIA_ROSEWATER,
+    crate::dev_console::checkpoints::act_flags::FLAG_NIGHT_TOWN_ACTIVE,
+    crate::dev_console::checkpoints::act_flags::FLAG_NIGHT_ENVIRONMENT,
+    crate::dev_console::checkpoints::act_flags::FLAG_WATCHED_ROOM_312_TAPE,
+    531,
+];
+
 /// Labyrinth East Abstract Daddy Boss (`0x0204`, `sub_type = 6` active boss per `enPAPInitData`
 /// `SLUS_202.28` `0x0015a060:78-115` / `sh2pc.exe` `0x004b6874`, NOT `0x0d` passive event actor).
 const BOSS_ABSTRACT_DADDY_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
@@ -266,7 +283,7 @@ pub const STOPS_BOSSES: &[QaTourStop] = &[
         cutscene_id: None,
         drop_into_gameplay_after_cutscene: false,
         pre_grant_items: GEAR_LATE_GAME,
-        pre_set_flags: FLAGS_POST_ROOM312_TAPE,
+        pre_set_flags: FLAGS_MARY_BOSS,
         flashlight_on: Some(true),
         weapon_equip: Some(ITEM_HUNTING_RIFLE),
         scripted_boss_spawns: BOSS_MARY_FINAL_SPAWNS,

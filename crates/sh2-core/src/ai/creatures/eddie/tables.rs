@@ -20,6 +20,9 @@ pub const EDB_WALK_SPEED_MULT_PC: [f32; 5] = [0.7, 0.8, 1.0, 1.2, 1.5];
 pub const EDB_RUN_SPEED_MULT_PC: [f32; 5] = [0.7, 0.8, 1.0, 1.4, 1.5];
 /// Retail PC aiming rotation multipliers (`sh2pc 0x004b11a0`, × `0.05235988` rad/tick).
 pub const EDB_AIM_ROT_MULT_PC: [f32; 5] = [0.5, 0.6, 0.85, 1.2, 1.5];
+/// Retail PC gun-hold / aim animation speed multipliers (`sh2pc.exe` `FUN_004b1110` `0x004b1110`,
+/// clamped to `>= 1.0` when player equips Shotgun `weapon_id == 2`).
+pub const EDB_HOLD_SPEED_PC: [f32; 5] = [0.5, 0.6, 0.72, 1.2, 1.5];
 /// Default hits-before-retreat counter (`SLUS 0x002aa238` `enEDBGetDefAfford` `0x0014dc50`).
 pub const EDB_DEF_AFFORD: [i8; 5] = [7, 10, 15, 20, 30];
 /// Retail PC consecutive punch limit (`sh2pc 0x004b1230`; SLUS `0x002aa248` had `[2, 3, 3, 4, 5]`).
@@ -146,6 +149,55 @@ pub fn ray_nearest_eddie_meat_hit(
     max_range: f32,
 ) -> Option<f32> {
     ray_nearest_eddie_meat_hit_indexed(origin, dir, min_range, max_range).map(|(_, d)| d)
+}
+
+/// Checks segment `from -> to` in XZ against all 11 `ps193` `enNIK` hanging meat cylinders
+/// inflated by `body_radius_mm` (`r_eff = NIK_MEAT_RADIUS_MM + body_radius_mm`, e.g. `400.0 mm`
+/// for Eddie's `200.0 mm` body). Returns `-1.0` when clear or hit distance `>= 0.0` matching
+/// `check_path_ray_with_source` (`enSetPath` `SLUS_202.28` `0x00144ae0`).
+///
+/// If `from` is already inside `r_eff` of a column, blocks only when moving deeper inward
+/// (`dot(from - center, dir) < 0.0`) so Eddie can always steer out of grazing contact.
+pub fn ray_nearest_eddie_meat_hit_inflated(from: Vec3, to: Vec3, body_radius_mm: f32) -> f32 {
+    let meats = eddie_meat_obstacles_for_pos(from);
+    if meats.is_empty() {
+        return -1.0;
+    }
+    let dx = to.x - from.x;
+    let dz = to.z - from.z;
+    let seg_len_sq = dx * dx + dz * dz;
+    if seg_len_sq < 1e-6 {
+        return -1.0;
+    }
+    let seg_len = seg_len_sq.sqrt();
+    let r_eff = NIK_MEAT_RADIUS_MM + body_radius_mm.max(0.0);
+    let r_sq = r_eff * r_eff;
+    let mut best_dist: f32 = -1.0;
+
+    for &m in meats {
+        let fx = from.x - m.x;
+        let fz = from.z - m.z;
+        let c = fx * fx + fz * fz - r_sq;
+        let b = fx * dx + fz * dz;
+        if c <= 0.0 {
+            if b < 0.0 && (best_dist < 0.0 || 0.0 < best_dist) {
+                best_dist = 0.0;
+            }
+            continue;
+        }
+        let disc = b * b - seg_len_sq * c;
+        if disc < 0.0 {
+            continue;
+        }
+        let t = (-b - disc.sqrt()) / seg_len_sq;
+        if (0.0..=1.0).contains(&t) {
+            let d = t * seg_len;
+            if best_dist < 0.0 || d < best_dist {
+                best_dist = d;
+            }
+        }
+    }
+    best_dist
 }
 
 /// Hanging meat slab pendulum physics (`enNIKCtrlMain` `SLUS 0x0014ddd0`).

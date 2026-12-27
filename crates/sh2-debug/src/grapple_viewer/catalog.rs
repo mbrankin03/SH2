@@ -76,12 +76,12 @@ pub static GRAPPLE_CATALOG: &[GrapplePairEntry] = &[
             ),
             (
                 JamesStageClips::FLESH_LIPS_CHOKE_RELEASE,
-                "Flesh Lips Choke Release Drop [aid 20040] (269..=298 @ 15fps)",
+                "Flesh Lips Choke Release Drop [aid 20041] (299..=328 @ 15fps)",
                 JamesAnmSource::HospitalStage,
             ),
             (
                 JamesStageClips::FLESH_LIPS_CHOKE_DEATH,
-                "Flesh Lips Choke Death Collapse [aid 20041] (299..=328 @ 15fps)",
+                "Flesh Lips Choke Death Collapse [aid 20040] (269..=298 @ 15fps)",
                 JamesAnmSource::HospitalStage,
             ),
             (
@@ -106,7 +106,7 @@ pub static GRAPPLE_CATALOG: &[GrapplePairEntry] = &[
         description: "Floating bed frame cage lunges forward, catching James with prehensile tentacles",
         enemy_clip: AnimationClip::new(74, 88, 15.0, false),
         enemy_clip_name: "LIFT_CARRY Initial Catch & Lift [aid 5803] (74..=88 @ 15fps)",
-        james_clip: JamesStageClips::MARY_TENTACLE_CHOKE_FULL,
+        james_clip: JamesStageClips::MARY_TENTACLE_CHOKE_GRAB,
         james_clip_name: "Mary Boss Phase 1: Tentacle Catch & Lift [aid 20056] (272..=286 @ 15fps)",
         james_anm_source: JamesAnmSource::HotelStage,
         alt_enemy_clips: &[
@@ -127,12 +127,12 @@ pub static GRAPPLE_CATALOG: &[GrapplePairEntry] = &[
             ),
             (
                 JamesStageClips::MARY_TENTACLE_CHOKE_RELEASE,
-                "Mary Boss Tentacle Breakout Release [aid 20055] (287..=301 @ 15fps)",
+                "Mary Boss Tentacle Breakout Release [aid 20057] (287..=301 @ 15fps)",
                 JamesAnmSource::HotelStage,
             ),
             (
                 JamesStageClips::MARY_TENTACLE_CHOKE_DEATH,
-                "Mary Boss Tentacle Choke Death Collapse [aid 20057] (242..=271 @ 15fps)",
+                "Mary Boss Tentacle Choke Death Collapse [aid 20055] (242..=271 @ 7.5fps)",
                 JamesAnmSource::HotelStage,
             ),
         ],
@@ -167,18 +167,18 @@ pub static GRAPPLE_CATALOG: &[GrapplePairEntry] = &[
         ],
         alt_james_clips: &[
             (
-                JamesStageClips::MARY_TENTACLE_CHOKE_FULL,
+                JamesStageClips::MARY_TENTACLE_CHOKE_GRAB,
                 "Mary Boss Phase 1: Tentacle Catch & Lift [aid 20056] (272..=286 @ 15fps)",
                 JamesAnmSource::HotelStage,
             ),
             (
                 JamesStageClips::MARY_TENTACLE_CHOKE_RELEASE,
-                "Mary Boss Tentacle Breakout Release [aid 20055] (287..=301 @ 15fps)",
+                "Mary Boss Tentacle Breakout Release [aid 20057] (287..=301 @ 15fps)",
                 JamesAnmSource::HotelStage,
             ),
             (
                 JamesStageClips::MARY_TENTACLE_CHOKE_DEATH,
-                "Mary Boss Tentacle Choke Death Collapse [aid 20057] (242..=271 @ 15fps)",
+                "Mary Boss Tentacle Choke Death Collapse [aid 20055] (242..=271 @ 7.5fps)",
                 JamesAnmSource::HotelStage,
             ),
         ],
@@ -219,12 +219,12 @@ pub static GRAPPLE_CATALOG: &[GrapplePairEntry] = &[
             ),
             (
                 JamesStageClips::PYRAMID_HEAD_STAIR_CHOKE_RELEASE,
-                "Pyramid Head Choke Release Drop [aid 20031] (479..=508 @ 15fps)",
+                "Pyramid Head Choke Release Drop [aid 20032] (509..=538 @ 15fps)",
                 JamesAnmSource::ApartStair,
             ),
             (
                 JamesStageClips::PYRAMID_HEAD_STAIR_CHOKE_DEATH,
-                "Pyramid Head Choke Death Drop [aid 20032] (509..=538 @ 15fps)",
+                "Pyramid Head Choke Death Drop [aid 20031] (479..=508 @ 15fps)",
                 JamesAnmSource::ApartStair,
             ),
         ],
@@ -260,17 +260,17 @@ pub static GRAPPLE_CATALOG: &[GrapplePairEntry] = &[
         alt_james_clips: &[
             (
                 JamesStageClips::ABSTRACT_DADDY_FRONT_GRAB,
-                "Abstract Daddy Front Grab Hit [aid 20042] (298..=312 @ 15fps)",
+                "Abstract Daddy Front Grab Hit [aid 20042] (298..=312 @ 22.5fps)",
                 JamesAnmSource::LabyrinthE,
             ),
             (
                 JamesStageClips::ABSTRACT_DADDY_FRONT_RELEASE,
-                "Abstract Daddy Front Breakout Release [aid 20045] (337..=351 @ 15fps)",
+                "Abstract Daddy Front Breakout Release [aid 20044] (337..=351 @ 15fps)",
                 JamesAnmSource::LabyrinthE,
             ),
             (
                 JamesStageClips::ABSTRACT_DADDY_FRONT_DEATH,
-                "Abstract Daddy Front Smother Death [aid 20044] (352..=381 @ 15fps)",
+                "Abstract Daddy Front Smother Death [aid 20045] (352..=381 @ 7.5fps)",
                 JamesAnmSource::LabyrinthE,
             ),
             (

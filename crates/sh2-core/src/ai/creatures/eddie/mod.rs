@@ -10,14 +10,16 @@
 
 mod away_hidden;
 mod punch;
+mod search_shoot;
 pub mod tables;
 mod update;
 
 pub use tables::{
     eddie_meat_obstacles_for_pos, ray_nearest_eddie_meat_hit, ray_nearest_eddie_meat_hit_indexed,
-    HangingMeatPendulum, EDB_AIM_ROT_MULT_PC, EDB_ATTACK_ID_PUNCH_PC, EDB_ATTACK_ID_SHOOT_PC,
-    EDB_AUTO_RECOVERY, EDB_AWAY_FWD_PROBE_MM, EDB_AWAY_SIDE_PROBE_MM, EDB_AWAY_WALL_THRESHOLD_MM,
-    EDB_DEF_AFFORD, EDB_ENDURANCE, EDB_HP_ROOM1_PC, EDB_HP_ROOM2_PC, EDB_IN_PLACE_TURN_RATE_RAD_S,
+    ray_nearest_eddie_meat_hit_inflated, HangingMeatPendulum, EDB_AIM_ROT_MULT_PC,
+    EDB_ATTACK_ID_PUNCH_PC, EDB_ATTACK_ID_SHOOT_PC, EDB_AUTO_RECOVERY, EDB_AWAY_FWD_PROBE_MM,
+    EDB_AWAY_SIDE_PROBE_MM, EDB_AWAY_WALL_THRESHOLD_MM, EDB_DEF_AFFORD, EDB_ENDURANCE,
+    EDB_HOLD_SPEED_PC, EDB_HP_ROOM1_PC, EDB_HP_ROOM2_PC, EDB_IN_PLACE_TURN_RATE_RAD_S,
     EDB_LOW_HP_HIDE_PCT_PC, EDB_MEAT_COVER_OFFSET_MM, EDB_MEAT_FLANK_ANGLE_RAD,
     EDB_MEAT_MIN_PLAYER_DIST_MM, EDB_PIVOT_TURN_THRESHOLD_RAD, EDB_PUNCH_LIMIT_PC,
     EDB_PUNCH_TIMER_PC_TICKS, EDB_ROOM1_DOOR_POS, EDB_ROOM2_CORNERS, EDB_RUN_SPEED_MULT_PC,
@@ -84,6 +86,11 @@ pub struct EddieController {
     pub turn_dir_left: bool,
     /// Elapsed seconds in the active in-place turn clip (`0x41a0` = `7/30 s` yaw-rotation start).
     pub turn_elapsed_secs: f32,
+    /// `enEDBCtrlSearch` (`0x0014ac80`) wander sway angle offset (`work+0xb0`) and velocity (`work+0xb4`).
+    pub search_sway_ang: f32,
+    pub search_sway_vel: f32,
+    /// Active aim-hold animation speed multiplier (`sh2pc.exe` `FUN_004b1110` + `0x004b34a0:1318`).
+    pub hold_anim_speed_scale: f32,
     /// Selected Room 2 meat-carcass cover index (`0..11`, `enEDBGetNearMeat` `0x0014c880`).
     pub target_meat_idx: Option<usize>,
     /// Selected Room 2 cover world point `500 mm` behind `target_meat_idx` (`work+0xa0..+0xac`).
@@ -146,6 +153,9 @@ impl EddieController {
             path: EnemyPathState::new(norm_yaw),
             turn_dir_left: true,
             turn_elapsed_secs: 0.0,
+            search_sway_ang: 0.0,
+            search_sway_vel: 0.0,
+            hold_anim_speed_scale: 1.0,
             target_meat_idx: None,
             target_meat_pos: position,
             last_player_weapon: WeaponGrip::None,
@@ -202,6 +212,41 @@ impl EddieController {
     /// Run speed in mm/s (`enEDBGetRunSpeed` `SLUS 0x0014da80` / `sh2pc 0x004b10b0`).
     pub fn run_speed(&self, difficulty: DifficultyLevel) -> f32 {
         1400.0 * self.speed_scale * EDB_RUN_SPEED_MULT_PC[difficulty.as_index()]
+    }
+
+    /// Retail PC `enEDBGetHoldSpeed` (`sh2pc.exe` `FUN_004b1110` `0x004b1110`, `0x004b34a0:1318`):
+    /// returns `1.0` in Room 1 (`phase == 0`), `EDB_HOLD_SPEED_PC[diff]` (clamped `>= 1.0` against
+    /// `WeaponGrip::Shotgun`) `* self.speed_scale` in Room 2 (`phase == 1`), and applies the
+    /// `1/3×` full-HP first-aim slowdown strictly when `diff_idx < 3` (`difficulty < Hard`).
+    #[must_use]
+    pub fn compute_hold_speed_scale(
+        &self,
+        diff_idx: usize,
+        player_weapon: WeaponGrip,
+        apply_full_hp_slowdown: bool,
+    ) -> f32 {
+        let mut s = if self.phase == 0 {
+            1.0
+        } else {
+            let mut mult = EDB_HOLD_SPEED_PC[diff_idx.min(4)];
+            if player_weapon == WeaponGrip::Shotgun && mult < 1.0 {
+                mult = 1.0;
+            }
+            mult * self.speed_scale
+        };
+        if apply_full_hp_slowdown && diff_idx < 3 {
+            s /= 3.0;
+        }
+        s.max(0.0)
+    }
+
+    /// Public helper delegating `enEDBGetHoldSpeed` (`sh2pc.exe` `0x004b1110`) for `anim_and_motion`.
+    #[must_use]
+    pub fn hold_speed_scale(&self, difficulty: DifficultyLevel, player_weapon: WeaponGrip) -> f32 {
+        let full_hp = self.state == EdbState::Shoot
+            && self.sub_state == 2
+            && self.stats.health >= self.stats.max_health;
+        self.compute_hold_speed_scale(difficulty.as_index(), player_weapon, full_hp)
     }
 
     /// Evaluate sight without walls (`enEDBCanSeePlayer` `SLUS 0x0014ce50` / `sh2pc 0x004b1ca0`).

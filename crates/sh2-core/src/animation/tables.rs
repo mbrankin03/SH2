@@ -216,24 +216,26 @@ impl JamesStageClips {
     /// fatal hits).
     pub const DEATH_COLLAPSE: AnimationClip = AnimationClip::from_ps2_speed(80, 109, 768, false);
 
-    /// Authentic Flesh Lips overhead ceiling choke struggle loop (`aid=20039`, `spd=2048`,
-    /// loaded from `jms_stg_hospital_1fw_b.anm` frames `245..=268` @ `30.0 fps`, looping).
+    /// Authentic Flesh Lips overhead ceiling choke struggle loop (`aid=20039` / `0x4e47`, `spd=2048`,
+    /// `sh2pc.exe` `0x008d6c84`, loaded from `jms_stg_hospital_1fw_b.anm` frames `245..=268` @ `30.0 fps`, looping).
     pub const FLESH_LIPS_CHOKE_LOOP: AnimationClip =
         AnimationClip::from_ps2_speed(245, 268, 2048, true);
 
-    /// Flesh Lips initial ceiling choke grab hit (`aid=20038`, `spd=1024`,
-    /// loaded from `jms_stg_hospital_1fw_b.anm` frames `230..=244` @ `15.0 fps`).
+    /// Flesh Lips initial ceiling choke grab hit (`aid=20038` / `0x4e46`, `spd=1024`,
+    /// `sh2pc.exe` `0x008d6c78`, loaded from `jms_stg_hospital_1fw_b.anm` frames `230..=244` @ `15.0 fps`).
     pub const FLESH_LIPS_CHOKE_GRAB: AnimationClip =
         AnimationClip::from_ps2_speed(230, 244, 1024, false);
 
-    /// Flesh Lips ceiling choke release / breakout drop (`aid=20040`, `spd=1024`,
-    /// loaded from `jms_stg_hospital_1fw_b.anm` frames `269..=298` @ `15.0 fps`).
-    pub const FLESH_LIPS_CHOKE_RELEASE: AnimationClip =
+    /// Flesh Lips ceiling choke death drop (`aid=20040` / `0x4e48`, `spd=1024`,
+    /// `SLUS_202.28` `m3_play.c:2229` & `sh2pc.exe` `0x008d6c90`, loaded from
+    /// `jms_stg_hospital_1fw_b.anm` frames `269..=298` @ `15.0 fps`).
+    pub const FLESH_LIPS_CHOKE_DEATH: AnimationClip =
         AnimationClip::from_ps2_speed(269, 298, 1024, false);
 
-    /// Flesh Lips ceiling choke death drop (`aid=20041`, `spd=1024`,
-    /// loaded from `jms_stg_hospital_1fw_b.anm` frames `299..=328` @ `15.0 fps`).
-    pub const FLESH_LIPS_CHOKE_DEATH: AnimationClip =
+    /// Flesh Lips ceiling choke release / breakout drop (`aid=20041` / `0x4e49`, `spd=1024`,
+    /// `SLUS_202.28` `m3_play.c:2231` & `sh2pc.exe` `0x008d6c9c`, loaded from
+    /// `jms_stg_hospital_1fw_b.anm` frames `299..=328` @ `15.0 fps`).
+    pub const FLESH_LIPS_CHOKE_RELEASE: AnimationClip =
         AnimationClip::from_ps2_speed(299, 328, 1024, false);
 
     /// Full Flesh Lips choke sequence including grab entry and struggle loop
@@ -244,44 +246,70 @@ impl JamesStageClips {
     /// Authentic Flesh Lips overhead ceiling choke struggle loop alias (`aid=20039`, `245..=268` @ `2048`).
     pub const FLESH_LIPS_CEILING_CHOKE_LOOP: AnimationClip = Self::FLESH_LIPS_CHOKE_LOOP;
 
-    /// Authentic Mary Final Boss tentacle choke struggle loop (`aid=20054`, `spd=2048`,
-    /// loaded from `jms_stg_end_recovery.anm` frames `218..=241` @ `30.0 fps`, looping).
+    /// Authentic Mary Final Boss moth swarm initial grab (`aid=20050` / `0x4e52`, `spd=1024`,
+    /// `sh2pc.exe` `0x007afcb0`, `0x00530000:2166`, loaded from `jms_stg_end_recovery.anm`
+    /// frames `140..=144` @ `15.0 fps`, non-looping).
+    pub const MARY_MOTH_GRAB: AnimationClip = AnimationClip::from_ps2_speed(140, 144, 1024, false);
+
+    /// Authentic Mary Final Boss moth swarm breakout release (`aid=20051` / `0x4e53`, `spd=1024`,
+    /// `SLUS_202.28` `m3_play.c:2201` & `sh2pc.exe` `0x007afcbc`, loaded from
+    /// `jms_stg_end_recovery.anm` frames `147..=169` @ `15.0 fps`, non-looping).
+    pub const MARY_MOTH_RELEASE: AnimationClip =
+        AnimationClip::from_ps2_speed(147, 169, 1024, false);
+
+    /// Authentic Mary Final Boss moth swarm struggle loop A (`aid=20052` / `0x4e54`, `spd=2048`,
+    /// `SLUS_202.28` `m3_play.c:3351` & `sh2pc.exe` `0x007afcc8`, loaded from
+    /// `jms_stg_end_recovery.anm` frames `170..=193` @ `30.0 fps`, looping).
+    pub const MARY_MOTH_LOOP: AnimationClip = AnimationClip::from_ps2_speed(170, 193, 2048, true);
+
+    /// Authentic Mary Final Boss moth swarm struggle loop B (`aid=20053` / `0x4e55`, `spd=2048`,
+    /// `SLUS_202.28` `m3_play.c:3353` & `sh2pc.exe` `0x007afcd4`, loaded from
+    /// `jms_stg_end_recovery.anm` frames `194..=217` @ `30.0 fps`, looping).
+    pub const MARY_MOTH_LOOP_B: AnimationClip = AnimationClip::from_ps2_speed(194, 217, 2048, true);
+
+    /// Authentic Mary Final Boss tentacle choke struggle loop (`aid=20054` / `0x4e56`, `spd=2048`,
+    /// `sh2pc.exe` `0x007afce0`, loaded from `jms_stg_end_recovery.anm` frames `218..=241` @ `30.0 fps`, looping).
     pub const MARY_TENTACLE_CHOKE_LOOP: AnimationClip =
         AnimationClip::from_ps2_speed(218, 241, 2048, true);
 
-    /// Authentic Mary Final Boss Phase 1 initial tentacle catch & lift (`aid=20056`, `spd=1024`,
-    /// loaded from `jms_stg_end_recovery.anm` frames `272..=286` @ `15.0 fps`, non-looping).
-    pub const MARY_TENTACLE_CHOKE_FULL: AnimationClip =
+    /// Mary Final Boss tentacle choke death collapse (`aid=20055` / `0x4e57`, `spd=512`,
+    /// `SLUS_202.28` `m3_play.c:2206` & `sh2pc.exe` `0x007afcec`, loaded from
+    /// `jms_stg_end_recovery.anm` frames `242..=271` @ `7.5 fps`, non-looping).
+    pub const MARY_TENTACLE_CHOKE_DEATH: AnimationClip =
+        AnimationClip::from_ps2_speed(242, 271, 512, false);
+
+    /// Authentic Mary Final Boss Phase 1 initial tentacle catch & lift (`aid=20056` / `0x4e58`, `spd=1024`,
+    /// `sh2pc.exe` `0x007afcf8`, `0x00530000:2150`, loaded from `jms_stg_end_recovery.anm`
+    /// frames `272..=286` @ `15.0 fps`, non-looping).
+    pub const MARY_TENTACLE_CHOKE_GRAB: AnimationClip =
         AnimationClip::from_ps2_speed(272, 286, 1024, false);
 
-    /// Mary Final Boss tentacle choke breakout release (`aid=20055`, `spd=1024`,
-    /// loaded from `jms_stg_end_recovery.anm` frames `287..=301` @ `15.0 fps`, non-looping).
+    /// Mary Final Boss tentacle choke breakout release (`aid=20057` / `0x4e59`, `spd=1024`,
+    /// `SLUS_202.28` `m3_play.c:2208` & `sh2pc.exe` `0x007afd04`, loaded from
+    /// `jms_stg_end_recovery.anm` frames `287..=301` @ `15.0 fps`, non-looping).
     pub const MARY_TENTACLE_CHOKE_RELEASE: AnimationClip =
         AnimationClip::from_ps2_speed(287, 301, 1024, false);
 
-    /// Mary Final Boss tentacle choke death collapse (`aid=20057`, `spd=1024`,
-    /// loaded from `jms_stg_end_recovery.anm` frames `242..=271` @ `15.0 fps`, non-looping).
-    pub const MARY_TENTACLE_CHOKE_DEATH: AnimationClip =
-        AnimationClip::from_ps2_speed(242, 271, 1024, false);
-
-    /// Authentic Pyramid Head staircase one-handed choke lift hold (`aid=20030`, `spd=2048`,
-    /// loaded from `jms_stg_apart_stair.anm` frames `455..=478` @ `30.0 fps`, looping).
+    /// Authentic Pyramid Head staircase one-handed choke lift hold (`aid=20030` / `0x4e3e`, `spd=2048`,
+    /// `sh2pc.exe` `0x008debd8`, loaded from `jms_stg_apart_stair.anm` frames `455..=478` @ `30.0 fps`, looping).
     pub const PYRAMID_HEAD_STAIR_CHOKE_LOOP: AnimationClip =
         AnimationClip::from_ps2_speed(455, 478, 2048, true);
 
-    /// Pyramid Head staircase initial neck grab hit (`aid=20029`, `spd=1024`,
-    /// loaded from `jms_stg_apart_stair.anm` frames `440..=454` @ `15.0 fps`).
+    /// Pyramid Head staircase initial neck grab hit (`aid=20029` / `0x4e3d`, `spd=1024`,
+    /// `sh2pc.exe` `0x008debcc`, loaded from `jms_stg_apart_stair.anm` frames `440..=454` @ `15.0 fps`).
     pub const PYRAMID_HEAD_STAIR_CHOKE_GRAB: AnimationClip =
         AnimationClip::from_ps2_speed(440, 454, 1024, false);
 
-    /// Pyramid Head staircase choke release drop (`aid=20031`, `spd=1024`,
-    /// loaded from `jms_stg_apart_stair.anm` frames `479..=508` @ `15.0 fps`).
-    pub const PYRAMID_HEAD_STAIR_CHOKE_RELEASE: AnimationClip =
+    /// Pyramid Head staircase choke death drop (`aid=20031` / `0x4e3f`, `spd=1024`,
+    /// `SLUS_202.28` `m3_play.c:2236` & `sh2pc.exe` `0x008debe4`, loaded from
+    /// `jms_stg_apart_stair.anm` frames `479..=508` @ `15.0 fps`).
+    pub const PYRAMID_HEAD_STAIR_CHOKE_DEATH: AnimationClip =
         AnimationClip::from_ps2_speed(479, 508, 1024, false);
 
-    /// Pyramid Head staircase choke death drop (`aid=20032`, `spd=1024`,
-    /// loaded from `jms_stg_apart_stair.anm` frames `509..=538` @ `15.0 fps`).
-    pub const PYRAMID_HEAD_STAIR_CHOKE_DEATH: AnimationClip =
+    /// Pyramid Head staircase choke release drop (`aid=20032` / `0x4e40`, `spd=1024`,
+    /// `SLUS_202.28` `m3_play.c:2238` & `sh2pc.exe` `0x008debf0`, loaded from
+    /// `jms_stg_apart_stair.anm` frames `509..=538` @ `15.0 fps`).
+    pub const PYRAMID_HEAD_STAIR_CHOKE_RELEASE: AnimationClip =
         AnimationClip::from_ps2_speed(509, 538, 1024, false);
 
     /// Pyramid Head apartment 2F/3F choke lift reaction (`spd=1024`,
@@ -289,30 +317,50 @@ impl JamesStageClips {
     pub const PYRAMID_HEAD_APART_CHOKE_LOOP: AnimationClip =
         AnimationClip::from_ps2_speed(351, 357, 1024, true);
 
-    /// Authentic Abstract Daddy Labyrinth East front smother hold loop (`aid=20043`, `spd=2048`,
-    /// loaded from `jms_stg_labyrinth_e.anm` frames `313..=336` @ `30.0 fps`, looping).
+    /// Authentic Abstract Daddy Labyrinth East front smother hold loop (`aid=20043` / `0x4e4b`, `spd=2048`,
+    /// `sh2pc.exe` `0x008cf528`, loaded from `jms_stg_labyrinth_e.anm` frames `313..=336` @ `30.0 fps`, looping).
     pub const ABSTRACT_DADDY_STRUGGLE_LIFT: AnimationClip =
         AnimationClip::from_ps2_speed(313, 336, 2048, true);
 
-    /// Abstract Daddy Labyrinth East front grab entry (`aid=20042`, `spd=1024`,
-    /// loaded from `jms_stg_labyrinth_e.anm` frames `298..=312` @ `15.0 fps`).
+    /// Abstract Daddy Labyrinth East front grab entry (`aid=20042` / `0x4e4a`, `spd=1536`,
+    /// `sh2pc.exe` `0x008cf51c`, loaded from `jms_stg_labyrinth_e.anm` frames `298..=312` @ `22.5 fps`).
     pub const ABSTRACT_DADDY_FRONT_GRAB: AnimationClip =
-        AnimationClip::from_ps2_speed(298, 312, 1024, false);
+        AnimationClip::from_ps2_speed(298, 312, 1536, false);
 
-    /// Abstract Daddy Labyrinth East front breakout release (`aid=20045`, `spd=1024`,
-    /// loaded from `jms_stg_labyrinth_e.anm` frames `337..=351` @ `15.0 fps`).
+    /// Abstract Daddy Labyrinth East front breakout release (`aid=20044` / `0x4e4c`, `spd=1024`,
+    /// `SLUS_202.28` `m3_play.c:2215` & `sh2pc.exe` `0x008cf534`, loaded from
+    /// `jms_stg_labyrinth_e.anm` frames `337..=351` @ `15.0 fps`).
     pub const ABSTRACT_DADDY_FRONT_RELEASE: AnimationClip =
         AnimationClip::from_ps2_speed(337, 351, 1024, false);
 
-    /// Abstract Daddy Labyrinth East front death collapse (`aid=20044`, `spd=1024`,
-    /// loaded from `jms_stg_labyrinth_e.anm` frames `352..=381` @ `15.0 fps`).
+    /// Abstract Daddy Labyrinth East front death collapse (`aid=20045` / `0x4e4d`, `spd=512`,
+    /// `SLUS_202.28` `m3_play.c:2222` & `sh2pc.exe` `0x008cf540`, loaded from
+    /// `jms_stg_labyrinth_e.anm` frames `352..=381` @ `7.5 fps`).
     pub const ABSTRACT_DADDY_FRONT_DEATH: AnimationClip =
-        AnimationClip::from_ps2_speed(352, 381, 1024, false);
+        AnimationClip::from_ps2_speed(352, 381, 512, false);
 
-    /// Abstract Daddy Labyrinth East rear smother hold loop (`aid=20047`, `spd=2048`,
-    /// loaded from `jms_stg_labyrinth_e.anm` frames `397..=420` @ `30.0 fps`, looping).
+    /// Abstract Daddy Labyrinth East rear grab entry (`aid=20046` / `0x4e4e`, `spd=1536`,
+    /// `sh2pc.exe` `0x008cf54c`, `0x00530000:2183`, loaded from
+    /// `jms_stg_labyrinth_e.anm` frames `382..=396` @ `22.5 fps`).
+    pub const ABSTRACT_DADDY_BACK_GRAB: AnimationClip =
+        AnimationClip::from_ps2_speed(382, 396, 1536, false);
+
+    /// Abstract Daddy Labyrinth East rear smother hold loop (`aid=20047` / `0x4e4f`, `spd=2048`,
+    /// `sh2pc.exe` `0x008cf558`, loaded from `jms_stg_labyrinth_e.anm` frames `397..=420` @ `30.0 fps`, looping).
     pub const ABSTRACT_DADDY_BACK_LOOP: AnimationClip =
         AnimationClip::from_ps2_speed(397, 420, 2048, true);
+
+    /// Abstract Daddy Labyrinth East rear breakout release (`aid=20048` / `0x4e50`, `spd=1024`,
+    /// `SLUS_202.28` `m3_play.c:2218` & `sh2pc.exe` `0x008cf564`, loaded from
+    /// `jms_stg_labyrinth_e.anm` frames `421..=435` @ `15.0 fps`).
+    pub const ABSTRACT_DADDY_BACK_RELEASE: AnimationClip =
+        AnimationClip::from_ps2_speed(421, 435, 1024, false);
+
+    /// Abstract Daddy Labyrinth East rear death collapse (`aid=20049` / `0x4e51`, `spd=512`,
+    /// `SLUS_202.28` `m3_play.c:2225` & `sh2pc.exe` `0x008cf570`, loaded from
+    /// `jms_stg_labyrinth_e.anm` frames `436..=465` @ `7.5 fps`).
+    pub const ABSTRACT_DADDY_BACK_DEATH: AnimationClip =
+        AnimationClip::from_ps2_speed(436, 465, 512, false);
 }
 
 /// Standard locomotion animation clips for Maria in `xmar_wpnone.anm` (*Born From a Wish*).

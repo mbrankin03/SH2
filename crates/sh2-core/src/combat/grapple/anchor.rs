@@ -158,6 +158,31 @@ pub fn compute_creature_grapple_transform(
     player_pos: Vec3,
     player_yaw: f32,
 ) -> (Vec3, f32) {
+    compute_creature_grapple_transform_ex(species, false, player_pos, player_yaw)
+}
+
+/// Computes creature transform relative to James with rear-grab support for Abstract Daddy
+/// (`PS2_HUGGING_POS[3]` `[0.0, 0.0, 176.7915]`, same facing, `SLUS 0x0021fb80`).
+#[inline]
+pub fn compute_creature_grapple_transform_ex(
+    species: BestiaryId,
+    is_rear: bool,
+    player_pos: Vec3,
+    player_yaw: f32,
+) -> (Vec3, f32) {
+    if species == BestiaryId::AbstractDaddy && is_rear {
+        let offset = Vec3::new(
+            PS2_HUGGING_POS[3][0],
+            PS2_HUGGING_POS[3][1],
+            PS2_HUGGING_POS[3][2],
+        );
+        return compute_grapple_coupling(
+            player_pos,
+            player_yaw,
+            offset,
+            GrappleFacingMode::SameDirection,
+        );
+    }
     if let Some(spec) = get_grapple_spec(species) {
         compute_grapple_coupling(player_pos, player_yaw, spec.anchor_offset, spec.facing_mode)
     } else {
@@ -165,6 +190,30 @@ pub fn compute_creature_grapple_transform(
         let pos = anchor.compute_world_anchor(player_pos, player_yaw);
         (pos, player_yaw + std::f32::consts::PI)
     }
+}
+
+/// Determines whether an Abstract Daddy (`kind == 0x204`) grapple is a rear grab
+/// (`DAT_003c8414` / `DAT_01fb811b`).
+///
+/// Verified 1:1 against `SLUS_202.28` `Chacter/m3_play.c:785-802` and retail PC `sh2pc.exe`
+/// `docs/decomp/sh2pc/sh2pc_00530000.c:2208-2232`:
+/// - `diff = wrap_pi(enemy_yaw - player_yaw)`.
+/// - Returns `true` when `-FRAC_PI_2 <= diff && diff < FRAC_PI_2` (same hemisphere as James,
+///   i.e. grabbing from behind), and `false` otherwise (`diff < -FRAC_PI_2 || diff >= FRAC_PI_2`).
+/// - Always returns `false` for non-Abstract Daddy species.
+#[inline]
+pub fn compute_grapple_is_rear(species: BestiaryId, enemy_yaw: f32, player_yaw: f32) -> bool {
+    if species != BestiaryId::AbstractDaddy {
+        return false;
+    }
+    let mut diff = enemy_yaw - player_yaw;
+    while diff > std::f32::consts::PI {
+        diff -= std::f32::consts::TAU;
+    }
+    while diff < -std::f32::consts::PI {
+        diff += std::f32::consts::TAU;
+    }
+    (-std::f32::consts::FRAC_PI_2..std::f32::consts::FRAC_PI_2).contains(&diff)
 }
 
 /// Retail PC `PlayerCheckHuggedPos` slew rate (mm/s) and facing inversion flag

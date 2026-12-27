@@ -8,12 +8,13 @@
 //! - `shBattleHuggedHuman` (`0x00124db0`): Validates hold status and triggers breakout recoil
 
 use super::anchor::{
-    apply_player_hugged_slew, compute_creature_grapple_transform, ground_player_on_breakout,
+    apply_player_hugged_slew, compute_creature_grapple_transform_ex, compute_grapple_is_rear,
+    ground_player_on_breakout,
 };
 use super::tables::{get_grapple_spec_for_attack, BestiaryId, GrappleSpec};
 use crate::ai::creatures::anim::CreatureAnimStateKind;
 use crate::ai::EnemyActor;
-use crate::animation::AnimationClip;
+use crate::animation::{AnimationClip, JamesStageClips};
 use crate::collision::CollisionWorld;
 use crate::combat::controller::PLAYER_POST_HURT_INVULN_SECS;
 use crate::combat::{CombatController, CombatMode};
@@ -58,6 +59,9 @@ pub struct GrappleSession {
     pub elapsed_time: f32,
     /// James's floor elevation captured at grab start (fallback for `PlayerSetHeight` when headless).
     pub pre_grapple_y: f32,
+    /// True for Abstract Daddy rear grabs (`DAT_003c8414` / `DAT_01fb811b`,
+    /// `SLUS_202.28` `m3_play.c:785-802` / `sh2pc.exe` `sh2pc_00530000.c:2208-2232`).
+    pub is_rear: bool,
 }
 
 impl GrappleSession {
@@ -163,10 +167,11 @@ impl GrappleSession {
             return None;
         }
         let duration = spec.breakout_duration(difficulty);
+        let is_rear = compute_grapple_is_rear(species, enemy.yaw(), *player_yaw);
         enemy.is_grappling_player = true;
         player.mode = CombatMode::Held;
         player.struggle_meter = duration;
-        *player_yaw = dx.atan2(dz);
+        *player_yaw = if is_rear { enemy.yaw() } else { dx.atan2(dz) };
 
         Some(Self {
             enemy_idx,
@@ -180,6 +185,7 @@ impl GrappleSession {
             anime_counter: 0.0,
             elapsed_time: 0.0,
             pre_grapple_y: player_y,
+            is_rear,
         })
     }
 
@@ -243,7 +249,7 @@ impl GrappleSession {
                     apply_player_hugged_slew(
                         self.species,
                         self.spec.hug_id,
-                        false,
+                        self.is_rear,
                         enemy.position(),
                         enemy.yaw(),
                         player_pos,
@@ -316,8 +322,12 @@ impl GrappleSession {
 
         if self.phase == GrapplePhase::Latching || self.phase == GrapplePhase::Holding {
             if move_enemy_instead_of_player {
-                let (creature_pos, creature_yaw) =
-                    compute_creature_grapple_transform(self.species, player_pos, player_yaw);
+                let (creature_pos, creature_yaw) = compute_creature_grapple_transform_ex(
+                    self.species,
+                    self.is_rear,
+                    player_pos,
+                    player_yaw,
+                );
                 let keep_y = match enemy.species() {
                     crate::ai::creatures::EnemySpecies::FleshLips
                     | crate::ai::creatures::EnemySpecies::MaryBoss => enemy.position().y,
@@ -425,6 +435,15 @@ impl GrappleSession {
     /// Retrieve the authentic animation clip James should play right now based on active phase.
     #[inline]
     pub fn active_player_clip(&self) -> AnimationClip {
+        if self.species == BestiaryId::AbstractDaddy && self.is_rear {
+            return match self.phase {
+                GrapplePhase::Latching => JamesStageClips::ABSTRACT_DADDY_BACK_GRAB,
+                GrapplePhase::Holding => JamesStageClips::ABSTRACT_DADDY_BACK_LOOP,
+                GrapplePhase::BreakingOut | GrapplePhase::Terminated => {
+                    JamesStageClips::ABSTRACT_DADDY_BACK_RELEASE
+                }
+            };
+        }
         match self.phase {
             GrapplePhase::Latching => self.spec.james_grab_clip,
             GrapplePhase::Holding => self.spec.james_struggle_clip,

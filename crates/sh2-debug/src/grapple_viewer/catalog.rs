@@ -106,7 +106,7 @@ pub static GRAPPLE_CATALOG: &[GrapplePairEntry] = &[
         description: "Floating bed frame cage lunges forward, catching James with prehensile tentacles",
         enemy_clip: AnimationClip::new(74, 88, 15.0, false),
         enemy_clip_name: "LIFT_CARRY Initial Catch & Lift [aid 5803] (74..=88 @ 15fps)",
-        james_clip: JamesStageClips::MARY_TENTACLE_CHOKE_FULL,
+        james_clip: JamesStageClips::MARY_TENTACLE_CHOKE_GRAB,
         james_clip_name: "Mary Boss Phase 1: Tentacle Catch & Lift [aid 20056] (272..=286 @ 15fps)",
         james_anm_source: JamesAnmSource::HotelStage,
         alt_enemy_clips: &[
@@ -167,7 +167,7 @@ pub static GRAPPLE_CATALOG: &[GrapplePairEntry] = &[
         ],
         alt_james_clips: &[
             (
-                JamesStageClips::MARY_TENTACLE_CHOKE_FULL,
+                JamesStageClips::MARY_TENTACLE_CHOKE_GRAB,
                 "Mary Boss Phase 1: Tentacle Catch & Lift [aid 20056] (272..=286 @ 15fps)",
                 JamesAnmSource::HotelStage,
             ),

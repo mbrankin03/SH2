@@ -15,7 +15,7 @@ use sh2_core::ai::sensory::DifficultyLevel;
 use sh2_core::ai::ActiveEnemy;
 use sh2_core::animation::JamesStageClips;
 use sh2_core::collision::CollisionWorld;
-use sh2_core::combat::grapple::anchor::hugged_slew_spec_pc;
+use sh2_core::combat::grapple::anchor::{compute_grapple_is_rear, hugged_slew_spec_pc};
 use sh2_core::combat::grapple::{
     BestiaryId, GrapplePhase, SPEC_ABSTRACT_DADDY, SPEC_FLESH_LIPS, SPEC_MARY_BOSS,
     SPEC_MARY_MOTH_SWARM, SPEC_PYRAMID_HEAD,
@@ -156,7 +156,7 @@ fn sh2_416_all_boss_grapple_clips_match_raw_sh2pc_anime_info() {
         (
             0x007a_fcf8,
             20056,
-            JamesStageClips::MARY_TENTACLE_CHOKE_FULL,
+            JamesStageClips::MARY_TENTACLE_CHOKE_GRAB,
         ),
         (
             0x007a_fd04,
@@ -378,4 +378,91 @@ fn sh2_416_ps97_abstract_daddy_corner_push_keeps_james_inside_walls() {
             arena.player_position
         );
     }
+}
+
+#[test]
+fn sh2_416_abstract_daddy_rear_grapple_slew_facing_and_clips() {
+    use std::f32::consts::{FRAC_PI_2, PI};
+
+    // 1. Exact `DAT_003c8414` / `DAT_01fb811b` angle boundary check (`m3_play.c:785-802` /
+    //    `sh2pc_00530000.c:2208-2232`): rear iff `-PI/2 <= wrap_pi(enemy_yaw - player_yaw) < PI/2`.
+    assert!(compute_grapple_is_rear(BestiaryId::AbstractDaddy, 0.0, 0.0));
+    assert!(compute_grapple_is_rear(
+        BestiaryId::AbstractDaddy,
+        -FRAC_PI_2,
+        0.0
+    ));
+    assert!(!compute_grapple_is_rear(
+        BestiaryId::AbstractDaddy,
+        FRAC_PI_2,
+        0.0
+    ));
+    assert!(!compute_grapple_is_rear(BestiaryId::AbstractDaddy, PI, 0.0));
+    assert!(!compute_grapple_is_rear(BestiaryId::PyramidHead, 0.0, 0.0));
+
+    // 2. Live `CombatArena` rear AD grab: same-facing, 250 mm/s slew toward `PS2_HUGGING_POS[3]`
+    //    (`z = -300.0 + 176.7915 = -123.2085`), and rear clip sequence `20046 -> 20047 -> 20048`.
+    let mut arena = CombatArena::new();
+    arena.ai.enemies.clear();
+    arena.ai.difficulty = DifficultyLevel::Normal;
+    arena.player_position = Vec3::ZERO;
+    arena.player_yaw = 0.0;
+    arena.ai.spawn_enemy(
+        EnemySpecies::AbstractDaddy,
+        1,
+        Vec3::new(0.0, 0.0, -300.0),
+        0.0,
+    );
+    arena.ai.enemies[0].set_attacking(true);
+
+    assert!(arena.initiate_grapple_from_hit(0));
+    let session = arena.grapple_session.as_ref().unwrap();
+    assert!(session.is_rear, "expected rear Abstract Daddy grab");
+    assert_eq!(session.phase, GrapplePhase::Latching);
+    assert_eq!(
+        arena.active_grapple_player_clip(),
+        Some(JamesStageClips::ABSTRACT_DADDY_BACK_GRAB)
+    );
+    assert!(arena.player_yaw.abs() < 1e-4, "must keep same facing");
+
+    // 10 ticks @ 60 Hz = 0.1667s @ 250 mm/s = 41.67 mm slew toward `-123.2085` mm.
+    for _ in 0..10 {
+        arena.process_grapple_lifecycle(None, DT_60HZ);
+    }
+    assert!(
+        (arena.player_position.z - (-41.6667)).abs() < 0.2,
+        "expected 250 mm/s rear slew toward -123.2085, got z={}",
+        arena.player_position.z
+    );
+
+    // Advance into `Holding` (`aid 20047`) until settled at `PS2_HUGGING_POS[3]` (`-123.2085`).
+    for _ in 0..35 {
+        arena.process_grapple_lifecycle(None, DT_60HZ);
+    }
+    assert_eq!(
+        arena.grapple_session.as_ref().unwrap().phase,
+        GrapplePhase::Holding
+    );
+    assert_eq!(
+        arena.active_grapple_player_clip(),
+        Some(JamesStageClips::ABSTRACT_DADDY_BACK_LOOP)
+    );
+    assert!(
+        (arena.player_position.z - (-123.2085)).abs() < 0.05,
+        "expected settled PS2_HUGGING_POS[3] z=-123.2085, got z={}",
+        arena.player_position.z
+    );
+    assert!(arena.player_yaw.abs() < 1e-4, "must stay same facing");
+
+    // Drain struggle gauge -> `BreakingOut` plays `ABSTRACT_DADDY_BACK_RELEASE` (`aid 20048`).
+    arena.register_grapple_struggle_input_dt(120, DT_60HZ, false);
+    arena.process_grapple_lifecycle(None, DT_60HZ);
+    assert_eq!(
+        arena.grapple_session.as_ref().unwrap().phase,
+        GrapplePhase::BreakingOut
+    );
+    assert_eq!(
+        arena.active_grapple_player_clip(),
+        Some(JamesStageClips::ABSTRACT_DADDY_BACK_RELEASE)
+    );
 }

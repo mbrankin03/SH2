@@ -223,7 +223,7 @@ pub const SPEC_MARY_BOSS: GrappleSpec = GrappleSpec {
     creature_hold_clip: AnimationClip::from_ps2_speed(89, 112, 2048, true),
     // `bos_anim` `aid 5805` (`SLUS 0x00396d20` / `sh2pc 0x006b2a9c`): `113..=136` @ `2048` (30.0 fps).
     creature_breakout_clip: Some(AnimationClip::from_ps2_speed(113, 136, 2048, false)),
-    james_grab_clip: JamesStageClips::MARY_TENTACLE_CHOKE_FULL,
+    james_grab_clip: JamesStageClips::MARY_TENTACLE_CHOKE_GRAB,
     james_struggle_clip: JamesStageClips::MARY_TENTACLE_CHOKE_LOOP,
     james_breakout_clip: JamesStageClips::MARY_TENTACLE_CHOKE_RELEASE,
     anchor_offset: Vec3::new(

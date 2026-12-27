@@ -281,7 +281,7 @@ impl JamesStageClips {
     /// Authentic Mary Final Boss Phase 1 initial tentacle catch & lift (`aid=20056` / `0x4e58`, `spd=1024`,
     /// `sh2pc.exe` `0x007afcf8`, `0x00530000:2150`, loaded from `jms_stg_end_recovery.anm`
     /// frames `272..=286` @ `15.0 fps`, non-looping).
-    pub const MARY_TENTACLE_CHOKE_FULL: AnimationClip =
+    pub const MARY_TENTACLE_CHOKE_GRAB: AnimationClip =
         AnimationClip::from_ps2_speed(272, 286, 1024, false);
 
     /// Mary Final Boss tentacle choke breakout release (`aid=20057` / `0x4e59`, `spd=1024`,

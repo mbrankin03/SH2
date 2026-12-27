@@ -86,7 +86,15 @@ pub(crate) fn update_atmosphere_fog_uniforms(
                 state.sim_core.active_view_matrix(alpha),
             )
         });
-    let player_pos = state.sim_core.scenario.player_position;
+    // Sync fog evaluation position from the active locking `DramaDemo`'s handoff transform
+    // (leaving `sim_core.scenario.player_position` untouched for `SH2-354`) so `.fcl` zone lookup
+    // and fog particle anchors track cutscene movement (`SH2-412`).
+    let player_pos = state
+        .drama_demo_session
+        .as_ref()
+        .filter(|s| s.player.locks_gameplay_input())
+        .and_then(|s| s.player.player_handoff_transform().map(|(pos, _)| pos))
+        .unwrap_or(state.sim_core.scenario.player_position);
     let ps2_room_id = resolve_ps2_room_id(&active_room_owned, state.active_test_room);
 
     let video = &state.menu_ctrl.options_menu.original_config.video;

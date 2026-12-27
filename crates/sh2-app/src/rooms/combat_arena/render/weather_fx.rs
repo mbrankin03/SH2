@@ -32,6 +32,11 @@ pub(crate) fn update_weather_and_lens_flare(
     let player_pos = state.sim_core.scenario.player_position;
     let player_yaw = state.sim_core.scenario.player_yaw;
     let flashlight_on = state.sim_core.scenario.is_flashlight_active();
+    let bg_spot_active = !in_drama_demo
+        && sh2_core::lighting::is_bg_spot_active_for_room(
+            state.sim_core.scenario.current_room.as_str(),
+            state.sim_core.scenario.has_flashlight(),
+        );
     let vw = state.render_ctx.config.width.max(1) as f32;
     let vh = state.render_ctx.config.height.max(1) as f32;
     let aspect = vw / vh;
@@ -71,6 +76,7 @@ pub(crate) fn update_weather_and_lens_flare(
         aspect,
         far_clip_mm,
         flashlight_on,
+        bg_spot_active,
         in_drama_demo,
     );
 }
@@ -347,6 +353,7 @@ fn update_flashlight_lens_flare(
     aspect: f32,
     far_clip_mm: f32,
     flashlight_on: bool,
+    bg_spot_active: bool,
     in_drama_demo: bool,
 ) {
     let lens_flare_enabled = state
@@ -358,7 +365,11 @@ fn update_flashlight_lens_flare(
     // `shLensFlareCameraIsSmooth` (`0x00187070` line 42): `(_demo_status & 1) == 0`
     let camera_is_smooth = !in_drama_demo;
     let spot = state.dust_spotlight;
-    if !lens_flare_enabled || !flashlight_on || !spot.enabled || !camera_is_smooth {
+    if !lens_flare_enabled
+        || !(flashlight_on || bg_spot_active)
+        || !spot.enabled
+        || !camera_is_smooth
+    {
         let _ = state
             .render_ctx
             .step_lens_flare_smoother_dt(false, 0.0, camera_is_smooth, dt_secs);
@@ -366,8 +377,15 @@ fn update_flashlight_lens_flare(
         return;
     }
 
-    let flash_pos = spot.position_mm;
+    let mut flash_pos = spot.position_mm;
     let flash_dir = spot.direction.normalize_or_zero();
+    // Exact `SLUS_202.28` `shGetJamesLightInfo` (`0x00187850:269-277`, `Lens/lens_flare.c`):
+    // when the active spotlight is a BG fake spotlight (`sh2gde_CheckSpot_JmsOrBG() == 0`,
+    // e.g. `ap30` Room 205 mannequin dress flashlight before pickup), offset the flare bulb origin.
+    if bg_spot_active && !flashlight_on {
+        flash_pos.y += flash_dir.y * 50.0 - 3.0;
+        flash_pos.z += flash_dir.z * 50.0 - 20.0;
+    }
     let visible = is_lens_flare_center_visible(cam_eye, flash_pos, Some(&state.sim_core.collision));
     let pos_view = (view_mat * flash_pos.extend(1.0)).truncate();
     let dir_view = (view_mat * flash_dir.extend(0.0)).truncate();

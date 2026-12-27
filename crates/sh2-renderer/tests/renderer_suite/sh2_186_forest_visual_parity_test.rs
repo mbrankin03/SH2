@@ -356,6 +356,7 @@ fn sh2_186_forest_trail_graveyard_and_cb54_visual_lighting_foliage_parity() {
                     cam_eye: eye,
                     actor_pos: target,
                     flashlight_suppressed: true,
+                    dark_trim: 0.0,
                 },
             );
             ctx.update_spotlight(&light);

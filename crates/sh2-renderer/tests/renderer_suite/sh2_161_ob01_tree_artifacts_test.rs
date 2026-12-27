@@ -224,6 +224,7 @@ fn sh2_161_ob01_toluca_lake_pine_tree_zero_neon_green_and_hairline_artifacts() {
             cam_eye,
             actor_pos: glam::Vec3::new(18900.0, -100.0, -1350.0),
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&spot);

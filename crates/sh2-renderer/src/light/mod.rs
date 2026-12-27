@@ -59,7 +59,8 @@ pub use jms_spot::{
     SPOT_LCG_INCREMENT, SPOT_LCG_MULTIPLIER, SPOT_MIN_COLOR_OFF, SPOT_OFF_THRESHOLD,
 };
 pub use uniforms::{
-    compute_ps2_falloff_params, eval_hyperbolic_falloff, eval_linear_falloff, DemoPointLightParams,
-    ParallelLightParams, SpotlightUniforms, WorldLightMode, PS2_DEFAULT_FLASHLIGHT_FAR_MM,
-    PS2_DEFAULT_FLASHLIGHT_NEAR_MM, PS2_DEFAULT_FLASHLIGHT_POS_Y_MM,
+    compute_ps2_falloff_params, eval_hyperbolic_falloff, eval_linear_falloff,
+    retail_pc_spot_cone_cos, DemoPointLightParams, ParallelLightParams, SpotlightUniforms,
+    WorldLightMode, PS2_DEFAULT_FLASHLIGHT_FAR_MM, PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
+    PS2_DEFAULT_FLASHLIGHT_POS_Y_MM,
 };

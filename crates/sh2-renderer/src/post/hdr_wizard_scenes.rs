@@ -175,6 +175,7 @@ fn render_observation_deck(loader: &TextureLoader) -> Option<Vec<u8>> {
             cam_eye: eye,
             actor_pos: target,
             flashlight_suppressed: true,
+            dark_trim: 0.0,
         },
     );
     spot.map_ambient_c19 = [0.42, 0.43, 0.45, 1.0];
@@ -234,6 +235,7 @@ fn render_opening_restroom(loader: &TextureLoader, ctx: &RenderContext) -> Optio
             cam_eye: eye,
             actor_pos: target,
             flashlight_suppressed: true,
+            dark_trim: 0.0,
         },
     );
     spot.map_ambient_c19 = [0.34, 0.33, 0.31, 1.0];
@@ -272,6 +274,7 @@ fn render_apartments_dark_lobby(loader: &TextureLoader, ctx: &RenderContext) -> 
             cam_eye: eye,
             actor_pos: target,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     // Warm stairwell/flashlight highlight contrasting against pitch-black OLED lobby shadows.

@@ -154,6 +154,7 @@ fn sh2_375_ap34_moth_room_moving_scene_and_steady_head_tracking() {
             cam_eye,
             actor_pos: player_pos,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
         Some(&jms_fl),
         0.0,

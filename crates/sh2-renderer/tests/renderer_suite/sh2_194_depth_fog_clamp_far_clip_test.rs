@@ -237,6 +237,7 @@ fn sh2_194_forest_and_town_fog_clamp_and_far_clip_alignment() {
                     cam_eye: eye,
                     actor_pos: target,
                     flashlight_suppressed: true,
+                    dark_trim: 0.0,
                 },
             );
             ctx.update_spotlight(&light);

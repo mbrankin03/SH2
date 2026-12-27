@@ -275,6 +275,7 @@ fn first_toilet_frame_102_james_receives_er01_draw_env_lighting() {
             cam_eye: player.camera.eye,
             actor_pos: actor.position,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&fixed_spot);

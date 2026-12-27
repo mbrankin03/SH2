@@ -224,6 +224,9 @@ pub struct SpotlightUniforms {
     pub map_base_ambient_c21: [f32; 4],
     /// `sh2pc.exe` `.map` vertex shader constant `c22` (`FUN_00479da0` `0x00479da0:7936`):
     /// `DrawEnvData.vertex_ambient * 0.25` (`1.0` default).
+    /// `w = 1.0` marks James's pre-scaled pocket flashlight (`evaluate_ps2_flashlight_rgb`,
+    /// which embeds `2.0 * fl_mul * 0.0625`), telling `geometry.wgsl` to apply `0.5` instead of
+    /// the standard `0.25` (`4.0 * 0.0625`) BG light scale (`FUN_0047a420:8121-8125`, `SH2-412`).
     pub map_vertex_ambient_c22: [f32; 4],
     /// `SLUS_202.28` `Model3UpdateGlobalAmbient` (`0x00128e70`) / `sh2pc.exe` `FUN_0050dd00`
     /// (`0x0050dd00:8924-8936`) character global ambient:
@@ -393,7 +396,7 @@ impl SpotlightUniforms {
             env.vertex_ambient[0] * PS2_MAP_VERTEX_AMBIENT_C22_SCALE,
             env.vertex_ambient[1] * PS2_MAP_VERTEX_AMBIENT_C22_SCALE,
             env.vertex_ambient[2] * PS2_MAP_VERTEX_AMBIENT_C22_SCALE,
-            0.0,
+            self.map_vertex_ambient_c22[3],
         ];
 
         // `SLUS_202.28` `Set_DrawEnvData` (`0x00251060:259-270`) + `Model3UpdateGlobalAmbient`
@@ -418,6 +421,18 @@ impl SpotlightUniforms {
             env.ambient[2] * 2.0 * stage_mult + trim_add,
             1.0,
         ];
+    }
+
+    /// Marks whether `color_outer.xyz` holds James's pre-scaled pocket flashlight
+    /// (`evaluate_ps2_flashlight_rgb`, embedding `2.0 * fl_mul * 0.0625`).
+    ///
+    /// When `false` (all `.dds` cutscene spotlights, BG fake spotlights, and parallel lights),
+    /// `geometry.wgsl` applies `4.0 * DAT_007f4120[0xc] = 0.25` (`FUN_0047a420:8121-8125`) so
+    /// `oD0 = 2.0 * 0.25 = 0.5x`; when `true`, `geometry.wgsl` applies `0.5` so
+    /// `oD0 = 2.0 * 0.5 * (2.0 * fl_mul * 0.0625)`.
+    #[inline]
+    pub fn set_primary_spot_prescaled_2x(&mut self, prescaled: bool) {
+        self.map_vertex_ambient_c22[3] = if prescaled { 1.0 } else { 0.0 };
     }
 
     /// Enables or disables SH2:EE `HalogenLightFix` (`Patches/LightingPatch.cpp`,
@@ -465,104 +480,23 @@ impl SpotlightUniforms {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "uniforms_tests.rs"]
+mod tests;
 
-    #[test]
-    fn test_spotlight_uniforms_layout() {
-        assert_eq!(std::mem::size_of::<SpotlightUniforms>(), 432);
-        assert_eq!(std::mem::align_of::<SpotlightUniforms>(), 4);
-    }
-
-    #[test]
-    fn test_default_uses_ps2_mm_units() {
-        let u = SpotlightUniforms::default();
-        assert_eq!(u.position[1], -1500.0);
-        assert_eq!(u.fill_and_range[1], 6000.0);
-    }
-
-    #[test]
-    fn test_linear_and_hyperbolic_falloff_knees() {
-        let near = 1500.0_f32;
-        let far = 6000.0_f32;
-        // At or before near knee: 1.0
-        assert!((eval_linear_falloff(0.0, near, far) - 1.0).abs() < 1e-6);
-        assert!((eval_linear_falloff(near, near, far) - 1.0).abs() < 1e-6);
-        assert!((eval_hyperbolic_falloff(0.0, near, far) - 1.0).abs() < 1e-6);
-        assert!((eval_hyperbolic_falloff(near, near, far) - 1.0).abs() < 1e-6);
-        // At midpoint 3750 mm: linear = 0.5, hyperbolic = (1500*6000/4500)/3750 - 1500/4500 = 0.2
-        let mid = 0.5 * (near + far);
-        assert!((eval_linear_falloff(mid, near, far) - 0.5).abs() < 1e-6);
-        let expected_hyper_mid = (near * far / (far - near)) / mid - near / (far - near);
-        assert!((eval_hyperbolic_falloff(mid, near, far) - expected_hyper_mid).abs() < 1e-6);
-        // At or beyond far cutoff: 0.0
-        assert!(eval_linear_falloff(far, near, far).abs() < 1e-6);
-        assert!(eval_linear_falloff(9000.0, near, far).abs() < 1e-6);
-        assert!(eval_hyperbolic_falloff(far, near, far).abs() < 1e-6);
-        assert!(eval_hyperbolic_falloff(9000.0, near, far).abs() < 1e-6);
-    }
-
-    #[test]
-    fn test_draw_env_constants_match_sh2pc_00479da0_and_slus_00128e70() {
-        let er01 = sh2_core::lighting::lookup_draw_env("ER", 1).expect("ER room 1 DrawEnvData");
-        let mut u = SpotlightUniforms::default();
-        u.set_draw_env_constants(
-            er01,
-            0.0,
-            0.0,
-            false,
-            sh2_core::config::LightingProfile::Ps2Authentic,
-        );
-
-        // `FUN_00479da0` (`0x00479da0`) + `FUN_0047a090` (`0x0047a090`):
-        // - c19 = (0.5 * 4.0) * 0.125 = 0.25
-        // - c20 = 22.4 * 0.0625 = 1.4
-        // - c21 = 0.045 * 0.0625 = 0.0028125
-        // - c22 = 4.0 * 0.25 = 1.0
-        assert!((u.map_ambient_c19[0] - 0.25).abs() < 1e-5);
-        assert_eq!(u.map_ambient_c19[3], 1.0);
-        assert!((u.map_base_color_c20[0] - 1.4).abs() < 1e-5);
-        assert!((u.map_base_ambient_c21[0] - 0.002_812_5).abs() < 1e-6);
-        assert!((u.map_vertex_ambient_c22[0] - 1.0).abs() < 1e-5);
-
-        // `SLUS_202.28` `Model3UpdateGlobalAmbient` (`0x00128e70`) + `Set_DrawEnvData` (`0x00251060`):
-        // `er01` (`stage_id == 6 >= 5`) uses `DAT_002ad9e0 = 1.05`: `0.5 * 2.0 * 1.05 = 1.05`.
-        assert!((u.char_global_ambient[0] - 1.05).abs() < 1e-5);
-        assert_eq!(u.char_global_ambient[3], 1.0);
-
-        // Dark room (`AP` room 18, `ambient = 0.15`, `base_ambient = 0.045`, `vertex_ambient = 4.0`)
-        // with `dark_trim = 0.5` and `gun_light = 0.0` (`SH2-168`):
-        // - `FUN_0047a090` (`0x0047a090:7978-8008`):
-        //   c19 = (0.15 * 4.0 + 0.5 * 2.0 * 0.15) * 0.125 = 0.15 * (0.5 + 0.25 * 0.5) = 0.09375 (NO double dark_scale)
-        //   c21 = (0.045 + 0.5 * 2.0 * 0.045) * 0.0625 = 0.09 * 0.0625 = 0.005625
-        //   c22 = 4.0 * 0.25 = 1.0 (NEVER multiplied by dark_scale)
-        // - `FUN_0050dd00` (`0x0050dd00:8924-8935`):
-        //   char_global_ambient = (0.15 * 2.0 * 1.05) + 0.3 * 0.5 = 0.315 + 0.15 = 0.465 (NEVER multiplied by dark_scale)
-        let ap18 = sh2_core::lighting::lookup_draw_env("AP", 18).expect("AP room 18 DrawEnvData");
-        // Retail PC (`EnhancedEdition`): includes `sh2pc.exe` `FUN_0050dd00` `+ 0.3 * min(dark_trim, 1.0)`.
-        u.set_draw_env_constants(
-            ap18,
-            0.0,
-            0.5,
-            true,
-            sh2_core::config::LightingProfile::EnhancedEdition,
-        );
-        let expected_c19 = (0.15 * 4.0 + 2.0 * 0.5 * 0.15) * 0.125;
-        let expected_c21 = (0.045 + 2.0 * 0.5 * 0.045) * 0.0625;
-        let expected_char_amb = 0.15 * 2.0 * 1.05 + 0.3 * 0.5;
-        assert!((u.map_ambient_c19[0] - expected_c19).abs() < 1e-6);
-        assert!((u.map_base_ambient_c21[0] - expected_c21).abs() < 1e-6);
-        assert!((u.map_vertex_ambient_c22[0] - 1.0).abs() < 1e-6);
-        assert!((u.char_global_ambient[0] - expected_char_amb).abs() < 1e-5);
-
-        // PS2 formula (`Ps2Authentic` & `NativeEnhanced`): omits retail PC `dark_trim` add per
-        // `SLUS_202.28` `Model3UpdateGlobalAmbient` (`0x00128e70`).
-        for profile in [
-            sh2_core::config::LightingProfile::Ps2Authentic,
-            sh2_core::config::LightingProfile::NativeEnhanced,
-        ] {
-            u.set_draw_env_constants(ap18, 0.0, 0.5, true, profile);
-            assert!((u.char_global_ambient[0] - 0.15 * 2.0 * 1.05).abs() < 1e-5);
-        }
-    }
+/// Converts a retail PC `sh2pc.exe` spotlight cone parameter `param_d` (`+0x34` in `0x00942ce0`,
+/// `DrawEnvData + 0xc0` via `FUN_0047da30` for BG spotlights, or `cos(spot.cone[0])` for `.dds`
+/// cutscene spotlights) into `(inner_cos, outer_cos)` half-angle cosines matching `FUN_0047a420`
+/// (`0x0047a420:8136`) -> `FUN_005b3b00` (`0x005b3b00:1443`):
+/// - `inner_cos = cos(0.0 * 0.5) = 1.0` (`PS2_FLASHLIGHT_INNER_COS`)
+/// - `outer_cos = cos((FRAC_PI_2 - param_d).max(0.0) * 0.5)`
+///
+/// Prototype-vs-PC drift: `SLUS_202.28` `sh2gfw_Set_SpotLight` (`0x0017d750`) stores
+/// `_DAT_00e1cb74 = shCosF(param_3)` directly for VU1 `-cos(outer)` (`0x0017ddd0:624`), while
+/// retail PC feeds `FRAC_PI_2 - param_d` into `FUN_005b3b00` (`SH2-412`).
+#[inline]
+#[must_use]
+pub fn retail_pc_spot_cone_cos(param_d: f32) -> (f32, f32) {
+    let inner_cos = sh2_core::lighting::PS2_FLASHLIGHT_INNER_COS;
+    let outer_cos = ((std::f32::consts::FRAC_PI_2 - param_d).max(0.0) * 0.5).cos();
+    (inner_cos, outer_cos)
 }

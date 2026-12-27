@@ -280,6 +280,7 @@ fn first_toilet_dof_dual_plane_separation_and_exit_cleanup() {
                 cam_eye: player.camera.eye,
                 actor_pos: actor.position,
                 flashlight_suppressed: false,
+                dark_trim: 0.0,
             },
         );
         ctx.update_spotlight(&spot);

@@ -376,6 +376,7 @@ fn sh2_190_forest_trail_ca11_3d_fog_particles_preserve_floor_and_james_visibilit
             cam_eye: eye,
             actor_pos: james_pos,
             flashlight_suppressed: true,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&light_vanilla);
@@ -424,6 +425,7 @@ fn sh2_190_forest_trail_ca11_3d_fog_particles_preserve_floor_and_james_visibilit
             cam_eye: eye,
             actor_pos: james_pos,
             flashlight_suppressed: true,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&light_enh);

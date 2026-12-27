@@ -180,6 +180,7 @@ fn sh2_238_ap22_and_ap50_indoor_darkness_and_zero_outdoor_fog_overlay() {
                     cam_eye: shot.cam_pos,
                     actor_pos: shot.plr_pos,
                     flashlight_suppressed: false,
+                    dark_trim: 0.0,
                 },
             );
             ctx.update_spotlight(&light);

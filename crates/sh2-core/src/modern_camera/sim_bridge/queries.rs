@@ -207,13 +207,13 @@ impl SimulationCore {
             self.modern_camera.handoff,
             ExternalCameraHandoff::GameplayActive
         );
+        let in_cutscene_or_override =
+            cutscene_active || self.demo_event_active || is_external_override;
+        let exit_blend = self
+            .modern_camera_fog_damper
+            .step_cutscene_exit_blend(in_cutscene_or_override, dt_secs);
 
-        if !enabled
-            || cutscene_active
-            || self.demo_event_active
-            || is_settled_classic_rail
-            || is_external_override
-        {
+        if !enabled || in_cutscene_or_override || is_settled_classic_rail {
             return crate::fog::ModernCameraFogCompensation::NONE;
         }
 
@@ -221,7 +221,7 @@ impl SimulationCore {
         let d_active_xz = crate::fog::horizontal_camera_distance_mm(active_eye, player_pos);
         let head_pos = player_pos + Vec3::new(0.0, crate::fog::MODERN_CAMERA_HEAD_ANCHOR_Y_MM, 0.0);
         let d_active_3d = (active_eye - head_pos).length();
-        let delta_d_mm = (d_rail_smoothed - d_active_xz).max(0.0);
+        let delta_d_mm = (d_rail_smoothed - d_active_xz).max(0.0) * exit_blend;
         crate::fog::ModernCameraFogCompensation {
             delta_d_mm,
             min_near_mm: crate::fog::modern_camera_min_near_mm(d_active_3d),

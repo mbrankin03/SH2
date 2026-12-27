@@ -215,8 +215,9 @@ pub(super) fn sync_flashlight_and_character_pool(
             }
         }
     } else if let Some(bg) = active_bg_spot {
-        let bg_color =
-            glam::Vec3::from_array(bg.color) * sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE;
+        // Retail `sh2pc.exe` `FUN_0047a420` (`0x0047a420:8121`) + `EnhancedFlashlight.cpp:38-76`:
+        // BG spotlights are unattenuated (`[7, 7, 7]` in `ap30`), NOT scaled by `0.3x` (`SH2-412`).
+        let bg_color = glam::Vec3::from_array(bg.color);
         match transition_mode {
             sh2_core::lighting::SpotLightTransitionMode::Point => {
                 state.char_light_pool.set_point(

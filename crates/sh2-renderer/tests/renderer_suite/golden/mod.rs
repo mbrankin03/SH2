@@ -223,6 +223,7 @@ pub fn run_golden_scene_batch(scenes: &[GoldenSceneSpec], enhanced_mode: bool) {
                 cam_eye: eye,
                 actor_pos: target,
                 flashlight_suppressed: false,
+                dark_trim: 0.0,
             },
         );
         ctx.update_spotlight(&spot);

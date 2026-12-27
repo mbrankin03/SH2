@@ -117,6 +117,7 @@ fn sh2_270_ob01_ground_grate_seam_before_and_after_visual_proof() {
             cam_eye,
             actor_pos: glam::Vec3::new(17896.67, -20.0, -3840.50),
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&spot);

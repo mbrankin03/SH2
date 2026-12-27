@@ -192,6 +192,7 @@ fn sh2_315_ca11_and_cb52_ground_texture_visual_parity() {
                     cam_eye: eye,
                     actor_pos: target,
                     flashlight_suppressed: true,
+                    dark_trim: 0.0,
                 },
             );
             ctx.update_spotlight(&light);

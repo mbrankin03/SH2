@@ -159,6 +159,7 @@ fn render_sankaku_frame(
             cam_eye: cam.eye,
             actor_pos: cam.interest,
             flashlight_suppressed: session.player.closet_fix.flashlight_suppressed,
+            dark_trim: 0.0,
         },
         jms_fl.as_ref(),
         gun_light,

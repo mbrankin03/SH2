@@ -233,6 +233,7 @@ fn sh2_275_james_hair_lens_flare_composites_after_transparent_hair_in_ap30() {
                 cam_eye,
                 actor_pos: james_pos,
                 flashlight_suppressed: false,
+                dark_trim: 0.0,
             },
         );
         let fl_mult = flashlight_wall_brightness_multiplier(lighting_profile);

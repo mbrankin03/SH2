@@ -119,6 +119,7 @@ fn sh2_206_james_and_maria_hair_occlude_3d_fog_particles_vanilla_and_4k() {
                     cam_eye: eye,
                     actor_pos: glam::Vec3::ZERO,
                     flashlight_suppressed: false,
+                    dark_trim: 0.0,
                 },
             );
             ctx.update_spotlight(&spot);

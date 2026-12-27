@@ -130,6 +130,7 @@ pub(super) fn setup_daytime_draw_env_lighting(
                 cam_eye: eye,
                 actor_pos: target,
                 flashlight_suppressed: true,
+                dark_trim: 0.0,
             },
         );
         ctx.update_spotlight(&light);

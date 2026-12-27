@@ -267,6 +267,7 @@ fn sh2_223_ca23_fps_corridor_posters_no_zfighting() {
             cam_eye,
             actor_pos: cam_eye + fwd * 1000.0,
             flashlight_suppressed: true,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&light);
@@ -382,6 +383,7 @@ fn sh2_223_cb64_outdoor_fog_no_hard_cutoff_seam() {
             cam_eye,
             actor_pos: target,
             flashlight_suppressed: true,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&light);

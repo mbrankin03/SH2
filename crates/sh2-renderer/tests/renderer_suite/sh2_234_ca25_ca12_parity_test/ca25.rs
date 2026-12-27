@@ -110,6 +110,7 @@ fn sh2_234_ca25_report4_fps_and_rail_stability() {
                 cam_eye: report4_eye,
                 actor_pos: target,
                 flashlight_suppressed: true,
+                dark_trim: 0.0,
             },
         );
         ctx.update_spotlight(&light);

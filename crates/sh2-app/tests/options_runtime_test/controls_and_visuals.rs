@@ -295,15 +295,15 @@ fn test_sh2_136_aces_tonemapping_options_toggle_and_persistence() {
         .options_menu
         .draft_config
         .apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
-    assert!(controller.options_menu.draft_config.video.aces_tonemapping);
+    assert!(!controller.options_menu.draft_config.video.aces_tonemapping);
 
     controller.options_menu.selected_index = 11;
     assert_eq!(
         controller.options_menu.item_display(11).unwrap().0,
         "ACES Tonemapping"
     );
-    controller.handle_nav(MenuNavAction::Left);
-    assert!(!controller.options_menu.draft_config.video.aces_tonemapping);
+    controller.handle_nav(MenuNavAction::Right);
+    assert!(controller.options_menu.draft_config.video.aces_tonemapping);
 
     let _ = fs::remove_dir_all(&test_dir);
 }

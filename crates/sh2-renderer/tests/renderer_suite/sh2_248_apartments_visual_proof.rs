@@ -194,6 +194,7 @@ fn sh2_248_render_apartments_visual_proof_frames() {
             cam_eye: ap22_eye,
             actor_pos: ap22_tgt,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     apply_spot(
@@ -242,6 +243,7 @@ fn sh2_248_render_apartments_visual_proof_frames() {
             cam_eye: ap50_eye,
             actor_pos: ph_pos,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     apply_spot(
@@ -298,6 +300,7 @@ fn sh2_248_render_apartments_visual_proof_frames() {
             cam_eye: ap30_eye,
             actor_pos: glam::Vec3::new(-20_000.0, -720.0, 20_000.0),
             flashlight_suppressed: true,
+            dark_trim: 0.0,
         },
     );
     // `AP_DrawEnvData[3]` (`SLUS_202.28` `0x003641d0 + 3 * 0x1f0`) BG spotlight illuminating the dress.
@@ -335,6 +338,7 @@ fn sh2_248_render_apartments_visual_proof_frames() {
             cam_eye: ap30_eye,
             actor_pos: mkn_pos,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     apply_spot(
@@ -390,6 +394,7 @@ fn sh2_248_render_apartments_visual_proof_frames() {
             cam_eye: ap88_eye,
             actor_pos: boss_pos,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     apply_spot(

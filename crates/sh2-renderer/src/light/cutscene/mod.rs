@@ -63,6 +63,10 @@ pub struct CutsceneLightInput<'a> {
     /// True during `CS_APT_RPT_CLOSET` (`demo_no == 14`, `ClosetCutscene.cpp:164`) when spotlight
     /// emission is explicitly suppressed.
     pub flashlight_suppressed: bool,
+    /// Active dark-room `s_flash_level` (`sh2pc.exe` `FUN_0050a3c0` `0x0050a3c0` / `FUN_0050a3b0`,
+    /// e.g. `0.75` in `ru25` `0x000d_0019` when James's flashlight is OFF, `0.0` in lit rooms or
+    /// when James's flashlight is ON) forwarded to `FUN_0047a090` (`0x0047a090`, `SH2-412`).
+    pub dark_trim: f32,
 }
 
 /// James's live chest-bone pocket flashlight (`SLUS_202.28` `sh2gfw_Store_SpotLight` `0x0017dcd0`
@@ -315,15 +319,16 @@ pub fn build_cutscene_light_uniforms_with_profile(
         .clamp(0.0, f32::from(ENVIRON_PACKET_RGB_U8)) as u8;
 
     // 4. Assemble final `SpotlightUniforms` matching `sh2gfw_LightSet_ForBG` (`0x0017daf0`)
+    let mut primary_is_james_flashlight = false;
     let mut u = if input.is_dark_room {
         if let Some(spot) = active_demo_spot {
             let l_pos = Vec3::from_array(spot.position);
             let l_tgt = Vec3::from_array(spot.interest);
             let dir = (l_tgt - l_pos).normalize_or(Vec3::Z);
-            // `DramaDemoMain` (`0x001b0f00` lines 506–510) passes `decay[0]`/`decay[1]` and
-            // `cone[0]`/`cone[1]` directly to `sh2gfw_Set_SpotLight` (`0x0017d750`).
-            let inner_cos = spot.cone[0].cos();
-            let outer_cos = spot.cone[1].cos();
+            // Exact `sh2pc.exe` `FUN_0047a420` (`0x0047a420:8136`) -> `FUN_005b3b00` (`0x005b3b00:1443`)
+            // via shared `retail_pc_spot_cone_cos` (`SH2-412`).
+            let (inner_cos, outer_cos) =
+                super::uniforms::retail_pc_spot_cone_cos(spot.cone[0].cos());
             let near_mm = spot.decay[0];
             let far_mm = spot.decay[1];
             SpotlightUniforms {
@@ -342,6 +347,7 @@ pub fn build_cutscene_light_uniforms_with_profile(
             }
         } else if !input.flashlight_suppressed {
             if let Some(fl) = james_flashlight {
+                primary_is_james_flashlight = true;
                 let dir = fl.direction.normalize_or(Vec3::Z);
                 SpotlightUniforms {
                     position: [fl.position.x, fl.position.y, fl.position.z, 1.0],
@@ -375,9 +381,10 @@ pub fn build_cutscene_light_uniforms_with_profile(
         build_parallel3_primary_uniforms(pool_parallels[0], input.actor_pos, scaled_ambient_tint)
     };
 
+    u.set_primary_spot_prescaled_2x(primary_is_james_flashlight);
     u.set_parallel_lights(&aux_parallels);
     u.set_demo_point_lights(&extra_points);
-    u.set_gun_and_dark_trim(gun_light, 0.0, input.is_dark_room);
+    u.set_gun_and_dark_trim(gun_light, input.dark_trim, input.is_dark_room);
     u.set_reflection(
         refl_dir.to_array(),
         pool.reflection_brightness(),
@@ -385,9 +392,16 @@ pub fn build_cutscene_light_uniforms_with_profile(
         env_alpha_u8,
     );
     if let Some(env) = input.draw_env {
-        // Cutscenes always pass `dark_trim = 0.0`, while `gun_light` (`sh2gfw_Get_GunLight`
-        // `0x0028e290`) adds `gun_light * 2.0` to ambient per `sh2gfw_setsp1para2LGT_blk` (`0x0017ddd0:633`).
-        u.set_draw_env_constants(env, gun_light, 0.0, input.is_dark_room, lighting_profile);
+        // Forward active `input.dark_trim` (`sh2pc.exe` `FUN_0050a3c0` `s_flash_level`) so dark-room
+        // cutscenes without James's flashlight (e.g. `ru25` `red_taiketsu`, `0xd0019 = 0.75`) match
+        // `FUN_0047a090` (`0x0047a090`), while `gun_light` adds `gun_light * 2.0` (`0x0017ddd0:633`).
+        u.set_draw_env_constants(
+            env,
+            gun_light,
+            input.dark_trim,
+            input.is_dark_room,
+            lighting_profile,
+        );
     }
     u
 }

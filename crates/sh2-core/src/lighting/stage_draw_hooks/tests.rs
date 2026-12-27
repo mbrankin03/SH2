@@ -443,3 +443,50 @@ fn sh2_387_ru73_rooftop_vs_stairwell_predraw_lighting_matches_sh2pc_00440660() {
     assert_eq!(suppressed_out.point_light_count_override, None);
     assert_eq!(suppressed_out.dir_lights, [None, None, None]);
 }
+
+#[test]
+fn sh2_412_cc68_town_west_caches_fog_ambient_clear_across_rosewater_x_boundary() {
+    let mut state = StageDrawHookState::default();
+    // 1. East of X=25000 (`cc68` report `190852`: `X=25461, Z=-60209`).
+    let east_out = evaluate_stage_predraw_hooks(
+        &mut state,
+        &StagePreDrawInput {
+            packed_map_id: 0x0003_0044,
+            player_pos_mm: [25_461.473, 0.0, -60_208.8],
+            ..Default::default()
+        },
+    );
+    let east_fog = east_out.fog_override.expect("east fog");
+    assert_eq!(east_fog.fog_near_mm, Some(1_675.0));
+    assert_eq!(east_fog.fog_far_mm, Some(5_525.0));
+    assert_eq!(east_out.clear_color_rgb_override, Some([125, 125, 125]));
+    assert!(east_out.ambient_override.is_some());
+
+    // 2. Step west across X=25000 (`cc68` report `190845`: `X=24750, Z=-60267`, outside Z `[40000, 45500]`).
+    let west_out = evaluate_stage_predraw_hooks(
+        &mut state,
+        &StagePreDrawInput {
+            packed_map_id: 0x0003_0044,
+            player_pos_mm: [24_749.56, 0.0, -60_267.406],
+            ..Default::default()
+        },
+    );
+    assert_eq!(west_out.fog_override, east_out.fog_override);
+    assert_eq!(west_out.ambient_override, east_out.ambient_override);
+    assert_eq!(
+        west_out.clear_color_rgb_override,
+        east_out.clear_color_rgb_override
+    );
+
+    // 3. Leaving Area 3 clears the cached Town West state.
+    let _ = evaluate_stage_predraw_hooks(
+        &mut state,
+        &StagePreDrawInput {
+            packed_map_id: 0x0002_0001,
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.town_west_last_fog, None);
+    assert_eq!(state.town_west_last_ambient, None);
+    assert_eq!(state.town_west_last_clear_rgb, None);
+}

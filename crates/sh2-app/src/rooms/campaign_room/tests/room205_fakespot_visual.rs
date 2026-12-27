@@ -5,7 +5,7 @@
 use sh2_assets::AssetPathResolver;
 use sh2_core::campaign::evaluate_room_fake_spot;
 use sh2_core::config::WorldTextureQuality;
-use sh2_core::lighting::{lookup_draw_env, PS2_FLASHLIGHT_COLOR_SCALE};
+use sh2_core::lighting::lookup_draw_env;
 use sh2_renderer::light::SpotlightUniforms;
 use sh2_renderer::{RenderContext, RendererConfig};
 
@@ -81,9 +81,9 @@ fn test_sh2_247_room205_ap30_fake_spot_before_and_after_flashlight_pickup() {
             bg_inner,
         ],
         color_outer: [
-            bg_before.color[0] * PS2_FLASHLIGHT_COLOR_SCALE,
-            bg_before.color[1] * PS2_FLASHLIGHT_COLOR_SCALE,
-            bg_before.color[2] * PS2_FLASHLIGHT_COLOR_SCALE,
+            bg_before.color[0],
+            bg_before.color[1],
+            bg_before.color[2],
             bg_outer,
         ],
         ambient_tint: [1.0, 1.0, 1.0, modulated_ambient],

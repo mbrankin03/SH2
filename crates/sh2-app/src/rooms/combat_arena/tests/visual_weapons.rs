@@ -144,6 +144,7 @@ fn test_sh2_216_layer4_combat_arena_weapons_and_enemy_reactions_offscreen_png() 
             cam_eye: eye,
             actor_pos: target,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&light);

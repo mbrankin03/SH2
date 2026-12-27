@@ -99,6 +99,7 @@ fn render_act2b_room(
             cam_eye: eye,
             actor_pos: target,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     let fwd = (target - eye).normalize();

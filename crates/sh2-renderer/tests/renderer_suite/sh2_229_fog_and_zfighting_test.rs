@@ -320,6 +320,7 @@ fn sh2_229_repro_ca12_and_cb64_fog_cutoffs() {
                 cam_eye: sc.cam,
                 actor_pos: sc.plr,
                 flashlight_suppressed: true,
+                dark_trim: 0.0,
             },
         );
         ctx.update_spotlight(&light);
@@ -524,6 +525,7 @@ fn sh2_229_repro_ca23_wall_ceiling_poster_shimmering() {
                 cam_eye: eye,
                 actor_pos: eye + fwd * 1000.0,
                 flashlight_suppressed: true,
+                dark_trim: 0.0,
             },
         );
         ctx.update_spotlight(&light);

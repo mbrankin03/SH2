@@ -1,6 +1,6 @@
-//! Thin `sh2-app` builder feeding strictly binary-sourced lights (James's flashlight,
-//! `DrawEnvData` point lights & BG spotlights, and `.dds` cutscene lights) into
-//! [`sh2_renderer::RenderContext::update_clustered_lights`] (`SH2-11`).
+//! Thin `sh2-app` builder feeding strictly binary-sourced BG lights (James's flashlight,
+//! `DrawEnvData` BG spotlights, and `.dds` cutscene spotlights) into
+//! [`sh2_renderer::RenderContext::update_clustered_lights`] (`SH2-11`, `SH2-412`).
 
 use sh2_assets::formats::demo::{DemoLightKind, DemoLightState};
 use sh2_core::lighting::DrawEnvData;
@@ -80,9 +80,12 @@ pub(super) fn sync_clustered_lights(
     state.render_ctx.update_clustered_lights(&lights);
 }
 
-/// Pure builder assembling binary-sourced clustered light inputs (primary spotlight, `.dds`
-/// cutscene lights, `DrawEnvData` BG spotlights, and room point lights) without requiring a live
-/// GPU context.
+/// Pure builder assembling binary-sourced clustered BG light inputs (primary spotlight, `.dds`
+/// secondary spotlights, and `DrawEnvData` BG spotlights) without requiring a live GPU context.
+///
+/// Per `SLUS_202.28` `sh2gfw_LightSet_ForBG` (`0x0017daf0`) and `sh2pc.exe` `FUN_0047b3c0`
+/// (`0x0047b3c0`), BG `.map` geometry never receives `DrawEnvData::point_lights` or `.dds`
+/// `DemoLightKind::Point` lights; those are strictly character-only (`SH2-412`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_clustered_light_inputs(
     spot_uniforms: &SpotlightUniforms,
@@ -172,8 +175,10 @@ pub(crate) fn build_clustered_light_inputs(
                     let dir = (glam::Vec3::from_array(dl.interest)
                         - glam::Vec3::from_array(dl.position))
                     .normalize_or(glam::Vec3::NEG_Z);
-                    let outer_cos = dl.cone[1].max(dl.cone[0]).cos().clamp(0.25, 0.96);
-                    let inner_cos = dl.cone[0].cos().clamp(outer_cos + 0.02, 0.99);
+                    // Exact `sh2pc.exe` `FUN_0047a420` (`0x0047a420:8136`) -> `FUN_005b3b00`
+                    // (`0x005b3b00:1443`), matching `light/cutscene/mod.rs` with zero heuristics (`SH2-412`).
+                    let (inner_cos, outer_cos) =
+                        sh2_renderer::light::retail_pc_spot_cone_cos(dl.cone[0].cos());
                     lights.push(ClusteredLightInput {
                         kind: ClusterLightKind::Spot,
                         position_mm: dl.position,
@@ -214,17 +219,19 @@ pub(crate) fn build_clustered_light_inputs(
                     .length_squared()
                         < 1.0;
                 if !same_as_primary && bg.far_dist > bg.near_dist {
-                    let outer_cos = bg.cos_outer.clamp(0.45, 0.96);
-                    let inner_cos = (outer_cos + 0.08).min(0.99);
+                    // Exact `sh2pc.exe` `FUN_0047a420` (`0x0047a420:8104-8136`, `FUN_0047da30`
+                    // `DrawEnvData + 0xc0`) -> `FUN_005b3b00` (`0x005b3b00:1443`), with zero
+                    // heuristic clamps (`SH2-412`).
+                    let (inner_cos, outer_cos) =
+                        sh2_renderer::light::retail_pc_spot_cone_cos(bg.cos_outer);
                     lights.push(ClusteredLightInput {
                         kind: ClusterLightKind::Spot,
                         position_mm: bg.position,
                         direction: bg.direction,
-                        color: [
-                            bg.color[0] * sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE,
-                            bg.color[1] * sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE,
-                            bg.color[2] * sh2_core::lighting::PS2_FLASHLIGHT_COLOR_SCALE,
-                        ],
+                        // Retail `sh2pc.exe` `FUN_0047a420` (`0x0047a420:8121`) + `EnhancedFlashlight.cpp:38-76`:
+                        // BG spotlights use `4.0f` (`0.25` in `geometry.wgsl`), NOT James's `1.2/4.0 = 0.3x`
+                        // `PS2_FLASHLIGHT_COLOR_SCALE` (`SH2-412`).
+                        color: bg.color,
                         near_mm: bg.near_dist,
                         far_mm: bg.far_dist,
                         inner_cos,
@@ -243,21 +250,83 @@ pub(crate) fn build_clustered_light_inputs(
             }
         }
 
-        // 4. All `DrawEnvData` room point lights (`+0xb0..+0x1af`, up to 5 per room)
-        for pt in env.active_point_lights() {
-            if pt.is_active() && pt.far_dist > pt.near_dist {
-                lights.push(ClusteredLightInput {
-                    kind: ClusterLightKind::Point,
-                    position_mm: pt.position,
-                    color: pt.color,
-                    near_mm: pt.near_dist,
-                    far_mm: pt.far_dist,
-                    casts_shadow: false,
-                    ..Default::default()
-                });
-            }
-        }
+        // `SLUS_202.28` `sh2gfw_LightSet_ForBG` (`0x0017daf0`) & `sh2pc.exe` `FUN_0047b3c0`
+        // (`0x0047b3c0`): `DrawEnvData::point_lights` (`+0xb0..+0x1af`) are strictly
+        // character-only and NEVER illuminate `.map` BG geometry (`SH2-412`).
     }
 
     lights
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sh2_412_clustered_bg_excludes_draw_env_points_and_keeps_unscaled_bg_spot() {
+        let ap30 = sh2_core::lighting::lookup_draw_env("AP", 30).expect("AP 30");
+        let spot_u = SpotlightUniforms::default();
+        let lights =
+            build_clustered_light_inputs(&spot_u, Some(ap30), None, false, false, true, 0.5, false);
+        assert!(
+            lights.iter().all(|l| l.kind != ClusterLightKind::Point),
+            "DrawEnvData::point_lights must never upload to BG clustered lights"
+        );
+        let bg_spot = lights
+            .iter()
+            .find(|l| l.kind == ClusterLightKind::Spot && !l.is_primary_flashlight)
+            .expect("ap30 BG spotlight present");
+        assert_eq!(
+            bg_spot.color,
+            [7.0, 7.0, 7.0],
+            "ap30 BG spotlight must not apply 0.3x PS2_FLASHLIGHT_COLOR_SCALE"
+        );
+        // `AP_DrawEnvData[3] + 0xc0 = 0.642` -> `FUN_0047a420` -> `FUN_005b3b00` (`SH2-412`).
+        let (exp_in, exp_out) = sh2_renderer::light::retail_pc_spot_cone_cos(0.642);
+        assert_eq!(bg_spot.inner_cos, exp_in);
+        assert!((bg_spot.outer_cos - exp_out).abs() < 1e-6);
+
+        // Secondary `.dds` spotlight uses the exact same `retail_pc_spot_cone_cos(dl.cone[0].cos())`
+        // helper with zero heuristic clamps (`SH2-412`).
+        let dds_spots = [DemoLightState {
+            kind: DemoLightKind::Spot,
+            visible: true,
+            position: [0.0, -500.0, 0.0],
+            interest: [0.0, -500.0, 1000.0],
+            color: [1.0, 1.0, 1.0],
+            decay: [500.0, 4000.0],
+            cone: [0.6, 1.1],
+        }];
+        let sec_lights = build_clustered_light_inputs(
+            &spot_u,
+            None,
+            Some(&dds_spots),
+            false,
+            false,
+            false,
+            0.5,
+            false,
+        );
+        assert_eq!(sec_lights.len(), 1);
+        let (dds_in, dds_out) = sh2_renderer::light::retail_pc_spot_cone_cos(0.6_f32.cos());
+        assert_eq!(sec_lights[0].inner_cos, dds_in);
+        assert!((sec_lights[0].outer_cos - dds_out).abs() < 1e-6);
+
+        let er01 = sh2_core::lighting::lookup_draw_env("ER", 1).expect("ER 1");
+        assert!(!er01.active_point_lights().is_empty());
+        let er_lights = build_clustered_light_inputs(
+            &spot_u,
+            Some(er01),
+            None,
+            false,
+            false,
+            false,
+            0.5,
+            false,
+        );
+        assert!(
+            er_lights.is_empty(),
+            "er01 BG clustered lights must exclude DrawEnvData::point_lights"
+        );
+    }
 }

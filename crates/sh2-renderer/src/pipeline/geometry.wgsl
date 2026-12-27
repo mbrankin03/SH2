@@ -254,13 +254,19 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
 
     if (shade_mode == 0 && spotlight.map_ambient_c19.w > 0.5) {
         // Exact `sh2pc.exe` `.map` `VS[1..8]` (`0x008ef230..0x008efb68`) + `FUN_005b2d40` (`D3DTOP_MODULATE`):
-        // - Parallel & clustered room point light colors are scaled by `4.0 * DAT_007f4120[0xc] = 0.25`
-        //   (`FUN_0047a420:8121-8125`). Character-only `.dds` `DemoPointLight` (`sh2gfw_Get_DemoPointLight`
-        //   `0x0017d680`, `sh2gfw_model_light.c:1116`) is excluded from both Vanilla and Clustered BG shading.
-        // - Flashlight spotlight (`!is_primary_parallel`) is scaled by `0.5` to invert `2.0 * r3` (`oD0 = 2.0 * r3`).
+        // - Parallel, `.dds` cutscene spotlight, BG fake spotlight, & clustered extra light colors
+        //   are scaled by `4.0 * DAT_007f4120[0xc] = 0.25` (`FUN_0047a420:8121-8125`, `oD0 = 2.0 * 0.25 = 0.5x`),
+        //   while characters in `skinning.wgsl` consume all lights at `1.0x` (`SH2-412`).
+        // - James's pre-scaled pocket flashlight (`map_vertex_ambient_c22.w > 0.5`, from
+        //   `evaluate_ps2_flashlight_rgb` embedding `2.0 * fl_mul * 0.0625`) uses `0.5` to invert `2.0 * r3`.
         let base_shader_mode = in.shader_mode & 0xffu;
         let is_dxt4_grime_glass = (in.shader_mode & 0x100u) != 0u;
-        let bg_primary = select(primary_diffuse * 0.5, primary_diffuse * 0.25, is_primary_parallel);
+        let primary_bg_scale = select(
+            0.25,
+            0.5,
+            !is_primary_parallel && spotlight.map_vertex_ambient_c22.w > 0.5,
+        );
+        let bg_primary = primary_diffuse * primary_bg_scale;
         let bg_diffuse = bg_primary + (aux_parallel_diffuse + point_diffuse) * 0.25;
         var od0: vec3<f32>;
         if (base_shader_mode == 0u) {

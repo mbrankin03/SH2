@@ -165,6 +165,13 @@ fn town_east_and_west_match_cbgb_and_ccgb_fcl_env0_and_yfix() {
             ..Default::default()
         });
         assert_eq!(eval.particle_count, CB_CC_FOG_ENV_PARTICLE_COUNT);
+        if room_id == R_TOWN_WEST_ID {
+            assert_eq!(eval.fog_near_mm, 1_675.0);
+            assert_eq!(eval.fog_far_mm, 5_525.0);
+            assert!((eval.fog_min - (255.0 - 240.0) / 255.0).abs() < 1e-6);
+            assert!((eval.fog_max - (255.0 - 23.0) / 255.0).abs() < 1e-6);
+            assert!((eval.fog_color[0] - 125.0 / 255.0).abs() < 1e-6);
+        }
         assert_eq!(eval.particle_fixed_y_mm, Some(CB_CC_FOG_ENV_FIXED_Y_MM));
         assert_eq!(eval.particle_size_mm, PS2_DEFAULT_FOG_PARTICLE_SIZE_MM);
         assert_eq!(eval.particle_subdiv, PS2_DEFAULT_FOG_ENV_SUBDIV);
@@ -201,6 +208,24 @@ fn town_east_and_west_match_cbgb_and_ccgb_fcl_env0_and_yfix() {
         assert!((wy_bot - CB_CC_FOG_ENV_FIXED_Y_MM).abs() < 1e-4);
         assert!(a_bot.abs() < 1e-6);
     }
+}
+
+#[test]
+fn sh2_412_modern_camera_fog_damper_cutscene_exit_blend_ramps_smoothly() {
+    let mut damper = ModernCameraFogDamper::default();
+    assert_eq!(damper.cutscene_exit_blend(), 1.0);
+    assert_eq!(damper.step_cutscene_exit_blend(true, 1.0 / 60.0), 0.0);
+    // Mid-ramp (~0.133 s = 1 tau -> ~63% settled)
+    let mut b = 0.0;
+    for _ in 0..8 {
+        b = damper.step_cutscene_exit_blend(false, 1.0 / 60.0);
+    }
+    assert!(b > 0.55 && b < 0.72, "expected ~0.63 at 1 tau, got {b}");
+    // Full ~0.4 s (24 frames @ 60 Hz = 3 tau -> ~95% settled)
+    for _ in 0..16 {
+        b = damper.step_cutscene_exit_blend(false, 1.0 / 60.0);
+    }
+    assert!(b > 0.93 && b <= 1.0, "expected ~0.95 at 0.4 s, got {b}");
 }
 
 #[test]

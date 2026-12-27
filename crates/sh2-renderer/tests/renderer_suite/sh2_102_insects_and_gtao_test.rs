@@ -96,6 +96,7 @@ fn sh2_102_fly1_insect_swarm_and_contact_gtao_parity() {
             cam_eye,
             actor_pos: cam_target,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&spot);

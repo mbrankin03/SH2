@@ -365,6 +365,7 @@ fn sh2_192_angela_haka_agl_hair_fringe_survives_outdoor_fog_vanilla_and_enhanced
             cam_eye: player.camera.eye,
             actor_pos: actor.position,
             flashlight_suppressed: false,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&spot);
@@ -518,6 +519,7 @@ fn sh2_192_maria_transparent_hair_survives_outdoor_fog() {
             cam_eye: eye,
             actor_pos: glam::Vec3::ZERO,
             flashlight_suppressed: true,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&spot);

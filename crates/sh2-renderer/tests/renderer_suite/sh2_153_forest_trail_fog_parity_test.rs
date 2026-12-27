@@ -199,6 +199,7 @@ fn sh2_153_forest_trail_ca11_and_restroom_er01_fog_parity_vanilla_and_enhanced()
             cam_eye: eye,
             actor_pos: target,
             flashlight_suppressed: true,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&ca_light);
@@ -294,6 +295,7 @@ fn sh2_153_forest_trail_ca11_and_restroom_er01_fog_parity_vanilla_and_enhanced()
             cam_eye: er_eye,
             actor_pos: er_target,
             flashlight_suppressed: true,
+            dark_trim: 0.0,
         },
     );
     ctx.update_spotlight(&er_light);

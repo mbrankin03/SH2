@@ -19,7 +19,8 @@ use sh2_assets::formats::kg::{KgBoundingSphere, KgPart, KgStrip, KgStripGeometry
 
 use super::bg_shadow::bg_kg2_strip_enabled;
 use super::volume::{
-    extrude_part_triangles, extrude_point, push_tri, ShadowVolumeScratch, ShadowVolumeVertex,
+    bias_front_cap_point, extrude_part_triangles, extrude_point, push_tri, ShadowVolumeScratch,
+    ShadowVolumeVertex, FRONT_CAP_RAY_BIAS_MM,
 };
 
 /// Default `.kg2` spotlight culling range in PS2 world mm (`5000.0`, `SLUS_202.28`
@@ -29,6 +30,11 @@ pub const BG_SPOT_CULL_RANGE_MM: f32 = 5_000.0;
 /// Horizontal spotlight apex pullback distance in PS2 world mm for `.kg2` cone culling (`300.0`,
 /// `SLUS_202.28` `sh2shd_renew_outdoor_man` `0x001a1810:610`: `0x43960000`).
 pub const BG_SPOT_CULL_PULLBACK_MM: f32 = 300.0;
+
+/// GPU Z-fail inward offset along the transformed stored normal (`N_stored`, pointing into the
+/// shadowed side) for planar `.kg2` wall strips (`strip_type == 1 | 2 | 7`) in PS2 world mm
+/// (`2.0` mm), preventing coplanar wall self-shadowing (`ap34`, `ps21`, `SH2-420`).
+pub const PLANAR_FRONT_CAP_INWARD_BIAS_MM: f32 = 2.0;
 
 /// `strip_type == 4` spotlight vertical clamp slope factor (`0.75`, `sh2pc.exe` `FUN_00444830`
 /// `0x00444830`, `sh2pc_00440000.c:1335` / `.rdata 0x0063b884`: `L_local.y - horiz_part_dist * 0.75`).
@@ -91,13 +97,43 @@ pub fn compute_kg2_billboard_basis(light_local: Vec3) -> Mat4 {
     )
 }
 
-/// Evaluates `sh2pc.exe` `FUN_00444960` (`0x00444960:2114-2142`) bounding-sphere spotlight cone &
-/// range visibility test (`5000.0` mm range, `-300.0` mm horizontal apex pullback).
+/// Evaluates the **part-level** bounding-sphere spotlight cull matching `sh2pc.exe` `FUN_00444960`
+/// (`0x00444a40..0x00444b08`): uses **2D XZ horizontal distance** (`_DAT_00932afc <= 5000.0 + R`)
+/// and the expanded-cone dot check (`>= cos_outer`) with **NO** `proj < 0.0` reject so room-sized
+/// parts surrounding the light source stay eligible for per-strip testing (`SH2-420`).
 ///
-/// Returns `true` unconditionally when `sphere.radius <= 0.0` (e.g. synthetic test fixtures
-/// without authored bounding spheres).
+/// Returns `true` unconditionally when `sphere.radius <= 0` (synthetic fixtures without bounds).
 #[must_use]
-pub fn sphere_passes_bg_spot_cull(
+pub fn part_passes_bg_spot_cull(
+    sphere: KgBoundingSphere,
+    world_mat: Mat4,
+    cull_light_pos: Vec3,
+    light_dir: Vec3,
+    cos_outer: f32,
+    sin_outer: f32,
+) -> bool {
+    if sphere.radius <= 0 {
+        return true;
+    }
+    let center_local = Vec3::new(sphere.cx as f32, sphere.cy as f32, sphere.cz as f32);
+    let center_world = world_mat.transform_point3(center_local);
+    let delta = center_world - cull_light_pos;
+    let radius = sphere.radius as f32;
+    let horiz_dist = (delta.x * delta.x + delta.z * delta.z).sqrt();
+    if horiz_dist > BG_SPOT_CULL_RANGE_MM + radius {
+        return false;
+    }
+    let expanded = delta + light_dir * (radius / sin_outer);
+    expanded.normalize_or(light_dir).dot(light_dir) >= cos_outer
+}
+
+/// Evaluates the **per-strip** bounding-sphere spotlight cull matching `sh2pc.exe` `FUN_00444960`
+/// (`0x00444bc9..0x00444dc1`): rejects strips behind the light plane (`proj < 0.0`), beyond 3D
+/// distance `5000.0 + R`, or outside the expanded cone (`dot < cos_outer`) (`SH2-420`).
+///
+/// Returns `true` unconditionally when `sphere.radius <= 0` (synthetic fixtures without bounds).
+#[must_use]
+pub fn strip_passes_bg_spot_cull(
     sphere: KgBoundingSphere,
     world_mat: Mat4,
     cull_light_pos: Vec3,
@@ -146,6 +182,7 @@ fn extrude_planar_polygon_loop(
     poly: &mut [Vec3],
     light_pos: Vec3,
     extrude_dist: f32,
+    ray_bias_mm: f32,
     out: &mut Vec<ShadowVolumeVertex>,
 ) {
     let n = poly.len();
@@ -166,9 +203,12 @@ fn extrude_planar_polygon_loop(
         poly.reverse();
     }
 
-    // Front cap fan (facing light)
+    // Front cap fan (facing light), sharing exact ray-biased near vertices with side quads.
+    let f0 = bias_front_cap_point(poly[0], light_pos, extrude_dist, ray_bias_mm);
     for k in 1..(n - 1) {
-        push_tri(out, poly[0], poly[k], poly[k + 1]);
+        let fk = bias_front_cap_point(poly[k], light_pos, extrude_dist, ray_bias_mm);
+        let fk1 = bias_front_cap_point(poly[k + 1], light_pos, extrude_dist, ray_bias_mm);
+        push_tri(out, f0, fk, fk1);
     }
     // Far extruded back cap fan (reversed winding)
     let e0 = extrude_point(poly[0], light_pos, extrude_dist);
@@ -183,10 +223,12 @@ fn extrude_planar_polygon_loop(
         let next = (k + 1) % n;
         let p0 = poly[k];
         let p1 = poly[next];
+        let fp0 = bias_front_cap_point(p0, light_pos, extrude_dist, ray_bias_mm);
+        let fp1 = bias_front_cap_point(p1, light_pos, extrude_dist, ray_bias_mm);
         let ep0 = extrude_point(p0, light_pos, extrude_dist);
         let ep1 = extrude_point(p1, light_pos, extrude_dist);
-        push_tri(out, p0, ep0, p1);
-        push_tri(out, p1, ep0, ep1);
+        push_tri(out, fp0, ep0, fp1);
+        push_tri(out, fp1, ep0, ep1);
     }
 }
 
@@ -218,10 +260,10 @@ pub fn extrude_kg2_part_into(
     let force_draw = ctx.env_flag == SHADOW_ENV_FLAG_FORCE_DRAW;
     let cam_in_front = ctx.is_spotlight && ctx.spot_cam_angle > 0.0;
 
-    // Part-level spotlight cull (`FUN_00444960:2063-2090`) when not forced by `flag == 999`.
+    // Part-level spotlight cull (`FUN_00444960` `0x00444a40..0x00444b08`) when not forced by `flag == 999`.
     if ctx.is_spotlight
         && !force_draw
-        && !sphere_passes_bg_spot_cull(
+        && !part_passes_bg_spot_cull(
             part.bounding_sphere,
             world_mat,
             cull_light_pos,
@@ -256,7 +298,7 @@ pub fn extrude_kg2_part_into(
         }
         if ctx.is_spotlight
             && !force_draw
-            && !sphere_passes_bg_spot_cull(
+            && !strip_passes_bg_spot_cull(
                 strip.bounding_sphere,
                 world_mat,
                 cull_light_pos,
@@ -309,9 +351,19 @@ pub fn extrude_kg2_part_into(
             world_mat,
             ctx.light_pos_mm,
             ctx.extrude_dist_mm,
-            |st| {
-                matches!(st, 5 | 6 | 8 | 9)
-                    && bg_kg2_strip_enabled(st, ctx.is_spotlight, ctx.spot_cam_angle)
+            |strip| {
+                matches!(strip.strip_type, 5 | 6 | 8 | 9)
+                    && bg_kg2_strip_enabled(strip.strip_type, ctx.is_spotlight, ctx.spot_cam_angle)
+                    && (!ctx.is_spotlight
+                        || force_draw
+                        || strip_passes_bg_spot_cull(
+                            strip.bounding_sphere,
+                            world_mat,
+                            cull_light_pos,
+                            light_dir,
+                            cos_outer,
+                            sin_outer,
+                        ))
             },
             scratch,
             out,
@@ -366,16 +418,27 @@ fn extrude_planar_wall_strip(
         && cam_in_front
         && (ctx.env_flag == SHADOW_ENV_FLAG_FORCE_Y_CLAMP || side_sign >= 0.0);
 
+    let world_n_inward = if stored_n.length_squared() > 1e-8 {
+        world_mat.transform_vector3(stored_n).normalize_or_zero() * PLANAR_FRONT_CAP_INWARD_BIAS_MM
+    } else {
+        Vec3::ZERO
+    };
     poly_scratch.clear();
     for v in vertices {
         let mut local = Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);
         if apply_y_clamp && local.y < light_local.y {
             local.y = light_local.y;
         }
-        poly_scratch.push(world_mat.transform_point3(local));
+        poly_scratch.push(world_mat.transform_point3(local) + world_n_inward);
     }
 
-    extrude_planar_polygon_loop(poly_scratch, ctx.light_pos_mm, ctx.extrude_dist_mm, out);
+    extrude_planar_polygon_loop(
+        poly_scratch,
+        ctx.light_pos_mm,
+        ctx.extrude_dist_mm,
+        0.0,
+        out,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -433,7 +496,13 @@ fn extrude_billboard_strip(
         poly_scratch.push(combined.transform_point3(local));
     }
 
-    extrude_planar_polygon_loop(poly_scratch, ctx.light_pos_mm, ctx.extrude_dist_mm, out);
+    extrude_planar_polygon_loop(
+        poly_scratch,
+        ctx.light_pos_mm,
+        ctx.extrude_dist_mm,
+        FRONT_CAP_RAY_BIAS_MM,
+        out,
+    );
 }
 
 #[cfg(test)]

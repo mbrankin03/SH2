@@ -26,6 +26,7 @@ pub(crate) fn update_weather_and_lens_flare(
     view_mat: Mat4,
     fog_near_mm: f32,
     far_clip_mm: f32,
+    camera_far_clip_mm: f32,
     fog_color_rgb: [f32; 3],
     in_drama_demo: bool,
 ) {
@@ -74,7 +75,7 @@ pub(crate) fn update_weather_and_lens_flare(
         cam_eye,
         view_mat,
         aspect,
-        far_clip_mm,
+        camera_far_clip_mm,
         flashlight_on,
         bg_spot_active,
         in_drama_demo,
@@ -351,7 +352,7 @@ fn update_flashlight_lens_flare(
     cam_eye: Vec3,
     view_mat: Mat4,
     aspect: f32,
-    far_clip_mm: f32,
+    camera_far_clip_mm: f32,
     flashlight_on: bool,
     bg_spot_active: bool,
     in_drama_demo: bool,
@@ -402,9 +403,14 @@ fn update_flashlight_lens_flare(
         dt_secs,
     );
     if rate > 0.001 {
-        let proj_mat = state
-            .sim_core
-            .active_projection_matrix(alpha, aspect, far_clip_mm);
+        // Use the exact Reverse-Z projection (`RenderContext::perspective_projection`) matching
+        // `scene_depth` so `LensFlarePipeline::fs_main` compares identical NDC Z values (`SH2-420`).
+        let fov_y = state.sim_core.active_fov_y(alpha);
+        let near_clip = state.sim_core.active_near_clip(alpha);
+        let (proj_mat, _) =
+            state
+                .render_ctx
+                .perspective_projection(fov_y, near_clip, camera_far_clip_mm);
         let input = Ps2DirectionalLensFlareInput {
             light_pos_world: flash_pos,
             light_dir_world: flash_dir,
@@ -427,7 +433,7 @@ fn update_flashlight_lens_flare(
             let ndc = clip.truncate() / clip.w;
             ([ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5], ndc.z)
         } else {
-            ([0.5, 0.5], 0.0)
+            ([-1.0, -1.0], -1.0)
         };
         state.gpu_lens_flare_scratch.clear();
         for q in &state.lens_flare_scratch {

@@ -28,6 +28,24 @@ pub fn select_memory_hints(is_android: bool, low_ram_profile: bool) -> wgpu::Mem
     }
 }
 
+/// Selects the optional logical-device [`wgpu::Features`] supported by the active adapter:
+/// BC/ASTC block-compressed texture uploads plus [`wgpu::Features::DEPTH_CLIP_CONTROL`] so Z-fail
+/// stencil shadow volumes can clamp beyond-far back caps without clipping (`SH2-420`).
+#[must_use]
+pub fn select_required_device_features(adapter_features: wgpu::Features) -> wgpu::Features {
+    let mut required = wgpu::Features::empty();
+    for feature in [
+        wgpu::Features::TEXTURE_COMPRESSION_BC,
+        wgpu::Features::TEXTURE_COMPRESSION_ASTC,
+        wgpu::Features::DEPTH_CLIP_CONTROL,
+    ] {
+        if adapter_features.contains(feature) {
+            required |= feature;
+        }
+    }
+    required
+}
+
 /// Requests a headless `wgpu::Adapter`, honoring `SH2_FORCE_SOFTWARE_ADAPTER=1` when set and
 /// otherwise preferring a high-performance hardware adapter with software fallback (`SH2-293`).
 pub(super) fn request_headless_adapter(instance: &wgpu::Instance) -> Option<wgpu::Adapter> {
@@ -89,5 +107,21 @@ mod tests {
         assert!(!should_force_software_adapter(Some("0")));
         assert!(!should_force_software_adapter(Some("false")));
         assert!(!should_force_software_adapter(Some("")));
+    }
+
+    #[test]
+    fn select_required_device_features_enables_supported_compression_and_depth_clip_control() {
+        assert_eq!(
+            select_required_device_features(wgpu::Features::empty()),
+            wgpu::Features::empty()
+        );
+        let available = wgpu::Features::TEXTURE_COMPRESSION_BC
+            | wgpu::Features::DEPTH_CLIP_CONTROL
+            | wgpu::Features::MULTI_DRAW_INDIRECT;
+        let selected = select_required_device_features(available);
+        assert!(selected.contains(wgpu::Features::TEXTURE_COMPRESSION_BC));
+        assert!(selected.contains(wgpu::Features::DEPTH_CLIP_CONTROL));
+        assert!(!selected.contains(wgpu::Features::TEXTURE_COMPRESSION_ASTC));
+        assert!(!selected.contains(wgpu::Features::MULTI_DRAW_INDIRECT));
     }
 }

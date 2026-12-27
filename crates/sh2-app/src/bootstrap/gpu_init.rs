@@ -253,14 +253,7 @@ pub(super) fn init_window_and_gpu(
         memory_hints,
     );
 
-    let adapter_features = adapter.features();
-    let mut required_features = wgpu::Features::empty();
-    if adapter_features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC) {
-        required_features |= wgpu::Features::TEXTURE_COMPRESSION_BC;
-    }
-    if adapter_features.contains(wgpu::Features::TEXTURE_COMPRESSION_ASTC) {
-        required_features |= wgpu::Features::TEXTURE_COMPRESSION_ASTC;
-    }
+    let required_features = sh2_renderer::select_required_device_features(adapter.features());
 
     let (device, queue) = pollster::block_on(adapter.request_device(
         &wgpu::DeviceDescriptor {

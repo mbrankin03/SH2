@@ -55,99 +55,9 @@ impl StencilShadowPipeline {
     /// Depth+stencil format used for authentic two-pass stencil shadow volume counting.
     pub const STENCIL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
 
-    pub(crate) const WGSL_VOLUME_SHADER: &'static str = r#"
-struct CameraUniforms {
-    view_proj: mat4x4<f32>,
-    inv_proj: mat4x4<f32>,
-    cam_pos: vec4<f32>,
-    inv_view_proj: mat4x4<f32>,
-};
+    pub(crate) const WGSL_VOLUME_SHADER: &'static str = include_str!("volume.wgsl");
 
-struct ShadowDarkenUniforms {
-    color_opacity: vec4<f32>,
-};
-
-@group(0) @binding(0) var<uniform> camera: CameraUniforms;
-@group(1) @binding(0) var<uniform> darken: ShadowDarkenUniforms;
-
-struct VertexInput {
-    @location(0) position: vec3<f32>,
-};
-
-struct DropVertexInput {
-    @location(0) position: vec3<f32>,
-    @location(1) alpha: f32,
-};
-
-struct DropVertexOutput {
-    @builtin(position) clip_position: vec4<f32>,
-    @location(0) alpha: f32,
-};
-
-@vertex
-fn vs_volume(in: VertexInput) -> @builtin(position) vec4<f32> {
-    return camera.view_proj * vec4<f32>(in.position, 1.0);
-}
-
-@vertex
-fn vs_drop(in: DropVertexInput) -> DropVertexOutput {
-    var out: DropVertexOutput;
-    out.clip_position = camera.view_proj * vec4<f32>(in.position, 1.0);
-    out.alpha = in.alpha;
-    return out;
-}
-
-@fragment
-fn fs_drop(in: DropVertexOutput) -> @location(0) vec4<f32> {
-    return vec4<f32>(darken.color_opacity.rgb, darken.color_opacity.a * in.alpha);
-}
-
-@vertex
-fn vs_fullscreen(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
-    let x = f32((vid << 1u) & 2u) * 2.0 - 1.0;
-    let y = f32(vid & 2u) * 2.0 - 1.0;
-    return vec4<f32>(x, y, 0.0, 1.0);
-}
-
-@fragment
-fn fs_darken() -> @location(0) vec4<f32> {
-    return darken.color_opacity;
-}
-"#;
-
-    pub(crate) const WGSL_SKELETAL_DEPTH_SHADER: &'static str = r#"
-struct CameraUniforms {
-    view_proj: mat4x4<f32>,
-    inv_proj: mat4x4<f32>,
-    cam_pos: vec4<f32>,
-    inv_view_proj: mat4x4<f32>,
-};
-
-struct SkeletonBones {
-    matrices: array<mat4x4<f32>, 128>,
-};
-
-@group(0) @binding(0) var<uniform> camera: CameraUniforms;
-@group(1) @binding(0) var<uniform> skeleton: SkeletonBones;
-
-struct SkeletalDepthInput {
-    @location(0) position: vec3<f32>,
-    @location(3) bone_indices: vec4<u32>,
-    @location(4) weights: vec4<f32>,
-};
-
-@vertex
-fn vs_skeletal_depth(in: SkeletalDepthInput) -> @builtin(position) vec4<f32> {
-    let w = in.weights;
-    let b = in.bone_indices;
-    let skin = skeleton.matrices[b.x] * w.x
-             + skeleton.matrices[b.y] * w.y
-             + skeleton.matrices[b.z] * w.z
-             + skeleton.matrices[b.w] * w.w;
-    let skinned_pos = skin * vec4<f32>(in.position, 1.0);
-    return camera.view_proj * vec4<f32>(skinned_pos.xyz, 1.0);
-}
-"#;
+    pub(crate) const WGSL_SKELETAL_DEPTH_SHADER: &'static str = include_str!("skeletal_depth.wgsl");
 
     /// Creates the two-pass stencil shadow volume and floor drop-shadow GPU pipelines.
     #[must_use]
@@ -298,14 +208,28 @@ fn vs_skeletal_depth(in: SkeletalDepthInput) -> @builtin(position) vec4<f32> {
                 cache: None,
             });
 
-        // 2. Z-fail two-sided stencil counting (back faces increment on depth fail, front faces decrement)
+        // 2. Z-fail two-sided stencil counting (back faces increment on depth fail, front faces decrement).
+        // Enable `unclipped_depth` when `DEPTH_CLIP_CONTROL` is present so beyond-far back caps
+        // depth-clamp to `0.0` instead of clipping; otherwise fall back to `vs_volume_far_clamped`.
+        // `CompareFunction::GreaterEqual` matches `sh2pc.exe` `FUN_00442530` (`D3DRS_ZFUNC = D3DCMP_LESSEQUAL`)
+        // in Reverse-Z and keeps clamped far caps on sky pixels (`0.0 >= 0.0 -> Keep`) while Z-failing
+        // on geometry (`0.0 >= z_buf > 0.0 -> IncrementWrap`). Negative Reverse-Z depth bias nudges
+        // volume faces slightly away from the camera to prevent coplanar self-shadow acne (`SH2-420`).
+        let has_depth_clip_control = device
+            .features()
+            .contains(wgpu::Features::DEPTH_CLIP_CONTROL);
+        let volume_entry = if has_depth_clip_control {
+            "vs_volume"
+        } else {
+            "vs_volume_far_clamped"
+        };
         let volume_stencil_pipeline =
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("PS2 Two-Pass Stencil Shadow Volume Pipeline"),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs_volume"),
+                    entry_point: Some(volume_entry),
                     buffers: &vol_vb,
                     compilation_options: Default::default(),
                 },
@@ -314,12 +238,13 @@ fn vs_skeletal_depth(in: SkeletalDepthInput) -> @builtin(position) vec4<f32> {
                     topology: wgpu::PrimitiveTopology::TriangleList,
                     front_face: wgpu::FrontFace::Ccw,
                     cull_mode: None,
+                    unclipped_depth: has_depth_clip_control,
                     ..Default::default()
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: Self::STENCIL_FORMAT,
                     depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::Greater,
+                    depth_compare: wgpu::CompareFunction::GreaterEqual,
                     stencil: wgpu::StencilState {
                         front: wgpu::StencilFaceState {
                             compare: wgpu::CompareFunction::Always,
@@ -336,7 +261,11 @@ fn vs_skeletal_depth(in: SkeletalDepthInput) -> @builtin(position) vec4<f32> {
                         read_mask: 0xFF,
                         write_mask: 0xFF,
                     },
-                    bias: wgpu::DepthBiasState::default(),
+                    bias: wgpu::DepthBiasState {
+                        constant: -2,
+                        slope_scale: -2.0,
+                        clamp: 0.0,
+                    },
                 }),
                 multisample: wgpu::MultisampleState::default(),
                 multiview: None,

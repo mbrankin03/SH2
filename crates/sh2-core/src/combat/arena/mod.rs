@@ -41,6 +41,7 @@ use glam::Vec3;
 
 mod hit_dispatch;
 mod hit_resolution;
+mod separation;
 mod targeting;
 mod tick;
 
@@ -368,15 +369,17 @@ impl CombatArena {
         false
     }
 
-    /// Advance active grapple session lifecycle and pull James into `PlayerCheckHuggedPos`.
-    pub fn process_grapple_lifecycle(&mut self, dt: f32) {
+    /// Advance active grapple session lifecycle and pull James into `PlayerCheckHuggedPos`
+    /// clamped against `.cld` walls (`sh2pc_00550000.c:5004-5033`, `PlayerSetHeight` `0x00107aa0`).
+    pub fn process_grapple_lifecycle(&mut self, collision: Option<&CollisionWorld>, dt: f32) {
         if let Some(session) = &mut self.grapple_session {
-            session.update_with_player_transform(
+            session.update_with_player_transform_and_collision(
                 dt,
                 &mut self.player,
                 &mut self.ai.enemies,
                 &mut self.player_position,
                 &mut self.player_yaw,
+                collision,
             );
             self.grappling_enemy_idx = Some(session.enemy_idx);
             if session.is_finished() {

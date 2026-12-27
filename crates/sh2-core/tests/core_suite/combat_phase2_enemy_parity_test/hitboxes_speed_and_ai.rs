@@ -334,7 +334,9 @@ fn test_ai_subsystem_rolls_attack_and_repeat_rolls_for_hesitation() {
         .push(EnemyActor::new(ActiveEnemy::LyingFigure(scu)));
 
     let mut scu_hesitated = false;
-    for _ in 0..600 {
+    // Allow 2400 ticks (40s) to match Mannequin below: each Lying Figure Normal acid-spray +
+    // 31-frame walk-loop cycle takes ~140 ticks, so 600 ticks only draws ~4 rolls (0.7^4 = 24%).
+    for _ in 0..2400 {
         scu_ai.update(Vec3::ZERO, 0.0, true, false, false, DT_60HZ);
         if let ActiveEnemy::LyingFigure(ref e) = scu_ai.enemies[0].controller {
             if e.state == ScuState::Attack && e.sub_state == 2 {

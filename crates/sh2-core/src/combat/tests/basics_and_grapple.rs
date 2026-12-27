@@ -201,9 +201,10 @@ fn test_grapple_binding_anchor_and_breakout_recoil() {
     arena.ai.enemies[pap_idx].snap_pose(Vec3::new(0.0, 0.0, 400.0), std::f32::consts::PI);
     arena.ai.enemies[pap_idx].set_attacking(true);
 
-    // Tick 6 times (`0.2s` @ `500 mm/s` = `100 mm` travel): `PlayerCheckHuggedPos` (`0x0021bdc0`)
-    // pulls James smoothly to `enemy.pos + RotY(PI) * PS2_HUGGING_POS[2]` (`z = 400 - 328.0524`).
-    for _ in 0..6 {
+    // Tick 9 times (`0.3s` @ retail PC `250 mm/s` = `75 mm` travel, `sh2pc_00550000.c:5020`):
+    // `PlayerCheckHuggedPos` pulls James smoothly to `enemy.pos + RotY(PI) * PS2_HUGGING_POS[2]`
+    // (`z = 400 - 328.0524`).
+    for _ in 0..9 {
         arena.tick(false, false, false, dt);
     }
 
@@ -227,7 +228,13 @@ fn test_grapple_binding_anchor_and_breakout_recoil() {
     assert!(arena.grappling_enemy_idx.is_none());
     assert!(!arena.ai.enemies[pap_idx].is_grappling_player);
     assert!(!arena.ai.enemies[pap_idx].is_attacking());
-    assert!(arena.ai.enemies[pap_idx].position().z > pap_z_before_recoil + 200.0);
+    // No fabricated 250 mm enemy teleport on breakout (`sh2pc.exe` uses release clip + flinch);
+    // only weighted `cl_collect_chara_all` separation of the 272 mm cylinder overlap occurs.
+    let pap_delta_z = arena.ai.enemies[pap_idx].position().z - pap_z_before_recoil;
+    assert!(
+        (0.0..120.0).contains(&pap_delta_z),
+        "Expected only weighted cylinder separation (<120 mm, no 250 mm teleport), got {pap_delta_z}"
+    );
     assert!(arena.ai.enemies[pap_idx].stats().flinch_timer > 0.0);
 }
 

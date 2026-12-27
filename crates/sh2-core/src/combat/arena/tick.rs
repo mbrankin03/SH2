@@ -64,6 +64,8 @@ impl CombatArena {
             self.player.mode,
             CombatMode::Hurt | CombatMode::Held | CombatMode::Dying | CombatMode::Dead
         ) || self.player.invulnerability_timer > 0.0;
+        self.ai.player_melee_swinging =
+            self.player.weapon.is_melee() && self.player.mode == CombatMode::Swing;
         self.ai.update_filtered_with_collision(
             self.player_position,
             self.player_yaw,
@@ -83,8 +85,8 @@ impl CombatArena {
             self.step_enemy_attack_dispatch(idx);
         }
 
-        self.process_grapple_lifecycle(dt);
-        self.resolve_character_separations();
+        self.process_grapple_lifecycle(collision, dt);
+        self.resolve_character_separations_with_collision(collision);
     }
 
     /// Execute simulation tick isolating updates to only one active enemy index.
@@ -151,6 +153,8 @@ impl CombatArena {
             self.player.mode,
             CombatMode::Hurt | CombatMode::Held | CombatMode::Dying | CombatMode::Dead
         ) || self.player.invulnerability_timer > 0.0;
+        self.ai.player_melee_swinging =
+            self.player.weapon.is_melee() && self.player.mode == CombatMode::Swing;
         self.ai.update_filtered(
             self.player_position,
             self.player_yaw,
@@ -167,8 +171,8 @@ impl CombatArena {
         }
         self.step_enemy_attack_dispatch(isolated_idx);
 
-        self.process_grapple_lifecycle(dt);
-        self.resolve_single_enemy_player_separation(isolated_idx);
+        self.process_grapple_lifecycle(None, dt);
+        self.resolve_single_enemy_player_separation(isolated_idx, None);
     }
 
     /// Drains any one-shot wake SFX (`enMKNCtrlMannequin2` `0x00153e40`, `0x30d9..=0x30dc`)
@@ -328,217 +332,6 @@ impl CombatArena {
                 };
                 if dmg > 0.0 {
                     self.ai.maria.receive_damage(dmg, false);
-                }
-            }
-        }
-    }
-
-    fn resolve_single_enemy_player_separation(&mut self, idx: usize) {
-        if self.player.mode == CombatMode::Held {
-            return;
-        }
-        let enemy = &mut self.ai.enemies[idx];
-        if enemy.is_dead()
-            || enemy.is_downed()
-            || matches!(
-                enemy.controller,
-                ActiveEnemy::LyingFigure(ref e) if e.state == ScuState::WaitCar
-            )
-        {
-            return;
-        }
-        if matches!(
-            enemy.species(),
-            EnemySpecies::Creeper
-                | EnemySpecies::FleshLips
-                | EnemySpecies::Mandarin
-                | EnemySpecies::MaryBoss
-                | EnemySpecies::RoomInsect
-        ) {
-            return;
-        }
-
-        let e_pos = enemy.position();
-        let dx = self.player_position.x - e_pos.x;
-        let dz = self.player_position.z - e_pos.z;
-        let dist_sq = dx * dx + dz * dz;
-
-        // Authentic `enSetSize` (`0x001426e0`) body radius + James collision radius (200mm)
-        let enemy_col_radius = enemy.size().radius;
-        let min_dist = self.ai.player_radius_mm + enemy_col_radius;
-
-        if dist_sq < min_dist * min_dist {
-            let dist = dist_sq.sqrt();
-            let (nx, nz) = if dist > 1e-4 {
-                (dx / dist, dz / dist)
-            } else {
-                (1.0, 0.0)
-            };
-            let penetration = min_dist - dist;
-            let (push_player, push_enemy) = match enemy.species() {
-                EnemySpecies::PyramidHead
-                | EnemySpecies::TwinPyramidHead
-                | EnemySpecies::AbstractDaddy => (penetration, 0.0),
-                _ => (penetration * 0.6, penetration * 0.4),
-            };
-
-            self.player_position.x += nx * push_player;
-            self.player_position.z += nz * push_player;
-            enemy.set_position(Vec3::new(
-                e_pos.x - nx * push_enemy,
-                e_pos.y,
-                e_pos.z - nz * push_enemy,
-            ));
-        }
-    }
-
-    /// Resolve mutual character-to-enemy and enemy-to-enemy cylinder collision separations
-    /// using authentic `enSetSize` (`0x001426e0`) radii.
-    pub fn resolve_character_separations(&mut self) {
-        for idx in 0..self.ai.enemies.len() {
-            self.resolve_single_enemy_player_separation(idx);
-        }
-
-        // `enNIKInitData` (`SLUS_202.28` `0x0014dd40` / `nik_pos_data` `0x002a9d80`):
-        // Push James and grounded actors cleanly around the 11 hanging meat cylinders (`r = 200 mm`)
-        // in `ps193` (Eddie Boss Room 2).
-        let meats = crate::ai::creatures::eddie::eddie_meat_obstacles_for_pos(self.player_position);
-        if !meats.is_empty() {
-            let player_min =
-                self.ai.player_radius_mm + crate::ai::creatures::eddie::NIK_MEAT_RADIUS_MM;
-            for &meat in meats {
-                let dx = self.player_position.x - meat.x;
-                let dz = self.player_position.z - meat.z;
-                let dist_sq = dx * dx + dz * dz;
-                if dist_sq < player_min * player_min {
-                    let dist = dist_sq.sqrt();
-                    let (nx, nz) = if dist > 1e-4 {
-                        (dx / dist, dz / dist)
-                    } else {
-                        (1.0, 0.0)
-                    };
-                    let pen = player_min - dist;
-                    self.player_position.x += nx * pen;
-                    self.player_position.z += nz * pen;
-                }
-            }
-            for enemy in &mut self.ai.enemies {
-                if enemy.is_dead() || !enemy.should_resolve_world_collision() {
-                    continue;
-                }
-                let e_min = enemy.size().radius + crate::ai::creatures::eddie::NIK_MEAT_RADIUS_MM;
-                let mut e_pos = enemy.position();
-                let mut moved = false;
-                for &meat in meats {
-                    let dx = e_pos.x - meat.x;
-                    let dz = e_pos.z - meat.z;
-                    let dist_sq = dx * dx + dz * dz;
-                    if dist_sq < e_min * e_min {
-                        let dist = dist_sq.sqrt();
-                        let (nx, nz) = if dist > 1e-4 {
-                            (dx / dist, dz / dist)
-                        } else {
-                            (1.0, 0.0)
-                        };
-                        let pen = e_min - dist;
-                        e_pos.x += nx * pen;
-                        e_pos.z += nz * pen;
-                        moved = true;
-                    }
-                }
-                if moved {
-                    enemy.set_position(e_pos);
-                }
-            }
-        }
-
-        // James-to-Maria cylinder separation & bump detection (`MariaTouchJamesCheck` `0x00226190`,
-        // `MariaInitOnConnect` `0x00227e30`: `MARIA_COL_RADIUS_MM = 150.0`).
-        if self.ai.maria.is_present && !self.ai.maria.is_dead() {
-            let dx = self.ai.maria.position.x - self.player_position.x;
-            let dz = self.ai.maria.position.z - self.player_position.z;
-            let dist_sq = dx * dx + dz * dz;
-            let min_dist = self.ai.player_radius_mm + crate::ai::maria::MARIA_COL_RADIUS_MM;
-            if dist_sq < min_dist * min_dist {
-                let dist = dist_sq.sqrt();
-                let (nx, nz) = if dist > 1e-4 {
-                    (dx / dist, dz / dist)
-                } else {
-                    (1.0, 0.0)
-                };
-                let penetration = min_dist - dist;
-                self.ai.maria.position.x += nx * penetration;
-                self.ai.maria.position.z += nz * penetration;
-                self.ai.maria.bumped_this_tick = true;
-            }
-        }
-
-        let enemy_count = self.ai.enemies.len();
-        for i in 0..enemy_count {
-            if self.ai.enemies[i].is_dead()
-                || self.ai.enemies[i].is_downed()
-                || matches!(
-                    self.ai.enemies[i].controller,
-                    ActiveEnemy::LyingFigure(ref e) if e.state == ScuState::WaitCar
-                )
-                || matches!(
-                    self.ai.enemies[i].species(),
-                    EnemySpecies::Creeper
-                        | EnemySpecies::FleshLips
-                        | EnemySpecies::Mandarin
-                        | EnemySpecies::MaryBoss
-                        | EnemySpecies::RoomInsect
-                )
-            {
-                continue;
-            }
-
-            for j in (i + 1)..enemy_count {
-                if self.ai.enemies[j].is_dead()
-                    || self.ai.enemies[j].is_downed()
-                    || matches!(
-                        self.ai.enemies[j].controller,
-                        ActiveEnemy::LyingFigure(ref e) if e.state == ScuState::WaitCar
-                    )
-                    || matches!(
-                        self.ai.enemies[j].species(),
-                        EnemySpecies::Creeper
-                            | EnemySpecies::FleshLips
-                            | EnemySpecies::Mandarin
-                            | EnemySpecies::MaryBoss
-                            | EnemySpecies::RoomInsect
-                    )
-                {
-                    continue;
-                }
-
-                let pi = self.ai.enemies[i].position();
-                let pj = self.ai.enemies[j].position();
-                let dx = pi.x - pj.x;
-                let dz = pi.z - pj.z;
-                let dist_sq = dx * dx + dz * dz;
-
-                let min_dist = self.ai.enemies[i].size().radius + self.ai.enemies[j].size().radius;
-
-                if dist_sq < min_dist * min_dist {
-                    let dist = dist_sq.sqrt();
-                    let (nx, nz) = if dist > 1e-4 {
-                        (dx / dist, dz / dist)
-                    } else {
-                        (1.0, 0.0)
-                    };
-                    let half_pen = (min_dist - dist) * 0.5;
-
-                    self.ai.enemies[i].set_position(Vec3::new(
-                        pi.x + nx * half_pen,
-                        pi.y,
-                        pi.z + nz * half_pen,
-                    ));
-                    self.ai.enemies[j].set_position(Vec3::new(
-                        pj.x - nx * half_pen,
-                        pj.y,
-                        pj.z - nz * half_pen,
-                    ));
                 }
             }
         }

@@ -305,9 +305,23 @@ fn grapple_retail_ids_6dps_no_creeper_and_zero_passive_decay() {
     arena.tick(false, false, false, 1.0 / 60.0);
     assert_eq!(arena.player.mode, CombatMode::Held);
     let initial_gauge = arena.grapple_session.as_ref().unwrap().struggle_gauge;
+
+    // Advance past `GrapplePhase::Latching` (`james_grab_clip`: 15 frames @ 22.5 fps) into `Holding`.
+    for _ in 0..60 {
+        if arena.grapple_session.as_ref().map(|s| s.phase)
+            == Some(sh2_core::combat::grapple::GrapplePhase::Holding)
+        {
+            break;
+        }
+        arena.tick(false, false, false, 1.0 / 60.0);
+    }
+    assert_eq!(
+        arena.grapple_session.as_ref().unwrap().phase,
+        sh2_core::combat::grapple::GrapplePhase::Holding
+    );
     let initial_hp = arena.player.health;
 
-    // Advance 60 ticks (1.0 second) with zero struggle input
+    // Advance 60 ticks (1.0 second) in `Holding` with zero struggle input
     for _ in 0..60 {
         arena.tick(false, false, false, 1.0 / 60.0);
     }

@@ -6,6 +6,7 @@
 
 use super::tables::{get_grapple_spec, BestiaryId, GrappleFacingMode, PS2_HUGGING_POS};
 use crate::animation::{AnimationClip, JamesBasicClips};
+use crate::collision::{CollisionConfig, CollisionWorld};
 use glam::Vec3;
 
 /// Relative 3D anchoring specifications and animation parameters for a creature grappling James.
@@ -164,4 +165,119 @@ pub fn compute_creature_grapple_transform(
         let pos = anchor.compute_world_anchor(player_pos, player_yaw);
         (pos, player_yaw + std::f32::consts::PI)
     }
+}
+
+/// Retail PC `PlayerCheckHuggedPos` slew rate (mm/s) and facing inversion flag
+/// (`sh2pc.exe` `sh2pc_00550000.c:5004-5033`).
+///
+/// **Prototype vs. Retail PC Drift:** `SLUS_202.28` `m3_play_common.c:1612-1630` used a uniform
+/// `500.0 mm/s` across all 5 boss grab entries and included `0x4e57` (`DEATH`) on Mary Tentacle;
+/// retail PC `sh2pc.exe` tuned per-boss speeds (`100`/`500`/`250`/`750` mm/s) and omitted
+/// `0x4e57` and all breakout release clips (`0x4e40`, `0x4e49`, `0x4e4c`, `0x4e50`, `0x4e59`)
+/// and Mary moth swarm (`0x4e52..=0x4e55`), leaving slew at `0.0 mm/s` for those clips.
+#[inline]
+pub const fn hugged_slew_spec_pc(
+    species: BestiaryId,
+    hug_id: u32,
+    is_rear: bool,
+) -> Option<([f32; 4], f32, bool)> {
+    match species {
+        BestiaryId::FleshLips => Some((PS2_HUGGING_POS[0], 500.0, true)),
+        BestiaryId::PyramidHead => Some((PS2_HUGGING_POS[1], 100.0, true)),
+        BestiaryId::AbstractDaddy => {
+            if is_rear {
+                Some((PS2_HUGGING_POS[3], 250.0, false))
+            } else {
+                Some((PS2_HUGGING_POS[2], 250.0, true))
+            }
+        }
+        BestiaryId::MaryBoss if hug_id != 69 => Some((PS2_HUGGING_POS[4], 750.0, true)),
+        _ => None,
+    }
+}
+
+/// Slews James toward the active boss `PlayerCheckHuggedPos` (`SLUS_202.28` `0x0021bdc0` /
+/// `sh2pc.exe` `0x005565d0`, `sh2pc_00550000.c:5004-5033`) anchor and clamps horizontal XZ
+/// motion against `.cld` walls via [`CollisionWorld::resolve_character_movement_walls_only`]
+/// so boss grabs never drag James outside room boundaries.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_player_hugged_slew(
+    species: BestiaryId,
+    hug_id: u32,
+    is_rear: bool,
+    enemy_pos: Vec3,
+    enemy_yaw: f32,
+    player_pos: &mut Vec3,
+    player_yaw: &mut f32,
+    collision: Option<&CollisionWorld>,
+    dt: f32,
+) {
+    let Some((h, slew_mm_s, face_opposite)) = hugged_slew_spec_pc(species, hug_id, is_rear) else {
+        return;
+    };
+    let prev_pos = *player_pos;
+    let (sin_e, cos_e) = enemy_yaw.sin_cos();
+    let target_x = enemy_pos.x + h[0] * cos_e + h[2] * sin_e;
+    let target_y = enemy_pos.y + h[1];
+    let target_z = enemy_pos.z - h[0] * sin_e + h[2] * cos_e;
+    let step = slew_mm_s * dt;
+    let close = |target: f32, cur: f32| -> f32 {
+        let d = target - cur;
+        if d.abs() <= step {
+            target
+        } else {
+            cur + d.signum() * step
+        }
+    };
+    player_pos.x = close(target_x, player_pos.x);
+    player_pos.y = close(target_y, player_pos.y);
+    player_pos.z = close(target_z, player_pos.z);
+
+    if let Some(world) = collision {
+        let cfg = CollisionConfig::default();
+        let clamped = world.resolve_character_movement_walls_only(prev_pos, *player_pos, &cfg);
+        player_pos.x = clamped.x;
+        player_pos.z = clamped.z;
+    }
+
+    let mut target_yaw = if face_opposite {
+        enemy_yaw + std::f32::consts::PI
+    } else {
+        enemy_yaw
+    };
+    while target_yaw > std::f32::consts::PI {
+        target_yaw -= std::f32::consts::TAU;
+    }
+    while target_yaw < -std::f32::consts::PI {
+        target_yaw += std::f32::consts::TAU;
+    }
+    let mut dyaw = target_yaw - *player_yaw;
+    while dyaw > std::f32::consts::PI {
+        dyaw -= std::f32::consts::TAU;
+    }
+    while dyaw < -std::f32::consts::PI {
+        dyaw += std::f32::consts::TAU;
+    }
+    let yaw_step = std::f32::consts::TAU * dt;
+    *player_yaw += dyaw.clamp(-yaw_step, yaw_step);
+}
+
+/// Immediately grounds James on `BreakingOut` entry via `PlayerSetHeight`
+/// (`SLUS_202.28` `0x00107aa0`, invoked by `PlayerSetHitColumn` `0x00108260:1160` when
+/// `lower_step == 3` / breakout release), falling back to `fallback_y` when no `.cld` floor
+/// world is loaded (e.g. headless unit tests).
+pub fn ground_player_on_breakout(
+    player_pos: &mut Vec3,
+    fallback_y: f32,
+    collision: Option<&CollisionWorld>,
+) {
+    if let Some(world) = collision {
+        if let Some(floor_y) =
+            world.sample_floor_height(player_pos.x, player_pos.z, player_pos.y, 250.0, 3000.0)
+        {
+            player_pos.y = floor_y;
+            return;
+        }
+    }
+    player_pos.y = fallback_y;
 }

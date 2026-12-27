@@ -33,14 +33,21 @@ pub struct EnemyUpdateContext<'a> {
     pub player_is_aiming: bool,
     /// True when James is hurt, held, dying/dead, or post-hit invulnerable (`enCheckNoDamageHuman` `0x001427e0`).
     pub player_no_damage: bool,
+    /// True when James is actively swinging a melee weapon (`sh2pc.exe` `FUN_004a6730`,
+    /// used by Mary Boss `FUN_004b4940` hover descent gate & `FUN_004b4790` mercy guard).
+    pub player_melee_swinging: bool,
     pub twin_partner: Option<TwinPartnerSnapshot>,
     pub other_flesh_lips_alive: usize,
     pub other_flesh_lips_attacking: bool,
     pub mandarin_near_other_turn: Option<f32>,
     pub mandarin_over_grating: bool,
     pub insect_leader: Option<(InsectState, Vec3)>,
-    /// Deterministic hover sway sample in `[-250.0, 250.0]` (`shSway1f(-250.0, 0.1)` `enBOSMoveExec` `0x00140df0`).
+    /// Exact ANSI-LCG hover sway sample in `[-250.0, 250.0]` (`shSway1f(-250.0, 0.1)` `enBOSMoveExec` `0x00140df0`).
     pub mary_sway_y_sample: f32,
+    /// Exact ANSI-LCG wander sway sample in `[-0.017453292, 0.017453292]` (`enEDBCtrlSearch` `0x0014ac80`).
+    pub eddie_search_sway_sample: f32,
+    /// Uniform `[0.0, 1.0)` roll for `enEDBCtrlSearch` (`0x0014ac80:821`: `shRandF() < 0.001`).
+    pub eddie_search_rand_f32: f32,
     /// Active `.cld` wall segments for `enCheckHitEyes` (`0x00145540`) LOS & `enSetPath` (`0x00144ae0`).
     pub walls: &'a [WallSegment],
     /// Optional [`CollisionWorld`] enabling `SpatialGrid`-accelerated AI LOS & pathfinding raycasts.
@@ -62,6 +69,7 @@ impl Default for EnemyUpdateContext<'_> {
             player_weapon: crate::combat::attack_list::WeaponGrip::None,
             player_is_aiming: false,
             player_no_damage: false,
+            player_melee_swinging: false,
             twin_partner: None,
             other_flesh_lips_alive: 0,
             other_flesh_lips_attacking: false,
@@ -69,6 +77,8 @@ impl Default for EnemyUpdateContext<'_> {
             mandarin_over_grating: true,
             insect_leader: None,
             mary_sway_y_sample: 0.0,
+            eddie_search_sway_sample: 0.0,
+            eddie_search_rand_f32: 1.0,
             walls: &[],
             collision: None,
             forbidden_areas: None,
@@ -346,22 +356,25 @@ impl ActiveEnemy {
                 difficulty,
                 dt,
             ),
-            Self::Eddie(e) => e.update_with_context(
+            Self::Eddie(e) => e.update_with_search_context(
                 target,
                 difficulty,
                 wall_source,
                 ctx.forbidden_areas,
                 ctx.path_sway_sample,
+                ctx.eddie_search_sway_sample,
+                ctx.eddie_search_rand_f32,
                 ctx.player_weapon,
                 ctx.player_is_aiming,
                 dt,
             ),
             Self::TwinPyramidHead(e) => e.update(target, ctx.twin_partner, difficulty, dt),
-            Self::MaryBoss(e) => e.update_with_leader(
+            Self::MaryBoss(e) => e.update_with_leader_and_melee(
                 target,
                 ctx.player_ammo_empty,
                 ctx.mary_sway_y_sample,
                 ctx.insect_leader.map(|(st, _)| st),
+                ctx.player_melee_swinging,
                 difficulty,
                 dt,
             ),

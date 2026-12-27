@@ -158,8 +158,20 @@ impl MaryBossController {
             || xz_dist(self.position, BOS_STAIR_OBSTACLE_PC.0) < BOS_STAIR_OBSTACLE_PC.1
     }
 
-    /// Evaluate `enBOSCanAttackPlayer` (`SLUS 0x00140a20` / `sh2pc 0x004b4790`).
+    /// Evaluate `enBOSCanAttackPlayer` (`SLUS 0x00140a20` / `sh2pc 0x004b4790`) without mercy guard.
     pub fn can_attack_player(&self, target: &PerceivableTarget) -> u8 {
+        self.can_attack_player_with_guard(target, DifficultyLevel::Normal, false)
+    }
+
+    /// Evaluate `enBOSCanAttackPlayer` (`SLUS 0x00140a20` / `sh2pc 0x004b4790`), including the
+    /// Beginner/Easy mercy guard (`difficulty < Normal && player_melee_swinging` returns `0`
+    /// instead of `1`, preventing immediate tentacle whip interrupts mid-swing).
+    pub fn can_attack_player_with_guard(
+        &self,
+        target: &PerceivableTarget,
+        difficulty: DifficultyLevel,
+        player_melee_swinging: bool,
+    ) -> u8 {
         let dx = target.position.x - self.position.x;
         let dz = target.position.z - self.position.z;
         let dist = xz_dist(self.position, target.position);
@@ -174,7 +186,11 @@ impl MaryBossController {
         {
             2
         } else if dist < 600.0 {
-            1
+            if difficulty.as_index() < 2 && player_melee_swinging {
+                0
+            } else {
+                1
+            }
         } else {
             0
         }

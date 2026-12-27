@@ -130,9 +130,12 @@ pub struct GrappleSpec {
     pub creature_hold_clip: AnimationClip,
     /// Optional recoil or release animation played by the creature upon breakout.
     pub creature_breakout_clip: Option<AnimationClip>,
+    /// Authentic initial grab/latch animation clip played by James (`GrapplePhase::Latching`,
+    /// `sh2pc.exe` `0x00530000:2097-2183`: `0x4e3d`/`0x4e46`/`0x4e4a`/`0x4e52`/`0x4e58`).
+    pub james_grab_clip: AnimationClip,
     /// Authentic animation clip played by James while struggling in this grapple.
     pub james_struggle_clip: AnimationClip,
-    /// Authentic animation clip played by James when breaking free (aid 130).
+    /// Authentic animation clip played by James when breaking free (`SLUS_202.28` `m3_play.c:2195-2240`).
     pub james_breakout_clip: AnimationClip,
     /// World-space coordinate offset relative to James `[X (lateral), Y (vertical), Z (forward)]`.
     pub anchor_offset: Vec3,
@@ -172,6 +175,7 @@ pub const SPEC_FLESH_LIPS: GrappleSpec = GrappleSpec {
     creature_hold_clip: AnimationClip::from_ps2_speed(87, 110, 2048, true),
     // `ike_anim` `aid 5606` (`SLUS 0x0038aac0` / `sh2pc 0x006b2574`): `111..=125` @ `2048` (30.0 fps).
     creature_breakout_clip: Some(AnimationClip::from_ps2_speed(111, 125, 2048, false)),
+    james_grab_clip: JamesStageClips::FLESH_LIPS_CHOKE_GRAB,
     james_struggle_clip: JamesStageClips::FLESH_LIPS_CEILING_CHOKE_LOOP,
     james_breakout_clip: JamesStageClips::FLESH_LIPS_CHOKE_RELEASE,
     anchor_offset: Vec3::new(
@@ -195,6 +199,7 @@ pub const SPEC_ABSTRACT_DADDY: GrappleSpec = GrappleSpec {
     creature_hold_clip: AnimationClip::from_ps2_speed(70, 93, 2048, true),
     // `pap_anim` `aid 5705` (`SLUS 0x0038b080` / `sh2pc 0x006b2704`): `94..=113` @ `2048` (30.0 fps).
     creature_breakout_clip: Some(AnimationClip::from_ps2_speed(94, 113, 2048, false)),
+    james_grab_clip: JamesStageClips::ABSTRACT_DADDY_FRONT_GRAB,
     james_struggle_clip: JamesStageClips::ABSTRACT_DADDY_STRUGGLE_LIFT,
     james_breakout_clip: JamesStageClips::ABSTRACT_DADDY_FRONT_RELEASE,
     anchor_offset: Vec3::new(
@@ -218,6 +223,7 @@ pub const SPEC_MARY_BOSS: GrappleSpec = GrappleSpec {
     creature_hold_clip: AnimationClip::from_ps2_speed(89, 112, 2048, true),
     // `bos_anim` `aid 5805` (`SLUS 0x00396d20` / `sh2pc 0x006b2a9c`): `113..=136` @ `2048` (30.0 fps).
     creature_breakout_clip: Some(AnimationClip::from_ps2_speed(113, 136, 2048, false)),
+    james_grab_clip: JamesStageClips::MARY_TENTACLE_CHOKE_FULL,
     james_struggle_clip: JamesStageClips::MARY_TENTACLE_CHOKE_LOOP,
     james_breakout_clip: JamesStageClips::MARY_TENTACLE_CHOKE_RELEASE,
     anchor_offset: Vec3::new(
@@ -242,8 +248,10 @@ pub const SPEC_MARY_MOTH_SWARM: GrappleSpec = GrappleSpec {
     creature_hold_clip: AnimationClip::from_ps2_speed(89, 112, 2048, true),
     // `bos_anim` `aid 5805` (`SLUS 0x00396d20` / `sh2pc 0x006b2a9c`): `113..=136` @ `2048` (30.0 fps).
     creature_breakout_clip: Some(AnimationClip::from_ps2_speed(113, 136, 2048, false)),
-    james_struggle_clip: JamesStageClips::MARY_TENTACLE_CHOKE_LOOP,
-    james_breakout_clip: JamesStageClips::MARY_TENTACLE_CHOKE_RELEASE,
+    // `sh2pc.exe` `0x007afcb0..0x007afcd4` & `0x00530000:2166`: moth swarm uses `20050/20052/20051`.
+    james_grab_clip: JamesStageClips::MARY_MOTH_GRAB,
+    james_struggle_clip: JamesStageClips::MARY_MOTH_LOOP,
+    james_breakout_clip: JamesStageClips::MARY_MOTH_RELEASE,
     anchor_offset: Vec3::new(
         PS2_HUGGING_POS[4][0],
         -PS2_HUGGING_POS[4][1],
@@ -265,6 +273,7 @@ pub const SPEC_PYRAMID_HEAD: GrappleSpec = GrappleSpec {
     creature_hold_clip: AnimationClip::from_ps2_speed(271, 294, 2048, true),
     // `red_anim` `aid 5309` (`SLUS 0x0038c5f0` / `sh2pc 0x006b2204`): `295..=305` @ `2048` (30.0 fps).
     creature_breakout_clip: Some(AnimationClip::from_ps2_speed(295, 305, 2048, false)),
+    james_grab_clip: JamesStageClips::PYRAMID_HEAD_STAIR_CHOKE_GRAB,
     james_struggle_clip: JamesStageClips::PYRAMID_HEAD_STAIR_CHOKE_LOOP,
     james_breakout_clip: JamesStageClips::PYRAMID_HEAD_STAIR_CHOKE_RELEASE,
     anchor_offset: Vec3::new(

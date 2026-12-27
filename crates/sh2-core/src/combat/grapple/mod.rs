@@ -118,8 +118,28 @@ mod tests {
             Some("data/chr/jms/jms_stg_labyrinth_e.anm")
         );
 
-        // Flesh Lips breakout release is aid=20040 (269..=298 @ 15.0fps)
-        assert_eq!(ike_spec.james_breakout_clip.start_frame, 269);
-        assert_eq!(ike_spec.james_breakout_clip.end_frame, 298);
+        // Flesh Lips breakout release is aid=20041 (299..=328 @ 15.0fps; sh2pc.exe 0x008d6c9c)
+        assert_eq!(ike_spec.james_breakout_clip.start_frame, 299);
+        assert_eq!(ike_spec.james_breakout_clip.end_frame, 328);
+        assert_eq!(ike_spec.james_grab_clip.start_frame, 230);
+        assert_eq!(ike_spec.james_grab_clip.end_frame, 244);
+
+        // Pyramid Head breakout release is aid=20032 (509..=538 @ 15.0fps; sh2pc.exe 0x008debf0)
+        assert_eq!(red_spec.james_breakout_clip.start_frame, 509);
+        assert_eq!(red_spec.james_breakout_clip.end_frame, 538);
+
+        // Abstract Daddy front grab=1536 (22.5fps), death=512 (7.5fps)
+        assert!((daddy_spec.james_grab_clip.fps - 22.5).abs() < 1e-4);
+        assert!(
+            (crate::animation::JamesStageClips::ABSTRACT_DADDY_FRONT_DEATH.fps - 7.5).abs() < 1e-4
+        );
+
+        // Mary Tentacle death=512 (7.5fps) & Moth Swarm uses 20050/20052/20051
+        assert!(
+            (crate::animation::JamesStageClips::MARY_TENTACLE_CHOKE_DEATH.fps - 7.5).abs() < 1e-4
+        );
+        assert_eq!(SPEC_MARY_MOTH_SWARM.james_grab_clip.start_frame, 140);
+        assert_eq!(SPEC_MARY_MOTH_SWARM.james_struggle_clip.start_frame, 170);
+        assert_eq!(SPEC_MARY_MOTH_SWARM.james_breakout_clip.start_frame, 147);
     }
 }

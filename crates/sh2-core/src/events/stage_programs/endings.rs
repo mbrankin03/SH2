@@ -6,11 +6,15 @@ use super::StaticProgSpec;
 
 /// Binary-verified `sh2pc.exe` `ev_prog` descriptors for Main Scenario Ending Stages (`Stages 48..=52`).
 pub const ENDINGS_SPECS: &[StaticProgSpec] = &[
+    // Stages 48..=51 `#1` (`sh2pc.exe` `0x0043fd37`, `0x00440af8`, `0x0043e9c7`, `0x0057473b`):
+    // each sets `flag(531)` (`0x01f7aa20 |= 0x00080000`) to switch `end/bgm_002.adx` (Page 42)
+    // from silent situation `14` to active battle situation `4` (`EvBgmControl`).
     StaticProgSpec {
         stage: 48,
         prog_no: 1,
         va: 0x0043fc70,
         demo_no: Some(88),
+        flags_set: &[531],
         ..StaticProgSpec::BASE
     },
     StaticProgSpec {
@@ -39,6 +43,7 @@ pub const ENDINGS_SPECS: &[StaticProgSpec] = &[
         prog_no: 1,
         va: 0x00440ac0,
         demo_no: Some(91),
+        flags_set: &[531],
         ..StaticProgSpec::BASE
     },
     StaticProgSpec {
@@ -53,6 +58,7 @@ pub const ENDINGS_SPECS: &[StaticProgSpec] = &[
         prog_no: 1,
         va: 0x0043e900,
         demo_no: Some(94),
+        flags_set: &[531],
         ..StaticProgSpec::BASE
     },
     StaticProgSpec {
@@ -85,6 +91,7 @@ pub const ENDINGS_SPECS: &[StaticProgSpec] = &[
         prog_no: 1,
         va: 0x00574690,
         demo_no: Some(96),
+        flags_set: &[531],
         ..StaticProgSpec::BASE
     },
     StaticProgSpec {
@@ -128,13 +135,15 @@ pub const MARY_PHASE2_SPAWN_POS_MM: [f32; 3] = [57_098.6, -15_600.0, 57_825.5];
 pub(super) fn tick_bespoke(
     p: &mut ProgContext,
     _down: u32,
-    _flags: &mut EventFlags,
+    flags: &mut EventFlags,
     out: &mut ProgTickOut,
 ) -> bool {
     match (p.stage, p.prog_no) {
-        // Stages 48..=51 `#1`: Pre-boss intro demo + Phase 1 Mary Boss (`0x0206`, `sub_type = 0`).
+        // Stages 48..=51 `#1`: Pre-boss intro demo + `flag(531)` (`0x01f7aa20 |= 0x00080000`,
+        // `sh2pc.exe` `0x0043fd37`/`0x00440af8`/`0x0043e9c7`/`0x0057473b`) + Phase 1 Mary Boss.
         (48..=51, 1) => {
             p.locked = true;
+            flags.set(531, true);
             out.requested_demo = Some(match p.stage {
                 48 => 88,
                 49 => 91,

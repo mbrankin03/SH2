@@ -42,6 +42,30 @@ impl MaryBossController {
         difficulty: DifficultyLevel,
         dt: f32,
     ) {
+        self.update_with_leader_and_melee(
+            target,
+            player_ammo_empty,
+            sway_y_sample,
+            insect_leader_state,
+            false,
+            difficulty,
+            dt,
+        );
+    }
+
+    /// Advance Mary Boss AI with live moth-swarm leader state and `FUN_004a6730` melee-swinging
+    /// flag (`sh2pc.exe` `FUN_004b4940` descent gate & `FUN_004b4790` mercy guard).
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_with_leader_and_melee(
+        &mut self,
+        target: &PerceivableTarget,
+        player_ammo_empty: bool,
+        sway_y_sample: f32,
+        insect_leader_state: Option<InsectState>,
+        player_melee_swinging: bool,
+        difficulty: DifficultyLevel,
+        dt: f32,
+    ) {
         let ticks = dt * 60.0;
         self.active_attack_id = None;
 
@@ -83,12 +107,15 @@ impl MaryBossController {
                 let gdir = (goal.x - self.position.x).atan2(goal.z - self.position.z);
                 ang_accel = normalize_angle(gdir - self.move_angle) * 0.05;
 
-                // Retail PC `FUN_004b4940` (`0x004b4940`): descend toward James when hovering high and close.
-                if self.position.y < -16_950.0 && dist < 750.0 {
+                // Exact `sh2pc.exe` `FUN_004b4940` (`0x004b4940`): descend ONLY when within
+                // `enCheckNearPlayer(200.0)` OR `(player_melee_swinging && dist < 750.0)`.
+                if (dist <= 200.0 || (player_melee_swinging && dist < 750.0))
+                    && self.position.y < -16_950.0
+                {
                     self.vel_y_hover = 500.0;
                 }
 
-                match self.can_attack_player(target) {
+                match self.can_attack_player_with_guard(target, difficulty, player_melee_swinging) {
                     2 => {
                         self.transition(if self.over_floor_obstacle() {
                             BosState::Attack2
@@ -124,7 +151,10 @@ impl MaryBossController {
                 ang_accel = normalize_angle(rdir - self.move_angle) * 0.05;
 
                 self.timer_ticks -= ticks;
-                if self.timer_ticks <= 0.0 || self.can_attack_player(target) != 0 {
+                if self.timer_ticks <= 0.0
+                    || self.can_attack_player_with_guard(target, difficulty, player_melee_swinging)
+                        != 0
+                {
                     self.transition(BosState::Approach);
                 }
             }
@@ -155,7 +185,12 @@ impl MaryBossController {
                         }
                     }
                     3 => {
-                        if self.can_attack_player(target) == 2 {
+                        if self.can_attack_player_with_guard(
+                            target,
+                            difficulty,
+                            player_melee_swinging,
+                        ) == 2
+                        {
                             self.transition(if self.over_floor_obstacle() {
                                 BosState::Attack2
                             } else {
@@ -189,8 +224,11 @@ impl MaryBossController {
                     self.hover_mode = 0;
                     self.transition(BosState::Approach);
                 }
-                // `enBOSCheckNearPlayer` (`sh2pc.exe` `0x004b4940`): descend when hovering high & close.
-                if self.position.y < -16_950.0 && dist < 750.0 {
+                // Exact `sh2pc.exe` `FUN_004b4940` (`0x004b4940`): descend ONLY when within
+                // `enCheckNearPlayer(200.0)` OR `(player_melee_swinging && dist < 750.0)`.
+                if (dist <= 200.0 || (player_melee_swinging && dist < 750.0))
+                    && self.position.y < -16_950.0
+                {
                     self.vel_y_hover = 500.0;
                 }
             }
@@ -304,19 +342,21 @@ impl MaryBossController {
             self.yaw = normalize_angle(self.yaw + ystep);
         }
 
-        // Vertical spring-damper hover (`enBOSMoveExec` `SLUS 0x00140df0`):
-        // `hover_mode == 0` applies `shSway1f(-250.0, 0.1)`; `hover_mode >= 1` levels toward `-17500.0`.
+        // Vertical spring-damper hover (`enBOSMoveExec` `SLUS 0x00140df0` / `sh2pc 0x004b4a70`)
+        // with 30 Hz-invariant SDE scaling (`s = dt * 30.0`, `force = sway * sqrt(s)`,
+        // damping `0.98^s`, soft brake `0.5^s`) so 60/120/240 Hz match PS2 30 Hz variance.
+        let s = dt * 30.0;
         let force = if self.hover_mode == 0 {
-            sway_y_sample.clamp(-250.0, 250.0)
+            sway_y_sample.clamp(-250.0, 250.0) * s.sqrt()
         } else {
-            (BOS_HOVER_CENTER_Y_MM - self.position.y) * 0.2
+            (BOS_HOVER_CENTER_Y_MM - self.position.y) * 0.2 * s
         };
-        self.vel_y_hover =
-            ((self.vel_y_hover + force) - (self.position.y - BOS_HOVER_CENTER_Y_MM) * 0.01) * 0.98;
+        let spring = (self.position.y - BOS_HOVER_CENTER_Y_MM) * 0.01 * s;
+        self.vel_y_hover = ((self.vel_y_hover + force) - spring) * 0.98_f32.powf(s);
         if (self.position.y < BOS_HOVER_MIN_Y_MM && self.vel_y_hover < 0.0)
             || (self.position.y >= BOS_HOVER_MAX_Y_MM && self.vel_y_hover > 0.0)
         {
-            self.vel_y_hover *= 0.5;
+            self.vel_y_hover *= 0.5_f32.powf(s);
         }
         if self.position.y <= BOS_HOVER_MAX_Y_MM || self.vel_y_hover < 0.0 {
             self.position.y += self.vel_y_hover * dt;

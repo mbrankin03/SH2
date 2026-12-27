@@ -150,9 +150,11 @@ pub(super) fn build_cutscene_actors(
         } else if info.dds_path.contains("/mar_hagureru/")
             && clean_actor.eq_ignore_ascii_case("i_mtablet_2_pos")
         {
-            // Retail `sh2pc.exe` `*_anime_adr_list` (`0x008bad38..0x008bad44 = 0x1c8c`),
-            // `hagureru.dds` `n_frames = 1423`: `i_mtablet_1_pos` uses [0..1423),
-            // `i_mtablet_2_pos` uses [1423..2846).
+            // Retail `sh2pc.exe` `*_anime_adr_list` (`0x008bad38 = 0x0`, `0x008bad3c = 0x1450`,
+            // `0x008bad40 = 0x1c88`, `0x008bad44 = 0x30e4`); `i_mtablet.anm` (`0x3924` bytes)
+            // repeats its header at file offset `0x1c8c` (after 4 pad bytes at `0x1c88`, before
+            // the 12-byte trailer), `hagureru.dds` `n_frames = 1423`: `i_mtablet_1_pos` uses
+            // [0..1423), `i_mtablet_2_pos` uses [1423..2846).
             1423u16
         } else {
             0u16

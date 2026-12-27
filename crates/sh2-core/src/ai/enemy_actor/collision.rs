@@ -120,9 +120,12 @@ impl EnemyActor {
             ActiveEnemy::FleshLips(_) => {
                 CombatHitbox::new_y_range(pos, radius, pos.y, pos.y + sz.height)
             }
-            ActiveEnemy::Mandarin(_) => {
-                CombatHitbox::new_y_range(pos, radius, pos.y + 500.0, pos.y + sz.height + 500.0)
-            }
+            ActiveEnemy::Mandarin(_) => CombatHitbox::new_y_range(
+                pos,
+                radius,
+                pos.y + MANDARIN_COL_Y_TOP_OFFSET_MM,
+                pos.y + sz.height + MANDARIN_COL_Y_TOP_OFFSET_MM,
+            ),
             ActiveEnemy::MaryBoss(e) if e.state != BosState::Dead => {
                 CombatHitbox::new_y_range(pos, radius, pos.y - sz.height + 400.0, pos.y + 400.0)
             }

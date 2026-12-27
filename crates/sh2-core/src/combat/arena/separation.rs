@@ -337,10 +337,7 @@ impl CombatArena {
             count += 1;
         }
 
-        if count < 2 && collision.is_none() {
-            return;
-        }
-        if count == 0 {
+        if count == 0 || (count < 2 && collision.is_none()) {
             return;
         }
 

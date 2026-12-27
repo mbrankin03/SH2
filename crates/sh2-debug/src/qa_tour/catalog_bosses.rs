@@ -5,6 +5,9 @@
 
 use sh2_core::campaign::ScriptedEnemySpawn;
 use sh2_core::events::stage_programs::act1_bowling_hospital::STAGE22_FLESH_LIPS_SPAWNS;
+use sh2_core::events::stage_programs::act2_hotel::{
+    STG44_TWIN_PH_BOSS_SPAWNS, STG44_TWIN_PH_POST_INTRO_JAMES_POSE,
+};
 use sh2_core::events::stage_programs::act2_labyrinth_lake::eddie_lake::{
     EDDIE_R1_POST_INTRO_JAMES_POSE, EDDIE_R1_SPAWN_POS_MM, EDDIE_R1_SPAWN_YAW_RAD,
     EDDIE_R2_POST_INTRO_JAMES_POSE, EDDIE_R2_SPAWN_POS_MM, EDDIE_R2_SPAWN_YAW_RAD,
@@ -132,30 +135,6 @@ const BOSS_EDDIE_PHASE2_SPAWNS: &[ScriptedEnemySpawn] = &[ScriptedEnemySpawn {
     sub_type: 0x0e,
 }];
 
-/// Lakeview Hotel 1F Lobby Twin Pyramid Heads (`0x0209`, `sub_type = 6`, IDs `0x0f`/`0x10`)
-/// exact post-intro boss spawns from `sh2pc.exe` `stage_hotel_1f_b` `ev_prog[1]` (`0x00575e80`,
-/// vectors at `0x008c8380..0x008c83b0`).
-const BOSS_TWIN_PH_SPAWNS: &[ScriptedEnemySpawn] = &[
-    ScriptedEnemySpawn {
-        kind: 0x0209,
-        id: 0x0f,
-        position_mm: [-21_322.65, -25.0, 22_699.85],
-        yaw_rad: 2.7489,
-        sub_type: 6,
-    },
-    ScriptedEnemySpawn {
-        kind: 0x0209,
-        id: 0x10,
-        position_mm: [-18_625.65, -25.0, 22_746.05],
-        yaw_rad: -2.7489,
-        sub_type: 6,
-    },
-];
-
-/// Lakeview Hotel 1F Lobby (`ru25`) post-intro James pose for Twin Pyramid Heads from
-/// `sh2pc.exe` `stage_hotel_1f_b` `ev_prog[1]` (`0x00575edc..0x00575f22`, vector at `0x008c8370`).
-const TWIN_PH_BOSS_JAMES_POSE: ([f32; 3], f32) = ([-20_022.0, -25.0, 21_740.25], 0.0);
-
 /// Lakeview Hotel Roof (`ru73`) rooftop arena entry James pose facing Mary/Maria Final Boss,
 /// placed at the exact retail rooftop floor altitude `y = -16005.0` mm (`sh2pc.exe`
 /// `stage_end_recovery` `0x0043ff93 = 0xc67a1400` and live `sh2-retail-bridge` warp verification),
@@ -264,14 +243,14 @@ pub const STOPS_BOSSES: &[QaTourStop] = &[
         what_to_check: "Dual spear thrusts, 0.75x HP overflow & suicide trigger",
         stage_id: 44,
         room_id: Some("ru25"),
-        spawn_pos_override: Some(TWIN_PH_BOSS_JAMES_POSE),
+        spawn_pos_override: Some(STG44_TWIN_PH_POST_INTRO_JAMES_POSE),
         cutscene_id: None,
         drop_into_gameplay_after_cutscene: false,
         pre_grant_items: GEAR_LATE_GAME,
         pre_set_flags: FLAGS_POST_ROOM312_TAPE,
         flashlight_on: Some(true),
         weapon_equip: Some(ITEM_HUNTING_RIFLE),
-        scripted_boss_spawns: BOSS_TWIN_PH_SPAWNS,
+        scripted_boss_spawns: &STG44_TWIN_PH_BOSS_SPAWNS,
     },
     QaTourStop {
         id: "boss-mary-maria",

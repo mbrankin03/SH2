@@ -156,7 +156,7 @@ impl CreatureAnimationController {
                         self.transition_to(
                             CreatureAnimStateKind::AttackSecondary,
                             MandarinAnimClips::TENTACLE_STRIKE_RIGHT,
-                            0.0,
+                            MandarinAnimClips::CRAWL_RIGHT_ROOT_MOTION_PER_FRAME,
                             Some((
                                 MandarinAnimClips::ATTACK_RIGHT_HIT_START,
                                 MandarinAnimClips::ATTACK_RIGHT_HIT_END,
@@ -167,7 +167,7 @@ impl CreatureAnimationController {
                         self.transition_to(
                             CreatureAnimStateKind::AttackPrimary,
                             MandarinAnimClips::TENTACLE_STRIKE,
-                            0.0,
+                            MandarinAnimClips::CRAWL_ROOT_MOTION_PER_FRAME,
                             Some((
                                 MandarinAnimClips::ATTACK_HIT_START,
                                 MandarinAnimClips::ATTACK_HIT_END,
@@ -179,15 +179,21 @@ impl CreatureAnimationController {
                     // `enARMCtrlWander` (`0x00239a00:259`) & `enARMCtrlTurn` (`0x00239d50:332`):
                     // alternates non-looping left (`EnARMAnime[2]` `49..=65`) and right
                     // (`EnARMAnime[3]` `66..=82`) hand-over-hand crawl steps.
-                    let clip = if ctrl.active_hand == Some(1) {
-                        MandarinAnimClips::CRAWL_RIGHT
+                    let (clip, root_motion) = if ctrl.active_hand == Some(1) {
+                        (
+                            MandarinAnimClips::CRAWL_RIGHT,
+                            MandarinAnimClips::CRAWL_RIGHT_ROOT_MOTION_PER_FRAME,
+                        )
                     } else {
-                        MandarinAnimClips::CRAWL
+                        (
+                            MandarinAnimClips::CRAWL,
+                            MandarinAnimClips::CRAWL_ROOT_MOTION_PER_FRAME,
+                        )
                     };
                     self.transition_to(
                         CreatureAnimStateKind::Locomotion,
                         clip,
-                        MandarinAnimClips::CRAWL_ROOT_MOTION_PER_FRAME,
+                        root_motion,
                         None,
                         None,
                     );

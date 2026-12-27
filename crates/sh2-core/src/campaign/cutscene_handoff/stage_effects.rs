@@ -3,6 +3,10 @@
 use glam::Vec3;
 
 use crate::cutscene::{CS_APT_RPT_CLOSET_DEMO_NO, CS_OB_VIEW_NEIGHBORHOOD_DEMO_NO};
+use crate::events::stage_programs::act2_hotel::{
+    STG44_FLAG_TWIN_PH_DEFEATED, STG44_ITEM_MARYS_LETTER, STG44_TWIN_PH_BOSS_SPAWNS,
+    STG44_TWIN_PH_DEAD_SPAWNS,
+};
 use crate::events::EventFlags;
 use crate::simulation::SimulationCore;
 
@@ -87,6 +91,11 @@ pub fn apply_post_demo_stage_flags(demo_no: u32, flags: &mut EventFlags) {
         // `sh2pc.exe` `stg_apart_e3fe.c` `ev_prog[1]` (`0x0059926d..0x0059927a`):
         // `sankaku1` (Room 307 PH Closet Cutscene) sets `flag(91)` (`0x1f7a9e8 |= 0x08000000`).
         flags.set(STG9_FLAG_CLOSET_CUTSCENE_DONE, true);
+    } else if demo_no == 85 {
+        // `sh2pc.exe` Stage 44 `ev_prog[2]` (`0x00576030`, `STAGE_HOTEL_1F_B_EV[8]` `comp_flag`):
+        // `red_ceo` completion sets `flag(484)` (`0x01e4`). `flag(483)` is raised earlier by
+        // `enONICtrlSuicide` (`0x004bc737`), NOT after `demo_no == 84`.
+        flags.set(STG44_FLAG_TWIN_PH_DEFEATED, true);
     }
 }
 
@@ -189,6 +198,22 @@ pub fn apply_post_demo_stage_effects(
             boat_pos,
             super::super::boat_state::LAKE_BOAT_HOTEL_PARKED_YAW_RAD,
         );
+    } else if demo_no == 84 {
+        // `sh2pc.exe` Stage 44 `ev_prog[1]` (`0x00575e80`): spawn Twin PH bosses #15/#16
+        // (`sub_type = 6`, `0x008c8380..0x008c83b0`) and remove Mary's Letter (`0x15`, `0x00575f5c`).
+        effects
+            .scripted_enemy_spawns
+            .extend(STG44_TWIN_PH_BOSS_SPAWNS);
+        sim.scenario
+            .inventory_mgr
+            .item_lose(STG44_ITEM_MARYS_LETTER);
+        sim.scenario.sync_legacy_views();
+    } else if demo_no == 85 {
+        // `sh2pc.exe` Stage 44 `ev_prog[2]` (`0x00576030`): replace with dead Twin PH corpses
+        // #15/#16 (`sub_type = 13`, `0x008c83ec`/`0x008c83fc`, zero rot).
+        effects
+            .scripted_enemy_spawns
+            .extend(STG44_TWIN_PH_DEAD_SPAWNS);
     }
 }
 

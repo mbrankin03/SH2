@@ -294,14 +294,10 @@ fn test_sh2_241_enemy_cld_wall_collision_chase_crawl_hitback_and_waitcar_exempti
     );
     assert_eq!(ai_car.enemies[0].position(), Vec3::new(0.0, 0.0, 1000.0));
 
-    // 5. Ceiling/under-grate/insect species skip `.cld` wall pushout; hovering `MaryBoss` resolves
-    //    Group 1 walls (`enSetHitColumn` `0x001440c0:2253-2258`) while skipping floor snapping
-    //    (`enFlyingFunc` `0x00144a60`, `SH2-409`).
-    for species in [
-        EnemySpecies::FleshLips,
-        EnemySpecies::Mandarin,
-        EnemySpecies::RoomInsect,
-    ] {
+    // 5. Ceiling/insect species skip `.cld` wall pushout; hovering `MaryBoss` (`+400.0`, `SH2-409`)
+    //    and under-grate `Mandarin` (`+1000.0`, `y in [pos.y+500, pos.y+1000]`, `SH2-417`) resolve
+    //    `.cld` walls (`enSetHitColumn` `0x001440c0:2253-2279`) while skipping floor snapping.
+    for species in [EnemySpecies::FleshLips, EnemySpecies::RoomInsect] {
         let mut ai_ex = AiSubsystem::default();
         ai_ex.spawn_enemy(species, 10, Vec3::ZERO, 0.0);
         assert!(
@@ -309,6 +305,15 @@ fn test_sh2_241_enemy_cld_wall_collision_chase_crawl_hitback_and_waitcar_exempti
             "{species:?} must be exempt from grounded .cld wall resolution"
         );
     }
+    let mut ai_arm = AiSubsystem::default();
+    ai_arm.spawn_enemy(EnemySpecies::Mandarin, 12, Vec3::ZERO, 0.0);
+    assert!(ai_arm.enemies[0].should_resolve_world_collision());
+    assert!(!ai_arm.enemies[0].should_snap_to_floor());
+    assert!(
+        (ai_arm.enemies[0].world_collision_y_bottom_offset() - MANDARIN_COL_Y_BOTTOM_OFFSET_MM)
+            .abs()
+            < 1e-4
+    );
     let mut ai_mary = AiSubsystem::default();
     ai_mary.spawn_enemy(EnemySpecies::MaryBoss, 11, Vec3::ZERO, 0.0);
     assert!(ai_mary.enemies[0].should_resolve_world_collision());

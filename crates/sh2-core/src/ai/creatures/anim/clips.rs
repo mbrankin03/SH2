@@ -393,10 +393,16 @@ impl MandarinAnimClips {
     /// Death fall / drop (`EnARMAnime[12]` `aid 5262`, `273..=338`, `30.0` fps).
     pub const KNOCKDOWN: AnimationClip = AnimationClip::from_ps2_speed(273, 338, 2048, false);
 
-    /// Hand-planted crawl displacement per frame in PS2 world mm, measured from retail `arm.mdl` +
-    /// `arm.anm` frames `49..=65` (17 frames) via `enARMTrans` (`SLUS_202.28` `0x00144730`) +
-    /// `enARMGetHandPos` (`0x0023aa10`, bones `11, 12`, local `x = 550.0 mm`): `597.42 mm / 17 = 35.142 mm/frame`.
+    /// Left hand-planted displacement per frame in PS2 world mm, measured from retail `arm.mdl` +
+    /// `arm.anm` frames `49..=65` (`CRAWL`) and `83..=99` (`TENTACLE_STRIKE`) (17 frames each) via
+    /// `enARMTrans` (`SLUS_202.28` `0x00144730`) + `enARMGetHandPos` (`0x0023aa10`, bone `11`,
+    /// local `x = 550.0 mm`): `597.42 mm / 17 = 35.142 mm/frame`.
     pub const CRAWL_ROOT_MOTION_PER_FRAME: f32 = 597.42 / 17.0;
+    /// Right hand-planted displacement per frame in PS2 world mm, measured from retail `arm.mdl` +
+    /// `arm.anm` frames `66..=82` (`CRAWL_RIGHT`) and `100..=116` (`TENTACLE_STRIKE_RIGHT`)
+    /// (17 frames each) via `enARMTrans` (`0x00144730`) + `enARMGetHandPos` (`0x0023aa10`,
+    /// bone `12`, local `x = 550.0 mm`): `579.13 mm / 17 = 34.066 mm/frame`.
+    pub const CRAWL_RIGHT_ROOT_MOTION_PER_FRAME: f32 = 579.13 / 17.0;
     /// Left tentacle strike hit window start frame (`SH2_ATTACK_LIST[70]` `0x00629000`, `en_arm.c:337`: `83 + 0 = 83`).
     pub const ATTACK_HIT_START: u32 = attack_hit_window(Self::TENTACLE_STRIKE, 70).0;
     /// Left tentacle strike hit window end frame (`SH2_ATTACK_LIST[70]` `0x00629000`, `en_arm.c:337`: `83 + 16 = 99`).

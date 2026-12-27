@@ -296,6 +296,66 @@ impl CombatArena {
                 EntryTarget::StaticMeat => {}
             }
         }
+
+        self.resolve_mandarin_separations(collision);
+    }
+
+    /// Separate alive under-grate `Mandarin` actors (`r = 300 mm`, `600 mm` min center spacing,
+    /// `weight = 3`, `enARMInitData` `SLUS_202.28` `0x002396b0` + `enSetHitColumn` `0x001440c0`:
+    /// `y in [pos.y + 500, pos.y + 1000]`) against each other and `.cld` trench walls without
+    /// interacting with James, Maria, or grounded enemies above the grating.
+    fn resolve_mandarin_separations(&mut self, collision: Option<&CollisionWorld>) {
+        let mut entries = [CharaCollectEntry::EMPTY; MAX_SEPARATION_ENTRIES];
+        let mut targets = [EntryTarget::StaticMeat; MAX_SEPARATION_ENTRIES];
+        let mut count = 0usize;
+
+        for (idx, enemy) in self.ai.enemies.iter().enumerate() {
+            if count >= MAX_SEPARATION_ENTRIES {
+                break;
+            }
+            if enemy.is_dead() || enemy.species() != EnemySpecies::Mandarin {
+                continue;
+            }
+            let ep = enemy.position();
+            let sz = enemy.size();
+            entries[count] = CharaCollectEntry {
+                col: CollisionColumn::new(
+                    ep.x,
+                    ep.y + crate::ai::MANDARIN_COL_Y_BOTTOM_OFFSET_MM,
+                    ep.z,
+                    ep.y + crate::ai::MANDARIN_COL_Y_TOP_OFFSET_MM,
+                    sz.radius,
+                    enemy_collision_weight(enemy),
+                ),
+                move_vec: Vec3::ZERO,
+                push_vec: Vec3::ZERO,
+                prev_pos: ep,
+                chara_type: 2,
+                post_flag_timer: 0,
+            };
+            targets[count] = EntryTarget::Enemy(idx);
+            count += 1;
+        }
+
+        if count < 2 && collision.is_none() {
+            return;
+        }
+        if count == 0 {
+            return;
+        }
+
+        run_coupled_solver(&mut entries[..count], &targets[..count], collision);
+
+        for (slot, target) in entries[..count].iter().zip(targets[..count].iter()) {
+            if let EntryTarget::Enemy(idx) = *target {
+                let cur_y = self.ai.enemies[idx].position().y;
+                self.ai.enemies[idx].set_position(Vec3::new(
+                    slot.col.center_x,
+                    cur_y,
+                    slot.col.center_z,
+                ));
+            }
+        }
     }
 }
 

@@ -215,6 +215,42 @@ fn pack_map_geometry_injects_fog_matched_abyss_floor_only_for_cc74_to_cc77() {
             assert_eq!(vert.position[1], CC_PIER_ABYSS_FLOOR_Y_MM);
             assert_eq!(vert.normal, [0.0, -1.0, 0.0]);
         }
+
+        // Verify both triangles are front-facing (`-Y` geometric normal and positive NDC area)
+        // under `look_at_rh(..., Vec3::NEG_Y)` + `perspective_rh_reverse_z` (`SH2-415` Blocker #1).
+        let fi = abyss.first_index as usize;
+        let idx = &packed.indices[fi..fi + 6];
+        let eye = glam::Vec3::new(0.5 * (x0 + x1), -850.0, 0.5 * (z0 + z1));
+        let view = glam::Mat4::look_at_rh(
+            eye,
+            glam::Vec3::new(eye.x, CC_PIER_ABYSS_FLOOR_Y_MM, eye.z + 50.0),
+            glam::Vec3::NEG_Y,
+        );
+        let proj =
+            crate::perspective_rh_reverse_z(55.0_f32.to_radians(), 16.0 / 9.0, 10.0, 30_000.0);
+        let vp = proj * view;
+        for tri in idx.as_chunks::<3>().0 {
+            let p0 = glam::Vec3::from_array(packed.vertices[bv + tri[0] as usize].position);
+            let p1 = glam::Vec3::from_array(packed.vertices[bv + tri[1] as usize].position);
+            let p2 = glam::Vec3::from_array(packed.vertices[bv + tri[2] as usize].position);
+            let cross = (p1 - p0).cross(p2 - p0);
+            assert_eq!(cross.x, 0.0);
+            assert_eq!(cross.z, 0.0);
+            assert!(
+                cross.y < 0.0,
+                "abyss tri normal must point -Y (up), got {cross:?}"
+            );
+            let ndc = |p: glam::Vec3| {
+                let c = vp * p.extend(1.0);
+                glam::Vec2::new(c.x / c.w, c.y / c.w)
+            };
+            let (a, b, c) = (ndc(p0), ndc(p1), ndc(p2));
+            let signed_area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            assert!(
+                signed_area > 0.0,
+                "abyss tri must be CCW front-facing in NDC, got signed_area={signed_area}"
+            );
+        }
     }
 
     assert_eq!(cc_pier_abyss_tile_xz_bounds("cc73.map"), None);

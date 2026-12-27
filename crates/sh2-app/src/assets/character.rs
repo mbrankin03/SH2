@@ -144,6 +144,8 @@ impl PreparedCharacterAsset {
 
         let is_maria = self.name.contains("Maria") || model_name.contains("_mar");
         let secondary_physics = select_secondary_physics(self.name, model_name);
+        // `FootIkSolver::solve_if_enabled` is only invoked for the active player (James or Maria);
+        // non-player models receive an empty `SecondaryBonePhysics::new()` above (`SH2-415`).
         let foot_ik = if is_maria {
             sh2_core::FootIkSolver::for_maria()
         } else {

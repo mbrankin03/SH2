@@ -83,7 +83,7 @@ pub(super) fn maybe_inject_cc_pier_abyss_floor(
     let Ok(first_index) = u32::try_from(indices.len()) else {
         return false;
     };
-    let quad_indices: [u32; 6] = [0, 1, 2, 0, 2, 3];
+    let quad_indices: [u32; 6] = [0, 2, 1, 0, 3, 2];
     let num_indices = quad_indices.len() as u32;
     if first_index.checked_add(num_indices).is_none() {
         return false;
@@ -94,7 +94,9 @@ pub(super) fn maybe_inject_cc_pier_abyss_floor(
     let color = [1.0, 1.0, 1.0, 1.0];
     let shader_mode = MAP_SHADER_FLAG_FOG_MATCHED_ABYSS;
     // CCW winding when viewed from above (`-Y`) in right-handed `Mat4::look_at_rh(..., Vec3::NEG_Y)`:
-    // `(v1 - v0) x (v2 - v0) = (0, 0, dz) x (dx, 0, dz) = (0, -dx*dz, 0)` pointing along `-Y`.
+    // Tri 0 `(v0, v2, v1)`: `(v2 - v0) x (v1 - v0) = (dx, 0, dz) x (0, 0, dz) = (0, -dx*dz, 0)`.
+    // Tri 1 `(v0, v3, v2)`: `(v3 - v0) x (v2 - v0) = (dx, 0, 0) x (dx, 0, dz) = (0, -dx*dz, 0)`.
+    // Both normals point strictly along `-Y` (positive NDC signed area under `perspective_rh_reverse_z`).
     let quad_verts = [
         MapVertex {
             position: [x0, y, z0],

@@ -9,6 +9,7 @@
 //! 3. `cc74..cc77` fog-matched abyss floor at `Y = +2750.0 mm` (`MAP_SHADER_FLAG_FOG_MATCHED_ABYSS`,
 //!    Day/Sunset/Night + PS2 Rail + FPS downward; `cc77` `#18`).
 
+mod abyss_proof;
 mod hair_and_abyss;
 mod weapon_grip;
 

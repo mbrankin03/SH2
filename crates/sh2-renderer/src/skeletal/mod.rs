@@ -28,7 +28,9 @@ pub use material::{
     PS2_GS_TEST_OPAQUE_NO_ATEST, PS2_SPECULAR_COLOR_SCALE,
 };
 pub use mesh::{
-    GpuSkeletalMesh, GpuSkeletalPrimitive, SkeletalVertex, SkeletonBoneUniforms, MAX_SKELETON_BONES,
+    compute_welded_opaque_normals, GpuSkeletalMesh, GpuSkeletalPrimitive, SkeletalVertex,
+    SkeletonBoneUniforms, MAX_SKELETON_BONES, SEAM_WELD_MAX_POS_DIST_SQ_MM2,
+    SEAM_WELD_MAX_UV_DIST_SQ, SEAM_WELD_MIN_NORMAL_DOT,
 };
 pub use pipeline::{SkeletalPassStage, SkeletalPipeline};
 pub use socket::{

@@ -175,3 +175,48 @@ fn gpu_map_batch_index_range_checks_u32_overflow() {
     batch.num_indices = 6;
     assert_eq!(batch.index_range(), None);
 }
+
+#[test]
+fn pack_map_geometry_injects_fog_matched_abyss_floor_only_for_cc74_to_cc77() {
+    let mut map = make_test_map();
+    let base_packed = pack_map_geometry(&map);
+    assert_eq!(base_packed.batches.len(), 9);
+
+    for (stem, (x0, x1, z0, z1)) in [
+        ("bg/cc/cc74.map", (40_000.0, 60_000.0, -80_000.0, -60_000.0)),
+        (
+            "data/bg/cc/cc75.map",
+            (40_000.0, 60_000.0, -60_000.0, -40_000.0),
+        ),
+        ("cc76.MAP", (60_000.0, 80_000.0, -80_000.0, -60_000.0)),
+        ("cc77", (60_000.0, 80_000.0, -60_000.0, -40_000.0)),
+    ] {
+        map.name = stem.to_string();
+        let packed = pack_map_geometry(&map);
+        assert_eq!(packed.batches.len(), 10, "expected abyss floor on {stem}");
+        assert_eq!(packed.opaque_range, 0..5);
+        assert_eq!(packed.decal_range, 5..7);
+        assert_eq!(packed.transparent_range, 7..10);
+
+        let abyss = &packed.batches[4];
+        assert_eq!(abyss.group, BatchGroup::Opaque);
+        assert!(!abyss.is_transparent);
+        assert_eq!(abyss.num_indices, 6);
+        assert_eq!(abyss.material_index, 0);
+        assert_eq!(abyss.variant_index, 0);
+        assert_eq!(abyss.bounds_min[1], CC_PIER_ABYSS_FLOOR_Y_MM);
+        assert_eq!(abyss.bounds_max[1], CC_PIER_ABYSS_FLOOR_Y_MM);
+        assert!(abyss.bounds_min[0] <= x0 && abyss.bounds_max[0] >= x1);
+        assert!(abyss.bounds_min[2] <= z0 && abyss.bounds_max[2] >= z1);
+
+        let bv = abyss.base_vertex as usize;
+        for vert in &packed.vertices[bv..bv + 4] {
+            assert_eq!(vert.shader_mode, MAP_SHADER_FLAG_FOG_MATCHED_ABYSS);
+            assert_eq!(vert.position[1], CC_PIER_ABYSS_FLOOR_Y_MM);
+            assert_eq!(vert.normal, [0.0, -1.0, 0.0]);
+        }
+    }
+
+    assert_eq!(cc_pier_abyss_tile_xz_bounds("cc73.map"), None);
+    assert_eq!(cc_pier_abyss_tile_xz_bounds("ob01.map"), None);
+}

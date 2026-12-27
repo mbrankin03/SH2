@@ -1,18 +1,19 @@
 //! Level, collision, camera, character model, texture, and animation asset loading helpers.
 
 mod character;
+mod character_loaders;
 mod character_textures;
 mod cutscene;
 mod enemies;
 mod indoor_companions;
 
-#[cfg(feature = "dev-tools")]
-pub(crate) use character::load_viewer_entry_asset;
 pub(crate) use character::{
-    load_anm_file, load_character_asset, prepare_character_asset_cpu,
-    prepare_character_texture_reload_cpu, CharacterAsset, CharacterTextureSource,
-    PreparedCharacterAsset,
+    load_character_asset, prepare_character_asset_cpu, prepare_character_texture_reload_cpu,
+    CharacterAsset, CharacterTextureSource, PreparedCharacterAsset,
 };
+pub(crate) use character_loaders::load_anm_file;
+#[cfg(feature = "dev-tools")]
+pub(crate) use character_loaders::load_viewer_entry_asset;
 #[cfg(test)]
 pub(crate) use character_textures::prepare_character_textures_cpu;
 pub(crate) use character_textures::PreparedCharacterTextureSlot;

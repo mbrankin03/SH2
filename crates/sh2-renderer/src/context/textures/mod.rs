@@ -285,6 +285,26 @@ impl RenderContext {
     }
 
     /// Creates a GPU diffuse texture bind group generating a full alpha-coverage-preserving mipmap chain
+    /// and 16x anisotropic sampler with explicit per-axis UV addressing (`wrap_u`, `wrap_v`).
+    ///
+    /// Character/enemy uploads pass `(false, false)` (`AddressMode::ClampToEdge`) to match
+    /// `2,040 / 2,042` retail `.mdl` primitives (`sh2pc.exe` `FUN_00501540` `0x005016ea..0x00501741`,
+    /// `SH2-415`).
+    pub fn create_mipmapped_texture_bind_group_with_wrap(
+        &self,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+        wrap_u: bool,
+        wrap_v: bool,
+        label: Option<&str>,
+    ) -> Arc<wgpu::BindGroup> {
+        let prepared =
+            prepare_mipmapped_texture_cpu(width, height, rgba, self.supports_bc_compression());
+        self.upload_prepared_texture_bind_group_with_wrap(&prepared, wrap_u, wrap_v, label)
+    }
+
+    /// Creates a GPU diffuse texture bind group generating a full alpha-coverage-preserving mipmap chain
     /// and 16x anisotropic sampler. Uses hardware BC1/BC3 (`DXT1`/`DXT5`) block compression when
     /// `wgpu::Features::TEXTURE_COMPRESSION_BC` is enabled and the dimensions are multiples of 4
     /// (`>= 16x16`), reducing GPU VRAM usage by 4x–8x (`SH2-92`).
@@ -295,9 +315,7 @@ impl RenderContext {
         rgba: &[u8],
         label: Option<&str>,
     ) -> Arc<wgpu::BindGroup> {
-        let prepared =
-            prepare_mipmapped_texture_cpu(width, height, rgba, self.supports_bc_compression());
-        self.upload_prepared_texture_bind_group(&prepared, label)
+        self.create_mipmapped_texture_bind_group_with_wrap(width, height, rgba, true, true, label)
     }
 
     /// Creates a 2D UI presentation texture bind group from raw RGBA8 pixels using the SurfaceBlitter bind group layout.

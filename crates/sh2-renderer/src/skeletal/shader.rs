@@ -5,7 +5,11 @@
 /// Complete WGSL source for skeletal character rendering (`vs_main`, `fs_opaque`,
 /// `fs_transparent_sorted`, `fs_transparent_sorted_fogged`, `fs_transparent_sorted_fringe`,
 /// and `fs_transparent_sorted_fogged_fringe`).
-pub const WGSL_SKINNING_SHADER: &str = include_str!("skinning.wgsl");
+pub const WGSL_SKINNING_SHADER: &str = concat!(
+    include_str!("skinning.wgsl"),
+    "\n",
+    include_str!("skinning_helpers.wgsl"),
+);
 
 #[cfg(test)]
 mod tests {

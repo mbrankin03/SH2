@@ -9,8 +9,6 @@ use sh2_assets::formats::kg::{parse_kg1, KgFile};
 use sh2_assets::formats::mdls::{companion_texture_mdl_path, parse_mdl, ModelFile};
 use sh2_core::config::WorldTextureQuality;
 use sh2_core::SecondaryBonePhysics;
-#[cfg(feature = "dev-tools")]
-use sh2_debug::ModelViewerEntry;
 use sh2_renderer::{GpuSkeletalMesh, RenderContext, SkeletalVertex};
 
 use super::character_textures::{
@@ -144,16 +142,12 @@ impl PreparedCharacterAsset {
             }
         }
 
-        let (secondary_physics, foot_ik) = if self.name.contains("Maria") {
-            (
-                SecondaryBonePhysics::for_maria(),
-                sh2_core::FootIkSolver::for_maria(),
-            )
+        let is_maria = self.name.contains("Maria") || model_name.contains("_mar");
+        let secondary_physics = select_secondary_physics(self.name, model_name);
+        let foot_ik = if is_maria {
+            sh2_core::FootIkSolver::for_maria()
         } else {
-            (
-                SecondaryBonePhysics::for_james(),
-                sh2_core::FootIkSolver::for_james(),
-            )
+            sh2_core::FootIkSolver::for_james()
         };
 
         let pose_scratch = Vec::with_capacity(self.model.bone_count);
@@ -421,6 +415,19 @@ pub(crate) fn prepare_character_asset_cpu(
     })
 }
 
+/// Selects the secondary cloth/soft-body rig explicitly by character identity (`James`/`_jms` or
+/// `Maria`/`_mar`), returning an empty [`SecondaryBonePhysics::new`] for all enemies, NPCs, props,
+/// and weapons so James's bone indices are never applied to unrelated skeletons (`SH2-415`).
+pub(crate) fn select_secondary_physics(name: &str, model_name: &str) -> SecondaryBonePhysics {
+    if name.contains("James") || model_name.contains("_jms") {
+        SecondaryBonePhysics::for_james()
+    } else if name.contains("Maria") || model_name.contains("_mar") {
+        SecondaryBonePhysics::for_maria()
+    } else {
+        SecondaryBonePhysics::new()
+    }
+}
+
 /// Locate authentic character, enemy, boss, or weapon model and animation on disk for the single
 /// active [`WorldTextureQuality`] tier (`SH2-181`).
 ///
@@ -442,67 +449,4 @@ pub(crate) fn load_character_asset(
         ctx.supports_bc_compression(),
     )
     .map(|prepared| prepared.upload_to_gpu(ctx))
-}
-
-/// Loads a standalone `.anm` animation file compatible with a model skeleton.
-pub(crate) fn load_anm_file(
-    rel_path: &str,
-    bone_count: usize,
-    parents: &[u8],
-) -> Option<AnimationFile> {
-    let resolver = sh2_assets::AssetPathResolver::resolve();
-    let base_roots = [
-        resolver.game_root.to_string_lossy().to_string(),
-        "Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2".to_string(),
-    ];
-    for base in &base_roots {
-        let p = PathBuf::from(base).join(rel_path);
-        if let Ok(bytes) = std::fs::read(&p) {
-            if !bytes.is_empty() {
-                match parse_anm(&bytes, bone_count, parents) {
-                    Ok(anm) => {
-                        tracing::info!(
-                            "Loaded stage animation {}: {} frames",
-                            rel_path,
-                            anm.frames.len()
-                        );
-                        return Some(anm);
-                    }
-                    Err(e) => {
-                        tracing::warn!("Failed to parse stage animation {}: {:?}", rel_path, e);
-                    }
-                }
-            }
-        }
-    }
-    None
-}
-
-/// Loads a specific [`ModelViewerEntry`] and its selected `.anm` track index from disk at `quality`.
-#[cfg(feature = "dev-tools")]
-pub(crate) fn load_viewer_entry_asset(
-    ctx: &RenderContext,
-    entry: &'static ModelViewerEntry,
-    anm_index: usize,
-    quality: WorldTextureQuality,
-) -> Option<CharacterAsset> {
-    let anm_slice: Vec<&str> = if entry.anm_paths.is_empty() {
-        Vec::new()
-    } else {
-        let idx = anm_index % entry.anm_paths.len();
-        let mut list = vec![entry.anm_paths[idx]];
-        for &p in entry.anm_paths {
-            if p != entry.anm_paths[idx] {
-                list.push(p);
-            }
-        }
-        list
-    };
-    load_character_asset(
-        ctx,
-        entry.display_name,
-        entry.mdl_paths,
-        &anm_slice,
-        quality,
-    )
 }

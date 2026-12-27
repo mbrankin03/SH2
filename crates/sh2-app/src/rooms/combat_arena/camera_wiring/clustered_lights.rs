@@ -175,8 +175,10 @@ pub(crate) fn build_clustered_light_inputs(
                     let dir = (glam::Vec3::from_array(dl.interest)
                         - glam::Vec3::from_array(dl.position))
                     .normalize_or(glam::Vec3::NEG_Z);
-                    let outer_cos = dl.cone[1].max(dl.cone[0]).cos().clamp(0.25, 0.96);
-                    let inner_cos = dl.cone[0].cos().clamp(outer_cos + 0.02, 0.99);
+                    // Exact `sh2pc.exe` `FUN_0047a420` (`0x0047a420:8136`) -> `FUN_005b3b00`
+                    // (`0x005b3b00:1443`), matching `light/cutscene/mod.rs` with zero heuristics (`SH2-412`).
+                    let (inner_cos, outer_cos) =
+                        sh2_renderer::light::retail_pc_spot_cone_cos(dl.cone[0].cos());
                     lights.push(ClusteredLightInput {
                         kind: ClusterLightKind::Spot,
                         position_mm: dl.position,
@@ -217,8 +219,11 @@ pub(crate) fn build_clustered_light_inputs(
                     .length_squared()
                         < 1.0;
                 if !same_as_primary && bg.far_dist > bg.near_dist {
-                    let outer_cos = bg.cos_outer.clamp(0.45, 0.96);
-                    let inner_cos = (outer_cos + 0.08).min(0.99);
+                    // Exact `sh2pc.exe` `FUN_0047a420` (`0x0047a420:8104-8136`, `FUN_0047da30`
+                    // `DrawEnvData + 0xc0`) -> `FUN_005b3b00` (`0x005b3b00:1443`), with zero
+                    // heuristic clamps (`SH2-412`).
+                    let (inner_cos, outer_cos) =
+                        sh2_renderer::light::retail_pc_spot_cone_cos(bg.cos_outer);
                     lights.push(ClusteredLightInput {
                         kind: ClusterLightKind::Spot,
                         position_mm: bg.position,
@@ -276,6 +281,36 @@ mod tests {
             [7.0, 7.0, 7.0],
             "ap30 BG spotlight must not apply 0.3x PS2_FLASHLIGHT_COLOR_SCALE"
         );
+        // `AP_DrawEnvData[3] + 0xc0 = 0.642` -> `FUN_0047a420` -> `FUN_005b3b00` (`SH2-412`).
+        let (exp_in, exp_out) = sh2_renderer::light::retail_pc_spot_cone_cos(0.642);
+        assert_eq!(bg_spot.inner_cos, exp_in);
+        assert!((bg_spot.outer_cos - exp_out).abs() < 1e-6);
+
+        // Secondary `.dds` spotlight uses the exact same `retail_pc_spot_cone_cos(dl.cone[0].cos())`
+        // helper with zero heuristic clamps (`SH2-412`).
+        let dds_spots = [DemoLightState {
+            kind: DemoLightKind::Spot,
+            visible: true,
+            position: [0.0, -500.0, 0.0],
+            interest: [0.0, -500.0, 1000.0],
+            color: [1.0, 1.0, 1.0],
+            decay: [500.0, 4000.0],
+            cone: [0.6, 1.1],
+        }];
+        let sec_lights = build_clustered_light_inputs(
+            &spot_u,
+            None,
+            Some(&dds_spots),
+            false,
+            false,
+            false,
+            0.5,
+            false,
+        );
+        assert_eq!(sec_lights.len(), 1);
+        let (dds_in, dds_out) = sh2_renderer::light::retail_pc_spot_cone_cos(0.6_f32.cos());
+        assert_eq!(sec_lights[0].inner_cos, dds_in);
+        assert!((sec_lights[0].outer_cos - dds_out).abs() < 1e-6);
 
         let er01 = sh2_core::lighting::lookup_draw_env("ER", 1).expect("ER 1");
         assert!(!er01.active_point_lights().is_empty());

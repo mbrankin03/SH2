@@ -9,9 +9,10 @@ use sh2_assets::formats::anm::{
     compute_skin_matrices_with_inv_into, evaluate_pose_into, interpolate_frames_into,
 };
 use sh2_assets::formats::demo::{CutsceneBorderMode, CutsceneWidescreenMode};
-use sh2_core::campaign::evaluate_room_fake_spot;
+use sh2_core::campaign::{evaluate_room_fake_spot, evaluate_stage_model_props};
 use sh2_core::config::{FogQuality, GameLanguage, LightingProfile, WorldTextureQuality};
 use sh2_core::cutscene::drama_demo_catalog_position_by_id;
+use sh2_core::events::EventFlags;
 use sh2_core::fog::{evaluate_stage_fog_with_fixes, room_id_from_stage_code, RoomFogContext};
 use sh2_core::lighting::stage_draw_hooks::{
     evaluate_stage_predraw_hooks, StageDrawHookState, StagePreDrawInput,
@@ -33,6 +34,7 @@ use crate::assets::{
     load_map_for_quality_from_roots_with_fixes, open_drama_demo_session, ActiveDramaDemoSession,
     MapTierAssets,
 };
+use crate::rooms::campaign_room::props::CampaignStagePropCache;
 
 fn mean_luma(rgba: &[u8]) -> f32 {
     let sum: f64 = rgba
@@ -331,6 +333,11 @@ fn render_ob01_ap30_cc68(ctx: &RenderContext) {
     let ap_target = Vec3::new(-20_000.0, -720.0, 20_000.0);
     let ap_env = lookup_draw_env("AP", 30).expect("AP 30");
     let bg = evaluate_room_fake_spot(7, "ap30", 0x17, false).expect("ap30 bg spot");
+    let ap_spawns: Vec<_> = evaluate_stage_model_props(7, &EventFlags::new())
+        .into_iter()
+        .filter(|s| s.kind == 0x0516 || s.kind == 0x0705)
+        .collect();
+    let mut prop_cache = CampaignStagePropCache::new();
     let mut ap_luma = [0.0f32; 2];
     for (i, enhanced) in [false, true].into_iter().enumerate() {
         let q = if enhanced {
@@ -346,6 +353,10 @@ fn render_ob01_ap30_cc68(ctx: &RenderContext) {
         let map = load_map_for_quality_from_roots_with_fixes("bg/ap/ap30.map", "ap30", q, enhanced)
             .expect("ap30.map");
         let assets = MapTierAssets::from_map(ctx, map);
+        prop_cache.sync_active_props(ctx, &ap_spawns, q);
+        prop_cache.evaluate_transforms_with_clock(None);
+        let mut ap_props = Vec::new();
+        prop_cache.collect_draw_items(&mut ap_props);
         let view = Mat4::look_at_rh(ap_eye, ap_target, Vec3::NEG_Y);
         let (proj, inv_proj) = ctx.perspective_projection(55.0_f32.to_radians(), 25.0, 10_000.0);
         ctx.update_camera(proj * view, inv_proj, ap_eye);
@@ -394,7 +405,7 @@ fn render_ob01_ap30_cc68(ctx: &RenderContext) {
         ctx.render_scene(
             Some(&assets.gpu_map),
             Some(&assets.texture_bind_groups),
-            &[],
+            &ap_props,
         );
         let rgba = readback_ldr(ctx, "ap30");
         ap_luma[i] = mean_luma(&rgba);

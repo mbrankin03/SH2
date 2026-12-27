@@ -325,15 +325,10 @@ pub fn build_cutscene_light_uniforms_with_profile(
             let l_pos = Vec3::from_array(spot.position);
             let l_tgt = Vec3::from_array(spot.interest);
             let dir = (l_tgt - l_pos).normalize_or(Vec3::Z);
-            // Exact `sh2pc.exe` `FUN_0047a420` (`0x0047a420:8136`) -> `FUN_005b3b00` (`0x005b3b00:1443`):
-            // `param_2 = 0.0` -> `inner_cos = cos(0.0 * 0.5) = 1.0`,
-            // `param_3 = FRAC_PI_2 - cos(spot.cone[0])` -> `outer_cos = cos((0.0 + param_3) * 0.5)`.
-            // Prototype-vs-PC drift: `SLUS_202.28` `sh2gfw_Set_SpotLight` (`0x0017d750`) stores
-            // `_DAT_00e1cb74 = shCosF(param_3)` directly for VU1 `-cos(outer)` (`0x0017ddd0:624`),
-            // while retail PC feeds `FRAC_PI_2 - cos(param_3)` into `FUN_005b3b00` (`SH2-412`).
-            let inner_cos = sh2_core::lighting::PS2_FLASHLIGHT_INNER_COS;
-            let outer_cos =
-                ((std::f32::consts::FRAC_PI_2 - spot.cone[0].cos()).max(0.0) * 0.5).cos();
+            // Exact `sh2pc.exe` `FUN_0047a420` (`0x0047a420:8136`) -> `FUN_005b3b00` (`0x005b3b00:1443`)
+            // via shared `retail_pc_spot_cone_cos` (`SH2-412`).
+            let (inner_cos, outer_cos) =
+                super::uniforms::retail_pc_spot_cone_cos(spot.cone[0].cos());
             let near_mm = spot.decay[0];
             let far_mm = spot.decay[1];
             SpotlightUniforms {

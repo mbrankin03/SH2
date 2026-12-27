@@ -482,3 +482,21 @@ impl SpotlightUniforms {
 #[cfg(test)]
 #[path = "uniforms_tests.rs"]
 mod tests;
+
+/// Converts a retail PC `sh2pc.exe` spotlight cone parameter `param_d` (`+0x34` in `0x00942ce0`,
+/// `DrawEnvData + 0xc0` via `FUN_0047da30` for BG spotlights, or `cos(spot.cone[0])` for `.dds`
+/// cutscene spotlights) into `(inner_cos, outer_cos)` half-angle cosines matching `FUN_0047a420`
+/// (`0x0047a420:8136`) -> `FUN_005b3b00` (`0x005b3b00:1443`):
+/// - `inner_cos = cos(0.0 * 0.5) = 1.0` (`PS2_FLASHLIGHT_INNER_COS`)
+/// - `outer_cos = cos((FRAC_PI_2 - param_d).max(0.0) * 0.5)`
+///
+/// Prototype-vs-PC drift: `SLUS_202.28` `sh2gfw_Set_SpotLight` (`0x0017d750`) stores
+/// `_DAT_00e1cb74 = shCosF(param_3)` directly for VU1 `-cos(outer)` (`0x0017ddd0:624`), while
+/// retail PC feeds `FRAC_PI_2 - param_d` into `FUN_005b3b00` (`SH2-412`).
+#[inline]
+#[must_use]
+pub fn retail_pc_spot_cone_cos(param_d: f32) -> (f32, f32) {
+    let inner_cos = sh2_core::lighting::PS2_FLASHLIGHT_INNER_COS;
+    let outer_cos = ((std::f32::consts::FRAC_PI_2 - param_d).max(0.0) * 0.5).cos();
+    (inner_cos, outer_cos)
+}

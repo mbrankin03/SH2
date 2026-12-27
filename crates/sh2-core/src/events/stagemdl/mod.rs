@@ -105,6 +105,12 @@ impl StageModelManager {
         enable_sh2ee_fixes: bool,
     ) -> StageModelAudioCue {
         self.labyrinth_elevator.gate_target_open = open;
+        self.labyrinth_elevator.gate_offset_mm = if open {
+            self.labyrinth_elevator.gate_travel_mm
+        } else {
+            0.0
+        };
+        self.labyrinth_elevator.gate_open_ratio = if open { 1.0 } else { 0.0 };
         StageModelAudioCue {
             sound_id: if open {
                 SE_LABYRINTH_GATE_OPEN

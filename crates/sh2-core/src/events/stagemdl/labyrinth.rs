@@ -42,16 +42,81 @@ pub(super) fn tick_stage34_labyrinth_w(
         dt
     };
 
-    // Animate lift gate bone translation (`sh2pc.exe` `0x00582f06`, `0x00582fd0`, `0x00583012`).
+    // Exact 1:1 port of `sh2pc.exe` `FUN_00582d60` (`0x00582d60..0x00582fda`):
+    // - `flag(653)` pauses gate update completely.
+    // - `!flag(312) && !flag(314)` forces `gate_offset_mm = 450.0` (WIDE OPEN).
+    // - `flag(312)` closes with `vel = (vel + 800*dt).min(1000)`, emits SE `0x4653`/`0x4654`,
+    //   and after 2.0 s at `0.0 mm` raises `flag(313)`.
+    // - `flag(314)` emits SE `0x4656`, waits 2.0 s, emits SE `0x4655`, opens to `450.0 mm`,
+    //   and raises `flag(315)` past `292.5 mm`.
     let travel = mgr.labyrinth_elevator.gate_travel_mm.max(1.0);
-    let ratio_step = (LABYRINTH_ELEVATOR_GATE_SPEED_MM_PER_SEC / travel) * dt;
-    if mgr.labyrinth_elevator.gate_target_open {
-        mgr.labyrinth_elevator.gate_open_ratio =
-            (mgr.labyrinth_elevator.gate_open_ratio + ratio_step).min(1.0);
-    } else {
-        mgr.labyrinth_elevator.gate_open_ratio =
-            (mgr.labyrinth_elevator.gate_open_ratio - ratio_step).max(0.0);
+    let paused = input.flags.get(FLAG_LABYRINTH_ELEVATOR_PAUSE);
+    let f_close = input.flags.get(FLAG_LABYRINTH_ELEVATOR_CLOSE);
+    let f_open = input.flags.get(FLAG_LABYRINTH_ELEVATOR_OPEN);
+    let el = &mut mgr.labyrinth_elevator;
+
+    if !paused {
+        if f_open {
+            if el.open_wait_secs == 0.0 {
+                out.audio_cues.push(StageModelAudioCue {
+                    sound_id: SE_LABYRINTH_GATE_CLOSE,
+                    volume: base_volume,
+                });
+            }
+            el.open_wait_secs += dt;
+            if el.open_wait_secs > LABYRINTH_ELEVATOR_GATE_WAIT_SECS {
+                if el.gate_offset_mm == 0.0 {
+                    out.audio_cues.push(StageModelAudioCue {
+                        sound_id: SE_LABYRINTH_GATE_OPEN,
+                        volume: base_volume,
+                    });
+                }
+                el.gate_velocity_mm_per_sec = (el.gate_velocity_mm_per_sec
+                    + dt * LABYRINTH_ELEVATOR_GATE_ACCEL_MM_PER_SEC2)
+                    .min(LABYRINTH_ELEVATOR_GATE_SPEED_MM_PER_SEC);
+                let next = el.gate_offset_mm + dt * el.gate_velocity_mm_per_sec;
+                if next > LABYRINTH_ELEVATOR_GATE_OPEN_FLAG_MM {
+                    out.set_flags.push(FLAG_LABYRINTH_ELEVATOR_OPENED);
+                }
+                el.gate_offset_mm = next.min(travel);
+            }
+            el.gate_target_open = true;
+        } else if f_close {
+            if el.gate_offset_mm == travel {
+                out.audio_cues.push(StageModelAudioCue {
+                    sound_id: SE_LABYRINTH_ELEVATOR_LOOP,
+                    volume: base_volume,
+                });
+            }
+            el.gate_velocity_mm_per_sec = (el.gate_velocity_mm_per_sec
+                + dt * LABYRINTH_ELEVATOR_GATE_ACCEL_MM_PER_SEC2)
+                .min(LABYRINTH_ELEVATOR_GATE_SPEED_MM_PER_SEC);
+            if el.gate_offset_mm == travel {
+                out.audio_cues.push(StageModelAudioCue {
+                    sound_id: SE_LABYRINTH_ELEVATOR_STOP,
+                    volume: base_volume,
+                });
+            }
+            let next = el.gate_offset_mm - dt * el.gate_velocity_mm_per_sec;
+            if next < 0.0 {
+                el.gate_offset_mm = 0.0;
+                el.close_wait_secs += dt;
+                if el.close_wait_secs > LABYRINTH_ELEVATOR_GATE_WAIT_SECS {
+                    out.set_flags.push(FLAG_LABYRINTH_ELEVATOR_CLOSED_READY);
+                }
+            } else {
+                el.gate_offset_mm = next;
+            }
+            el.gate_target_open = false;
+        } else {
+            el.gate_offset_mm = travel;
+            el.gate_velocity_mm_per_sec = 0.0;
+            el.close_wait_secs = 0.0;
+            el.open_wait_secs = 0.0;
+            el.gate_target_open = true;
+        }
     }
+    el.gate_open_ratio = (el.gate_offset_mm / travel).clamp(0.0, 1.0);
 
     // Animate elevator descent toward -45600.0 mm (`sh2pc.exe` `0x00583164..0x005832a2`).
     if mgr.labyrinth_elevator.descending {

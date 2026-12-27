@@ -213,6 +213,9 @@ pub fn tick_stage_runtime(
         camera_pos_mm: Some(camera_eye_mm),
     });
     effects.active_stage_models = mdl_out.instances;
+    for flag_bit in mdl_out.set_flags {
+        sim.scenario.flags.set(flag_bit, true);
+    }
     for cue in mdl_out.audio_cues {
         effects.stage_positional_sounds.push(StagePositionalSound {
             se_id: u32::from(cue.sound_id),

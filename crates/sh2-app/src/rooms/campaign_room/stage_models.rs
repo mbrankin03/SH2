@@ -13,10 +13,16 @@ use crate::assets::{load_character_asset, CharacterAsset};
 use sh2_assets::formats::anm::{
     compute_skin_matrices_with_inv_into, evaluate_pose_into, interpolate_frames_into,
 };
-use sh2_core::campaign::{build_prop_world_matrix, npc_anim_clip_for_id, CampaignNpcKind};
+use sh2_core::campaign::{
+    build_prop_world_matrix, npc_anim_clip_for_id, prop_uses_world_screen_ry_pi, CampaignNpcKind,
+};
 use sh2_core::config::WorldTextureQuality;
 use sh2_core::events::stagemdl::{stage_model_anim_clip, StageModelInstance, StageModelKind};
 use sh2_renderer::RenderContext;
+
+#[cfg(test)]
+#[path = "stage_models_tests.rs"]
+mod stage_models_tests;
 
 /// Lightweight per-instance bone buffer & skinning scratch state for an animated stage model.
 struct StageModelGpuState {
@@ -214,6 +220,12 @@ impl CampaignStageModelCache {
                 }
             }
 
+            // For bone-overridden props, build `world_mat` without `Ry(PI)` and apply `Ry(PI)`
+            // inside `compose_stage_model_bone_override` (`T(trans) * Ry(PI) * init * R(rot) * inv`),
+            // matching `sh2pc.exe` `FUN_00554ac0 + FUN_00538fe0` (`SH2-413`).
+            let apply_ry_pi = prop_uses_world_screen_ry_pi(model.model_kind_id);
+            let world_no_ry =
+                build_prop_world_matrix(0x0421, model.position_mm, model.rotation_rad);
             inst.skin_scratch.clear();
             inst.skin_scratch.resize(bone_count, root_cols);
 
@@ -225,9 +237,10 @@ impl CampaignStageModelCache {
                         shared.model.inv_initial_matrices.get(idx).copied(),
                         ov.rotation_rad,
                         ov.translation_mm,
+                        apply_ry_pi,
                     );
                     inst.skin_scratch[idx] =
-                        sh2_assets::formats::anm::mat4_mul(root_cols, model_mat);
+                        sh2_assets::formats::anm::mat4_mul(world_no_ry, model_mat);
                 }
             }
         }
@@ -258,21 +271,21 @@ impl CampaignStageModelCache {
     }
 }
 
-/// Composes a row-major bone override skin matrix `T(translation_mm) * init_m * R(rotation_rad) * inv_m`
+/// Composes a row-major bone override skin matrix `T(translation_mm) [* Ry(PI)] * init_m * R(rotation_rad) * inv_m`
 /// for animated stage models (`cub.mdl`, `org.mdl`, `cda.mdl`, `b_ell.mdl`, `evj.mdl`, `evk.mdl`).
 ///
-/// Rotational overrides pivot around the bone's bind joint (`init_m * R * inv_m`), while
-/// translational overrides (`translation_mm`) are applied in **model space** by left-multiplying
-/// `T(translation_mm)` — matching retail `sh2pc.exe` `0x005814a3..0x0058156b` (`FUN_00538f30` /
-/// `FUN_00538fe0` / `FUN_0054fd50`), where `ps97` `cda.mdl` (`0x051f`) pistons add `±disp` directly
-/// to model-space `X` (`+X`/`-X` walls) or `Z` (`+Z`/`-Z` walls) rather than rotated bone-local axes
-/// (`SH2-408`).
+/// Rotational overrides pivot around the bone's bind joint (`init_m * R * inv_m`), then
+/// `Ry(PI)` (when `apply_ry_pi` is true per `prop_uses_world_screen_ry_pi`) is baked onto the
+/// bone matrix matching `sh2pc.exe` `FUN_00554a60` + `FUN_00554ac0` (`0x00554b10..0x00554b25`),
+/// and finally translational overrides (`translation_mm`) are left-multiplied in post-`Ry(PI)`
+/// object space matching `FUN_00538fe0` + `FUN_0054fd50` (`SH2-408`, `SH2-413`).
 #[must_use]
 pub fn compose_stage_model_bone_override(
     init_m: Option<[[f32; 4]; 4]>,
     inv_m: Option<[[f32; 4]; 4]>,
     rotation_rad: [f32; 3],
     translation_mm: [f32; 3],
+    apply_ry_pi: bool,
 ) -> [[f32; 4]; 4] {
     let (sx, cx) = rotation_rad[0].sin_cos();
     let (sy, cy) = rotation_rad[1].sin_cos();
@@ -301,165 +314,22 @@ pub fn compose_stage_model_bone_override(
         ),
         _ => rot_mat,
     };
+    let with_ry_pi = if apply_ry_pi {
+        let ry_pi: [[f32; 4]; 4] = [
+            [-1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
+        sh2_assets::formats::anm::mat4_mul(ry_pi, rot_pivoted)
+    } else {
+        rot_pivoted
+    };
     let trans_mat: [[f32; 4]; 4] = [
         [1.0, 0.0, 0.0, translation_mm[0]],
         [0.0, 1.0, 0.0, translation_mm[1]],
         [0.0, 0.0, 1.0, translation_mm[2]],
         [0.0, 0.0, 0.0, 1.0],
     ];
-    sh2_assets::formats::anm::mat4_mul(trans_mat, rot_pivoted)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::compose_stage_model_bone_override;
-    use sh2_core::events::stagemdl::{StageModelManager, ABSTRACT_DADDY_PISTON_DIRS};
-
-    #[test]
-    fn test_sh2_408_cda_mdl_all_24_pistons_translate_in_model_space() {
-        let resolver_path = sh2_assets::AssetPathResolver::resolve()
-            .game_root
-            .join("data/chr/item/cda.mdl");
-        let mdl_path = if resolver_path.exists() {
-            resolver_path
-        } else {
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2/data/chr/item/cda.mdl")
-        };
-        if !mdl_path.exists() {
-            eprintln!("Skipping retail cda.mdl piston check (retail assets not present)");
-            return;
-        }
-        let bytes = std::fs::read(&mdl_path)
-            .unwrap_or_else(|e| panic!("failed to read retail cda.mdl at {:?}: {e}", mdl_path));
-        let model =
-            sh2_assets::formats::mdls::parse_mdl(&bytes).expect("parse retail cda.mdl (0x051f)");
-        assert_eq!(model.initial_matrices.len(), 24);
-        assert_eq!(model.inv_initial_matrices.len(), 24);
-
-        // Verify all 4 wall directions (`0=+X, 1=-X, 2=+Z, 3=-Z`) present across the 24 bones.
-        let mut dir_counts = [0usize; 4];
-        for (idx, &dir) in ABSTRACT_DADDY_PISTON_DIRS.iter().enumerate() {
-            dir_counts[dir as usize] += 1;
-            let disp = 212.5_f32;
-            let expected = match dir {
-                0 => [disp, 0.0, 0.0],
-                1 => [-disp, 0.0, 0.0],
-                2 => [0.0, 0.0, disp],
-                _ => [0.0, 0.0, -disp],
-            };
-            let skin = compose_stage_model_bone_override(
-                Some(model.initial_matrices[idx]),
-                Some(model.inv_initial_matrices[idx]),
-                [0.0, 0.0, 0.0],
-                expected,
-            );
-            // Transform the bone's own bind-pose joint position `p0 = init_m * (0,0,0,1)` by `skin`.
-            let init = model.initial_matrices[idx];
-            let p0 = [init[0][3], init[1][3], init[2][3]];
-            let p1 = [
-                skin[0][0] * p0[0] + skin[0][1] * p0[1] + skin[0][2] * p0[2] + skin[0][3],
-                skin[1][0] * p0[0] + skin[1][1] * p0[1] + skin[1][2] * p0[2] + skin[1][3],
-                skin[2][0] * p0[0] + skin[2][1] * p0[1] + skin[2][2] * p0[2] + skin[2][3],
-            ];
-            let delta = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
-            for axis in 0..3 {
-                assert!(
-                    (delta[axis] - expected[axis]).abs() < 1e-2,
-                    "cda.mdl bone {idx} (dir={dir}) axis {axis}: got delta={delta:?}, expected={expected:?}"
-                );
-            }
-        }
-        assert_eq!(dir_counts, [6, 8, 5, 5]);
-    }
-
-    #[test]
-    fn test_sh2_408_rotated_bind_bones_translate_in_model_space_without_retail_assets() {
-        // Exercises all 4 wall-bone bind orientations (`0°, 90°, 180°, 270°` Y rotation) so CI
-        // verifies `compose_stage_model_bone_override` (`sh2pc.exe 0x005814a3..0x0058156b`)
-        // model-space translation even without retail `cda.mdl`.
-        let cases: [(f32, [f32; 3], [f32; 3]); 4] = [
-            (0.0, [-1200.0, -500.0, 0.0], [212.5, 0.0, 0.0]),
-            (
-                std::f32::consts::PI,
-                [1200.0, -500.0, 0.0],
-                [-212.5, 0.0, 0.0],
-            ),
-            (
-                std::f32::consts::FRAC_PI_2,
-                [0.0, -500.0, -1200.0],
-                [0.0, 0.0, 212.5],
-            ),
-            (
-                -std::f32::consts::FRAC_PI_2,
-                [0.0, -500.0, 1200.0],
-                [0.0, 0.0, -212.5],
-            ),
-        ];
-        for (yaw, p0, expected) in cases {
-            let (s, c) = yaw.sin_cos();
-            let init = [
-                [c, 0.0, s, p0[0]],
-                [0.0, 1.0, 0.0, p0[1]],
-                [-s, 0.0, c, p0[2]],
-                [0.0, 0.0, 0.0, 1.0],
-            ];
-            let inv_tx = -(c * p0[0] - s * p0[2]);
-            let inv_tz = -(s * p0[0] + c * p0[2]);
-            let inv = [
-                [c, 0.0, -s, inv_tx],
-                [0.0, 1.0, 0.0, -p0[1]],
-                [s, 0.0, c, inv_tz],
-                [0.0, 0.0, 0.0, 1.0],
-            ];
-            let skin =
-                compose_stage_model_bone_override(Some(init), Some(inv), [0.0, 0.0, 0.0], expected);
-            let p1 = [
-                skin[0][0] * p0[0] + skin[0][1] * p0[1] + skin[0][2] * p0[2] + skin[0][3],
-                skin[1][0] * p0[0] + skin[1][1] * p0[1] + skin[1][2] * p0[2] + skin[1][3],
-                skin[2][0] * p0[0] + skin[2][1] * p0[1] + skin[2][2] * p0[2] + skin[2][3],
-            ];
-            let delta = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
-            for axis in 0..3 {
-                assert!(
-                    (delta[axis] - expected[axis]).abs() < 1e-3,
-                    "yaw={yaw} axis {axis}: got delta={delta:?}, expected={expected:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn test_sh2_408_stage_model_rotation_still_pivots_around_bind_joint() {
-        // Non-zero bind pivot at (100, -50, 200) with 90° Y rotation & zero translation:
-        // the pivot point itself must remain stationary while an offset point rotates cleanly.
-        let init = [
-            [1.0, 0.0, 0.0, 100.0],
-            [0.0, 1.0, 0.0, -50.0],
-            [0.0, 0.0, 1.0, 200.0],
-            [0.0, 0.0, 0.0, 1.0],
-        ];
-        let inv = [
-            [1.0, 0.0, 0.0, -100.0],
-            [0.0, 1.0, 0.0, 50.0],
-            [0.0, 0.0, 1.0, -200.0],
-            [0.0, 0.0, 0.0, 1.0],
-        ];
-        let skin = compose_stage_model_bone_override(
-            Some(init),
-            Some(inv),
-            [0.0, std::f32::consts::FRAC_PI_2, 0.0],
-            [0.0, 0.0, 0.0],
-        );
-        let pivot = [100.0, -50.0, 200.0];
-        let out = [
-            skin[0][0] * pivot[0] + skin[0][1] * pivot[1] + skin[0][2] * pivot[2] + skin[0][3],
-            skin[1][0] * pivot[0] + skin[1][1] * pivot[1] + skin[1][2] * pivot[2] + skin[1][3],
-            skin[2][0] * pivot[0] + skin[2][1] * pivot[1] + skin[2][2] * pivot[2] + skin[2][3],
-        ];
-        for i in 0..3 {
-            assert!((out[i] - pivot[i]).abs() < 1e-3);
-        }
-        let _ = StageModelManager::default();
-    }
+    sh2_assets::formats::anm::mat4_mul(trans_mat, with_ry_pi)
 }

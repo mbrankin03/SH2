@@ -43,7 +43,8 @@ struct IndoorWaterUniforms {
     enhance_params: vec4<f32>,
     /// x = spec_mult (`0.05` Hotel), y = spec_uv_mult (`0.45` Hotel), z = shoreline_depth_mm (`150.0`), w = cos_beta_min.
     caustics_and_shore: vec4<f32>,
-    /// xyz = dynamic surface translation in PS2 mm (e.g. `HH_Class_Water_30` `ap88` drain descent).
+    /// xyz = dynamic surface translation in PS2 mm (e.g. `HH_Class_Water_30` `ap88` drain descent),
+    /// w = `unconditional_specular` (1.0 evaluates `SpecularRGBA_Calculator` `0x00266ef0` even at flat wave height).
     surface_offset_mm: vec4<f32>,
 };
 
@@ -118,13 +119,23 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     var rgba_255: vec4<f32>;
     if (spot_ratio <= 0.0) {
         rgba_255 = clamp(u_water.ambient_off_rgba, vec4<f32>(0.0), vec4<f32>(255.0));
+        if (u_water.surface_offset_mm.w > 0.5 && u_water.enhance_params.x < 0.5) {
+            // `SLUS_202.28` `hh_class_water_30.c:224-233` (`Object_Draw` `0x00266f30` +
+            // `SpecularRGBA_Calculator` `0x00266ef0`): PS2 applies specular unconditionally even
+            // when `spot_ratio == 0.0` (note: retail PC `sh2pc.exe` `0x004e2799..0x004e27d5` jumps
+            // past `0x4d1d80` when `spot_ratio <= 0.0`, keeping `[19, 19, 19, 192]`).
+            let view_dir = normalize(u_water.cam_pos_and_flash.xyz - world);
+            let light_dir = normalize(u_water.spot_dir_and_range.xyz);
+            let spec_ratio = ps2_indoor_specular(view_dir, light_dir, vec3<f32>(0.0, -1.0, 0.0), u_water.caustics_and_shore.w);
+            rgba_255 = clamp(rgba_255 + u_water.specular_rgba * spec_ratio, vec4<f32>(0.0), vec4<f32>(255.0));
+        }
     } else {
         let lit = vec4<f32>(
             u_water.light_rgba.rgb * spot_ratio + u_water.ambient_rgba.rgb,
             u_water.light_rgba.a * spot_ratio + u_water.ambient_rgba.a,
         );
         rgba_255 = clamp(lit, vec4<f32>(0.0), vec4<f32>(255.0));
-        if (abs(in.wave_height_mm) > 0.001) {
+        if (u_water.surface_offset_mm.w > 0.5 || abs(in.wave_height_mm) > 0.001) {
             let view_dir = normalize(u_water.cam_pos_and_flash.xyz - world);
             let light_dir = normalize(u_water.spot_dir_and_range.xyz);
             let spec_ratio = ps2_indoor_specular(view_dir, light_dir, vec3<f32>(0.0, -1.0, 0.0), u_water.caustics_and_shore.w);

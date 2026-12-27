@@ -58,6 +58,16 @@ pub const ABSTRACT_DADDY_PISTON_AMPLITUDE_MM: f32 = 212.5;
 pub const FLAG_OLD_MAN_COIN_TAKEN: usize = 118;
 /// Flag `186` (`0xba`): Maria is resting on the bed in Brookhaven Hospital Room S3 (`Stage 20`).
 pub const FLAG_MARIA_RESTING_ROOM_S3: usize = 186;
+/// Flag `312` (`flag_work[9] & 0x01000000`): Close Labyrinth elevator gate & start descent (`sh2pc.exe` `0x00582eab`).
+pub const FLAG_LABYRINTH_ELEVATOR_CLOSE: usize = 312;
+/// Flag `313` (`flag_work[9] & 0x02000000`): Labyrinth elevator gate closed + 2.0 s wait elapsed (`0x00582fc4`).
+pub const FLAG_LABYRINTH_ELEVATOR_CLOSED_READY: usize = 313;
+/// Flag `314` (`flag_work[9] & 0x04000000`): Labyrinth elevator arrived; open gate after 2.0 s (`0x00582d71`).
+pub const FLAG_LABYRINTH_ELEVATOR_OPEN: usize = 314;
+/// Flag `315` (`flag_work[9] & 0x08000000`): Labyrinth elevator gate past `292.5 mm` open (`0x00582e77`).
+pub const FLAG_LABYRINTH_ELEVATOR_OPENED: usize = 315;
+/// Flag `653` (`flag_work[20] & 0x00002000`): Pause Labyrinth elevator gate update (`0x00582d60`).
+pub const FLAG_LABYRINTH_ELEVATOR_PAUSE: usize = 653;
 /// Flag `355` (`0x163`): First of 6 pulled Labyrinth noose rope flags (`355..=360`, `sh2pc.exe` `0x00580210`).
 pub const FLAG_LABYRINTH_ROPE_BASE: usize = 355;
 /// Flag `367` (`flag_work[11] & 0x8000`): Labyrinth prisoner cage (`0x043a`) raised (`sh2pc.exe` `0x0058034e`).
@@ -190,6 +200,12 @@ pub const LABYRINTH_ELEVATOR_SPEED_MM_PER_SEC: f32 = 500.0;
 pub const LABYRINTH_ELEVATOR_GATE_TRAVEL_MM: f32 = 450.0;
 /// Labyrinth Elevator Gate translation speed in PS2 mm/s (`1000.0` = `0x447a0000`, `sh2pc.exe` `0x00582f06`).
 pub const LABYRINTH_ELEVATOR_GATE_SPEED_MM_PER_SEC: f32 = 1_000.0;
+/// Labyrinth Elevator Gate acceleration in PS2 mm/s^2 (`800.0`, `sh2pc.exe` `0x006c86a8` at `0x00582e24`/`0x00582ee9`).
+pub const LABYRINTH_ELEVATOR_GATE_ACCEL_MM_PER_SEC2: f32 = 800.0;
+/// Labyrinth Elevator Gate wait delay in seconds before setting `flag(313)` / opening after `flag(314)` (`2.0`, `sh2pc.exe` `0x006315bc`).
+pub const LABYRINTH_ELEVATOR_GATE_WAIT_SECS: f32 = 2.0;
+/// Labyrinth Elevator Gate opening threshold in PS2 mm that sets `flag(315)` (`292.5`, `sh2pc.exe` `0x0071eb6c` at `0x00582e64`).
+pub const LABYRINTH_ELEVATOR_GATE_OPEN_FLAG_MM: f32 = 292.5;
 
 /// Labyrinth Elevator sound IDs (`sh2pc.exe` `0x005831ad` & `Patches/LabyrinthElevatorVolumeFix.cpp:48`).
 pub const SE_LABYRINTH_ELEVATOR_LOOP: u16 = 0x4653;
@@ -397,12 +413,20 @@ pub struct LabyrinthElevatorState {
     pub descending: bool,
     /// Current cabin Y position in PS2 mm (`0.0` top -> `-45600.0` bottom).
     pub cabin_y_mm: f32,
-    /// Gate open ratio (`0.0` closed -> `1.0` fully open).
+    /// Gate open ratio (`0.0` closed -> `1.0` fully open). Default `1.0` (`450.0 mm`, wide open).
     pub gate_open_ratio: f32,
     /// Target gate open state (`true` = opening, `false` = closing).
     pub gate_target_open: bool,
-    /// Gate translation travel in PS2 mm when fully open.
+    /// Gate translation travel in PS2 mm when fully open (`450.0 mm`, `0x006c86e0`).
     pub gate_travel_mm: f32,
+    /// Current gate offset in PS2 mm (`_DAT_01d83610`: `450.0` open -> `0.0` closed).
+    pub gate_offset_mm: f32,
+    /// Current gate speed in PS2 mm/s (`_DAT_01d83614`, ramps by `800*dt` capped at `1000`).
+    pub gate_velocity_mm_per_sec: f32,
+    /// Delay timer after gate closes before setting `flag(313)` (`_DAT_01d83618`, `> 2.0 s`).
+    pub close_wait_secs: f32,
+    /// Delay timer after `flag(314)` before gate opens (`_DAT_01d8361c`, `> 2.0 s`).
+    pub open_wait_secs: f32,
     /// Tracks whether the arrival stop sound (`0x4654`) has already fired.
     pub arrived: bool,
     /// Accumulated audio fade time in seconds (`0x01d835e4`, stepped by `LabyrinthElevatorVolumeFix` `1/60` vs `1/30`).
@@ -414,9 +438,13 @@ impl Default for LabyrinthElevatorState {
         Self {
             descending: false,
             cabin_y_mm: 0.0,
-            gate_open_ratio: 0.0,
-            gate_target_open: false,
+            gate_open_ratio: 1.0,
+            gate_target_open: true,
             gate_travel_mm: LABYRINTH_ELEVATOR_GATE_TRAVEL_MM,
+            gate_offset_mm: LABYRINTH_ELEVATOR_GATE_TRAVEL_MM,
+            gate_velocity_mm_per_sec: 0.0,
+            close_wait_secs: 0.0,
+            open_wait_secs: 0.0,
             arrived: false,
             audio_fade_secs: 0.0,
         }
@@ -483,4 +511,7 @@ pub struct StageModelTickOutput {
     pub instances: Vec<StageModelInstance>,
     /// Sound effect cues triggered during this frame.
     pub audio_cues: Vec<StageModelAudioCue>,
+    /// Global `EventFlags` bits raised by stage model state machines this frame (e.g. `flag(313)`,
+    /// `flag(315)` from `FUN_00582d60`).
+    pub set_flags: Vec<usize>,
 }

@@ -181,8 +181,7 @@ impl CollisionWorld {
             if !dw.active || hit_count >= CL_MAX_WALL_HITS {
                 continue;
             }
-            let plane = HitPolyPlane::from_wall_segment(&dw.segment);
-            if let Some(hit) = cl_check_column_to_wall_hit(&plane, col) {
+            if let Some(hit) = cl_check_column_to_wall_hit(&dw.plane, col) {
                 hits[hit_count] = hit;
                 hit_count += 1;
             }

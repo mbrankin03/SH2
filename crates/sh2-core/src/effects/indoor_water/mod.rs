@@ -73,6 +73,14 @@ pub struct IndoorWaterRoomSpec {
     pub uv_base_move: f32,
     /// Optional PS2 Y-down player height cull threshold (`Some(-6000.0)` for `HH_Class_Water_10` `0x0025fa00:390`).
     pub cull_min_y_mm: Option<f32>,
+    /// When `true`, map mesh UVs across `[0.0..=1.0] x [0.0..=1.0]` (`hh_class_water_30.c`
+    /// `Object_Draw` `0x00266f30:199-204`), rather than tiling per cell pitch (`Water_01..15`).
+    pub stretch_uv_01: bool,
+    /// When `true`, evaluate `SpecularRGBA_Calculator` (`0x00266ef0`) unconditionally even when
+    /// `wave_height_mm == 0.0`, and in strict Vanilla PS2 (`ClassicPs2`) use `ambient_rgba`
+    /// (`amb_base_rgb * ambient_rgb`, `a = 64.0`) at `spot_ratio == 0.0` per `hh_class_water_30.c`
+    /// (`0x00266f30:205-207, 278-286`).
+    pub unconditional_specular: bool,
 }
 
 impl IndoorWaterRoomSpec {

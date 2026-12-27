@@ -54,8 +54,10 @@ pub struct IndoorWaterUniforms {
     pub enhance_params: [f32; 4],
     /// `[spec_mult, spec_uv_mult, shoreline_depth_mm, cos_beta_min]`.
     pub caustics_and_shore: [f32; 4],
-    /// `[dx_mm, dy_mm, dz_mm, 0.0]` dynamic surface translation in PS2 mm (e.g. `HH_Class_Water_30`
-    /// `ap88` stairwell drain descent `0.0..=1700.0` mm, `sh2pc.exe` `0x004e318b`, `SH2-386`).
+    /// `[dx_mm, dy_mm, dz_mm, unconditional_specular (0/1)]` dynamic surface translation in PS2 mm
+    /// (e.g. `HH_Class_Water_30` `ap88` stairwell drain descent `0.0..=1700.0` mm, `sh2pc.exe`
+    /// `0x004e318b`, `SH2-386`) and unconditional `SpecularRGBA_Calculator` flag (`0x00266ef0`,
+    /// `SH2-413`).
     pub surface_offset_mm: [f32; 4],
 }
 
@@ -161,6 +163,16 @@ impl IndoorWaterUniforms {
                 dudv_spec_scale,
             ],
             caustics_and_shore: [spec_mult, spec_uv_mult, shore_mm, spec.cos_beta_min],
+            surface_offset_mm: [
+                0.0,
+                0.0,
+                0.0,
+                if spec.unconditional_specular {
+                    1.0
+                } else {
+                    0.0
+                },
+            ],
             ..Self::default()
         }
     }
@@ -183,10 +195,20 @@ pub fn build_indoor_water_mesh(
         let nz = area.nz.max(2);
         for iz in 0..nz {
             let local_z = iz as f32 * area.pitch_mm;
-            let v = (local_z / (ty * area.pitch_mm)) * 0.25;
+            let v = if spec.stretch_uv_01 {
+                // `SLUS_202.28` `hh_class_water_30.c` `Object_Draw` (`0x00266f30:199-204`):
+                // maps grid rows directly across `[0.0..=1.0]`.
+                iz as f32 / (nz - 1) as f32
+            } else {
+                (local_z / (ty * area.pitch_mm)) * 0.25
+            };
             for ix in 0..nx {
                 let local_x = ix as f32 * area.pitch_mm;
-                let u = (local_x / (sx * area.pitch_mm)) * 0.25;
+                let u = if spec.stretch_uv_01 {
+                    ix as f32 / (nx - 1) as f32
+                } else {
+                    (local_x / (sx * area.pitch_mm)) * 0.25
+                };
                 vertices.push(IndoorWaterVertex {
                     position: [
                         area.origin_mm[0] + local_x,
@@ -210,4 +232,42 @@ pub fn build_indoor_water_mesh(
     }
 
     (vertices, indices)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sh2_core::effects::{WATER_11_HOTEL_BAR, WATER_30_APART_STAIRWELL};
+
+    #[test]
+    fn water_30_stretches_uvs_01_and_sets_unconditional_specular_flag() {
+        let (verts, idxs) = build_indoor_water_mesh(&WATER_30_APART_STAIRWELL, 1.0);
+        assert_eq!(verts.len(), 20 * 16);
+        assert_eq!(idxs.len(), 19 * 15 * 6);
+        assert_eq!(verts.first().unwrap().uv, [0.0, 0.0]);
+        assert_eq!(verts.last().unwrap().uv, [1.0, 1.0]);
+
+        let u_classic = IndoorWaterUniforms::for_room(
+            &WATER_30_APART_STAIRWELL,
+            WaterQualityMode::ClassicPs2,
+            0,
+            false,
+            [1.0; 3],
+            [1.0; 3],
+        );
+        assert_eq!(u_classic.ambient_off_rgba, [19.0, 19.0, 19.0, 192.0]);
+        assert_eq!(u_classic.surface_offset_mm[3], 1.0);
+
+        let u_bar = IndoorWaterUniforms::for_room(
+            &WATER_11_HOTEL_BAR,
+            WaterQualityMode::ClassicPs2,
+            0,
+            false,
+            [1.0; 3],
+            [1.0; 3],
+        );
+        assert_eq!(u_bar.surface_offset_mm[3], 0.0);
+        let (bar_verts, _) = build_indoor_water_mesh(&WATER_11_HOTEL_BAR, 1.0);
+        assert!((bar_verts.last().unwrap().uv[0] - 2.4).abs() < 1e-4);
+    }
 }

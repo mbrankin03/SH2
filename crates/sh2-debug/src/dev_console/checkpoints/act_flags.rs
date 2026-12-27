@@ -145,6 +145,28 @@ pub(crate) const FLAGS_POST_ROSEWATER_MARIA: &[usize] = &[
     FLAG_MARIA_ACCOMPANYING,
 ];
 
+/// Flags active after Flesh Lips boss fight entering Brookhaven Hospital Otherworld 1F (`hp178`,
+/// Stage 22). Includes `flag(207..=214)` (`flag_work[6]` `0x01f7a9f8` bits `15..=22`: e.g. Flesh Lips
+/// defeated `flag(210)` `0x40000` at `sh2pc.exe` `0x004b3544`/Hospital transition `flag(213..=214)`
+/// `0x0058be89`/`0x0058c005`) and omits `FLAG_MARIA_ACCOMPANYING` (`flag(15)`).
+pub(crate) const FLAGS_POST_FLESH_LIPS_OTHERWORLD: &[usize] = &[
+    FLAG_INTRO_TOILET_DONE,
+    FLAG_INTRO_TENBOU_DONE,
+    FLAG_TENBOU_BGM_SWITCH,
+    FLAG_TENBOU_POST_A,
+    FLAG_TENBOU_POST_B,
+    FLAG_WOODSIDE_FLASHLIGHT_PICKUP,
+    FLAG_MET_MARIA_ROSEWATER,
+    207,
+    208,
+    209,
+    210,
+    211,
+    212,
+    213,
+    214,
+];
+
 /// Flags active after Brookhaven Otherworld (`flags 625, 152, 251, 168`: Night Town -> Hotel 312).
 pub(crate) const FLAGS_NIGHT_TOWN: &[usize] = &[
     FLAG_INTRO_TOILET_DONE,

@@ -71,6 +71,22 @@ impl HitPolyPlane {
             ],
         }
     }
+
+    /// Constructs a [`HitPolyPlane`] directly from exact PS2/PC `_CL_HITPOLY_PLANE` quad
+    /// vertices `p[0..4]`, surface `material` (`+0x08`), and interactive `wall_id` (`+0x02`),
+    /// preserving the original vertex winding and 3D slant for `clCalcPlaneEquation`
+    /// (`SLUS_202.28` `0x00131590` / `sh2pc.exe` `0x00529ec0`).
+    pub const fn from_ps2_quad(p: [[f32; 4]; 4], material: u32, wall_id: u16) -> Self {
+        Self {
+            kind: 1,
+            shape: 1,
+            wall_id,
+            weight: 0,
+            material,
+            flg: 0,
+            p,
+        }
+    }
 }
 
 /// Exact 48-byte `_CL_HITPOLY_COLUMN` static BG column record (`cldofs` / `csize`,
@@ -193,6 +209,23 @@ impl WallSegment {
             y_top,
             y_bottom,
             group,
+            material,
+        }
+    }
+
+    /// Derives a 2D XZ wall segment from exact PS2/PC `_CL_HITPOLY_PLANE` quad vertices
+    /// (`p[0]` and `p[2]` are the diagonally opposite XZ endpoints tested by
+    /// `clCheckSubWallToColumn` `SLUS_202.28` `0x00131d70` / `sh2pc.exe` `0x00529830`).
+    /// `y_top <= y_bottom` in `+Y`-down world space.
+    pub fn from_ps2_quad(p: [[f32; 4]; 4], material: u32) -> Self {
+        let y_top = p[0][1].min(p[1][1]).min(p[2][1]).min(p[3][1]);
+        let y_bottom = p[0][1].max(p[1][1]).max(p[2][1]).max(p[3][1]);
+        Self {
+            start: [p[0][0], p[0][2]],
+            end: [p[2][0], p[2][2]],
+            y_top,
+            y_bottom,
+            group: 1,
             material,
         }
     }

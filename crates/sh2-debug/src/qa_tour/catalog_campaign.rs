@@ -4,14 +4,15 @@
 //! from verified `sh2-core` tables (`room_loader::descriptors`, `campaign::replay::routes`,
 //! `dev_console::checkpoints::act_flags`).
 
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use sh2_core::ai::creatures::insects::APART_E2F_INSECT_HOME_POS_MM;
 
 use crate::dev_console::checkpoints::act_flags::{
-    FLAGS_NIGHT_TOWN, FLAGS_POST_INTRO, FLAGS_POST_ROOM312_TAPE, FLAGS_POST_ROSEWATER_MARIA,
-    FLAGS_POST_WOODSIDE_FLASHLIGHT, GEAR_APARTMENTS, GEAR_HOSPITAL, GEAR_LATE_GAME, GEAR_OPENING,
-    GEAR_TOWN_EAST, ITEM_HANDGUN, ITEM_HUNTING_RIFLE, ITEM_SHOTGUN, ITEM_WOODEN_PLANK,
+    FLAGS_NIGHT_TOWN, FLAGS_POST_FLESH_LIPS_OTHERWORLD, FLAGS_POST_INTRO, FLAGS_POST_ROOM312_TAPE,
+    FLAGS_POST_ROSEWATER_MARIA, FLAGS_POST_WOODSIDE_FLASHLIGHT, GEAR_APARTMENTS, GEAR_HOSPITAL,
+    GEAR_LATE_GAME, GEAR_OPENING, GEAR_TOWN_EAST, ITEM_HANDGUN, ITEM_HUNTING_RIFLE, ITEM_SHOTGUN,
+    ITEM_WOODEN_PLANK,
 };
 
 use super::QaTourStop;
@@ -31,6 +32,12 @@ pub(super) const WOODSIDE_ROOM202_AP34_POSE: ([f32; 3], f32) = (
     ],
     0.0,
 );
+
+/// Binary-verified Stage 22 `hp178` spawn pose (`sh2pc.exe` `0x008d6d5e`, `ev[12]` doorway
+/// X = `-105177.5` + 250 mm clearance along `+X`, corridor Z = `-260200.0`, facing `+X` = `FRAC_PI_2`;
+/// verified inside `hp178.cld` floor `x=[-105500,-93850], z=[-261550,-258600]` and `hp178.cam[0]`).
+pub(super) const HOSPITAL_OTHERWORLD_1F_HP178_POSE: ([f32; 3], f32) =
+    ([-104_927.5, 0.0, -260_200.0], FRAC_PI_2);
 
 /// Binary-verified Stage 14 `cc50` spawn pose outside Brookhaven Hospital (`sh2pc.exe` `0x008da6b0`,
 /// `Stage 14 ev[11]` -> `(-98875.0, 0.0, 42068.2)`).
@@ -195,10 +202,10 @@ pub const STOPS_CAMPAIGN: &[QaTourStop] = &[
         "Brookhaven Otherworld 1F (hp178)",
         "Rusty Otherworld textures, darkness falloff & ambient audio",
         22,
-        Some("hp41"),
-        None,
+        Some("hp178"),
+        Some(HOSPITAL_OTHERWORLD_1F_HP178_POSE),
         GEAR_HOSPITAL,
-        FLAGS_POST_ROSEWATER_MARIA,
+        FLAGS_POST_FLESH_LIPS_OTHERWORLD,
         Some(true),
         Some(ITEM_SHOTGUN),
     ),

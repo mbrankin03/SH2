@@ -342,11 +342,11 @@ impl CollisionWorld {
         best_hit: &mut Option<EyeRayHit>,
     ) {
         for dw in &self.dynamic_walls {
-            if !dw.active || should_skip_material_for_mode(dw.segment.material, mode) {
+            if !dw.active || should_skip_material_for_mode(dw.plane.material, mode) {
                 continue;
             }
-            let plane = HitPolyPlane::from_wall_segment(&dw.segment);
-            if let Some((t, point, normal)) = cl_check_sub_line_to_plane(origin, target, &plane) {
+            if let Some((t, point, normal)) = cl_check_sub_line_to_plane(origin, target, &dw.plane)
+            {
                 let dist_sq = origin.distance_squared(point);
                 if dist_sq < *best_dist_sq {
                     *best_dist_sq = dist_sq;
@@ -356,8 +356,8 @@ impl CollisionWorld {
                         normal,
                         t,
                         dist_sq,
-                        material: dw.segment.material,
-                        wall_id: 0,
+                        material: dw.plane.material,
+                        wall_id: dw.plane.wall_id,
                         character_id: None,
                     });
                 }

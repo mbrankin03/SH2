@@ -245,6 +245,56 @@ fn every_qa_tour_stop_room_id_matches_spawn_pose_room() {
 }
 
 #[test]
+fn sh2_413_hp178_otherworld_stops_spawn_in_hp178_with_post_flesh_lips_flags() {
+    use crate::dev_console::checkpoints::act_flags::FLAG_MARIA_ACCOMPANYING;
+    use sh2_core::campaign::resolve_room_id_for_stage_pos;
+
+    for (playlist, stop_id) in [
+        (QaTourPlaylistKind::Campaign, "camp-hp178"),
+        (QaTourPlaylistKind::Hospital, "hp-hp178"),
+    ] {
+        let stop = playlist
+            .stops()
+            .iter()
+            .find(|s| s.id == stop_id)
+            .expect("hp178 stop must exist");
+        assert_eq!(stop.stage_id, 22);
+        assert_eq!(stop.room_id, Some("hp178"));
+        let (pos, yaw) = stop.resolve_spawn_pose();
+        assert_eq!(pos, [-104_927.5, 0.0, -260_200.0]);
+        assert!((yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+        assert_eq!(
+            resolve_room_id_for_stage_pos(stop.stage_id, pos).as_deref(),
+            Some("hp178")
+        );
+        for f in 207..=214 {
+            assert!(
+                stop.pre_set_flags.contains(&f),
+                "{stop_id} must set post-Flesh-Lips flag {f}"
+            );
+        }
+        assert!(
+            !stop.pre_set_flags.contains(&FLAG_MARIA_ACCOMPANYING),
+            "{stop_id} must omit FLAG_MARIA_ACCOMPANYING (flag 15)"
+        );
+
+        // Verify spawn point sits cleanly on retail `hp178.cld` floor when retail assets exist.
+        let cld_path = sh2_assets::AssetPathResolver::resolve()
+            .data_dir
+            .join("bg/hp/hp178.cld");
+        if cld_path.exists() {
+            let bytes = std::fs::read(&cld_path).expect("read hp178.cld");
+            let cld = sh2_assets::formats::cld::parse_cld(&bytes).expect("parse hp178.cld");
+            let world = sh2_core::collision::CollisionWorld::from_cld(&cld);
+            let floor_y = world
+                .sample_floor_height(pos[0], pos[2], pos[1], 500.0, 500.0)
+                .expect("hp178 spawn must sit above a valid hp178.cld floor triangle");
+            assert!(floor_y.abs() < 50.0, "expected y ~ 0.0, got {floor_y}");
+        }
+    }
+}
+
+#[test]
 fn boss_tour_catalog_parity_guards() {
     use crate::dev_console::checkpoints::act_flags::FLAG_MARIA_ACCOMPANYING;
     let stops = QaTourPlaylistKind::Bosses.stops();

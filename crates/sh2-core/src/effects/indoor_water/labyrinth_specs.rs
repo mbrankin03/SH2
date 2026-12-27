@@ -364,6 +364,8 @@ pub const WATER_01_STRANGE_AREA_2B: IndoorWaterRoomSpec = IndoorWaterRoomSpec {
     uv_center: 0.0,
     uv_base_move: 24.0,
     cull_min_y_mm: None,
+    stretch_uv_01: false,
+    unconditional_specular: false,
 };
 
 /// Complete room spec for `HH_Class_Water_03` (`0x00276640`, `R_LAB_BOTTOM_E` `0x80`).
@@ -383,6 +385,8 @@ pub const WATER_03_LAB_BOTTOM_E: IndoorWaterRoomSpec = IndoorWaterRoomSpec {
     uv_center: 0.0,
     uv_base_move: 8.0,
     cull_min_y_mm: None,
+    stretch_uv_01: false,
+    unconditional_specular: false,
 };
 
 /// Complete room spec for `HH_Class_Water_04` (`0x00277a60`, `R_LAB_BOTTOM_I` `0x85`).
@@ -402,6 +406,8 @@ pub const WATER_04_LAB_BOTTOM_I: IndoorWaterRoomSpec = IndoorWaterRoomSpec {
     uv_center: 0.0,
     uv_base_move: 8.0,
     cull_min_y_mm: None,
+    stretch_uv_01: false,
+    unconditional_specular: false,
 };
 
 /// Complete room spec for `HH_Class_Water_06` (`0x00278e80`, `R_LAB_BOTTOM_H` `0x7A`).
@@ -421,6 +427,8 @@ pub const WATER_06_LAB_BOTTOM_H: IndoorWaterRoomSpec = IndoorWaterRoomSpec {
     uv_center: 0.0,
     uv_base_move: 8.0,
     cull_min_y_mm: None,
+    stretch_uv_01: false,
+    unconditional_specular: false,
 };
 
 /// Complete room spec for `HH_Class_Water_07` (`0x0027a2b0`, `R_LAB_BOTTOM_G` `0x7C`).
@@ -440,6 +448,8 @@ pub const WATER_07_LAB_BOTTOM_G: IndoorWaterRoomSpec = IndoorWaterRoomSpec {
     uv_center: 0.0,
     uv_base_move: 8.0,
     cull_min_y_mm: None,
+    stretch_uv_01: false,
+    unconditional_specular: false,
 };
 
 /// Complete room spec for `HH_Class_Water_08` (`0x0027b6d0`, `R_LAB_BOTTOM_F` `0x7E`).
@@ -459,6 +469,8 @@ pub const WATER_08_LAB_BOTTOM_F: IndoorWaterRoomSpec = IndoorWaterRoomSpec {
     uv_center: 0.0,
     uv_base_move: 8.0,
     cull_min_y_mm: None,
+    stretch_uv_01: false,
+    unconditional_specular: false,
 };
 
 /// Complete room spec for `HH_Class_Water_09` (`0x0027ca60`, `R_LAB_BOTTOM_C` `0x82`).
@@ -478,4 +490,6 @@ pub const WATER_09_LAB_BOTTOM_C: IndoorWaterRoomSpec = IndoorWaterRoomSpec {
     uv_center: 0.0,
     uv_base_move: 8.0,
     cull_min_y_mm: None,
+    stretch_uv_01: false,
+    unconditional_specular: false,
 };

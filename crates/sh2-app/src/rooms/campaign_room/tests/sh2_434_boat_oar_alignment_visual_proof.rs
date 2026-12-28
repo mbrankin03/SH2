@@ -1,7 +1,7 @@
 //! `SH2-434` Toluca Lake James-to-oar hand alignment headless `wgpu` visual & motion proof.
 //!
 //! Renders Before (`jms_boat.anm` unshifted) vs After (`jms_stg_lake.anm` `0x4e24` offset `+20`
-//! with full 150-frame stroke loop & `YZX` `SCRotZYXSwitch` rotation order) across all 4 stroke
+//! with full 150-frame stroke loop & `YXZ` `SCRotZYXSwitch` rotation order) across all 4 stroke
 //! phases (Catch `f=0`, Pull `f=45`, Finish `f=75`, Recovery `f=120`), plus 75 frames across the
 //! full 150-frame rowing cycle when `SH2_434_DUMP_GIF_FRAMES=1` for 30 fps `ffmpeg` GIF proof.
 
@@ -39,9 +39,10 @@ use super::harness::{
 };
 use crate::assets::{load_character_asset, CharacterAsset};
 
-fn world_row_major_from_yzx(pos: Vec3, yaw: f32, pitch: f32, roll: f32) -> [[f32; 4]; 4] {
-    // `SCRotZYXSwitch(_, 1)` -> `UpdateMatrix` (`SLUS_202.28` `0x0011d200`): `R_y * R_z * R_x`.
-    let cols = Mat3::from_euler(glam::EulerRot::YZX, yaw, roll, pitch).to_cols_array_2d();
+fn world_row_major_from_yxz(pos: Vec3, yaw: f32, pitch: f32, roll: f32) -> [[f32; 4]; 4] {
+    // `SCRotZYXSwitch(_, 1)` -> `UpdateMatrix` (`SLUS_202.28` `0x0011d200`) +
+    // `sceVu0RotMatrix` (`0x002089b0`): `R_y(yaw) * R_x(pitch) * R_z(roll)` (`EulerRot::YXZ`).
+    let cols = Mat3::from_euler(glam::EulerRot::YXZ, yaw, pitch, roll).to_cols_array_2d();
     [
         [cols[0][0], cols[1][0], cols[2][0], pos.x],
         [cols[0][1], cols[1][1], cols[2][1], pos.y],
@@ -257,7 +258,7 @@ fn sh2_434_render_rowing_hand_alignment_visual_proof() {
             stroke_f,
             sim.rowboat.anim_speed_q12,
         );
-        let mat = world_row_major_from_yzx(j_sync.position, j_sync.yaw, j_sync.pitch, j_sync.roll);
+        let mat = world_row_major_from_yxz(j_sync.position, j_sync.yaw, j_sync.pitch, j_sync.roll);
         skin_clip_loop(boat, &boat_anm, b_start, b_end, stroke_f, mat);
         if let Some(b0) = boat.pose_scratch.first() {
             ctx.update_boatmask(boatmask_world_matrix_from_row_major(&mat, b0));

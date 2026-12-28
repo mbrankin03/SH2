@@ -166,12 +166,14 @@ pub(crate) fn step_campaign_boat(state: &mut AppState, dt: Duration, is_in_game:
         // `HH_Effect_Object_WaterSplash_Impact_Post` (`0x0025adc0`: `y - 50.0`, `0x0036ed30`).
         if is_in_game {
             // `SCRotZYXSwitch(_sh2bot, 1)` -> `UpdateMatrix` (`SLUS_202.28` `0x0011d200`):
-            // `sceVu0RotMatrix(pitch, 0, roll)` then `sceVu0RotMatrixY(yaw)` => `R_y(yaw) * R_z(roll) * R_x(pitch)`.
+            // `sceVu0RotMatrix` (`0x002089b0`) left-multiplies `Z` (`0x002087b8`) -> `Y` (`0x00208908`)
+            // -> `X` (`0x00208860`) = `R_x(pitch) * R_z(roll)` for `rot.y == 0`, then `sceVu0RotMatrixY(yaw)`
+            // yields `R_y(yaw) * R_x(pitch) * R_z(roll)` (`glam::EulerRot::YXZ`).
             let boat_rot = glam::Mat3::from_euler(
-                glam::EulerRot::YZX,
+                glam::EulerRot::YXZ,
                 state.sim_core.rowboat.yaw,
-                state.sim_core.rowboat.roll,
                 state.sim_core.rowboat.pitch,
+                state.sim_core.rowboat.roll,
             );
             let boat_pos = state.sim_core.rowboat.position;
             let splash_vel = glam::Vec3::from_array(
@@ -284,9 +286,9 @@ pub(crate) fn evaluate_campaign_boat_skinning(
         &mut boat_asset.skin_scratch,
     );
 
-    // `SCRotZYXSwitch(_sh2bot, 1)` -> `UpdateMatrix` (`SLUS_202.28` `0x0011d200`):
-    // `R_y(yaw) * R_z(roll) * R_x(pitch)`.
-    let rot = glam::Mat3::from_euler(glam::EulerRot::YZX, yaw, roll, pitch);
+    // `SCRotZYXSwitch(_sh2bot, 1)` -> `UpdateMatrix` (`SLUS_202.28` `0x0011d200`) +
+    // `sceVu0RotMatrix` (`0x002089b0`): `R_y(yaw) * R_x(pitch) * R_z(roll)` (`EulerRot::YXZ`).
+    let rot = glam::Mat3::from_euler(glam::EulerRot::YXZ, yaw, pitch, roll);
     let cols = rot.to_cols_array_2d();
     let world_mat = [
         [cols[0][0], cols[1][0], cols[2][0], pos.x],
@@ -381,12 +383,13 @@ pub(crate) fn evaluate_seated_james_boat_skinning(state: &mut AppState, alpha: f
     );
 
     // `BoatPlayerCheckControl` (`SLUS_202.28` `0x0026be30`) + `SCRotZYXSwitch(_sh2jms, 1)`
-    // (`UpdateMatrix` `0x0011d200`): `R_y(yaw) * R_z(roll) * R_x(pitch)` identical to `_sh2bot`.
+    // (`UpdateMatrix` `0x0011d200`, `sceVu0RotMatrix` `0x002089b0`): `R_y(yaw) * R_x(pitch) * R_z(roll)`
+    // (`EulerRot::YXZ`), identical to `_sh2bot`.
     let rot = glam::Mat3::from_euler(
-        glam::EulerRot::YZX,
+        glam::EulerRot::YXZ,
         james_sync.yaw,
-        james_sync.roll,
         james_sync.pitch,
+        james_sync.roll,
     );
     let cols = rot.to_cols_array_2d();
     let world_mat = [

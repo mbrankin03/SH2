@@ -9,11 +9,13 @@ use glam::{Mat4, Vec3};
 use sh2_assets::formats::kg::KgFile;
 use sh2_core::lighting::DrawEnvData;
 use sh2_renderer::shadow::{
-    build_character_shadow_volumes_with_demo_env, resolve_character_shadow_light,
+    build_character_shadow_volumes_with_options, compute_drop_shadow_height_range,
+    evaluate_drop_shadow_distance_fade, is_drop_shadow_caster_allowed,
+    is_pc_demo_char_shadow_suppressed, resolve_character_shadow_light,
     resolve_cutscene_drop_shadow_override, resolve_gameplay_drop_shadow_override,
     sh2shd_get_demo_jms_shadow_env, CharacterShadowBuildInput, CharacterShadowBuildResult,
-    CharacterShadowLightInput, ShadowOffWork, ShadowVolumeScratch, ShadowVolumeVertex,
-    PC_DROP_SHADOW_FLOOR_BIAS_MM,
+    CharacterShadowLightInput, DropShadowBuildOptions, ShadowOffWork, ShadowVolumeScratch,
+    ShadowVolumeVertex, PC_DROP_SHADOW_FLOOR_BIAS_MM,
 };
 
 use crate::state::AppState;
@@ -74,8 +76,19 @@ pub(super) struct CasterFrameParams {
     pub drop_light_dir: Vec3,
 }
 
-/// Evaluates [`build_character_shadow_volumes`] for a single character caster (`sh2shd_add_char`
-/// `0x001a20b0`) and appends its stencil & drop shadow vertices into the shared frame buffers.
+/// Cached parent James drop-shadow plane & alpha parameters inherited by held weapon actors
+/// (`0x800..=0x80a`, `sh2pc.exe` `FUN_005a7560:2228-2252`, `FUN_005aa620:4195-4203`).
+#[derive(Clone, Copy)]
+struct InheritedJmsDropShadow {
+    ground_y_mm: f32,
+    light_dir: Vec3,
+    alpha_scale: f32,
+    height_range: Option<(f32, f32)>,
+}
+
+/// Evaluates [`build_character_shadow_volumes_with_options`] for a single character caster
+/// (`sh2shd_add_char` `0x001a20b0`) and appends its stencil & drop shadow vertices into the
+/// shared frame buffers.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn append_character_caster(
     kg: &KgFile,
@@ -90,7 +103,40 @@ pub(super) fn append_character_caster(
     stencil_out: &mut Vec<ShadowVolumeVertex>,
     drop_out: &mut Vec<ShadowVolumeVertex>,
 ) -> CharacterShadowBuildResult {
+    append_character_caster_with_parent(
+        kg,
+        bone_matrices,
+        chara_id,
+        sub_id,
+        chara_pos_mm,
+        ground_y_mm,
+        None,
+        params,
+        shadow_off,
+        scratch,
+        stencil_out,
+        drop_out,
+    )
+    .0
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_character_caster_with_parent(
+    kg: &KgFile,
+    bone_matrices: &[[[f32; 4]; 4]],
+    chara_id: u16,
+    sub_id: i16,
+    chara_pos_mm: Vec3,
+    ground_y_mm: f32,
+    parent_jms: Option<InheritedJmsDropShadow>,
+    params: &CasterFrameParams,
+    shadow_off: &mut ShadowOffWork,
+    scratch: &mut ShadowVolumeScratch,
+    stencil_out: &mut Vec<ShadowVolumeVertex>,
+    drop_out: &mut Vec<ShadowVolumeVertex>,
+) -> (CharacterShadowBuildResult, Option<InheritedJmsDropShadow>) {
     let is_james = (0x100..=0x103).contains(&chara_id);
+    let is_weapon = (0x800..=0x80a).contains(&chara_id);
     let resolved_light = resolve_character_shadow_light(&CharacterShadowLightInput {
         stage_id: params.stage_id,
         room_id: params.room_id,
@@ -120,24 +166,59 @@ pub(super) fn append_character_caster(
     // Ported `sh2pc.exe` `FUN_005adbc0` (`0x005adbc0`) & `FUN_005ab660` (`0x005ab660`):
     // overrides `ground_y` and `drop_light_dir` for cutscenes (including `mry_yarinaoshi_a`
     // `demo_id = 0x58` in `ru73`: `ground_y = -15995.0`, `target_y = -16011.0`) and gameplay
-    // rooms (including `ps189`/`ps193` straight-down drop shadows).
-    let drop_override = if params.demo_id > 0 {
-        resolve_cutscene_drop_shadow_override(
-            params.demo_id,
-            chara_id,
-            chara_pos_mm.y,
-            params.demo_frame,
-            ground_y_mm,
-            params.drop_light_dir,
-        )
+    // rooms (including `ps189`/`ps193` straight-down drop shadows). Held weapons (`0x800..=0x80a`)
+    // inherit James's plane matrix, `(high_y, low_y)`, and distance fade (`FUN_005a7560:2228-2252`).
+    let (drop_ground_y, drop_light_dir, drop_opts) = if is_weapon {
+        if let Some(jms) = parent_jms {
+            (
+                jms.ground_y_mm,
+                jms.light_dir,
+                DropShadowBuildOptions {
+                    alpha_scale: jms.alpha_scale,
+                    height_range_override: jms.height_range,
+                },
+            )
+        } else {
+            (
+                ground_y_mm,
+                params.drop_light_dir,
+                DropShadowBuildOptions::default(),
+            )
+        }
     } else {
-        resolve_gameplay_drop_shadow_override(
-            params.stage_id,
-            params.room_id,
-            chara_id,
+        let drop_override = if params.demo_id > 0 {
+            resolve_cutscene_drop_shadow_override(
+                params.demo_id,
+                chara_id,
+                chara_pos_mm.y,
+                params.demo_frame,
+                ground_y_mm,
+                params.drop_light_dir,
+            )
+        } else {
+            resolve_gameplay_drop_shadow_override(
+                params.stage_id,
+                params.room_id,
+                chara_id,
+                chara_pos_mm.x,
+                ground_y_mm,
+                params.drop_light_dir,
+            )
+        };
+        let target_pt = Vec3::new(
             chara_pos_mm.x,
-            ground_y_mm,
-            params.drop_light_dir,
+            drop_override.ground_y_mm - PC_DROP_SHADOW_FLOOR_BIAS_MM,
+            chara_pos_mm.z,
+        );
+        let alpha_scale =
+            evaluate_drop_shadow_distance_fade((params.view_pos_mm - target_pt).length());
+        (
+            drop_override.ground_y_mm,
+            drop_override.light_dir,
+            DropShadowBuildOptions {
+                alpha_scale,
+                height_range_override: None,
+            },
         )
     };
 
@@ -153,29 +234,44 @@ pub(super) fn append_character_caster(
         event_progress: params.event_progress,
         jms_spot_on: params.jms_spot_on,
         chara_pos_mm,
-        ground_y_mm: drop_override.ground_y_mm,
+        ground_y_mm: drop_ground_y,
         view_pos_mm: params.view_pos_mm,
         light_pos_mm: resolved_light.light_pos_mm,
         parallel_light_dir: resolved_light.parallel_light_dir,
-        drop_light_dir: drop_override.light_dir,
+        drop_light_dir,
         drop_floor_bias_mm: PC_DROP_SHADOW_FLOOR_BIAS_MM,
     };
-    build_character_shadow_volumes_with_demo_env(
+    let result = build_character_shadow_volumes_with_options(
         &input,
         demo_jms_env,
+        drop_opts,
         shadow_off,
         scratch,
         stencil_out,
         drop_out,
-    )
+    );
+    let cached_jms = if is_james {
+        Some(InheritedJmsDropShadow {
+            ground_y_mm: drop_ground_y,
+            light_dir: drop_light_dir,
+            alpha_scale: drop_opts.alpha_scale,
+            height_range: compute_drop_shadow_height_range(chara_id, bone_matrices, params.demo_id),
+        })
+    } else {
+        None
+    };
+    (result, cached_jms)
 }
 
 #[inline]
 fn sample_ground_y(state: &AppState, pos: Vec3) -> f32 {
+    // `CollisionWorld::sample_floor_surface` (`SLUS_202.28` `clCollectCharaHeightNormal`
+    // `0x00138f10`): PS2 `+Y` points downward, so `up = 300.0` searches above `pos.y`
+    // (`y >= pos.y - 300.0`) and `down = 2000.0` searches below (`y <= pos.y + 2000.0`).
     state
         .sim_core
         .collision
-        .sample_floor_surface(pos.x, pos.z, pos.y - 300.0, 2000.0, 1.0)
+        .sample_floor_surface(pos.x, pos.z, pos.y, 300.0, 2000.0)
         .map_or(pos.y, |s| s.height_y)
 }
 
@@ -202,50 +298,88 @@ pub(super) fn append_secondary_character_shadows(
         let mut drop_buf = std::mem::take(&mut state.shadow_pass.drop_verts_scratch);
 
         if let Some(ref session) = state.drama_demo_session {
-            for (actor, asset_opt) in session
-                .player
-                .actors
-                .iter()
-                .zip(session.actor_assets.iter())
-            {
-                if casters >= MAX_PS2_SHADOW_CHAR_CASTERS {
-                    break;
+            let mut parent_jms: Option<InheritedJmsDropShadow> = None;
+            // Two passes matching `sh2pc.exe` `FUN_005a7560:2228-2252`: characters first so
+            // James (`0x100..=0x103`) records his floor plane & alpha before held weapons
+            // (`0x800..=0x80a`) inherit them.
+            for weapon_pass in [false, true] {
+                for (actor, asset_opt) in session
+                    .player
+                    .actors
+                    .iter()
+                    .zip(session.actor_assets.iter())
+                {
+                    if casters >= MAX_PS2_SHADOW_CHAR_CASTERS {
+                        break;
+                    }
+                    if !actor.visible {
+                        continue;
+                    }
+                    let Some(asset) = asset_opt.as_ref() else {
+                        continue;
+                    };
+                    let Some(ref kg1) = asset.kg1 else {
+                        continue;
+                    };
+                    if asset.pose_scratch.is_empty() {
+                        continue;
+                    }
+                    let chara_id = actor.anim_info.map_or(0x0103, |info| info.kind_id);
+                    let is_weapon = (0x800..=0x80a).contains(&chara_id);
+                    if is_weapon != weapon_pass {
+                        continue;
+                    }
+                    if is_pc_demo_char_shadow_suppressed(
+                        params.demo_id,
+                        chara_id,
+                        params.demo_frame,
+                    ) {
+                        continue;
+                    }
+                    if !params.use_stencil_shadow
+                        && !is_drop_shadow_caster_allowed(
+                            params.demo_id,
+                            params.stage_id,
+                            params.room_id,
+                            chara_id,
+                        )
+                    {
+                        continue;
+                    }
+                    if is_weapon && parent_jms.is_none() {
+                        continue;
+                    }
+                    let world_row = actor.world_matrix_row_major();
+                    let actor_pos = Vec3::new(world_row[0][3], world_row[1][3], world_row[2][3]);
+                    let ground_y = if is_weapon {
+                        parent_jms.map_or(actor_pos.y, |j| j.ground_y_mm)
+                    } else {
+                        sample_ground_y(state, actor_pos)
+                    };
+                    build_world_bone_matrices_from_row_major(
+                        &world_row,
+                        &asset.pose_scratch,
+                        &mut bone_buf,
+                    );
+                    let (_, maybe_jms) = append_character_caster_with_parent(
+                        kg1,
+                        &bone_buf,
+                        chara_id,
+                        0,
+                        actor_pos,
+                        ground_y,
+                        if is_weapon { parent_jms } else { None },
+                        params,
+                        &mut shadow_off,
+                        &mut scratch,
+                        &mut stencil_buf,
+                        &mut drop_buf,
+                    );
+                    if maybe_jms.is_some() {
+                        parent_jms = maybe_jms;
+                    }
+                    casters += 1;
                 }
-                if !actor.visible {
-                    continue;
-                }
-                let Some(asset) = asset_opt.as_ref() else {
-                    continue;
-                };
-                let Some(ref kg1) = asset.kg1 else {
-                    continue;
-                };
-                if asset.pose_scratch.is_empty() {
-                    continue;
-                }
-                let chara_id = actor.anim_info.map_or(0x0103, |info| info.kind_id);
-                let world_row = actor.world_matrix_row_major();
-                let actor_pos = Vec3::new(world_row[0][3], world_row[1][3], world_row[2][3]);
-                let ground_y = sample_ground_y(state, actor_pos);
-                build_world_bone_matrices_from_row_major(
-                    &world_row,
-                    &asset.pose_scratch,
-                    &mut bone_buf,
-                );
-                let _ = append_character_caster(
-                    kg1,
-                    &bone_buf,
-                    chara_id,
-                    0,
-                    actor_pos,
-                    ground_y,
-                    params,
-                    &mut shadow_off,
-                    &mut scratch,
-                    &mut stencil_buf,
-                    &mut drop_buf,
-                );
-                casters += 1;
             }
         }
 

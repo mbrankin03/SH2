@@ -45,8 +45,13 @@ pub struct StencilShadowPipeline {
     pub volume_stencil_pipeline: wgpu::RenderPipeline,
     /// Full-screen darkening quad (`CompareFunction::NotEqual` ref `0`, `ALPHA_BLENDING`).
     pub darken_quad_pipeline: wgpu::RenderPipeline,
-    /// Direct floor drop-shadow pipeline (depth-tested against `Depth32Float`, `ALPHA_BLENDING`).
-    pub drop_shadow_pipeline: wgpu::RenderPipeline,
+    /// Single-hit floor drop-shadow mask pipeline writing `max(alpha)` into `shadow_mask_view`
+    /// (`Depth24PlusStencil8`, `BlendOperation::Max`, `SH2-423`) so overlapping `.kg1` triangles
+    /// never compound `1 - (1 - a)^N` to pitch black (`SLUS_202.28` `0x001a4890` GS `DATE=1,
+    /// DATM=0`; SH2:EE `IDirect3DDevice8.cpp:2031-2052`).
+    pub drop_mask_pipeline: wgpu::RenderPipeline,
+    /// Full-screen single-hit floor drop-shadow composite pipeline (`ALPHA_BLENDING`, `SH2-423`).
+    pub drop_composite_pipeline: wgpu::RenderPipeline,
     /// Bind group layout for `ShadowDarkenUniforms` (`@group(1) @binding(0)`).
     pub darken_bind_group_layout: wgpu::BindGroupLayout,
 }
@@ -59,14 +64,16 @@ impl StencilShadowPipeline {
 
     pub(crate) const WGSL_SKELETAL_DEPTH_SHADER: &'static str = include_str!("skeletal_depth.wgsl");
 
-    /// Creates the two-pass stencil shadow volume and floor drop-shadow GPU pipelines.
+    pub(crate) const WGSL_DROP_COMPOSITE_SHADER: &'static str = include_str!("drop_composite.wgsl");
+
+    /// Creates the two-pass stencil shadow volume and single-hit floor drop-shadow GPU pipelines.
     #[must_use]
     pub fn new(
         device: &wgpu::Device,
         hdr_color_format: wgpu::TextureFormat,
-        scene_depth_format: wgpu::TextureFormat,
         camera_bind_group_layout: &wgpu::BindGroupLayout,
         bone_bind_group_layout: &wgpu::BindGroupLayout,
+        mask_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("PS2 Stencil & Drop Shadow Shader"),
@@ -75,6 +82,10 @@ impl StencilShadowPipeline {
         let skeletal_depth_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("PS2 Stencil Shadow Skeletal Depth Prepass Shader"),
             source: wgpu::ShaderSource::Wgsl(Self::WGSL_SKELETAL_DEPTH_SHADER.into()),
+        });
+        let drop_composite_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("PS2 Single-Hit Drop Shadow Composite Shader"),
+            source: wgpu::ShaderSource::Wgsl(Self::WGSL_DROP_COMPOSITE_SHADER.into()),
         });
 
         let darken_bind_group_layout =
@@ -342,9 +353,23 @@ impl StencilShadowPipeline {
             ],
         }];
 
-        // 4. Floor drop-shadow pipeline (`0x5a7c90`) targeting main HDR color + Depth32Float
-        let drop_shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("PS2 Floor Drop Shadow Pipeline"),
+        // 4a. Single-hit floor drop-shadow mask pipeline (`0x5a7c90`, `SH2-423`) writing
+        //     order-independent `max(alpha)` into `shadow_mask_view` (`Rgba8Unorm`) tested against
+        //     `Depth24PlusStencil8` so overlapping `.kg1` triangles never compound to pitch black.
+        let max_blend = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Max,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Max,
+            },
+        };
+        let drop_mask_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("PS2 Floor Drop Shadow Max-Alpha Mask Pipeline"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
                 module: &shader,
@@ -354,10 +379,10 @@ impl StencilShadowPipeline {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
-                entry_point: Some("fs_drop"),
+                entry_point: Some("fs_drop_mask"),
                 targets: &[Some(wgpu::ColorTargetState {
-                    format: hdr_color_format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    format: super::blur::ShadowBlurPipeline::WORK_FORMAT,
+                    blend: Some(max_blend),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: Default::default(),
@@ -368,7 +393,7 @@ impl StencilShadowPipeline {
                 ..Default::default()
             },
             depth_stencil: Some(wgpu::DepthStencilState {
-                format: scene_depth_format,
+                format: Self::STENCIL_FORMAT,
                 depth_write_enabled: false,
                 depth_compare: wgpu::CompareFunction::GreaterEqual,
                 stencil: wgpu::StencilState::default(),
@@ -383,12 +408,50 @@ impl StencilShadowPipeline {
             cache: None,
         });
 
+        // 4b. Full-screen single-hit drop-shadow composite onto HDR scene target (`SH2-423`).
+        let drop_composite_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("PS2 Single-Hit Drop Shadow Composite Layout"),
+                bind_group_layouts: &[mask_bind_group_layout, &darken_bind_group_layout],
+                push_constant_ranges: &[],
+            });
+        let drop_composite_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("PS2 Floor Drop Shadow Single-Hit Composite Pipeline"),
+                layout: Some(&drop_composite_layout),
+                vertex: wgpu::VertexState {
+                    module: &drop_composite_shader,
+                    entry_point: Some("vs_fullscreen"),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &drop_composite_shader,
+                    entry_point: Some("fs_drop_composite"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: hdr_color_format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            });
+
         Self {
             depth_prepass_pipeline,
             skeletal_depth_prepass_pipeline,
             volume_stencil_pipeline,
             darken_quad_pipeline,
-            drop_shadow_pipeline,
+            drop_mask_pipeline,
+            drop_composite_pipeline,
             darken_bind_group_layout,
         }
     }

@@ -1,7 +1,7 @@
 //! Unit tests for SH2:EE lighting & shadow parity fixes (`lighting/fixes`).
 
 use super::*;
-use crate::config::LightingProfile;
+use crate::config::{LightingProfile, ShadowQualityMode};
 use crate::lighting::draw_env::lookup_draw_env;
 
 #[test]
@@ -209,4 +209,103 @@ fn lighting_transition_cemetery_and_attic_fixes_respect_profile() {
     // AtticShadowFixes.cpp: R_MAN_ATTIC = 0xC7
     assert_eq!(bfaw_attic_shadow_cutoff_y_gated(0xC7, -1450.0, true), -10.0);
     assert_eq!(bfaw_attic_shadow_cutoff_y_gated(0xC7, -1450.0, false), 10.0);
+}
+
+#[test]
+fn resolve_room_shadow_opacity_honors_ps2_draw_env_shadow_color_and_sh2ee_overrides() {
+    let ps85 = lookup_draw_env("PS", 85).expect("PS room 85");
+    assert_eq!(ps85.shadow_color, 35);
+    let expected_ps85 = 35.0 / PS2_GS_ALPHA_UNIT;
+    // Ps2Authentic and ClassicPs2Stencil honor DrawEnvData +0x0A (`35 / 128 = 0.2734375`)
+    assert!(
+        (resolve_room_shadow_opacity(
+            Some(ps85),
+            false,
+            ShadowChapter::MainScenario,
+            0x55,
+            LightingProfile::Ps2Authentic,
+            ShadowQualityMode::ClassicPs2Stencil
+        ) - expected_ps85)
+            .abs()
+            < 1e-6
+    );
+    // EnhancedEditionSoft also honors explicit `ps85` `shadow_color = 35` since SH2:EE has no override
+    assert!(
+        (resolve_room_shadow_opacity(
+            Some(ps85),
+            false,
+            ShadowChapter::MainScenario,
+            0x55,
+            LightingProfile::NativeEnhanced,
+            ShadowQualityMode::EnhancedEditionSoft
+        ) - expected_ps85)
+            .abs()
+            < 1e-6
+    );
+    // Default (`-1`) uses `0x50 / 0x80 = 0.625` in ClassicPs2Stencil, `0x28 / 0x80 = 0.3125` in BFW,
+    // and `170 / 255` in EnhancedEditionSoft.
+    let ps189 = lookup_draw_env("PS", 189).expect("PS room 189");
+    assert_eq!(ps189.shadow_color, -1);
+    assert!(
+        (resolve_room_shadow_opacity(
+            Some(ps189),
+            false,
+            ShadowChapter::MainScenario,
+            0xBD,
+            LightingProfile::Ps2Authentic,
+            ShadowQualityMode::ClassicPs2Stencil
+        ) - PS2_DEFAULT_SHADOW_OPACITY)
+            .abs()
+            < 1e-6
+    );
+    assert!(
+        (resolve_room_shadow_opacity(
+            Some(ps189),
+            true,
+            ShadowChapter::BornFromAWish,
+            0xBD,
+            LightingProfile::Ps2Authentic,
+            ShadowQualityMode::ClassicPs2Stencil
+        ) - (0x28 as f32 / PS2_GS_ALPHA_UNIT))
+            .abs()
+            < 1e-6
+    );
+    // Default (`-1`) on a room without an SH2:EE override (e.g. `0x00`) uses `170 / 255`.
+    assert!(
+        (resolve_room_shadow_opacity(
+            Some(ps189),
+            false,
+            ShadowChapter::MainScenario,
+            0x00,
+            LightingProfile::NativeEnhanced,
+            ShadowQualityMode::EnhancedEditionSoft
+        ) - (f32::from(SH2EE_DEFAULT_SHADOW_OPACITY_U8) / 255.0))
+            .abs()
+            < 1e-6
+    );
+    // Explicit SH2:EE per-room override (`0xBD` = 128/255, `0x27` = 40/255) takes precedence.
+    assert!(
+        (resolve_room_shadow_opacity(
+            Some(ps189),
+            false,
+            ShadowChapter::MainScenario,
+            0xBD,
+            LightingProfile::NativeEnhanced,
+            ShadowQualityMode::EnhancedEditionSoft
+        ) - (128.0 / 255.0))
+            .abs()
+            < 1e-6
+    );
+    assert!(
+        (resolve_room_shadow_opacity(
+            Some(ps189),
+            false,
+            ShadowChapter::MainScenario,
+            0x27,
+            LightingProfile::NativeEnhanced,
+            ShadowQualityMode::EnhancedEditionSoft
+        ) - (40.0 / 255.0))
+            .abs()
+            < 1e-6
+    );
 }

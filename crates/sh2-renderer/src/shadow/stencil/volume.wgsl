@@ -52,6 +52,12 @@ fn vs_drop(in: DropVertexInput) -> DropVertexOutput {
 }
 
 @fragment
+fn fs_drop_mask(in: DropVertexOutput) -> @location(0) vec4<f32> {
+    let a = clamp(in.alpha, 0.0, 1.0);
+    return vec4<f32>(a, a, a, a);
+}
+
+@fragment
 fn fs_drop(in: DropVertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(darken.color_opacity.rgb, darken.color_opacity.a * in.alpha);
 }

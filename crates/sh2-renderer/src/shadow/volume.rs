@@ -42,6 +42,36 @@ pub const PC_DROP_SHADOW_FLOOR_BIAS_MM: f32 = 16.0;
 /// `FUN_005a4b50` (`0x005a4b50`) where `L_x / L_y = -0.1` and `L_z / L_y = -0.1`.
 pub const PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR: [f32; 3] = [-1_000.0, 10_000.0, -1_000.0];
 
+/// Camera distance (PS2 world mm) where drop shadows begin fading
+/// (`SLUS_202.28` `sh2shd_renew_drop_shadow_man` `0x001a4eb0:1559`, `sh2pc.exe` `FUN_005a7560:2204`).
+pub const DROP_SHADOW_FADE_NEAR_MM: f32 = 4_000.0;
+
+/// Camera distance (PS2 world mm) switching to the far fade branch
+/// (`SLUS_202.28` `0x001a4eb0:1553`, `sh2pc.exe` `FUN_005a7560:2202`).
+pub const DROP_SHADOW_FADE_FAR_MM: f32 = 10_000.0;
+
+/// Minimum drop-shadow fade multiplier (`0.3`, `SLUS_202.28` `0x001a4eb0:1569`, `sh2pc.exe`
+/// `FUN_005a7560:2218`).
+pub const DROP_SHADOW_FADE_MIN: f32 = 0.3;
+
+/// Evaluates the exact camera-distance drop-shadow alpha fade factor in `[0.3, 1.0]`
+/// (`SLUS_202.28` `sh2shd_renew_drop_shadow_man` `0x001a4eb0:1553-1571`, `sh2pc.exe`
+/// `FUN_005a7560:2202-2220`).
+#[must_use]
+pub fn evaluate_drop_shadow_distance_fade(dist_mm: f32) -> f32 {
+    if !dist_mm.is_finite() {
+        return DROP_SHADOW_FADE_MIN;
+    }
+    let alpha = if dist_mm > DROP_SHADOW_FADE_FAR_MM {
+        (0.1 - (dist_mm - 5_000.0) * 2e-5).max(0.0)
+    } else if dist_mm > DROP_SHADOW_FADE_NEAR_MM {
+        (1.0 - (dist_mm - DROP_SHADOW_FADE_NEAR_MM) * 0.001).max(0.1)
+    } else {
+        1.0
+    };
+    alpha.max(DROP_SHADOW_FADE_MIN)
+}
+
 /// GPU Z-fail numerical-precision bias (no PS2/PC binary counterpart): front-cap offset along the
 /// extrusion ray in PS2 world mm (`4.0` mm) for triangle strips (`strip_type 5 | 6 | 8 | 9` and
 /// `.kg1`) and billboards (`3 | 4 | 10`), pushing front caps and side-quad near edges slightly
@@ -269,6 +299,39 @@ pub fn flatten_kg1_drop_shadow_with_bias(
     excluded_parts: &[u16],
     floor_bias_mm: f32,
 ) -> Vec<ShadowVolumeVertex> {
+    flatten_kg1_drop_shadow_with_options(
+        kg,
+        bone_matrices,
+        floor_y,
+        light_dir,
+        chara_id,
+        drama_demo_number,
+        excluded_parts,
+        floor_bias_mm,
+        1.0,
+        None,
+    )
+}
+
+/// Extended variant of [`flatten_kg1_drop_shadow_with_bias`] applying camera-distance fade
+/// (`alpha_scale`, [`evaluate_drop_shadow_distance_fade`], `sh2pc.exe` `FUN_005a7560:2202-2220`),
+/// optional parent-character `(high_y, low_y)` inheritance for held weapons (`0x800..=0x80a`,
+/// `FUN_005aa620:4195-4203`), and `FUN_005a9740:3594` default `(-700.0, 0.0)` range for unlisted
+/// `chara_id` values.
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn flatten_kg1_drop_shadow_with_options(
+    kg: &KgFile,
+    bone_matrices: &[[[f32; 4]; 4]],
+    floor_y: f32,
+    light_dir: Vec3,
+    chara_id: Option<u16>,
+    drama_demo_number: u32,
+    excluded_parts: &[u16],
+    floor_bias_mm: f32,
+    alpha_scale: f32,
+    height_range_override: Option<(f32, f32)>,
+) -> Vec<ShadowVolumeVertex> {
     let mut out = Vec::new();
     let default_dir = Vec3::from_array(PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR).normalize();
     let raw_dir = light_dir.normalize_or(default_dir);
@@ -282,8 +345,26 @@ pub fn flatten_kg1_drop_shadow_with_bias(
         raw_dir
     };
     let target_y = floor_y - floor_bias_mm;
-    let height_range = chara_id.and_then(|id| {
-        super::draw_order::compute_drop_shadow_height_range(id, bone_matrices, drama_demo_number)
+    let clamped_scale = alpha_scale.clamp(0.0, 1.0);
+    let height_range = height_range_override.or_else(|| {
+        chara_id.map(|id| {
+            super::draw_order::compute_drop_shadow_height_range(
+                id,
+                bone_matrices,
+                drama_demo_number,
+            )
+            .unwrap_or_else(|| {
+                // `sh2pc.exe` `FUN_005a9740:3594` + `FUN_005aa620:4193`: unlisted IDs default
+                // `low = 0.0`, `high = low - 700.0` (or `high = low` when `demo == 3`).
+                let low = 0.0;
+                let high = if drama_demo_number == 3 {
+                    low
+                } else {
+                    low - super::draw_order::DROP_SHADOW_HEIGHT_WINDOW_MM
+                };
+                (high, low)
+            })
+        })
     });
 
     for part in &kg.parts {
@@ -300,7 +381,7 @@ pub fn flatten_kg1_drop_shadow_with_bias(
             for tri in strip.to_triangles() {
                 for v in tri.vertices {
                     let wp = mat.transform_point3(Vec3::from_array(v));
-                    let alpha = height_range.map_or(1.0, |(high_y, low_y)| {
+                    let height_alpha = height_range.map_or(1.0, |(high_y, low_y)| {
                         super::draw_order::evaluate_drop_shadow_height_alpha(wp.y, high_y, low_y)
                     });
                     // Exact parallel planar projection onto `y = target_y` (`sceVu0DropShadowMatrix` `0x00208d08`)
@@ -309,7 +390,7 @@ pub fn flatten_kg1_drop_shadow_with_bias(
                     let pz = wp.z + dir.z * t;
                     out.push(ShadowVolumeVertex {
                         position: [px, target_y, pz],
-                        alpha,
+                        alpha: height_alpha * clamped_scale,
                     });
                 }
             }

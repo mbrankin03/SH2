@@ -63,8 +63,9 @@ pub const CAMERA_FILL_BASE: f32 = 0.3;
 pub const CAMERA_FILL_NORM: f32 = 0.25;
 
 /// Retail PC `sh2pc.exe` `FUN_0050ab80` (`0x0050b054..0x0050b0b0`, `0x006a7910 = 0x3c23d70a` =
-/// `0.01f`) camera directional fill attenuation factor in Labyrinth rooms `ru41` (`0xd0029`),
-/// `ru45` (`0xd002d`), `ru49` (`0xd0031`), and `ru57` (`0xd0039`) when James's flashlight is OFF.
+/// `0.01f`) camera directional fill attenuation factor in Otherworld Hotel 2F rooms (`bg/ru`,
+/// `stg_hotel_2f_b`: `ru41` `0xd0029`, `ru45` `0xd002d`, `ru49` `0xd0031`, `ru57` `0xd0039`) when
+/// James's flashlight is OFF.
 ///
 /// Reduces `cam_fill_rgb` (`0x00942d70`) from `0.3 * local_34` to `0.3 * 0.01 = 0.003`
 /// (`camera_fill_k = 0.00075`), suppressing directional camera fill while [`RU_FL_OFF_FLASH_LEVEL_SCALE`]
@@ -72,8 +73,9 @@ pub const CAMERA_FILL_NORM: f32 = 0.25;
 pub const RU_FL_OFF_CAMERA_FILL_SCALE: f32 = 0.01;
 
 /// Retail PC `sh2pc.exe` `FUN_0050ab80` (`0x0050b0b4`, `DAT_008a0038 = 0x41000000` = `8.0f`)
-/// `s_flash_level` (`0x0089ffc0`) multiplier in Labyrinth rooms `ru41` (`0xd0029`), `ru45`
-/// (`0xd002d`), `ru49` (`0xd0031`), and `ru57` (`0xd0039`) when James's flashlight is OFF.
+/// `s_flash_level` (`0x0089ffc0`) multiplier in Otherworld Hotel 2F rooms (`bg/ru`,
+/// `stg_hotel_2f_b`: `ru41` `0xd0029`, `ru45` `0xd002d`, `ru49` `0xd0031`, `ru57` `0xd0039`) when
+/// James's flashlight is OFF.
 ///
 /// Confirmed live in `ru49` (`0x000d0031`): lifts `s_flash_level` from `1.0` to `8.0`,
 /// `c19` from `0.15 * 0.75 = 0.1125` to `0.15 * 2.5 = 0.375`, and `c21` to `0.0478125`, while
@@ -81,9 +83,9 @@ pub const RU_FL_OFF_CAMERA_FILL_SCALE: f32 = 0.01;
 /// ambient stays at `0.15 * 2.0 * 1.05 + 0.3 = 0.615`.
 pub const RU_FL_OFF_FLASH_LEVEL_SCALE: f32 = 8.0;
 
-/// Returns `true` if `packed_map_id` is one of the 4 Labyrinth (`ru`) rooms subject to retail PC
-/// `sh2pc.exe` `FUN_0050ab80` (`0x0050b054..0x0050b0c0`) FL-OFF scaling (`0xd0029` `ru41`,
-/// `0xd002d` `ru45`, `0xd0031` `ru49`, `0xd0039` `ru57`).
+/// Returns `true` if `packed_map_id` is one of the 4 Otherworld Hotel 2F (`bg/ru`) rooms subject
+/// to retail PC `sh2pc.exe` `FUN_0050ab80` (`0x0050b054..0x0050b0c0`) FL-OFF scaling (`0xd0029`
+/// `ru41`, `0xd002d` `ru45`, `0xd0031` `ru49`, `0xd0039` `ru57`).
 #[inline]
 #[must_use]
 pub const fn is_ru_fl_off_boost_map(packed_map_id: Option<u32>) -> bool {

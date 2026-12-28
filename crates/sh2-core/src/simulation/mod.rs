@@ -43,6 +43,8 @@ pub struct SimulationCore {
     pub clock: EngineClock,
     /// Authentic PS2 camera controller.
     pub camera: Ps2CameraController,
+    /// Scripted camera shake state (`sh2pc.exe` `FUN_0051d020` / `FUN_0051e920`, `DAT_01f81210`).
+    pub camera_quake: crate::camera::CameraQuakeState,
     /// Toggleable Over-the-Shoulder 3D & First-Person camera orchestrator (`SH2-93`).
     pub modern_camera: ModernCameraRig,
     /// Exponential damper tracking background PS2 Rail eye distance for modern-camera fog parity (`SH2-339`).
@@ -180,6 +182,7 @@ impl SimulationCore {
         Self {
             clock: EngineClock::new(60),
             camera,
+            camera_quake: crate::camera::CameraQuakeState::default(),
             modern_camera,
             modern_camera_fog_damper: crate::fog::ModernCameraFogDamper::default(),
             stick_sensitivity: 1.0,

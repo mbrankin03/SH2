@@ -77,14 +77,21 @@ pub(super) fn tick_stage34_labyrinth_w(
     let mut emitted_loop_fade = false;
 
     if !paused {
+        let mut gate_sliding = false;
         if f_open {
             if el.open_wait_secs == 0.0 {
                 out.audio_cues.push(StageModelAudioCue {
                     sound_id: SE_LABYRINTH_ELEVATOR_STOP,
                     volume: 1.0,
                 });
+                // `sh2pc.exe` `FUN_00582d60` (`0x00582da9`): `FUN_0051d020(3)`.
+                out.set_camera_shake_mode = Some(LABYRINTH_ELEVATOR_SHAKE_ARRIVAL);
             }
             el.open_wait_secs += dt;
+            if el.open_wait_secs > LABYRINTH_ELEVATOR_SHAKE_ARRIVAL_SECS {
+                // `sh2pc.exe` `FUN_00582d60` (`0x00582dc9..0x00582dd6`): `FUN_0051d020(0)`.
+                out.set_camera_shake_mode = Some(0);
+            }
             if el.open_wait_secs > LABYRINTH_ELEVATOR_GATE_WAIT_SECS {
                 if el.gate_offset_mm == 0.0 {
                     out.audio_cues.push(StageModelAudioCue {
@@ -98,6 +105,9 @@ pub(super) fn tick_stage34_labyrinth_w(
                 let next = el.gate_offset_mm + dt * el.gate_velocity_mm_per_sec;
                 if next > LABYRINTH_ELEVATOR_GATE_OPEN_FLAG_MM {
                     out.set_flags.push(FLAG_LABYRINTH_ELEVATOR_OPENED);
+                }
+                if next <= travel {
+                    gate_sliding = true;
                 }
                 el.gate_offset_mm = next.min(travel);
             }
@@ -142,6 +152,7 @@ pub(super) fn tick_stage34_labyrinth_w(
                 }
             } else {
                 el.gate_offset_mm = next;
+                gate_sliding = true;
             }
             el.gate_target_open = false;
         } else {
@@ -150,6 +161,15 @@ pub(super) fn tick_stage34_labyrinth_w(
             el.close_wait_secs = 0.0;
             el.open_wait_secs = 0.0;
             el.gate_target_open = true;
+        }
+        if gate_sliding {
+            // `sh2pc.exe` `FUN_00582d60` (`0x00582fd6`): `FUN_004f4dc0(&DAT_008f0c90, 0, 0.5f)`.
+            out.haptic_rumble = Some(crate::input::HapticFeedback {
+                heavy_rumble: LABYRINTH_ELEVATOR_GATE_RUMBLE,
+                light_rumble: LABYRINTH_ELEVATOR_GATE_RUMBLE,
+                heartbeat_pulse: 0.0,
+                duration_ticks: LABYRINTH_ELEVATOR_RUMBLE_TICKS_60HZ,
+            });
         }
     }
     el.gate_open_ratio = (el.gate_offset_mm / travel).clamp(0.0, 1.0);
@@ -204,14 +224,38 @@ pub(super) fn tick_stage34_labyrinth_w(
                 if input.flags.get(FLAG_LABYRINTH_ELEVATOR_ARRIVAL_COND) {
                     out.set_flags.push(FLAG_LABYRINTH_ELEVATOR_ARRIVAL_DONE);
                 }
-                // `sh2pc.exe` `0x005831ad..0x005831ba`: `FUN_00515f10(0x4654)` stops looping rumble
-                // and restores `DAT_0079b830 = 1` (`can_quicksave`).
+                // `sh2pc.exe` `0x0058319b..0x005831ba`: heavy arrival rumble `FUN_004f4dc0(&DAT_008f0818, 0, 1.0f)`,
+                // `FUN_00515f10(0x4654)` stops looping rumble, and restores `DAT_0079b830 = 1` (`can_quicksave`).
+                out.haptic_rumble = Some(crate::input::HapticFeedback {
+                    heavy_rumble: LABYRINTH_ELEVATOR_ARRIVAL_RUMBLE,
+                    light_rumble: LABYRINTH_ELEVATOR_ARRIVAL_RUMBLE,
+                    heartbeat_pulse: 0.0,
+                    duration_ticks: LABYRINTH_ELEVATOR_RUMBLE_TICKS_60HZ,
+                });
                 out.stop_sound_ids.push(SE_LABYRINTH_ELEVATOR_LOOP);
                 out.set_can_quicksave = Some(true);
             }
         } else {
             // `sh2pc.exe` `0x00583159`: `DAT_0079b830 = 0` while Labyrinth elevator is descending.
             out.set_can_quicksave = Some(false);
+            // `sh2pc.exe` `0x00583200..0x0058328e`: descent vibration `FUN_004f4dc0` + camera shake `FUN_0051d020(1)`.
+            let rumble_strength = if el.accel_dist_mm == 0.0 {
+                (fade_ratio * LABYRINTH_ELEVATOR_ACCEL_RUMBLE_SCALE
+                    + LABYRINTH_ELEVATOR_ACCEL_RUMBLE_BASE)
+                    .clamp(0.0, 1.0)
+            } else {
+                ((next_rand_f(&mut el.rng_state) * LABYRINTH_ELEVATOR_CRUISE_RUMBLE_JITTER
+                    + LABYRINTH_ELEVATOR_CRUISE_RUMBLE_BASE)
+                    * fade_ratio)
+                    .clamp(0.0, 1.0)
+            };
+            out.haptic_rumble = Some(crate::input::HapticFeedback {
+                heavy_rumble: rumble_strength,
+                light_rumble: rumble_strength,
+                heartbeat_pulse: 0.0,
+                duration_ticks: LABYRINTH_ELEVATOR_RUMBLE_TICKS_60HZ,
+            });
+            out.set_camera_shake_mode = Some(LABYRINTH_ELEVATOR_SHAKE_DESCENT);
             if !emitted_loop_fade {
                 out.audio_volume_updates
                     .push((SE_LABYRINTH_ELEVATOR_LOOP, fade_ratio * base_volume));

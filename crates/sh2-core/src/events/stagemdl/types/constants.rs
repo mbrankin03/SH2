@@ -242,6 +242,37 @@ pub const SE_LABYRINTH_GATE_OPEN: u16 = 0x4655;
 /// (`sh2pc.exe` `0x00582d94..0x00582da5`: `FUN_00516e90(0x4656, 1.0, &DAT_008d1748, 0)`).
 pub const SE_LABYRINTH_ELEVATOR_STOP: u16 = 0x4656;
 
+/// Camera shake mode set while Labyrinth elevator is descending (`sh2pc.exe` `FUN_00582d60`
+/// `0x0058328e`: `FUN_0051d020(1)`).
+pub const LABYRINTH_ELEVATOR_SHAKE_DESCENT: i32 = 1;
+/// Camera shake mode set on Labyrinth elevator arrival (`sh2pc.exe` `FUN_00582d60`
+/// `0x00582da9`: `FUN_0051d020(3)`).
+pub const LABYRINTH_ELEVATOR_SHAKE_ARRIVAL: i32 = 3;
+/// Duration in seconds before arrival camera shake clears to `0` (`sh2pc.exe` `FUN_00582d60`
+/// `0x00582dc9`: `if (0.5 < open_wait_secs) FUN_0051d020(0)`).
+pub const LABYRINTH_ELEVATOR_SHAKE_ARRIVAL_SECS: f32 = 0.5;
+/// Controller rumble intensity while the Labyrinth elevator gate slides (`0x3f000000 = 0.5f`,
+/// `sh2pc.exe` `FUN_00582d60` `0x00582fd6`: `FUN_004f4dc0(&DAT_008f0c90, 0, 0x3f000000)`).
+pub const LABYRINTH_ELEVATOR_GATE_RUMBLE: f32 = 0.5;
+/// Controller rumble base intensity during initial acceleration (`sh2pc.exe` `FUN_00582d60`
+/// `0x0058321e`: `fade_ratio * 0.3 + 0.2`).
+pub const LABYRINTH_ELEVATOR_ACCEL_RUMBLE_BASE: f32 = 0.2;
+/// Controller rumble slope during initial acceleration (`sh2pc.exe` `FUN_00582d60`
+/// `0x00583216`: `fade_ratio * 0.3 + 0.2`).
+pub const LABYRINTH_ELEVATOR_ACCEL_RUMBLE_SCALE: f32 = 0.3;
+/// Controller rumble base factor during cruise/decel (`sh2pc.exe` `FUN_00582d60`
+/// `0x0058324c` / `0x00583276`: `(rand_f * 0.2 + 0.4) * fade_ratio`).
+pub const LABYRINTH_ELEVATOR_CRUISE_RUMBLE_BASE: f32 = 0.4;
+/// Controller rumble random jitter factor during cruise/decel (`sh2pc.exe` `FUN_00582d60`
+/// `0x00583244` / `0x0058326e`: `(rand_f * 0.2 + 0.4) * fade_ratio`).
+pub const LABYRINTH_ELEVATOR_CRUISE_RUMBLE_JITTER: f32 = 0.2;
+/// Controller rumble intensity on elevator arrival (`0x3f800000 = 1.0f`, `sh2pc.exe`
+/// `FUN_00582d60` `0x0058319b`: `FUN_004f4dc0(&DAT_008f0818, 0, 0x3f800000)`).
+pub const LABYRINTH_ELEVATOR_ARRIVAL_RUMBLE: f32 = 1.0;
+/// Vibration tick duration passed to `FUN_004f4d60(..., 5, 0)` (`sh2pc.exe` `FUN_004f4dc0`
+/// `0x004f4e12`, doubled for 60 Hz simulation ticks = `10` ticks = `166.7 ms`).
+pub const LABYRINTH_ELEVATOR_RUMBLE_TICKS_60HZ: u16 = 10;
+
 /// Maria resting world position in Brookhaven Room S3 in PS2 mm (`sh2pc.exe` `0x008d85fc`).
 pub const MARIA_ROOM_S3_POS_MM: [f32; 3] = [99_742.56, 203.282_56, 58_623.12];
 /// Maria resting yaw in radians (`PI` = `0x40490fdb`, `sh2pc.exe` `0x0058ee2c`).

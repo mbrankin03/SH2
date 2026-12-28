@@ -84,10 +84,14 @@ pub mod kinematics;
 pub mod locus_door;
 /// Authentic PS2 Mode 3 (`SELF_VIEW`) camera matrix breathing/handheld noise (`SH2-134`).
 pub mod noise;
+/// Authentic PS2 / retail PC scripted camera quake/shake (`FUN_0051d020` / `FUN_0051e920`).
+pub mod quake;
 /// Multi-slot resident outdoor `.cam` road bank (`<area>GB.cam` + per-tile `.cam`, `SH2-184`).
 pub mod road_bank;
 /// Authentic PS2 road priority gates (`vcRetPrioStgEvnt`), nearest-item search, and hysteresis (`SH2-134`).
 pub mod road_priority;
+
+pub use quake::CameraQuakeState;
 /// Authentic PS2 Mode 3 (`SELF_VIEW`) and `FarWatch` search-view algorithms (`SH2-134`).
 pub mod self_view;
 

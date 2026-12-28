@@ -229,4 +229,10 @@ pub struct StageModelTickOutput {
     pub set_can_quicksave: Option<bool>,
     /// Per-room world-space translation overrides (`FUN_0047d260`, e.g. `ps67..=ps69` elevator shaft).
     pub room_translations: Vec<RoomTranslationOverride>,
+    /// Optional scripted camera shake mode write (`sh2pc.exe` `FUN_0051d020` `DAT_01f81210`, e.g.
+    /// `Some(1)` during Labyrinth elevator descent, `Some(3)` on arrival, `Some(0)` after `0.5 s`).
+    pub set_camera_shake_mode: Option<i32>,
+    /// Optional gamepad vibration command emitted this frame (`sh2pc.exe` `FUN_004f4dc0`, e.g.
+    /// Labyrinth elevator gate slide, descent vibration, and arrival thump).
+    pub haptic_rumble: Option<crate::input::HapticFeedback>,
 }

@@ -3,9 +3,9 @@
 use glam::Vec3;
 
 use super::camera_compensation::{
-    compensate_fog_bounds_for_modern_camera, eval_ps2_hyperbolic_depth_fog,
-    modern_camera_min_near_mm, ModernCameraFogCompensation, ModernCameraFogDamper,
-    MODERN_CAMERA_FPS_HAND_CLEARANCE_MM, MODERN_CAMERA_HEAD_ANCHOR_Y_MM,
+    compensate_fog_bounds_for_modern_camera, compute_modern_camera_fog_shift_mm,
+    eval_ps2_hyperbolic_depth_fog, modern_camera_min_near_mm, ModernCameraFogCompensation,
+    ModernCameraFogDamper, MODERN_CAMERA_FPS_HAND_CLEARANCE_MM, MODERN_CAMERA_HEAD_ANCHOR_Y_MM,
     MODERN_CAMERA_JAMES_BODY_CLEARANCE_MM, MODERN_CAMERA_RAIL_DAMPER_TAU_SECS,
 };
 
@@ -282,4 +282,52 @@ fn rail_damper_smooths_cam_cuts_and_snaps_on_room_change_or_teleport() {
         1.0 / 60.0,
     );
     assert!((d_tele - 2600.0).abs() < 1e-3);
+}
+
+#[test]
+fn sh2_429_cb03_fps_depth_shift_preserves_exact_ps2_hyperbolic_curve() {
+    // Live retail `cb03` (Notes 1–3): `fog_near = 3000 mm`, `fog_far = 5500 mm`.
+    // In FPS (`d_rail_xz = 2755.3 mm`, `d_fps_xz = 53.2 mm`, `delta_d = 2702.1 mm`, `min_near = 450 mm`),
+    // linearly shifting `(3000, 5500) -> (450, 2950)` warped `FA/z + FB` (`far/near` `1.83x -> 6.56x`),
+    // inflating `z=1000 mm` fog from `34.1% -> 64.9%` and `z=2000 mm` from `74.9% -> 91.5%`.
+    let fog_near = 3000.0_f32;
+    let fog_far = 5500.0_f32;
+    let shift = compute_modern_camera_fog_shift_mm(fog_near, 2702.1, 450.0);
+    assert!((shift - 2550.0).abs() < 1e-3);
+    assert_eq!(
+        compute_modern_camera_fog_shift_mm(fog_near, 0.0, 450.0).to_bits(),
+        0.0_f32.to_bits()
+    );
+
+    let (lin_n, lin_f) = compensate_fog_bounds_for_modern_camera(fog_near, fog_far, 2702.1, 450.0);
+    assert!((lin_n - 450.0).abs() < 1e-3);
+    assert!((lin_f - 2950.0).abs() < 1e-3);
+
+    // Confirm old linear shift warped `z=1000` and `z=2000` heavily, while `dist + shift` matches
+    // the exact PS2 Rail hyperbolic curve with 0.00% error across the entire span.
+    let f_rail_1k = eval_ps2_hyperbolic_depth_fog(1000.0 + shift, fog_near, fog_far, 0.0, 1.0);
+    let f_lin_1k = eval_ps2_hyperbolic_depth_fog(1000.0, lin_n, lin_f, 0.0, 1.0);
+    assert!((f_rail_1k - 0.341).abs() < 0.01 && f_lin_1k - f_rail_1k > 0.25);
+
+    let f_rail_2k = eval_ps2_hyperbolic_depth_fog(2000.0 + shift, fog_near, fog_far, 0.0, 1.0);
+    let f_lin_2k = eval_ps2_hyperbolic_depth_fog(2000.0, lin_n, lin_f, 0.0, 1.0);
+    assert!((f_rail_2k - 0.749).abs() < 0.01 && f_lin_2k - f_rail_2k > 0.15);
+
+    // Verify against raw `sh2gfw_Set_DepthFog` (`0x00175df0`) `FA / (z + shift) + FB` across
+    // `[450, 2950]` mm while ensuring the effective `(fog_near, fog_far)` ratio stays `5500/3000`.
+    let d_fps = 53.2_f32;
+    let d_rail_clamped = d_fps + shift; // 2603.2 mm (capped to protect hands at 450 mm)
+    let span = fog_far - fog_near;
+    let fa = -(fog_far * fog_near) / span;
+    let fb = fog_far / span;
+    for &z in &[450.0_f32, 1000.0, 1500.0, 2000.0, 2950.0] {
+        let world_beyond_fps = z - d_fps;
+        let f_shifted = eval_ps2_hyperbolic_depth_fog(z + shift, fog_near, fog_far, 0.0, 1.0);
+        let f_raw_eq = (fa / (d_rail_clamped + world_beyond_fps) + fb).clamp(0.0, 1.0);
+        assert!((f_shifted - f_raw_eq).abs() < 1e-6);
+    }
+    assert_eq!(
+        eval_ps2_hyperbolic_depth_fog(450.0 + shift, fog_near, fog_far, 0.0, 1.0),
+        0.0
+    );
 }

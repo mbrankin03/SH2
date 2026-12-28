@@ -58,8 +58,9 @@ fn sh2_339_fog_uniforms_compensation_and_radial_flag() {
         min_near_mm: 955.0,
         use_radial_distance: true,
     });
-    assert!((comp_u.fog_near - 1400.0).abs() < 1e-3);
-    assert!((comp_u.fog_far - 3900.0).abs() < 1e-3);
+    assert!((comp_u.fog_near - 3000.0).abs() < 1e-3);
+    assert!((comp_u.fog_far - 5500.0).abs() < 1e-3);
+    assert!((comp_u.modern_fog_params[0] - 1600.0).abs() < 1e-3);
     assert_eq!(comp_u.curve_type & FOG_CURVE_KIND_MASK, 0);
     assert_ne!(comp_u.curve_type & FOG_CURVE_FLAG_RADIAL_DISTANCE, 0);
 }

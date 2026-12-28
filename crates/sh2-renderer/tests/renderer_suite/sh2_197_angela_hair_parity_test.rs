@@ -199,11 +199,14 @@ fn count_dark_pixels_in_rect(
 fn sh2_197_skeletal_depth_fog_uses_ps2_0_to_1_hardware_clamp() {
     let src = SkeletalPipeline::WGSL_SKINNING_SHADER;
     assert!(
-        src.contains("base_curve = clamp(persp_fa / max(view_z, 1e-4) + persp_fb, 0.0, 1.0);"),
+        src.contains("let shifted_z = view_z + max(0.0, fog.modern_fog_params.x);")
+            && src.contains(
+                "base_curve = clamp(persp_fa / max(shifted_z, 1e-4) + persp_fb, 0.0, 1.0);"
+            ),
         "apply_skeletal_depth_fog must clamp hyperbolic depth fog to [0.0, 1.0] matching sh2gfw_Set_DepthFog (0x00175df0) / FUN_00458b80 (0x00458b80)"
     );
     assert!(
-        !src.contains("clamp(persp_fa / max(view_z, 1e-4) + persp_fb, fog_min, fog_max)"),
+        !src.contains("clamp(persp_fa / max(shifted_z, 1e-4) + persp_fb, fog_min, fog_max)"),
         "apply_skeletal_depth_fog must not cap far fog at fog_max or floor close fog at fog_min"
     );
 }
@@ -438,9 +441,9 @@ fn sh2_197_angela_bangs_closeup_and_midfar_fog_parity_vanilla_and_enhanced() {
         unfogged_black_bangs_van, 0,
         "Close-up Vanilla PS2 bangs under active screen fog must have 0 pitch-black unfogged fringe pixels (got {unfogged_black_bangs_van})"
     );
-    // In Enhanced mode (`ModernVolumetric`), `screen_blend = screen_fog_alpha * screen_fog_texel`,
-    // which is subtler than ClassicPs2's pure vertex alpha (`0.25`), so we verify zero near-black
-    // (`luma <= 8.0`) unfogged cutout holes in her bangs.
+    // In Enhanced mode (`ModernVolumetric`), `screen_blend = screen_fog_alpha` (`SH2-429`,
+    // matching `SLUS_202.28` `fog_view_screen_fog` `0x0016c1c0` vertex alpha), so we verify zero
+    // near-black (`luma <= 8.0`) unfogged cutout holes in her bangs.
     let unfogged_black_bangs_enh =
         count_dark_pixels_in_rect(&closeup_front_enh, 640, 250, 130, 390, 240, 8.0);
     assert_eq!(

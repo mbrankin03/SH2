@@ -99,6 +99,7 @@ impl CampaignRoomController {
                     supports_bc,
                     needed_slots,
                     missing_slots,
+                    player_pos.to_array(),
                 ));
             }
         }

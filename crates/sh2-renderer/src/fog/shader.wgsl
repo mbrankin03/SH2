@@ -31,6 +31,8 @@ struct FogUniforms {
     wind_vec: vec4<f32>,
     // `fogSetColor` (`0x0016c410`, `_DAT_0058153c`) particle/screen-fog tint RGB (`SH2-389`)
     particle_color: vec4<f32>,
+    // Modern camera depth-fog distance shift [depth_shift_mm, 0, 0, 0] (`SH2-429`)
+    modern_fog_params: vec4<f32>,
 };
 
 struct CameraUniforms {
@@ -347,19 +349,20 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let curve_kind = fog.curve_type & 0xFFu;
     let use_radial = (fog.curve_type & 0x100u) != 0u;
     let fog_depth = select(view_z, world_dist, use_radial);
+    let fog_shift = max(0.0, fog.modern_fog_params.x);
 
     if (is_classic_ps2) {
         // 1:1 Classic PS2/PC analytical depth-fog (`sh2gfw_Set_DepthFog` `FA/z + FB` @ `0x00175df0`,
         // `sh2pc.exe` `VS[1..4]` `0x008ef700..0x008ef940` using view-space `z = clip.w`; optional
-        // radial Euclidean `world_dist` when `FOG_CURVE_FLAG_RADIAL_DISTANCE` is set for wide-FOV
-        // modern cameras, `SH2-339`).
-        let base_curve = eval_depth_curve(fog_depth);
+        // radial Euclidean `world_dist` and unwarped `fog_shift` for modern OTS/FPS cameras,
+        // `SH2-339`, `SH2-429`).
+        let base_curve = eval_depth_curve(fog_depth + fog_shift);
         fog_factor = clamp(base_curve * effective_density, 0.0, 1.0);
     } else {
         // ModernVolumetric (`VideoOptions::fog_quality = ModernVolumetric`, `SH2-153`):
         // Exact Beer-Lambert raymarching whose differential optical depth `d_tau = -ln((1 - f1)/(1 - f0))`
-        // telescopes identically to Classic PS2 `eval_depth_curve(fog_depth) * effective_density` when
-        // noise modulation is unity, preventing white fog-wall blowout on `ca11`/`wp01` and all rooms.
+        // telescopes identically to Classic PS2 `eval_depth_curve(fog_depth + fog_shift) * effective_density`
+        // when noise modulation is unity, preventing white fog-wall blowout on `ca11`/`wp01` and all rooms.
         let steps = clamp(fog.step_count, 4u, 64u);
         let fog_min = min(fog.depth_fog_params.z, fog.depth_fog_params.w);
         let fog_max = max(fog.depth_fog_params.z, fog.depth_fog_params.w);
@@ -375,19 +378,19 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             if (persp_fa < -1e-4 && persp_fb > 1.0 + 1e-4) {
                 z_full = persp_fa / (1.0 - persp_fb);
             } else {
-                z_full = max(fog.fog_far, fog_depth);
+                z_full = max(fog.fog_far, fog_depth + fog_shift);
             }
         }
-        let z_end = min(fog_depth, z_full);
-        let z_start = min(z_zero, z_end);
+        let z_end = min(fog_depth, max(0.0, z_full - fog_shift));
+        let z_start = min(max(0.0, z_zero - fog_shift), z_end);
         let z_span = max(0.0, z_end - z_start);
         let dz = z_span / f32(steps);
         let jitter = interleaved_gradient_noise(vec2<f32>(pixel_coords));
         let ray_per_z = select(world_dist / max(view_z, 1e-4), 1.0, use_radial);
         let view_z_per_step = select(1.0, view_z / max(world_dist, 1e-4), use_radial);
 
-        // Initialize transmittance at `z_start` (`eval_depth_curve(z_zero) == 0.0`, `SH2-194`).
-        let f_start = clamp(eval_depth_curve(z_start) * effective_density, 0.0, 0.9999);
+        // Initialize transmittance at `z_start` (`eval_depth_curve(z_start + fog_shift)`, `SH2-194`, `SH2-429`).
+        let f_start = clamp(eval_depth_curve(z_start + fog_shift) * effective_density, 0.0, 0.9999);
         var transmittance: f32 = 1.0 - f_start;
 
         // World-space UV frequency derived from `fog_layer2_complexity` (`0.055`, `FogFix.cpp:89`)
@@ -416,8 +419,8 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             let sample_world = cam_pos + ray_dir * (z_sample * ray_per_z);
 
             // Exact Beer-Lambert differential optical depth matching Classic PS2 curve on `[z0, z1]`.
-            let f0 = clamp(eval_depth_curve(z0) * effective_density, 0.0, 0.9999);
-            let f1 = clamp(eval_depth_curve(z1) * effective_density, 0.0, 0.9999);
+            let f0 = clamp(eval_depth_curve(z0 + fog_shift) * effective_density, 0.0, 0.9999);
+            let f1 = clamp(eval_depth_curve(z1 + fog_shift) * effective_density, 0.0, 0.9999);
             let d_tau = max(0.0, log((1.0 - f0) / max(1e-4, 1.0 - f1)));
 
             // Mean-preserving 3D mist density modulation around 1.0 using `fog.tex` and

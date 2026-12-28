@@ -501,4 +501,22 @@ mod tests {
         assert!(!src.contains("0.07, 0.075, 0.085"));
         assert!(!src.contains("0.18, 0.19, 0.21"));
     }
+
+    #[test]
+    fn sh2_429_map_shader_scales_pbr_spec_omits_abyss_bypass_and_shifts_modern_fog() {
+        let src = GeometryPipeline::WGSL_SHADER;
+        assert!(
+            src.contains("pbr_spec = spotlight.color_outer.xyz * (primary_bg_scale * spec_primary"),
+            "pbr_spec must be scaled by primary_bg_scale (0.5/0.25) matching VS[5..8] diffuse scaling"
+        );
+        assert!(
+            !src.contains("0x200u"),
+            "synthetic cc74..cc77 abyss floor flat-fog bypass must be removed"
+        );
+        assert!(
+            src.contains("modern_fog_params: vec4<f32>")
+                && src.contains("+ max(0.0, fog.modern_fog_params.x)"),
+            "fs_transparent_fogged must align with 240-byte FogUniforms and apply unwarped modern fog shift"
+        );
+    }
 }

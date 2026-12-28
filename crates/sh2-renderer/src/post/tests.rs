@@ -87,32 +87,35 @@ fn ps2_noise_clut_into_matches_allocating_path_bit_for_bit() {
 
 #[test]
 fn sh2_431_linear_aces_preserves_blacks_and_prevents_midtone_fog_boost() {
-    // True black & negative subtractive shadow values must never invert or lift.
+    // True black & negative subtractive shadow values must never invert or lift (`SH2-268`).
     assert_eq!(evaluate_aces_tonemap_srgb([0.0, 0.0, 0.0]), [0.0, 0.0, 0.0]);
     assert_eq!(
         evaluate_aces_tonemap_srgb([-0.5, -0.1, -0.001]),
         [0.0, 0.0, 0.0]
     );
 
-    // Day clear/fog `0x46` (70/255) and `cc75` clear/fog `0x7d` (125/255) must NOT inflate
-    // above their input display sRGB value (previous sRGB-space ACES inflated 70->104, 125->156).
+    // Day clear/fog `0x46` (70/255) and `cc75` clear/fog `0x7d` (125/255) must preserve exact
+    // 1:1 PS2 display luminance without inflating (pre-`SH2-431` inflated 70->104, 125->156)
+    // and without ACES toe darkening (`SH2-431` crushed 70->45.9, `SH2-435`).
     let day_fog = 70.0 / 255.0;
     let cc75_fog = 125.0 / 255.0;
     let out_day = evaluate_aces_tonemap_srgb([day_fog; 3])[0];
     let out_cc75 = evaluate_aces_tonemap_srgb([cc75_fog; 3])[0];
     assert!(
-        out_day <= day_fog && (out_day * 255.0 - 45.9).abs() < 0.5,
-        "day fog 70/255 linear ACES expected ~45.9/255, got {:.2}/255",
+        (out_day - day_fog).abs() < 1e-5,
+        "day fog 70/255 expected exact 1:1 70.0/255, got {:.3}/255",
         out_day * 255.0
     );
     assert!(
-        out_cc75 <= cc75_fog && (out_cc75 * 255.0 - 113.7).abs() < 0.5,
-        "cc75 fog 125/255 linear ACES expected ~113.7/255, got {:.2}/255",
+        (out_cc75 - cc75_fog).abs() < 1e-5,
+        "cc75 fog 125/255 expected exact 1:1 125.0/255, got {:.3}/255",
         out_cc75 * 255.0
     );
 
     // Strictly monotonic across SDR + HDR highlight headroom.
-    let samples = [0.0, 0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 4.0];
+    let samples = [
+        0.0, 0.01, 0.05, 0.1, 0.18, 0.25, 0.38, 0.5, 0.75, 1.0, 1.5, 2.0, 4.0,
+    ];
     let mut prev = -1.0_f32;
     for s in samples {
         let y = evaluate_aces_tonemap_srgb([s; 3])[0];
@@ -126,4 +129,39 @@ fn sh2_431_linear_aces_preserves_blacks_and_prevents_midtone_fog_boost() {
         evaluate_aces_tonemap_srgb([2.0; 3])[0] > evaluate_aces_tonemap_srgb([1.0; 3])[0],
         "HDR headroom above 1.0 must smoothly roll off above SDR white"
     );
+}
+
+#[test]
+fn sh2_435_shoulder_tonemap_preserves_shadows_midtones_and_rolls_off_hdr() {
+    // Dark horror room shadows (`ps09`, `ps21`, `ru25`, `hp137`: 0.004..0.05) and daytime fog
+    // midtones (`ob01`: 0.18, 0.38) are below `TONEMAP_SHOULDER_KNEE` (`0.76` linear = `~0.886`
+    // sRGB) and must pass through 1:1 without any ACES toe crush.
+    for s in [0.004_f32, 0.01, 0.05, 0.18, 0.38, 0.75, 0.85] {
+        let out = evaluate_aces_tonemap_srgb([s; 3])[0];
+        assert!(
+            (out - s).abs() < 1e-5,
+            "expected exact 1:1 pass-through at s={s}, got {out}"
+        );
+    }
+
+    // Highlight shoulder golden vectors (C1 hyperbolic roll-off above `TONEMAP_SHOULDER_KNEE=0.76`):
+    // - `1.0` SDR white -> linear `0.76 + 0.24 * (0.24 / 0.48) = 0.88` -> sRGB `~0.9453` (`241.05/255`)
+    // - `2.0` HDR hotspot -> linear `~0.9784` -> sRGB `~0.9907` (`252.64/255`)
+    // - `4.0` HDR muzzle flash -> linear `~0.9921` -> sRGB `~0.9965` (`254.11/255`)
+    let y1 = evaluate_aces_tonemap_srgb([1.0; 3])[0];
+    let y2 = evaluate_aces_tonemap_srgb([2.0; 3])[0];
+    let y4 = evaluate_aces_tonemap_srgb([4.0; 3])[0];
+    assert!(
+        (y1 - 0.9453).abs() < 0.001,
+        "s=1.0 expected ~0.9453, got {y1}"
+    );
+    assert!(
+        (y2 - 0.9907).abs() < 0.001,
+        "s=2.0 expected ~0.9907, got {y2}"
+    );
+    assert!(
+        (y4 - 0.9965).abs() < 0.001,
+        "s=4.0 expected ~0.9965, got {y4}"
+    );
+    assert!(y1 < y2 && y2 < y4 && y4 < 1.0);
 }

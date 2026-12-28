@@ -1,0 +1,250 @@
+//! Opt-in 4x MSAA + Alpha-to-Coverage main geometry pass and Reverse-Z depth resolve (`SH2-433`).
+//!
+//! Splits Pass 1 cleanly when `sample_count == 4`:
+//! - Optional 1x -> 4x mirror color seed (only in planar-mirror rooms when `active_mirror.is_some()`),
+//! - Pass 1A (4x MSAA): mirror depth prime, `.map` opaque + alpha-cutout (`alpha_to_coverage = true`),
+//!   and opaque skeletal characters (`alpha_to_coverage = false`), resolving color into `hdr_color_view`,
+//! - Pass 1-Resolve: fullscreen Reverse-Z nearest (`max`) depth resolve from 4x `msaa_depth_view`
+//!   into single-sample `depth_view` so `FogComputePipeline`, water, shadows, and overlays work
+//!   unchanged,
+//! - Pass 1B (1x, only if needed): single-sample overlays (decals/transparent when `!enable_fog`,
+//!   drop shadows, dust, billboard FX, rain, boatmask, debug lines).
+
+use std::sync::atomic::Ordering;
+
+use sh2_assets::formats::map::BatchGroup;
+use sh2_core::events::stageparts::MapPartVisibilityFilter;
+
+use crate::frustum::Frustum;
+use crate::mirror::PlanarMirrorSpec;
+use crate::{RenderContext, SkeletalDrawItem};
+
+impl RenderContext {
+    /// Encodes Pass 1 using 4x MSAA + Alpha-to-Coverage with hardware color resolve and
+    /// Reverse-Z nearest-sample depth resolve (`SH2-433`).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn encode_main_geometry_pass_msaa4x(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        maps: &[crate::MapDrawItem<'_>],
+        skeletal_meshes: &[SkeletalDrawItem],
+        debug_lines: &[sh2_debug::DebugLineVertex],
+        overflow_debug_line_buffer: Option<&wgpu::Buffer>,
+        vis_filter: Option<&MapPartVisibilityFilter>,
+        main_frustum: Option<&Frustum>,
+        active_mirror: Option<PlanarMirrorSpec>,
+        shadow_before_character: bool,
+    ) {
+        self.ensure_msaa_allocated();
+        let (Some(resolve_pipeline), Some(opaque_msaa_pipe)) = (
+            self.msaa_resolve_pipeline.as_ref(),
+            self.geometry_pipeline.pipeline_msaa4x_a2c.as_ref(),
+        ) else {
+            return;
+        };
+
+        let geo_bg = self.geometry_bind_group();
+        {
+            let Ok(msaa_guard) = self.msaa_resources.read() else {
+                return;
+            };
+            let Some(ref msaa) = *msaa_guard else {
+                return;
+            };
+
+            // If Pass 0d wrote a stenciled planar mirror reflection into `hdr_color_view`, seed
+            // the 4x MSAA color buffer from `hdr_color_view` before Pass 1A loads it and resolves
+            // back to `hdr_color_view` (avoids aliasing `hdr_color_view` as both texture & resolve).
+            if active_mirror.is_some() {
+                let mut seed_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("MSAA 4x Mirror Color Seed Pass (SH2-433)"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &msaa.color_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(self.room_clear_color()),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                seed_pass.set_pipeline(&resolve_pipeline.color_seed_pipeline);
+                seed_pass.set_bind_group(0, &msaa.color_seed_bind_group, &[]);
+                seed_pass.draw(0..3, 0..1);
+            }
+
+            // Pass 1A: 4x MSAA Opaque + Alpha-Cutout (.map A2C) & Opaque Skeletal -> resolve to hdr_color_view.
+            {
+                let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("Scene Geometry & Skeletal 4x MSAA + A2C Pass (SH2-433)"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &msaa.color_view,
+                        resolve_target: Some(&self.hdr_color_view),
+                        ops: wgpu::Operations {
+                            load: if active_mirror.is_some() {
+                                wgpu::LoadOp::Load
+                            } else {
+                                wgpu::LoadOp::Clear(self.room_clear_color())
+                            },
+                            store: wgpu::StoreOp::Discard,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &msaa.depth_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(0.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+
+                // 1a-0. Prime mirror-plane depth into 4x MSAA depth buffer.
+                if let Some(mirror_spec) = active_mirror {
+                    let mut wrote_decal_depth = false;
+                    if let (Some(map), Some(ref map_pipe)) = (
+                        maps.first().map(|m| m.gpu_map),
+                        &self.mirror_pipeline.map_depth_write_msaa4x_pipeline,
+                    ) {
+                        if let (Some(batch), Some(vbuf), Some(ibuf)) = (
+                            map.resolve_mirror_decal_batch(&mirror_spec),
+                            &map.vertex_buffer,
+                            &map.index_buffer,
+                        ) {
+                            if map.is_batch_visible_with(batch, vis_filter) {
+                                if let Some(index_range) = batch.index_range() {
+                                    rpass.set_pipeline(map_pipe);
+                                    rpass.set_bind_group(0, &*geo_bg, &[]);
+                                    rpass.set_vertex_buffer(0, vbuf.slice(..));
+                                    rpass.set_index_buffer(
+                                        ibuf.slice(..),
+                                        wgpu::IndexFormat::Uint32,
+                                    );
+                                    rpass.draw_indexed(index_range, batch.base_vertex, 0..1);
+                                    wrote_decal_depth = true;
+                                }
+                            }
+                        }
+                    }
+                    if !wrote_decal_depth {
+                        if let Some(ref quad_pipe) =
+                            self.mirror_pipeline.depth_write_msaa4x_pipeline
+                        {
+                            rpass.set_pipeline(quad_pipe);
+                            rpass.set_bind_group(0, &*geo_bg, &[]);
+                            rpass.set_vertex_buffer(
+                                0,
+                                self.mirror_pipeline.quad_vertex_buffer.slice(..),
+                            );
+                            rpass.set_index_buffer(
+                                self.mirror_pipeline.quad_index_buffer.slice(..),
+                                wgpu::IndexFormat::Uint32,
+                            );
+                            rpass.draw_indexed(0..6, 0, 0..1);
+                        }
+                    }
+                }
+
+                // 1a. Static level Opaque + Alpha-Cutout batches with 4x MSAA + Alpha-to-Coverage.
+                for item in maps {
+                    self.draw_map_batches_for_group_with_camera(
+                        &mut rpass,
+                        item.gpu_map,
+                        item.texture_bind_groups,
+                        BatchGroup::Opaque,
+                        opaque_msaa_pipe,
+                        &geo_bg,
+                        vis_filter,
+                        main_frustum,
+                    );
+                }
+
+                // 1b. Opaque skeletal character meshes at 4x MSAA (alpha_to_coverage = false).
+                if !shadow_before_character && !skeletal_meshes.is_empty() {
+                    self.draw_skeletal_meshes_opaque_msaa4x(&mut rpass, skeletal_meshes);
+                }
+            }
+
+            // Pass 1-Resolve: Reverse-Z nearest (`max`) 4x MSAA depth resolve -> single-sample `depth_view`.
+            {
+                let mut resolve_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("MSAA 4x Reverse-Z Depth Resolve Pass (SH2-433)"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.depth_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(0.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                resolve_pass.set_pipeline(&resolve_pipeline.depth_resolve_pipeline);
+                resolve_pass.set_bind_group(0, &msaa.depth_resolve_bind_group, &[]);
+                resolve_pass.draw(0..3, 0..1);
+            }
+        }
+
+        // Pass 1B: 1x post-resolve overlay pass (skipped completely when no overlays are active).
+        let needs_fog_disabled_skel_trans = !self.config.enable_fog
+            && !shadow_before_character
+            && !skeletal_meshes.is_empty()
+            && self.has_transparent_skeletal_primitives(skeletal_meshes);
+        let needs_overlays = !self.config.enable_fog && !maps.is_empty()
+            || needs_fog_disabled_skel_trans
+            || (active_mirror.is_some()
+                && self.mirror_glass_overlay_enabled.load(Ordering::Relaxed))
+            || self.drop_shadow_vertex_count.load(Ordering::Relaxed) > 0
+            || self.dust_particle_count.load(Ordering::Relaxed) > 0
+            || self
+                .billboard_fx_batches
+                .lock()
+                .is_ok_and(|g| !g.alpha.is_empty() || !g.additive.is_empty())
+            || self.rain_segment_count.load(Ordering::Relaxed) > 0
+            || self.boatmask_enabled.load(Ordering::Relaxed)
+            || !debug_lines.is_empty();
+
+        if needs_overlays {
+            let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Scene 1x Post-MSAA-Resolve Overlay Pass (SH2-433)"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.hdr_color_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            if needs_fog_disabled_skel_trans {
+                self.draw_skeletal_meshes_transparent_only(&mut rpass, skeletal_meshes);
+            }
+            self.draw_main_pass_overlays(
+                &mut rpass,
+                maps,
+                debug_lines,
+                overflow_debug_line_buffer,
+                vis_filter,
+                main_frustum,
+                active_mirror,
+                &geo_bg,
+            );
+        }
+    }
+}

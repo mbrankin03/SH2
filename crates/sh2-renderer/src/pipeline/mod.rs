@@ -1,9 +1,11 @@
 //! Geometry rendering pipeline for level meshes (.map) with Depth32Float & HDR (Rgba16Float).
 
 mod debug_line;
+mod msaa;
 mod reflected;
 mod state;
 pub use debug_line::DebugLinePipeline;
+pub use msaa::{supports_msaa4x, MsaaResolvePipeline, MsaaTargetResources};
 pub use state::{
     map_batch_render_state, CameraUniforms, MapBatchRenderState, MAP_ALPHA_TEST_THRESHOLD,
 };
@@ -11,6 +13,9 @@ pub use state::{
 pub struct GeometryPipeline {
     /// Primary opaque + alpha-cutout level geometry pipeline (`depth_write_enabled: true`).
     pub pipeline: wgpu::RenderPipeline,
+    /// Opt-in 4x MSAA + Alpha-to-Coverage opaque & alpha-cutout level geometry pipeline (`SH2-433`).
+    /// `None` if the active adapter does not support 4x MSAA on `HDR_FORMAT` + `DEPTH_FORMAT`.
+    pub pipeline_msaa4x_a2c: Option<wgpu::RenderPipeline>,
     /// Stenciled planar mirror reflected opaque pipeline (`FrontFace::Cw`, `Depth24PlusStencil8`, `stencil == 1`).
     pub mirror_reflected_pipeline: wgpu::RenderPipeline,
     /// Stenciled planar mirror reflected coplanar decal pipeline (`FrontFace::Cw`, `Depth24PlusStencil8`, `stencil == 1`, `SH2-397`).
@@ -43,6 +48,17 @@ impl GeometryPipeline {
         device: &wgpu::Device,
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
+    ) -> Self {
+        Self::new_with_msaa(device, color_format, depth_format, false)
+    }
+
+    /// Creates the level geometry pipelines, optionally building the 4x MSAA + Alpha-to-Coverage
+    /// opaque pipeline when `msaa4x_supported` is `true` (`SH2-433`).
+    pub fn new_with_msaa(
+        device: &wgpu::Device,
+        color_format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
+        msaa4x_supported: bool,
     ) -> Self {
         let shader_src = format!(
             "{}\n{}\n{}\n{}",
@@ -460,6 +476,18 @@ impl GeometryPipeline {
                 cache: None,
             });
 
+        let pipeline_msaa4x_a2c = msaa4x_supported.then(|| {
+            msaa::create_opaque_msaa4x_a2c_pipeline(
+                device,
+                &pipeline_layout,
+                &shader,
+                &vertex_buffer_layout,
+                color_format,
+                depth_format,
+                opaque_state,
+            )
+        });
+
         let reflected = reflected::create_reflected_geometry_pipelines(
             device,
             &pipeline_layout,
@@ -474,6 +502,7 @@ impl GeometryPipeline {
 
         Self {
             pipeline,
+            pipeline_msaa4x_a2c,
             mirror_reflected_pipeline: reflected.mirror_reflected_pipeline,
             mirror_decal_pipeline: reflected.mirror_decal_pipeline,
             mirror_transparent_pipeline: reflected.mirror_transparent_pipeline,

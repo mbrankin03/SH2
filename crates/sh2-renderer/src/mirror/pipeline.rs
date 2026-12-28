@@ -18,6 +18,10 @@ pub struct PlanarMirrorPipeline {
     /// Writes mirror-plane depth into `Depth32Float` using a `.map` [`MapVertex`] decal batch
     /// (`er01.map` `mat=10`, `ap84.map` `mat=13`) before opaque room geometry draws.
     pub map_depth_write_pipeline: wgpu::RenderPipeline,
+    /// Opt-in 4x MSAA mirror-plane fallback quad depth-write pipeline (`SH2-433`).
+    pub depth_write_msaa4x_pipeline: Option<wgpu::RenderPipeline>,
+    /// Opt-in 4x MSAA mirror-plane `.map` decal depth-write pipeline (`SH2-433`).
+    pub map_depth_write_msaa4x_pipeline: Option<wgpu::RenderPipeline>,
     /// Optional dirty mirror glass overlay (`glas03.tbn2`) drawn with alpha blending over the mirror quad.
     pub glass_overlay_pipeline: wgpu::RenderPipeline,
     /// Dynamic 4-vertex quad buffer for the active [`super::PlanarMirrorSpec`].
@@ -42,6 +46,26 @@ impl PlanarMirrorPipeline {
         hdr_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
         common_bind_group_layout: &wgpu::BindGroupLayout,
+    ) -> Self {
+        Self::new_with_msaa(
+            device,
+            queue,
+            hdr_format,
+            depth_format,
+            common_bind_group_layout,
+            false,
+        )
+    }
+
+    /// Creates the stenciled planar mirror pipelines, optionally building 4x MSAA depth-write
+    /// variants when `msaa4x_supported` is `true` (`SH2-433`).
+    pub fn new_with_msaa(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        hdr_format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
+        common_bind_group_layout: &wgpu::BindGroupLayout,
+        msaa4x_supported: bool,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Planar Mirror WGSL Shader"),
@@ -218,57 +242,17 @@ impl PlanarMirrorPipeline {
                 cache: None,
             });
 
-        let depth_write_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Mirror Plane Depth-Only Pipeline"),
-            layout: Some(&mask_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_quad"),
-                buffers: std::slice::from_ref(&quad_layout),
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_mask"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: hdr_format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::empty(),
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth_format,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::GreaterEqual,
-                stencil: wgpu::StencilState::default(),
-                // Negative reversed-Z bias pushes mirror-plane depth slightly further so coplanar
-                // real-room wall/frame triangles (`th09.map` `Z = 20750.002`) never Z-fight while
-                // pre-baked reflected geometry behind the mirror stays depth-rejected (`SH2-257`).
-                bias: wgpu::DepthBiasState {
-                    constant: -2,
-                    slope_scale: -2.0,
-                    clamp: 0.0,
-                },
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
-        });
-
-        let map_depth_write_pipeline =
+        let build_depth_write = |label: &str,
+                                 vs_entry: &str,
+                                 layout: &wgpu::VertexBufferLayout<'_>,
+                                 sample_count: u32| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("Mirror Plane Map Decal Depth-Only Pipeline"),
+                label: Some(label),
                 layout: Some(&mask_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs_map"),
-                    buffers: std::slice::from_ref(&map_layout),
+                    entry_point: Some(vs_entry),
+                    buffers: std::slice::from_ref(layout),
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -291,16 +275,53 @@ impl PlanarMirrorPipeline {
                     depth_write_enabled: true,
                     depth_compare: wgpu::CompareFunction::GreaterEqual,
                     stencil: wgpu::StencilState::default(),
+                    // Negative reversed-Z bias pushes mirror-plane depth slightly further so coplanar
+                    // real-room wall/frame triangles (`th09.map` `Z = 20750.002`) never Z-fight while
+                    // pre-baked reflected geometry behind the mirror stays depth-rejected (`SH2-257`).
                     bias: wgpu::DepthBiasState {
                         constant: -2,
                         slope_scale: -2.0,
                         clamp: 0.0,
                     },
                 }),
-                multisample: wgpu::MultisampleState::default(),
+                multisample: wgpu::MultisampleState {
+                    count: sample_count,
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
                 multiview: None,
                 cache: None,
-            });
+            })
+        };
+
+        let depth_write_pipeline = build_depth_write(
+            "Mirror Plane Depth-Only Pipeline",
+            "vs_quad",
+            &quad_layout,
+            1,
+        );
+        let map_depth_write_pipeline = build_depth_write(
+            "Mirror Plane Map Decal Depth-Only Pipeline",
+            "vs_map",
+            &map_layout,
+            1,
+        );
+        let depth_write_msaa4x_pipeline = msaa4x_supported.then(|| {
+            build_depth_write(
+                "Mirror Plane 4x MSAA Depth-Only Pipeline (SH2-433)",
+                "vs_quad",
+                &quad_layout,
+                4,
+            )
+        });
+        let map_depth_write_msaa4x_pipeline = msaa4x_supported.then(|| {
+            build_depth_write(
+                "Mirror Plane Map Decal 4x MSAA Depth-Only Pipeline (SH2-433)",
+                "vs_map",
+                &map_layout,
+                4,
+            )
+        });
 
         let glass_overlay_pipeline =
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -401,6 +422,8 @@ impl PlanarMirrorPipeline {
             map_stencil_mask_pipeline,
             depth_write_pipeline,
             map_depth_write_pipeline,
+            depth_write_msaa4x_pipeline,
+            map_depth_write_msaa4x_pipeline,
             glass_overlay_pipeline,
             quad_vertex_buffer,
             quad_index_buffer,

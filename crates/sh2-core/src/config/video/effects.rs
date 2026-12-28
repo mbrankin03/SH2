@@ -306,14 +306,15 @@ impl FmvCutsceneSource {
     }
 }
 
-/// Pre-grain morphological anti-aliasing mode (`native-upgrade`, `SH2-86`).
+/// Pre-grain anti-aliasing mode (`native-upgrade`, `SH2-86`, `SH2-433`).
 ///
-/// Runs before the 30 Hz film-grain overlay so high-contrast geometry edges and alpha-cutout
-/// foliage/fences (`SH2-70`) are smoothed without blurring film grain. Disabled (`Off`) in strict
+/// Runs before the 30 Hz film-grain overlay so high-contrast geometry edges and binary `0/255`
+/// alpha-cutout foliage/hedges/fences/grates (`SH2-70`, `SH2-433`) are smoothed without blurring
+/// film grain. Strictly disabled (`Off`, `sample_count = 1`, `alpha_to_coverage = false`) in
 /// 1:1 Vanilla PS2 and SH2:EE presets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum AntiAliasingMode {
-    /// Strict 1:1 PS2 / SH2:EE (no post-process anti-aliasing).
+    /// Strict 1:1 PS2 / SH2:EE (no anti-aliasing, `sample_count = 1`).
     #[default]
     Off,
     /// Fast Pre-Grain SMAA 1x (`threshold = 0.12`, `max_search_steps = 8`).
@@ -322,6 +323,10 @@ pub enum AntiAliasingMode {
     SmaaHigh,
     /// Ultra Pre-Grain SMAA 1x (`threshold = 0.05`, `max_search_steps = 32`, Jimenez et al. Ultra).
     SmaaUltra,
+    /// Hardware 4x MSAA + Alpha-to-Coverage (`native-upgrade`, `SH2-433`).
+    /// Enables `sample_count = 4` on world `.map` opaque/alpha-cutout and skeletal geometry with
+    /// `alpha_to_coverage_enabled = true` strictly on the opaque alpha-cutout `.map` pipeline.
+    Msaa4x,
 }
 
 impl AntiAliasingMode {
@@ -332,13 +337,29 @@ impl AntiAliasingMode {
             Self::SmaaLow => "SMAA Low (Pre-Grain)",
             Self::SmaaHigh => "SMAA High (Pre-Grain)",
             Self::SmaaUltra => "SMAA Ultra (Pre-Grain)",
+            Self::Msaa4x => "4x MSAA + A2C",
         }
     }
 
-    /// Returns `true` when GPU SMAA is active.
+    /// Returns `true` when any GPU anti-aliasing mode (SMAA or 4x MSAA) is active.
     #[must_use]
     pub const fn is_enabled(self) -> bool {
         !matches!(self, Self::Off)
+    }
+
+    /// Returns `true` when hardware 4x MSAA + Alpha-to-Coverage (`SH2-433`) is active.
+    #[must_use]
+    pub const fn uses_msaa4x(self) -> bool {
+        matches!(self, Self::Msaa4x)
+    }
+
+    /// Returns the hardware MSAA sample count (`4` for `Msaa4x`, `1` otherwise).
+    #[must_use]
+    pub const fn sample_count(self) -> u32 {
+        match self {
+            Self::Msaa4x => 4,
+            Self::Off | Self::SmaaLow | Self::SmaaHigh | Self::SmaaUltra => 1,
+        }
     }
 
     /// Cycles to the next anti-aliasing mode.
@@ -347,17 +368,19 @@ impl AntiAliasingMode {
             Self::Off => Self::SmaaLow,
             Self::SmaaLow => Self::SmaaHigh,
             Self::SmaaHigh => Self::SmaaUltra,
-            Self::SmaaUltra => Self::Off,
+            Self::SmaaUltra => Self::Msaa4x,
+            Self::Msaa4x => Self::Off,
         }
     }
 
     /// Cycles to the previous anti-aliasing mode.
     pub const fn prev(self) -> Self {
         match self {
-            Self::Off => Self::SmaaUltra,
+            Self::Off => Self::Msaa4x,
             Self::SmaaLow => Self::Off,
             Self::SmaaHigh => Self::SmaaLow,
             Self::SmaaUltra => Self::SmaaHigh,
+            Self::Msaa4x => Self::SmaaUltra,
         }
     }
 }

@@ -392,3 +392,36 @@ fn test_handheld_low_ram_profile_and_ps2_authentic_untouched() {
         );
     }
 }
+
+#[test]
+fn sh2_433_anti_aliasing_msaa4x_cycle_serde_and_vanilla_guard() {
+    assert_eq!(AntiAliasingMode::default(), AntiAliasingMode::Off);
+    assert_eq!(AntiAliasingMode::Off.sample_count(), 1);
+    assert!(!AntiAliasingMode::Off.uses_msaa4x());
+    assert_eq!(AntiAliasingMode::SmaaUltra.next(), AntiAliasingMode::Msaa4x);
+    assert_eq!(AntiAliasingMode::Msaa4x.next(), AntiAliasingMode::Off);
+    assert_eq!(AntiAliasingMode::Off.prev(), AntiAliasingMode::Msaa4x);
+    assert_eq!(AntiAliasingMode::Msaa4x.prev(), AntiAliasingMode::SmaaUltra);
+    assert!(AntiAliasingMode::Msaa4x.is_enabled());
+    assert!(AntiAliasingMode::Msaa4x.uses_msaa4x());
+    assert_eq!(AntiAliasingMode::Msaa4x.sample_count(), 4);
+    assert_eq!(AntiAliasingMode::Msaa4x.label(), "4x MSAA + A2C");
+
+    // Round-trip JSON persistence for Msaa4x while legacy configs without the variant still parse.
+    let mut cfg = AppConfig::default();
+    cfg.video.anti_aliasing = AntiAliasingMode::Msaa4x;
+    let json = serde_json::to_string(&cfg).expect("serialize AppConfig with Msaa4x");
+    let decoded: AppConfig = serde_json::from_str(&json).expect("deserialize Msaa4x AppConfig");
+    assert_eq!(decoded.video.anti_aliasing, AntiAliasingMode::Msaa4x);
+
+    // Strict 1:1 Vanilla PS2 and SH2:EE presets must reset anti_aliasing to Off (sample_count = 1).
+    let mut ps2 = decoded.clone();
+    ps2.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
+    assert_eq!(ps2.video.anti_aliasing, AntiAliasingMode::Off);
+    assert_eq!(ps2.video.anti_aliasing.sample_count(), 1);
+
+    let mut sh2ee = decoded;
+    sh2ee.apply_enhanced_preset(EnhancedPreset::Sh2ee);
+    assert_eq!(sh2ee.video.anti_aliasing, AntiAliasingMode::Off);
+    assert_eq!(sh2ee.video.anti_aliasing.sample_count(), 1);
+}

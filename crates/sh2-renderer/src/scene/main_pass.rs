@@ -27,6 +27,21 @@ impl RenderContext {
         active_mirror: Option<PlanarMirrorSpec>,
         shadow_before_character: bool,
     ) {
+        if self.msaa_sample_count() == 4 && self.msaa4x_supported {
+            self.encode_main_geometry_pass_msaa4x(
+                encoder,
+                maps,
+                skeletal_meshes,
+                debug_lines,
+                overflow_debug_line_buffer,
+                vis_filter,
+                main_frustum,
+                active_mirror,
+                shadow_before_character,
+            );
+            return;
+        }
+
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Scene Geometry & Skeletal Render Pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -112,6 +127,34 @@ impl RenderContext {
             self.draw_skeletal_meshes(&mut rpass, skeletal_meshes);
         }
 
+        self.draw_main_pass_overlays(
+            &mut rpass,
+            maps,
+            debug_lines,
+            overflow_debug_line_buffer,
+            vis_filter,
+            main_frustum,
+            active_mirror,
+            &geo_bg,
+        );
+    }
+
+    /// Draws all single-sample main-pass overlays (`1c` decals when `!enable_fog`, `1c-2` mirror
+    /// glass, `1d` transparent when `!enable_fog`, `1d-2` drop shadows, `1d-5` dust, `1d-6`
+    /// billboard FX, `1d-6b` rain, `1d-7` boatmask, and `1e` debug lines). Shared between the
+    /// 1x Vanilla PS2 pass and the 4x MSAA post-resolve Pass 1B (`SH2-433`).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_main_pass_overlays<'a>(
+        &'a self,
+        rpass: &mut wgpu::RenderPass<'a>,
+        maps: &'a [crate::MapDrawItem<'a>],
+        debug_lines: &[sh2_debug::DebugLineVertex],
+        overflow_debug_line_buffer: Option<&'a wgpu::Buffer>,
+        vis_filter: Option<&MapPartVisibilityFilter>,
+        main_frustum: Option<&Frustum>,
+        active_mirror: Option<PlanarMirrorSpec>,
+        geo_bg: &'a Arc<wgpu::BindGroup>,
+    ) {
         // 1c. Render static level Coplanar Decals in Pass 1 ONLY when depth fog is disabled;
         // when `enable_fog` is active, `BatchGroup::Decal` runs immediately AFTER `FogComputePipeline`
         // onto `fog_color_view` with in-shader depth fog (`decal_fogged_pipeline`, `SH2-229`) so
@@ -121,11 +164,11 @@ impl RenderContext {
             let decal_bg = if active_mirror.is_some_and(|m| m.should_clip_post_fog_decals()) {
                 self.mirror_decal_geometry_bind_group()
             } else {
-                Arc::clone(&geo_bg)
+                Arc::clone(geo_bg)
             };
             for item in maps {
                 self.draw_map_batches_for_group_with_camera(
-                    &mut rpass,
+                    rpass,
                     item.gpu_map,
                     item.texture_bind_groups,
                     BatchGroup::Decal,
@@ -144,7 +187,7 @@ impl RenderContext {
                 .load(std::sync::atomic::Ordering::Relaxed)
         {
             rpass.set_pipeline(&self.mirror_pipeline.glass_overlay_pipeline);
-            rpass.set_bind_group(0, &*geo_bg, &[]);
+            rpass.set_bind_group(0, &**geo_bg, &[]);
             rpass.set_bind_group(1, &self.mirror_pipeline.glass_bind_group, &[]);
             rpass.set_vertex_buffer(0, self.mirror_pipeline.quad_vertex_buffer.slice(..));
             rpass.set_index_buffer(
@@ -161,12 +204,12 @@ impl RenderContext {
         if !self.config.enable_fog {
             for item in maps {
                 self.draw_map_batches_for_group_with_camera(
-                    &mut rpass,
+                    rpass,
                     item.gpu_map,
                     item.texture_bind_groups,
                     BatchGroup::Transparent,
                     &self.geometry_pipeline.transparent_pipeline,
-                    &geo_bg,
+                    geo_bg,
                     vis_filter,
                     main_frustum,
                 );
@@ -187,7 +230,7 @@ impl RenderContext {
                 * std::mem::size_of::<crate::shadow::ShadowVolumeVertex>())
                 as wgpu::BufferAddress;
             rpass.set_pipeline(&self.stencil_shadow_pipeline.drop_shadow_pipeline);
-            rpass.set_bind_group(0, &*geo_bg, &[]);
+            rpass.set_bind_group(0, &**geo_bg, &[]);
             rpass.set_bind_group(1, &self.shadow_darken_bind_group, &[]);
             rpass.set_vertex_buffer(0, self.drop_shadow_buffer.slice(0..byte_len));
             rpass.draw(0..drop_verts, 0..1);
@@ -280,7 +323,7 @@ impl RenderContext {
             .boatmask_enabled
             .load(std::sync::atomic::Ordering::Relaxed)
         {
-            self.boatmask_pipeline.draw(&mut rpass);
+            self.boatmask_pipeline.draw(rpass);
         }
 
         // 1e. Render 3D debug lines (skeleton hierarchy, joint axes, wireframe overlay)
@@ -288,7 +331,7 @@ impl RenderContext {
             let line_buf = overflow_debug_line_buffer.unwrap_or(&self.debug_line_buffer);
             let byte_len = std::mem::size_of_val(debug_lines) as wgpu::BufferAddress;
             rpass.set_pipeline(&self.debug_line_pipeline.pipeline);
-            rpass.set_bind_group(0, &*geo_bg, &[]);
+            rpass.set_bind_group(0, &**geo_bg, &[]);
             rpass.set_vertex_buffer(0, line_buf.slice(0..byte_len));
             rpass.draw(0..(debug_lines.len() as u32), 0..1);
         }

@@ -63,7 +63,7 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
             "Subtle tight-radius grime contact ambient occlusion (Native) vs strict PS2 (1:1)"
         }
         (OptionsTab::Video, "Anti-Aliasing") => {
-            "Pre-grain SMAA for foliage & edges (Native) or OFF (PS2 1:1)"
+            "Pre-grain SMAA or 4x MSAA + A2C for foliage & edges, or OFF (PS2 1:1)"
         }
         (OptionsTab::Video, "Film Grain Style") => {
             "PS2 448p grain (1:1), SH2:EE warm 4K virtual, or fine 128px"

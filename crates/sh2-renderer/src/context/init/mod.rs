@@ -79,14 +79,24 @@ impl RenderContext {
             (prev_frame_texture, prev_frame_view),
         ) = Self::create_offscreen_targets(&device, config.width, config.height);
 
-        let geometry_pipeline =
-            pipeline::GeometryPipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
-        let skeletal_pipeline = skeletal::SkeletalPipeline::new(
+        let msaa4x_supported =
+            pipeline::supports_msaa4x(&adapter, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
+        let geometry_pipeline = pipeline::GeometryPipeline::new_with_msaa(
+            &device,
+            Self::HDR_FORMAT,
+            Self::DEPTH_FORMAT,
+            msaa4x_supported,
+        );
+        let msaa_resolve_pipeline = msaa4x_supported.then(|| {
+            pipeline::MsaaResolvePipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT)
+        });
+        let skeletal_pipeline = skeletal::SkeletalPipeline::new_with_msaa(
             &device,
             Self::HDR_FORMAT,
             Self::DEPTH_FORMAT,
             &geometry_pipeline.bind_group_layout,
             &geometry_pipeline.texture_bind_group_layout,
+            msaa4x_supported,
         );
         let debug_line_pipeline = pipeline::DebugLinePipeline::new(
             &device,
@@ -165,12 +175,13 @@ impl RenderContext {
             &depth_view,
             &water_utility_textures,
         );
-        let mirror_pipeline = crate::mirror::PlanarMirrorPipeline::new(
+        let mirror_pipeline = crate::mirror::PlanarMirrorPipeline::new_with_msaa(
             &device,
             &queue,
             Self::HDR_FORMAT,
             Self::DEPTH_FORMAT,
             &geometry_pipeline.bind_group_layout,
+            msaa4x_supported,
         );
         let dust_pipeline =
             effects::DustParticlePipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
@@ -266,6 +277,10 @@ impl RenderContext {
             water_refraction_target: RwLock::new(None),
             water_utility_textures,
             geometry_pipeline,
+            msaa_resolve_pipeline,
+            msaa_resources: RwLock::new(None),
+            msaa4x_supported,
+            msaa_sample_count: std::sync::atomic::AtomicU32::new(1),
             skeletal_pipeline,
             debug_line_pipeline,
             fog_pipeline,
@@ -504,6 +519,15 @@ mod tests {
             ctx.smaa_quality(),
             crate::post::SmaaQuality::Off,
             "smaa_quality must default to Off for strict Vanilla PS2 parity"
+        );
+        assert_eq!(
+            ctx.msaa_sample_count(),
+            1,
+            "msaa_sample_count must default to 1 for strict Vanilla PS2 parity"
+        );
+        assert!(
+            !ctx.is_msaa_allocated(),
+            "MSAA targets must remain unallocated (0 VRAM) when sample_count == 1"
         );
         assert!(
             !ctx.is_hdr_output_enabled(),

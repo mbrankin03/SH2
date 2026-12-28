@@ -20,8 +20,8 @@ use sh2_core::events::{
 
 use crate::dev_console::checkpoints::act_flags::{
     FLAGS_NIGHT_TOWN, FLAGS_POST_INTRO, FLAGS_POST_ROOM312_TAPE, FLAGS_POST_ROSEWATER_MARIA,
-    FLAGS_POST_WOODSIDE_FLASHLIGHT, GEAR_APARTMENTS, GEAR_HOSPITAL, GEAR_LATE_GAME, GEAR_OPENING,
-    GEAR_TOWN_EAST,
+    FLAGS_POST_ROSEWATER_NO_MARIA, FLAGS_POST_WOODSIDE_FLASHLIGHT, GEAR_APARTMENTS, GEAR_HOSPITAL,
+    GEAR_LATE_GAME, GEAR_OPENING, GEAR_TOWN_EAST,
 };
 
 use super::catalog_bosses::FLESH_LIPS_BOSS_JAMES_POSE;
@@ -253,13 +253,13 @@ pub const STOPS_CUTSCENES: &[QaTourStop] = &[
     cutscene_stop(
         "cs-go-to-ura",
         "Hospital Otherworld Shift (go_to_ura_a)",
-        "Post-Flesh Lips transition & Brookhaven Otherworld drop-in",
+        "Post-Flesh Lips transition & Brookhaven Otherworld drop-in (hp170)",
         22,
         "hp37",
         Some(FLESH_LIPS_BOSS_JAMES_POSE),
         "go_to_ura_a",
         GEAR_HOSPITAL,
-        FLAGS_POST_ROSEWATER_MARIA,
+        FLAGS_POST_ROSEWATER_NO_MARIA,
         Some(true),
     ),
     cutscene_stop(

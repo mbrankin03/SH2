@@ -399,4 +399,120 @@ impl StencilShadowPipeline {
             composite_mode,
         );
     }
+
+    /// Encodes single-hit order-independent floor drop shadows (`SLUS_202.28` `0x001a4890`
+    /// GS `DATE=1, DATM=0`; SH2:EE `IDirect3DDevice8.cpp:2031-2052`, `SH2-423`):
+    /// 1. Primes `stencil_depth_view` (`Depth24PlusStencil8`) with static maps and opaque skeletal
+    ///    meshes so drop shadows are depth-occluded by foreground walls and characters.
+    /// 2. Draws flattened `.kg1` triangles into `mask_view` using `BlendOperation::Max` so
+    ///    overlapping layers take `max(alpha)` rather than compounding `1 - (1 - a)^N -> 1.0`.
+    /// 3. Composites `mask_view` onto `hdr_color_view` once via `ALPHA_BLENDING`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode_drop_shadow_pass_multi(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        hdr_color_view: &wgpu::TextureView,
+        stencil_depth_view: &wgpu::TextureView,
+        mask_view: &wgpu::TextureView,
+        mask_bind_group: &wgpu::BindGroup,
+        camera_bind_group: &wgpu::BindGroup,
+        darken_bind_group: &wgpu::BindGroup,
+        maps: &[crate::MapDrawItem<'_>],
+        skeletal_meshes: &[crate::SkeletalDrawItem<'_>],
+        skeletal_bone_bind_groups: &[wgpu::BindGroup],
+        vis_filter: Option<&sh2_core::events::stageparts::MapPartVisibilityFilter>,
+        drop_buffer: &wgpu::Buffer,
+        drop_vertex_count: u32,
+        frustum: Option<&crate::Frustum>,
+    ) {
+        if drop_vertex_count == 0 {
+            return;
+        }
+
+        // Pass A: Depth prepass into `Depth24PlusStencil8`
+        {
+            let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("PS2 Drop Shadow Depth Prepass"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: stencil_depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(0.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            self.encode_depth_prepass_maps(
+                &mut rpass,
+                camera_bind_group,
+                darken_bind_group,
+                maps,
+                vis_filter,
+                frustum,
+            );
+            self.encode_depth_prepass_skeletal(
+                &mut rpass,
+                camera_bind_group,
+                skeletal_meshes,
+                skeletal_bone_bind_groups,
+            );
+        }
+
+        // Pass B: Max-alpha mask rasterization (single-hit, order-independent)
+        {
+            let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("PS2 Drop Shadow Max-Alpha Mask Pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: mask_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: stencil_depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            let byte_len =
+                (drop_vertex_count as usize * std::mem::size_of::<ShadowVolumeVertex>()) as u64;
+            rpass.set_pipeline(&self.drop_mask_pipeline);
+            rpass.set_bind_group(0, camera_bind_group, &[]);
+            rpass.set_bind_group(1, darken_bind_group, &[]);
+            rpass.set_vertex_buffer(0, drop_buffer.slice(0..byte_len));
+            rpass.draw(0..drop_vertex_count, 0..1);
+        }
+
+        // Pass C: Single fullscreen composite onto HDR scene color target
+        {
+            let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("PS2 Drop Shadow Single-Hit Composite Pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: hdr_color_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            rpass.set_pipeline(&self.drop_composite_pipeline);
+            rpass.set_bind_group(0, mask_bind_group, &[]);
+            rpass.set_bind_group(1, darken_bind_group, &[]);
+            rpass.draw(0..3, 0..1);
+        }
+    }
 }

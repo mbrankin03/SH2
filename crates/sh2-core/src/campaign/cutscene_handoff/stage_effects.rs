@@ -35,6 +35,38 @@ pub const STG9_CLOSET_DEAD_MKN_2_POS_MM: [f32; 3] = [-21_832.35, -43.685, -99_49
 /// Retail `sh2pc.exe` `0x008e0f30` / `0x008e0f50` yaw (`pi` rad) for both Room 307 dead Mannequins.
 pub const STG9_CLOSET_DEAD_MKN_YAW_RAD: f32 = std::f32::consts::PI;
 
+/// Stage 22 (`stg_hospital_1fw_b`) `go_to_ura_a` (`demo_no = 42`, `sh2pc.exe` `0x0058b740`,
+/// info `0x008d7350`). Disambiguated from Stage 5 `machi.dds` by checking `current_stage == 22`.
+pub const STG22_GO_TO_URA_A_DEMO_NO: u32 = 42;
+
+/// Stage 22 (`stg_hospital_1fw_b`) `go_to_ura_b` (`demo_no = 43`, `sh2pc.exe` `0x0058b8b0`,
+/// info `0x008d737c`).
+pub const STG22_GO_TO_URA_B_DEMO_NO: u32 = 43;
+
+/// Stage 22 `Event_List[4]` (`0x80d300d4`) completion flag (`flag(212)`) preventing `go_to_ura_b`
+/// from re-firing in `hp170` after `SEQ_GO_TO_URA` chains directly out of `go_to_ura_a`.
+pub const STG22_FLAG_GO_TO_URA_B_EVENT_DONE: usize = 212;
+
+/// Stage 22 `ev_prog[3]` (`sh2pc.exe` `0x0058b868`: `0x01f7a9f8 |= 0x200000`) flag (`flag(213)`).
+pub const STG22_FLAG_GO_TO_URA_A_DONE: usize = 213;
+
+/// Stage 22 `ev_prog[4]` (`sh2pc.exe` `0x0058b8ca` / `0x0058b9e2`: `0x01f7a9f8 |= 0x400000`)
+/// completion flag (`flag(214)`), set when `go_to_ura_b` passes frame `430.0` (`0x006388e8`) or ends.
+pub const STG22_FLAG_GO_TO_URA_B_DONE: usize = 214;
+
+/// Stage 22 `ev_prog[3]` (`sh2pc.exe` `0x0058b78f`: `0x01f7a9f8 |= 0x800000`) flag (`flag(215)`).
+pub const STG22_FLAG_FLESH_LIPS_DESPAWNED: usize = 215;
+
+/// Stage 22 `ev_prog[4]` (`sh2pc.exe` `0x0058b90d..0x0058b913`, `0x008d73a4`) post-`go_to_ura_b`
+/// James wake-up position in Otherworld 1F Garden (`hp170`, PS2 mm: `[-68146.0, 0.0, -299992.0625]`).
+pub const STG22_GO_TO_URA_B_POST_POS_MM: [f32; 3] = [-68_146.0, 0.0, f32::from_bits(0xc892_7b02)];
+
+/// Stage 22 `ev_prog[4]` (`sh2pc.exe` `0x0058b908`: `0xbfc90fdb`) post-`go_to_ura_b` yaw (`-PI/2`).
+pub const STG22_GO_TO_URA_B_POST_YAW_RAD: f32 = -std::f32::consts::FRAC_PI_2;
+
+/// Stage 22 Otherworld 1F Garden room ID corresponding to [`STG22_GO_TO_URA_B_POST_POS_MM`].
+pub const STG22_GO_TO_URA_B_ROOM_ID: &str = "hp170";
+
 /// Evaluates per-frame mid-cutscene stage hooks during an active `DramaDemo`.
 ///
 /// For `tenbou` (`demo_no == 2`, `stg_ovservation.c` `0x005a0936..0x005a0955`), sets
@@ -91,6 +123,10 @@ pub fn apply_post_demo_stage_flags(demo_no: u32, flags: &mut EventFlags) {
         // `sh2pc.exe` `stg_apart_e3fe.c` `ev_prog[1]` (`0x0059926d..0x0059927a`):
         // `sankaku1` (Room 307 PH Closet Cutscene) sets `flag(91)` (`0x1f7a9e8 |= 0x08000000`).
         flags.set(STG9_FLAG_CLOSET_CUTSCENE_DONE, true);
+    } else if demo_no == STG22_GO_TO_URA_B_DEMO_NO {
+        // `sh2pc.exe` Stage 22 `ev_prog[4]` (`0x0058b8ca` / `0x0058b9e2`):
+        // `go_to_ura_b` sets `flag(214)` (`0x01f7a9f8 |= 0x400000`).
+        flags.set(STG22_FLAG_GO_TO_URA_B_DONE, true);
     } else if demo_no == 85 {
         // `sh2pc.exe` Stage 44 `ev_prog[2]` (`0x00576030`, `STAGE_HOTEL_1F_B_EV[8]` `comp_flag`):
         // `red_ceo` completion sets `flag(484)` (`0x01e4`). `flag(483)` is raised earlier by
@@ -168,6 +204,34 @@ pub fn apply_post_demo_stage_effects(
                 yaw_rad: STG9_CLOSET_DEAD_MKN_YAW_RAD,
                 sub_type: 14,
             });
+    } else if demo_no == STG22_GO_TO_URA_A_DEMO_NO && sim.scenario.current_stage == 22 {
+        // `sh2pc.exe` Stage 22 `ev_prog[3]` (`0x0058b75a..0x0058b7a3`, `0x0058b868`):
+        // despawn Flesh Lips (`0x0203`, IDs `0x0a..=0x0c`), set `flag(213)` + `flag(215)`,
+        // and clear boss-active `flag(521)`. Guarded by `current_stage == 22` so Stage 5
+        // `machi.dds` (`demo_no == 42`) is never affected.
+        for id in [0x0a, 0x0b, 0x0c] {
+            effects
+                .scripted_enemy_despawns
+                .push(super::super::io::ScriptedEnemyDespawn { kind: 0x0203, id });
+        }
+        sim.scenario.flags.set(STG22_FLAG_GO_TO_URA_A_DONE, true);
+        sim.scenario
+            .flags
+            .set(STG22_FLAG_FLESH_LIPS_DESPAWNED, true);
+        sim.scenario.flags.set(521, false);
+    } else if demo_no == STG22_GO_TO_URA_B_DEMO_NO && sim.scenario.current_stage == 22 {
+        // `sh2pc.exe` Stage 22 `ev_prog[4]` (`0x0058b8ca..0x0058b922`, `0x008d73a4`):
+        // set `flag(214)` (`0x01f7a9f8 |= 0x400000`) + `Event_List[4]` `comp_flag` `flag(212)`,
+        // restore `DAT_0079b830 = 1` (`can_quicksave`), and place James in `hp170` Garden.
+        sim.scenario
+            .flags
+            .set(STG22_FLAG_GO_TO_URA_B_EVENT_DONE, true);
+        sim.scenario.flags.set(STG22_FLAG_GO_TO_URA_B_DONE, true);
+        sim.scenario.can_quicksave = true;
+        sim.snap_player_transform(
+            Vec3::from_array(STG22_GO_TO_URA_B_POST_POS_MM),
+            STG22_GO_TO_URA_B_POST_YAW_RAD,
+        );
     } else if demo_no == 76 && sim.scenario.current_stage == super::super::boat_state::STAGE_LAKE_ID
     {
         // Stage 38 `ev_prog[1]` (`sh2pc.exe` `0x0057db50` step `0xd`): after boarding demo `76`,

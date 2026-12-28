@@ -222,7 +222,6 @@ impl RenderContext {
             || needs_fog_disabled_skel_trans
             || (active_mirror.is_some()
                 && self.mirror_glass_overlay_enabled.load(Ordering::Relaxed))
-            || self.drop_shadow_vertex_count.load(Ordering::Relaxed) > 0
             || self.dust_particle_count.load(Ordering::Relaxed) > 0
             || self.billboard_fx_batches.lock().is_ok_and(|g| {
                 !g.alpha.is_empty()

@@ -19,7 +19,7 @@ use super::shadow_env::{
 };
 use super::shadow_off::ShadowOffWork;
 use super::volume::{
-    extrude_kg1_stencil_volume_filtered_into, flatten_kg1_drop_shadow_with_bias,
+    extrude_kg1_stencil_volume_filtered_into, flatten_kg1_drop_shadow_with_options,
     ShadowVolumeScratch, ShadowVolumeVertex, PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR,
 };
 
@@ -256,6 +256,25 @@ pub fn build_character_shadow_volumes(
     )
 }
 
+/// Optional drop-shadow fade & parent-weapon inheritance parameters (`sh2pc.exe` `FUN_005a7560:2202-2252`,
+/// `FUN_005aa620:4195-4203`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DropShadowBuildOptions {
+    /// Camera-distance fade factor in `[0.3, 1.0]` (`evaluate_drop_shadow_distance_fade`).
+    pub alpha_scale: f32,
+    /// Optional inherited `(high_y, low_y)` range (for held weapons `0x800..=0x80a` inheriting James).
+    pub height_range_override: Option<(f32, f32)>,
+}
+
+impl Default for DropShadowBuildOptions {
+    fn default() -> Self {
+        Self {
+            alpha_scale: 1.0,
+            height_range_override: None,
+        }
+    }
+}
+
 /// Extended entry point for [`build_character_shadow_volumes`] accepting an optional cutscene
 /// [`JmsShadowEnv`] from `sh2shd_get_demo_jms_shadow_env` (`0x0027f600`) so `sh2shd_renew_shadow_man`
 /// (`0x001a3020` lines 718–736 & 804–847) evaluates `sh2shd_calc_light_position_for_self_spot`
@@ -264,6 +283,29 @@ pub fn build_character_shadow_volumes(
 pub fn build_character_shadow_volumes_with_demo_env(
     input: &CharacterShadowBuildInput<'_>,
     demo_jms_env: Option<JmsShadowEnv>,
+    shadow_off: &mut ShadowOffWork,
+    scratch: &mut ShadowVolumeScratch,
+    stencil_out: &mut Vec<ShadowVolumeVertex>,
+    drop_out: &mut Vec<ShadowVolumeVertex>,
+) -> CharacterShadowBuildResult {
+    build_character_shadow_volumes_with_options(
+        input,
+        demo_jms_env,
+        DropShadowBuildOptions::default(),
+        shadow_off,
+        scratch,
+        stencil_out,
+        drop_out,
+    )
+}
+
+/// Full entry point for [`build_character_shadow_volumes`] accepting both cutscene [`JmsShadowEnv`]
+/// and [`DropShadowBuildOptions`] (`alpha_scale` + inherited `(high_y, low_y)` range).
+#[allow(clippy::too_many_arguments)]
+pub fn build_character_shadow_volumes_with_options(
+    input: &CharacterShadowBuildInput<'_>,
+    demo_jms_env: Option<JmsShadowEnv>,
+    drop_opts: DropShadowBuildOptions,
     shadow_off: &mut ShadowOffWork,
     scratch: &mut ShadowVolumeScratch,
     stencil_out: &mut Vec<ShadowVolumeVertex>,
@@ -411,7 +453,7 @@ pub fn build_character_shadow_volumes_with_demo_env(
         // `sh2gfw_ShadowControl_Main` (`0x00176ac0`): `drop_shadow_main` runs independently of
         // stencil shadow lights in daytime and `shadow_dense == 0` rooms (`ps189`/`ps193`), so
         // drop shadows still emit whenever `!shadow_off_suppressed`.
-        let drop_verts = flatten_kg1_drop_shadow_with_bias(
+        let drop_verts = flatten_kg1_drop_shadow_with_options(
             input.kg,
             input.bone_matrices,
             input.ground_y_mm,
@@ -420,6 +462,8 @@ pub fn build_character_shadow_volumes_with_demo_env(
             input.drama_demo_number,
             &excluded_parts,
             input.drop_floor_bias_mm,
+            drop_opts.alpha_scale,
+            drop_opts.height_range_override,
         );
         drop_out.extend_from_slice(&drop_verts);
     }

@@ -7,6 +7,7 @@ use sh2_assets::formats::demo::{
 
 use super::atmosphere::AtmosphereGradingEvaluation;
 use super::catalog::DramaDemoPlayInfo;
+use super::culling::ShotActorVisibility;
 use super::piston_kinematics::{ClosetDoorReplacementState, PistonArrayRuntime};
 use super::special_fx::SpecialFxEvaluation;
 use super::stage_fixes::{ClosetCutsceneFixState, PistonRoomFixState};
@@ -112,6 +113,9 @@ pub struct DramaDemoPlayer {
     pub camera: CutsceneCameraSnapshot,
     /// Evaluated keyframe state for the current frame.
     pub current_state: DemoKeyframeState,
+    /// Precomputed per-shot `4:3` frustum entry table preventing mid-shot actor pop-in during
+    /// widescreen camera pans (`SH2-427`).
+    pub shot_visibility: ShotActorVisibility,
     /// Per-actor runtime states (`0..header.n_chars`).
     pub actors: Vec<CutsceneActorRuntime>,
 }

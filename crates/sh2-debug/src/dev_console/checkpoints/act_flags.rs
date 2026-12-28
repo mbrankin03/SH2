@@ -148,6 +148,18 @@ pub(crate) const FLAGS_POST_ROSEWATER_MARIA: &[usize] = &[
     FLAG_MARIA_ACCOMPANYING,
 ];
 
+/// Flags active after meeting Maria at Rosewater Park when she is temporarily separated from James
+/// (e.g. Hospital Examination Room / Flesh Lips `go_to_ura_a`, omitting `FLAG_MARIA_ACCOMPANYING`).
+pub(crate) const FLAGS_POST_ROSEWATER_NO_MARIA: &[usize] = &[
+    FLAG_INTRO_TOILET_DONE,
+    FLAG_INTRO_TENBOU_DONE,
+    FLAG_TENBOU_BGM_SWITCH,
+    FLAG_TENBOU_POST_A,
+    FLAG_TENBOU_POST_B,
+    FLAG_WOODSIDE_FLASHLIGHT_PICKUP,
+    FLAG_MET_MARIA_ROSEWATER,
+];
+
 /// Flags active after Flesh Lips boss fight entering Brookhaven Hospital Otherworld 1F (`hp178`,
 /// Stage 22). Includes `flag(207..=214)` (`flag_work[6]` `0x01f7a9f8` bits `15..=22`: e.g. Flesh Lips
 /// defeated `flag(210)` `0x40000` at `sh2pc.exe` `0x004b3544`/Hospital transition `flag(213..=214)`

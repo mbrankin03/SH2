@@ -109,6 +109,13 @@ pub struct DramaDemoPlayInfo {
     /// 30 FPS scene frame at which the voice stream begins playing (`stream_start`, e.g. `246.0f`
     /// at `sh2pc.exe` `0x008e7eec` for `first_toilet`, `570.0f` at `0x008e7b04` for `tenbou`).
     pub stream_start: i16,
+    /// Pre-roll seek offset in 30 FPS frames into the `voice.afs` stream when playback starts.
+    ///
+    /// Non-zero only when retail `ev_prog` starts the `voice.afs` stream via `FUN_004a02c0` before
+    /// launching `DramaDemoMain` (specifically `piano_lau_b`, `sh2pc.exe` Stage 40 `ev_prog`
+    /// `0x0057bd25..0x0057bd87`, which waits until `FUN_004a0300() > 212.0f` at `0x00715d00`,
+    /// `7.067 s` solo piano intro into `voice.afs[105]`, before calling `DramaDemoMain(0x008cbea8)`).
+    pub stream_seek_frames: u16,
     /// Starting 30 FPS frame offset inside shared multi-segment `.anm` and `.cls` files
     /// (e.g. `1546` for `mar_deai_e`, `438` for `papa_agl`, `292` for `hei_lau_b`, `1679` for `piano_lau_e`).
     pub anm_frame_offset: u16,
@@ -129,6 +136,12 @@ impl DramaDemoPlayInfo {
         } else {
             None
         }
+    }
+
+    /// Returns the `voice.afs` pre-roll seek offset in seconds (`stream_seek_frames / 30.0`).
+    #[inline]
+    pub const fn stream_seek_secs(&self) -> f64 {
+        (self.stream_seek_frames as f64) / (super::CUTSCENE_NATIVE_FPS as f64)
     }
 
     /// Returns the per-demo FOV scale multiplier (`1.0`, `1.25`, `1.35`, or `1.4`).

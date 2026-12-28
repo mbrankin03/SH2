@@ -18,6 +18,34 @@ use audio::update_listener_acoustics_and_footsteps;
 use combat_step::resolve_guard_inputs;
 use combat_step::{drain_tick_combat_sfx, step_combat_arena_ticks};
 
+/// Returns `true` when 60 Hz combat/enemy AI ticking (`step_combat_arena_ticks`) should execute.
+///
+/// Port-level safeguard matching retail cutscene freeze semantics (`SCNowDemoEventSwitch`
+/// `SLUS_202.28` `0x0011e730` / `sh2pc.exe` `FUN_00538990` `0x00538990`, bit `0x2000`, which
+/// also calls `FUN_0054ad00` `0x0054ad00` to stop continuous weapon loops `0x2b24`/`0x2b25`/
+/// `0x2b27`). Note that in `SLUS_202.28`, `enExecTask` (`0x001413f0`) runs inside
+/// `sh2gfw_Exec_AnimeAndCollision` (`0x0012e760`); in this port `step_combat_arena_ticks` steps
+/// `AiSubsystem::update` independently of `.dds` cutscene actors, so gating on
+/// `!demo_event_active` prevents background enemies (e.g. Stage 5 `cb54` Lying Figure in
+/// `saisho`, `demo_no == 6`) from emitting `SE_SCU_STEP` (`0x2EF3` -> 3D `0x9D34`,
+/// `SLUS_202.28` `Enemy/en_scu.c:1919`, `sh2pc.exe` `0x008a4b90`) over cutscene audio (`SH2-426`).
+#[inline]
+pub(super) const fn should_step_combat_arena_ticks(
+    in_combat_or_campaign: bool,
+    ticks_processed: u32,
+    demo_event_active: bool,
+) -> bool {
+    in_combat_or_campaign && ticks_processed > 0 && !demo_event_active
+}
+
+/// Returns `true` when `step_simulation_and_audio` must silence continuous looping weapon SFX
+/// (`0x2b24` Chainsaw idle, `0x2b25` Chainsaw rev, `0x2b27` Hyper Spray hiss) on the non-combat
+/// branch, matching `sh2pc.exe` `FUN_00538990` (`0x00538990`) -> `FUN_0054ad00` (`0x0054ad00`).
+#[inline]
+pub(super) const fn should_silence_continuous_weapon_sfx(demo_event_active: bool) -> bool {
+    demo_event_active
+}
+
 pub(super) fn step_simulation_and_audio(
     state: &mut AppState,
     dt: Duration,
@@ -43,10 +71,12 @@ pub(super) fn step_simulation_and_audio(
         update_listener_acoustics_and_footsteps(state);
     }
 
-    if (state.active_test_room == TestRoomKind::CombatArena
-        || state.campaign_orchestrator.is_some())
-        && ticks_processed > 0
-    {
+    if should_step_combat_arena_ticks(
+        state.active_test_room == TestRoomKind::CombatArena
+            || state.campaign_orchestrator.is_some(),
+        ticks_processed,
+        state.sim_core.demo_event_active,
+    ) {
         let tick_out = step_combat_arena_ticks(state, ticks_processed, combat_pad_edges);
         let combat_dt_secs = ticks_processed as f32 / 60.0;
         sync_combat_player_animation_and_sfx(
@@ -65,8 +95,13 @@ pub(super) fn step_simulation_and_audio(
                     .update(Duration::from_nanos(16_666_667));
             }
         }
-    } else if state.upper_body_split_active && ticks_processed > 0 {
-        state.upper_body_split_active = false;
+    } else {
+        if should_silence_continuous_weapon_sfx(state.sim_core.demo_event_active) {
+            sync_continuous_weapon_sfx(state, 0.0, false, false, true);
+        }
+        if state.upper_body_split_active && ticks_processed > 0 {
+            state.upper_body_split_active = false;
+        }
     }
 
     if is_in_game {
@@ -321,7 +356,26 @@ fn sync_combat_player_animation_and_sfx(
 #[cfg(test)]
 mod tests {
     use super::combat_step::resolve_controller_attack_pressure;
-    use super::{drain_tick_combat_sfx, resolve_guard_inputs};
+    use super::{
+        drain_tick_combat_sfx, resolve_guard_inputs, should_silence_continuous_weapon_sfx,
+        should_step_combat_arena_ticks,
+    };
+
+    #[test]
+    fn test_sh2_426_combat_arena_ticks_gated_during_demo_event() {
+        // Active gameplay in CombatArena or Campaign with >= 1 tick steps normally.
+        assert!(should_step_combat_arena_ticks(true, 1, false));
+        assert!(!should_silence_continuous_weapon_sfx(false));
+        // During DramaDemo / FMV (`SCNowDemoEventSwitch` bit `0x2000`), skip combat & enemy AI
+        // ticks so background Lying Figures cannot emit `0x2EF3`/`0x9D34` footsteps over cutscenes,
+        // and silence continuous weapon loops (`FUN_00538990` -> `FUN_0054ad00`: `0x2b24`/`0x2b25`/`0x2b27`).
+        assert!(!should_step_combat_arena_ticks(true, 1, true));
+        assert!(!should_step_combat_arena_ticks(true, 4, true));
+        assert!(should_silence_continuous_weapon_sfx(true));
+        // Zero ticks or non-combat/non-campaign rooms also remain gated.
+        assert!(!should_step_combat_arena_ticks(true, 0, false));
+        assert!(!should_step_combat_arena_ticks(false, 1, false));
+    }
 
     #[test]
     fn test_resolve_controller_attack_pressure_ignores_r2_when_bound_to_aim() {

@@ -9,7 +9,41 @@
 //! [`super::catalog::DRAMA_DEMO_CATALOG`]; this module supplies the remaining 23 Act 2A demos
 //! (`53..=66`, `69..=71`, `73..=77`, `97`).
 
-use super::catalog::{DramaDemoPlayInfo, SEQ_EDI_KOROSU, SEQ_REBIRTH_ENDING, SEQ_ROUYA};
+use super::catalog::{
+    DramaDemoPlayInfo, SubtitleWindow, SEQ_EDI_KOROSU, SEQ_REBIRTH_ENDING, SEQ_ROUYA,
+};
+
+/// `demo_no == 63` (`ikiteruka_1` — Labyrinth Cell: Maria Behind Bars Part 1).
+///
+/// Extracted 1:1 from `sh2pc.exe` `DramaDemoPlayInfo` @ `0x008d15d8` (`p_msg = 0x008d1544`,
+/// `msg_start = 3`, `stream_no = 60092` -> `voice.afs[92]`, `stream_start = 278.0f`,
+/// `stage_labyrinth_w_msg_e.mes` entries `3..=12`, terminated by `(0xFFFF, 0xFFFF)`).
+pub const SUBTITLES_IKITERUKA_1: &[SubtitleWindow] = &[
+    SubtitleWindow::new(0, 278, 341),
+    SubtitleWindow::new(1, 341, 443),
+    SubtitleWindow::new(2, 443, 497),
+    SubtitleWindow::new(3, 497, 593),
+    SubtitleWindow::new(4, 668, 713),
+    SubtitleWindow::new(5, 728, 875),
+    SubtitleWindow::new(6, 875, 962),
+    SubtitleWindow::new(7, 962, 1028),
+    SubtitleWindow::new(8, 1028, 1109),
+    SubtitleWindow::new(9, 1109, 1208),
+];
+
+/// `demo_no == 64` (`ikiteruka_2` — Labyrinth Cell: Maria Behind Bars Part 2).
+///
+/// Extracted 1:1 from `sh2pc.exe` `DramaDemoPlayInfo` @ `0x008d1600` (`p_msg = 0x008d15bc`,
+/// `msg_start = 31`, `stream_no = 60093` -> `voice.afs[93]`, `stream_start = 6.0f`,
+/// `stage_labyrinth_w_msg_e.mes` entries `31..=36`, terminated by `(0xFFFF, 0xFFFF)`).
+pub const SUBTITLES_IKITERUKA_2: &[SubtitleWindow] = &[
+    SubtitleWindow::new(0, 6, 78),
+    SubtitleWindow::new(1, 78, 177),
+    SubtitleWindow::new(2, 177, 225),
+    SubtitleWindow::new(3, 225, 327),
+    SubtitleWindow::new(4, 327, 408),
+    SubtitleWindow::new(5, 408, 501),
+];
 
 /// Binary-verified Act 2A (`Stages 28..=38`) `DramaDemoPlayInfo` entries (`sh2pc.exe`
 /// `0x0057db50..0x00587a50`).
@@ -27,6 +61,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -45,6 +80,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -63,6 +99,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -81,6 +118,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -99,6 +137,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -117,6 +156,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -135,6 +175,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -153,6 +194,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -171,6 +213,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -189,12 +232,14 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 34 `#4` (`0x00582580`): Maria Behind Bars Part 1 (`ikiteruka_1.dds` -> `rouya.bik` -> `ikiteruka_2.dds`)
+    // Stage 34 `#4` (`0x00582580`, `DramaDemoPlayInfo` @ `0x008d15d8`):
+    // Maria Behind Bars Part 1 (`ikiteruka_1.dds` -> `rouya.bik` -> `ikiteruka_2.dds`)
     DramaDemoPlayInfo {
         demo_no: 63,
         id: "ikiteruka_1",
@@ -203,16 +248,18 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         stage_map_path: "bg/ps/ps85.map",
         stage_name: "ps85",
         mes_path: "data/etc/message/stage_labyrinth_w_msg_e.mes",
-        msg_start: 0,
-        subtitle_windows: &[],
-        stream_no: 0,
-        stream_start: 0,
+        msg_start: 3,
+        subtitle_windows: SUBTITLES_IKITERUKA_1,
+        stream_no: 60092,
+        stream_start: 278,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
         sequence_chain: SEQ_ROUYA,
     },
-    // Stage 34 `#4` (`0x005826c8`): Maria Behind Bars Part 2
+    // Stage 34 `#4` (`0x005826c8`, `DramaDemoPlayInfo` @ `0x008d1600`):
+    // Maria Behind Bars Part 2
     DramaDemoPlayInfo {
         demo_no: 64,
         id: "ikiteruka_2",
@@ -221,10 +268,11 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         stage_map_path: "bg/ps/ps85.map",
         stage_name: "ps85",
         mes_path: "data/etc/message/stage_labyrinth_w_msg_e.mes",
-        msg_start: 0,
-        subtitle_windows: &[],
-        stream_no: 0,
-        stream_start: 0,
+        msg_start: 31,
+        subtitle_windows: SUBTITLES_IKITERUKA_2,
+        stream_no: 60093,
+        stream_start: 6,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -243,6 +291,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -261,6 +310,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -279,6 +329,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -297,6 +348,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -315,6 +367,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -333,6 +386,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -351,6 +405,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -369,6 +424,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -387,6 +443,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -405,6 +462,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
@@ -423,6 +481,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,

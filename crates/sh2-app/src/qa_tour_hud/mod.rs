@@ -122,13 +122,18 @@ pub(crate) fn load_current_qa_tour_stop(state: &mut AppState) {
         return;
     };
 
-    // Abort any active FMV, DramaDemo, or async cutscene/FMV preloads cleanly.
+    // Abort any active FMV, DramaDemo, voice stream, or async cutscene/FMV preloads cleanly
+    // so previous stop dialogue cannot bleed into or auto-skip the next tour stop (`SH2-426`).
     state.async_loader.pending_fmv = None;
     state.async_loader.pending_cutscene = None;
     if state.fmv_session.is_some() {
         crate::rooms::fmv_player::stop_active_fmv_session(state);
     }
     state.drama_demo_session = None;
+    if let Some(ref mut eng) = state.audio_engine {
+        eng.stop_voice(std::time::Duration::ZERO);
+    }
+    state.campaign_ambient_voice.clear();
     state.dev_console.is_open = false;
     state.dev_console_surface = None;
     state.clear_held_gameplay_keys();

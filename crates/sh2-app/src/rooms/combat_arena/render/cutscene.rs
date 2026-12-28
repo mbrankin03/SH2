@@ -92,7 +92,7 @@ pub(super) fn step_cutscene_player(
                 .as_ref()
                 .and_then(|eng| eng.voice_playback_position_secs())
         };
-        let mut voice_to_play: Option<(u16, usize, Option<sh2_assets::WavEntry>)> = None;
+        let mut voice_to_play: Option<(u16, usize, f64, Option<sh2_assets::WavEntry>)> = None;
         let mut stop_voice_now = false;
         let mut finished_handoff = None;
         let mut closet_gunshot_ray: Option<(glam::Vec3, glam::Vec3)> = None;
@@ -153,6 +153,7 @@ pub(super) fn step_cutscene_player(
                     voice_to_play = Some((
                         session.player.info.demo_no,
                         afs_idx,
+                        session.player.info.stream_seek_secs(),
                         session.preloaded_voice_wav.take(),
                     ));
                 }
@@ -227,22 +228,23 @@ pub(super) fn step_cutscene_player(
             );
             crate::audio_dispatch::dispatch_se_pool_actions(state, &pool_actions);
         }
-        if let Some((demo_no, afs_idx, preloaded)) = voice_to_play {
+        if let Some((demo_no, afs_idx, seek_secs, preloaded)) = voice_to_play {
             let loaded_on_demand = preloaded.is_none();
             let wav_opt = preloaded.or_else(|| {
                 load_cutscene_voice_wav_for_source(afs_idx, state.bgm_manager.audio_pack_source)
             });
             if let Some(wav) = wav_opt {
                 if let Some(ref mut eng) = state.audio_engine {
-                    match eng.play_cutscene_voice(&wav) {
+                    match eng.play_cutscene_voice_at(&wav, seek_secs) {
                         Ok(()) => {
                             tracing::info!(
-                                "[Cutscene Voice] Started DramaDemo #{} voice.afs[{}] ({} Hz, {} ch, {} bytes, preloaded={})",
+                                "[Cutscene Voice] Started DramaDemo #{} voice.afs[{}] ({} Hz, {} ch, {} bytes, seek={:.2}s, preloaded={})",
                                 demo_no,
                                 afs_idx,
                                 wav.sample_rate,
                                 wav.channels,
                                 wav.data.len(),
+                                seek_secs,
                                 !loaded_on_demand,
                             );
                         }

@@ -327,9 +327,15 @@ impl DramaDemoPlayer {
 
         // Advance scene_frame and msg_frame, resynchronizing to the active voice stream hardware clock
         // if drift exceeds 2 frames (66 ms), matching `DramaDemoMain`.
-        if self.voice_started {
+        // Skip clock resync while `pending_voice_trigger` is still set so a stale audio handle
+        // left over from a previous cutscene/session cannot advance or auto-skip this cutscene
+        // before `step_cutscene_player` starts its own `voice.afs` stream (`SH2-426`).
+        if self.voice_started && !self.pending_voice_trigger {
             if let Some(pos_sec) = voice_pos_secs {
-                let want = stream_start_f + 1.0 + pos_sec * CUTSCENE_NATIVE_FPS;
+                let relative_voice_frames = (pos_sec * CUTSCENE_NATIVE_FPS
+                    - f32::from(self.info.stream_seek_frames))
+                .max(0.0);
+                let want = stream_start_f + 1.0 + relative_voice_frames;
                 if (self.msg_frame + delta_frames - want).abs() > 2.0 {
                     self.msg_frame = want;
                     self.scene_frame = want.min(total_f);

@@ -281,6 +281,17 @@ fn director_voice_sync_computes_exact_seek_and_stop_actions() {
         DirectorVoiceSync::SeekToSeconds(secs) => assert!((secs - 3.0).abs() < 1e-6),
         other => panic!("expected SeekToSeconds(3.0), got {other:?}"),
     }
+
+    // `piano_lau_b` (`stream_no = 60105`, `stream_start = 0`, `stream_seek_frames = 212`):
+    // scene frame 0 seeks to `212 / 30.0` s; frame 90 seeks to `302 / 30.0` s.
+    match compute_director_voice_sync_with_seek(60105, 0, 212, 0.0) {
+        DirectorVoiceSync::SeekToSeconds(secs) => assert!((secs - 212.0 / 30.0).abs() < 1e-6),
+        other => panic!("expected SeekToSeconds(212/30), got {other:?}"),
+    }
+    match compute_director_voice_sync_with_seek(60105, 0, 212, 90.0) {
+        DirectorVoiceSync::SeekToSeconds(secs) => assert!((secs - 302.0 / 30.0).abs() < 1e-6),
+        other => panic!("expected SeekToSeconds(302/30), got {other:?}"),
+    }
 }
 
 #[test]

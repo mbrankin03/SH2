@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use sh2_debug::{
-    compute_cutscene_end_frame, compute_cutscene_seek_frame, compute_director_voice_sync,
+    compute_cutscene_end_frame, compute_cutscene_seek_frame, compute_director_voice_sync_with_seek,
     scale_frame_dt_secs, DevPlaytestAssists, DirectorVoiceSync,
 };
 
@@ -60,9 +60,10 @@ pub(crate) const fn should_resync_cutscene_voice_after_fast_forward(
 /// (used when releasing fast-forward so voiced cutscenes do not snap backwards to the 1.0x clock).
 pub(crate) fn resync_active_cutscene_voice_to_scene_frame(state: &mut AppState) {
     let Some(voice_sync) = state.drama_demo_session.as_ref().map(|session| {
-        compute_director_voice_sync(
+        compute_director_voice_sync_with_seek(
             session.player.info.stream_no,
             session.player.info.stream_start,
+            session.player.info.stream_seek_frames,
             session.player.scene_frame,
         )
     }) else {
@@ -95,9 +96,10 @@ pub(crate) fn scrub_active_cutscene_to_frame(
             .closet_gunshot_tracker
             .sync_for_scrub(session.player.scene_frame);
         session.clock_push_se_fired = session.player.scene_frame > 30.0;
-        let sync = compute_director_voice_sync(
+        let sync = compute_director_voice_sync_with_seek(
             session.player.info.stream_no,
             session.player.info.stream_start,
+            session.player.info.stream_seek_frames,
             session.player.scene_frame,
         );
         (session.player.scene_frame, max_frame, sync)

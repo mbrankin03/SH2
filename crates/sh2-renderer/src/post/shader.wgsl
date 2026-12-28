@@ -71,17 +71,56 @@ const PS2_VIRTUAL_HEIGHT_PX: f32 = 448.0;
 @group(0) @binding(6) var<uniform> camera: CameraUniforms;
 @group(0) @binding(7) var prev_frame_in: texture_2d<f32>;
 
-// Optional ACES filmic tonemapping approximation (native-upgrade, disabled in strict Vanilla PS2 mode).
+// Exact IEC 61966-2-1 sRGB EOTF (display sRGB -> linear) with C1 continuation above `1.0`
+// so `Rgba16Float` HDR highlight headroom (`> 1.0`) passes cleanly into linear-light ACES.
+fn srgb_to_linear_channel(c: f32) -> f32 {
+    if (c <= 0.0) {
+        return 0.0;
+    }
+    if (c <= 0.04045) {
+        return c / 12.92;
+    }
+    if (c <= 1.0) {
+        return pow((c + 0.055) / 1.055, 2.4);
+    }
+    return 1.0 + (c - 1.0) * (2.4 / 1.055);
+}
+
+// Exact IEC 61966-2-1 sRGB OETF (linear -> display sRGB) for writing `Rgba8Unorm` `ldr_out`.
+fn linear_to_srgb_channel(c: f32) -> f32 {
+    let clamped = clamp(c, 0.0, 1.0);
+    if (clamped <= 0.0031308) {
+        return clamped * 12.92;
+    }
+    return 1.055 * pow(clamped, 1.0 / 2.4) - 0.055;
+}
+
+// Optional Narkowicz (2015) ACES filmic tonemapping approximation (`native-upgrade`, disabled in
+// strict Vanilla PS2 mode). Because `hdr_in` stores PS2 display-space (sRGB-encoded) RGB, decode
+// via IEC 61966-2-1 sRGB->linear, apply Narkowicz's `0.6` linear pre-exposure + rational fit, and
+// re-encode via linear->sRGB so midtones and fog do not get artificially boosted (`SH2-431`).
 // Clamp negative HDR inputs (from PS2 GS subtractive shadow/blood passes on Rgba16Float) to 0.0
 // so the quadratic rational curve cannot invert negative luminance to white (`SH2-268`).
 fn aces_tonemap(x_in: vec3<f32>) -> vec3<f32> {
-    let x = max(x_in, vec3<f32>(0.0));
+    let clamped = max(x_in, vec3<f32>(0.0));
+    let lin = vec3<f32>(
+        srgb_to_linear_channel(clamped.r),
+        srgb_to_linear_channel(clamped.g),
+        srgb_to_linear_channel(clamped.b),
+    );
+    // Narkowicz (2015) ACES RRT+ODT fit pre-exposure constant (`0.6` in linear light).
+    let x = lin * 0.6;
     let a = 2.51;
     let b = 0.03;
     let c = 2.43;
     let d = 0.59;
     let e = 0.14;
-    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
+    let mapped = clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec3<f32>(
+        linear_to_srgb_channel(mapped.r),
+        linear_to_srgb_channel(mapped.g),
+        linear_to_srgb_channel(mapped.b),
+    );
 }
 
 // Resolution-independent PCG hash fallback when PS2 tiled noise flag is off
@@ -292,11 +331,16 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
         }
 
         let norm_noise = clamp(noise_texel / PS2_NOISE_CLUT_HIGH, 0.0, 1.0);
-        let cs_srgb = select(
+        // Scale noise source by `post.exposure` (`DAT_002adb60 / 128`) so `mix(Cd * exp, Cs * exp, w)`
+        // equals `mix(Cd, Cs, w) * exp`, matching PS2 `Noise_and_FontDraw` (`0x0019ff70`) ->
+        // `sh2gfw_Filter_JustCopy2` (`0x00176f90`) and `sh2pc.exe` `FUN_00477d30` -> `SetGammaRamp`
+        // (`FUN_0047c5a0` `0x0047c5a0`) order of operations (`SH2-431`).
+        let base_cs_srgb = select(
             vec3<f32>(noise_texel * PS2_NOISE_VTX_MODULATE),
             SH2EE_NOISE_CS_HIGH * norm_noise,
             use_sh2ee_noise,
         );
+        let cs_srgb = base_cs_srgb * post.exposure;
         let base_weight = select(PS2_NOISE_BLEND_WEIGHT, SH2EE_NOISE_BLEND_WEIGHT, use_sh2ee_noise);
         let grain_weight = base_weight * clamp(post.grain_intensity, 0.0, 1.0);
         // PS2 GS / D3D8 blends `Cd` (`ldr`, already in 8-bit display sRGB space) and `Cs` directly.

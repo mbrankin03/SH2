@@ -424,5 +424,39 @@ impl PostProcessPipeline {
     }
 }
 
+/// CPU reference implementation of the IEC 61966-2-1 linear-light Narkowicz (2015) ACES filmic
+/// curve in `post/shader.wgsl` (`POST_FLAG_ACES_TONEMAP`, `native-upgrade`, `SH2-431`).
+///
+/// Accepts display-space (sRGB-encoded) scene RGB (`[0.0, 1.0]` = PS2 `0..255`, `> 1.0` = HDR
+/// highlight headroom), decodes sRGB -> linear with C1 continuation above `1.0`, evaluates
+/// Narkowicz ACES with its `0.6` linear pre-exposure, and re-encodes linear -> display sRGB.
+#[must_use]
+pub fn evaluate_aces_tonemap_srgb(rgb: [f32; 3]) -> [f32; 3] {
+    let srgb_to_lin = |c: f32| -> f32 {
+        if c <= 0.0 {
+            0.0
+        } else if c <= 0.04045 {
+            c / 12.92
+        } else if c <= 1.0 {
+            ((c + 0.055) / 1.055).powf(2.4)
+        } else {
+            1.0 + (c - 1.0) * (2.4 / 1.055)
+        }
+    };
+    let lin_to_srgb = |c: f32| -> f32 {
+        let clamped = c.clamp(0.0, 1.0);
+        if clamped <= 0.0031308 {
+            clamped * 12.92
+        } else {
+            1.055 * clamped.powf(1.0 / 2.4) - 0.055
+        }
+    };
+    rgb.map(|ch| {
+        let x = srgb_to_lin(ch.max(0.0)) * 0.6;
+        let mapped = ((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0);
+        lin_to_srgb(mapped)
+    })
+}
+
 #[cfg(test)]
 mod tests;

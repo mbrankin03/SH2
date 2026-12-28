@@ -4,8 +4,9 @@
 //! Ground-truth references (`SLUS_202.28`):
 //! - `sh2gfw_Set_Brightness` (`0x001757b0`, jump table `0x0038f060`): 8-level GS brightness LUT
 //!   `[0x4b, 0x5a, 0x6e, 0x80, 0x8c, 0x9b, 0xb4, 0xdc]` (default/OOB `0x80`).
-//!   Note: Retail PC `sh2pc.exe` `FUN_0047b770` (`0x0047b770`) retuned these to
-//!   `[0.5, 0.6, 0.7, 1.0, 1.2, 1.4, 1.7, 2.0]`.
+//!   Retail PC `sh2pc.exe` `FUN_0047c680` (`0x0047c680`) + `FUN_0047c5a0` (`0x0047c5a0`,
+//!   `IDirect3DDevice8::SetGammaRamp`) uses the exact same 8-byte global brightness LUT;
+//!   `FUN_0047b770` (`0x0047b770`, called on `DAT_00942ae0`) scales flashlight spotlight intensity.
 //! - `sh2gfw_test_MakeNoise` (`0x00177c50`) & `sh2gfw_SendDraw_Noise` (`0x00177f30`):
 //!   128×128 LCG (`state * 0x19660d + 0x3c6ef35f`) 8-bit noise texture tiled 4×4 across screen.
 //! - `sh2gfw_Swap_Soft` (`0x001785e0`): N×N ping-pong DoF blur with 3 GS `TEST_1` modes.
@@ -15,13 +16,16 @@
 //! - `sh2gfw_Fade2` (`0x00179d60`), `sh2gfw_Fade3` (`0x0017a2e0`), `sh2gfw_FadeOut_Retain` (`0x001795c0`):
 //!   Black / White / Red fade commands (`0x0e..=0x15`).
 
-/// Exact 8-level PS2 GS brightness RGB LUT (`SLUS_202.28` `sh2gfw_Set_Brightness` `0x001757b0`,
-/// jump table `0x0038f060`). Level `3` (`0x80 = 128`) is neutral `1.0x` in GS modulation.
+/// Exact 8-level PS2 GS & Retail PC global brightness RGB LUT (`SLUS_202.28`
+/// `sh2gfw_Set_Brightness` `0x001757b0`, jump table `0x0038f060`; `sh2pc.exe` `FUN_0047c680`
+/// `0x0047c680` -> `FUN_0047c5a0` `0x0047c5a0` `SetGammaRamp`). Level `3` (`0x80 = 128`) is
+/// neutral `1.0x` in GS modulation and D3D8 gamma ramp.
 ///
-/// Prototype vs. Retail PC drift:
-/// - `SLUS_202.28`: `[75, 90, 110, 128, 140, 155, 180, 220] / 128.0`
-///   = `[0.5859375, 0.703125, 0.859375, 1.0, 1.09375, 1.2109375, 1.40625, 1.71875]`.
-/// - `sh2pc.exe` `FUN_0047b770` (`0x0047b770`): `[0.5, 0.6, 0.7, 1.0, 1.2, 1.4, 1.7, 2.0]`.
+/// Normalized multipliers (`byte / 128.0`):
+/// `[75, 90, 110, 128, 140, 155, 180, 220] / 128.0`
+/// = `[0.5859375, 0.703125, 0.859375, 1.0, 1.09375, 1.2109375, 1.40625, 1.71875]`.
+/// (Note: `sh2pc.exe` `FUN_0047b770` `0x0047b770` applies `[0.5..2.0]` to flashlight spotlight
+/// `DAT_00942ae0`, not global screen brightness.)
 pub const PS2_BRIGHTNESS_LUT_U8: [u8; 8] = [0x4b, 0x5a, 0x6e, 0x80, 0x8c, 0x9b, 0xb4, 0xdc];
 
 /// Out-of-range fallback brightness byte (`0x80 = 128`, `SLUS_202.28` `0x001757b0` lines 35-37).

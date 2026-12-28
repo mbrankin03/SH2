@@ -349,6 +349,45 @@ pub fn parse_kg2(data: &[u8]) -> Result<KgFile, AssetError> {
     parse_kg(data)
 }
 
+/// Returns the canonical non-empty `.kg1` character shadow model path for character LOD / variant
+/// `.mdl` files whose direct `<stem>.kg1` sibling is a 0-byte retail placeholder or absent on disk.
+///
+/// Verified 1:1 from `SLUS_202.28` `Event/chara_data_load.c`:
+/// - `CharaDataLoadStage` (`0x00235fe0`): both `hll_jms.mdl` (`0x101`) and `lll_jms.mdl` (`0x100`)
+///   explicitly load `data/chr/jms/hhh_jms.kg1` (10,800 B), while retail PC ships 0-byte
+///   placeholders for `hhl_jms.kg1`, `hll_jms.kg1`, `lll_jms.kg1`, `lll_jms_hand.kg1`,
+///   `lll_jms_kaku.kg1`, and `lll_jms_normal.kg1`.
+/// - `CharaDataLoadRoom` (`0x00236170`): companion Maria (`lll_mar.mdl`, `0x105`) explicitly loads
+///   `data/chr/mar/hhh_mar.kg1` (12,624 B), while retail PC ships a 0-byte `lll_mar.kg1` and omits
+///   `data/chr2/mar/lxx_mar.kg1` (sibling `data/chr2/mar/hhh_mar.kg1` is 12,624 B).
+/// - Eddie (`chr/edi/`): `lll_edi.mdl` and `hhh_edi_notex.mdl` share `data/chr/edi/hhh_edi.kg1`
+///   (9,872 B).
+/// - Mirror reflection models (`r*.mdl`, `CharaDataLoadRoom` `0x00236170` `0x120`/`0x121`) and
+///   intentionally shadowless 0-byte assets (`boat.kg1`, `bos.kg1`, `tyu.kg1`, `item/*.kg1`)
+///   return `None`.
+#[must_use]
+pub fn companion_shadow_kg1_path(mdl_rel_path: &str) -> Option<&'static str> {
+    let normalized = mdl_rel_path.replace('\\', "/");
+    let lower = normalized.to_ascii_lowercase();
+    let file_name = lower.rsplit('/').next().unwrap_or(lower.as_str());
+    match file_name {
+        "hhh_jms.mdl" | "hhl_jms.mdl" | "hll_jms.mdl" | "lll_jms.mdl" | "lll_jms_hand.mdl"
+        | "lll_jms_kaku.mdl" | "lll_jms_normal.mdl" | "lll_jms_n.mdl" | "hhh_jms_notex.mdl"
+        | "hhl_jms_notex.mdl" | "hll_jms_notex.mdl" | "lll_jms_notex.mdl" => {
+            Some("data/chr/jms/hhh_jms.kg1")
+        }
+        "hhh_mar.mdl" | "hhh_mar_notex.mdl" | "lll_mar.mdl" | "lxx_mar.mdl" => {
+            if lower.contains("/chr2/mar/") || lower.starts_with("chr2/mar/") {
+                Some("data/chr2/mar/hhh_mar.kg1")
+            } else {
+                Some("data/chr/mar/hhh_mar.kg1")
+            }
+        }
+        "hhh_edi.mdl" | "hhh_edi_notex.mdl" | "lll_edi.mdl" => Some("data/chr/edi/hhh_edi.kg1"),
+        _ => None,
+    }
+}
+
 fn read_bounding_sphere(data: &[u8], ofs: usize) -> Result<KgBoundingSphere, AssetError> {
     Ok(KgBoundingSphere {
         cx: read_i16(data, ofs)?,

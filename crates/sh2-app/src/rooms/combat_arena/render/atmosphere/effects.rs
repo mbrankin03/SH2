@@ -57,8 +57,10 @@ pub(super) fn update_world_effects(
         state.blood_system.step(
             sh2_core::effects::blood::BLOOD_DT_60HZ,
             |pos| {
+                // `clCollectCharaHeightNormal` (`SLUS_202.28` `0x00135090`, `cl_main.c:1198-1202`):
+                // probe `[pos.y - 500, pos.y + 1500]` mm.
                 collision
-                    .sample_floor_surface(pos.x, pos.z, pos.y - 300.0, 2000.0, 1.0)
+                    .sample_floor_surface(pos.x, pos.z, pos.y, 500.0, 1500.0)
                     .map_or(player_pos.y, |s| s.height_y)
             },
             player_pos,

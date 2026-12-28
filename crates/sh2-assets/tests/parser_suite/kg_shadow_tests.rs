@@ -237,3 +237,159 @@ fn parse_retail_lens_flare_and_spray_textures() {
         "poison.tbn2 must contain at least 1 texture"
     );
 }
+
+#[test]
+fn companion_shadow_kg1_path_matches_slus_chara_data_load_table() {
+    use sh2_assets::formats::kg::companion_shadow_kg1_path;
+
+    // `SLUS_202.28` `CharaDataLoadStage` (`0x00235fe0`): all non-reflection James LODs -> `hhh_jms.kg1`
+    for mdl in [
+        "data/chr/jms/hhh_jms.mdl",
+        "data/chr/jms/hhl_jms.mdl",
+        "data/chr/jms/hll_jms.mdl",
+        "data/chr/jms/lll_jms.mdl",
+        "data/chr/jms/lll_jms_hand.mdl",
+        "data/chr/jms/lll_jms_kaku.mdl",
+        "data/chr/jms/lll_jms_normal.mdl",
+        "data/chr/jms/lll_jms_n.mdl",
+        "data/chr/jms/hll_jms_notex.mdl",
+        "sh2e/chr/jms/hll_jms.mdl",
+    ] {
+        assert_eq!(
+            companion_shadow_kg1_path(mdl),
+            Some("data/chr/jms/hhh_jms.kg1"),
+            "James LOD {mdl} must resolve to data/chr/jms/hhh_jms.kg1"
+        );
+    }
+
+    // `SLUS_202.28` `CharaDataLoadRoom` (`0x00236170`): companion Maria -> `hhh_mar.kg1`
+    assert_eq!(
+        companion_shadow_kg1_path("data/chr/mar/lll_mar.mdl"),
+        Some("data/chr/mar/hhh_mar.kg1")
+    );
+    assert_eq!(
+        companion_shadow_kg1_path("data/chr/mar/hhh_mar_notex.mdl"),
+        Some("data/chr/mar/hhh_mar.kg1")
+    );
+    assert_eq!(
+        companion_shadow_kg1_path("data/chr2/mar/lxx_mar.mdl"),
+        Some("data/chr2/mar/hhh_mar.kg1")
+    );
+
+    // Eddie LODs -> `hhh_edi.kg1`
+    assert_eq!(
+        companion_shadow_kg1_path("data/chr/edi/lll_edi.mdl"),
+        Some("data/chr/edi/hhh_edi.kg1")
+    );
+    assert_eq!(
+        companion_shadow_kg1_path("data/chr/edi/hhh_edi_notex.mdl"),
+        Some("data/chr/edi/hhh_edi.kg1")
+    );
+
+    // Mirror reflections (`CharaDataLoadRoom` `0x120`/`0x121`) & shadowless 0-byte assets -> `None`
+    for none_mdl in [
+        "data/chr/jms/rhhh_jms.mdl",
+        "data/chr/jms/rhll_jms.mdl",
+        "data/chr/jms/rlll_jms.mdl",
+        "data/chr/mar/rlll_mar.mdl",
+        "data/chr2/mar/rlxx_mar.mdl",
+        "data/chr/edi/rhhh_edi.mdl",
+        "data/chr/boat/boat.mdl",
+        "data/chr/bos/bos.mdl",
+        "data/chr/tyu/tyu.mdl",
+        "data/chr/item/c1b.mdl",
+    ] {
+        assert_eq!(
+            companion_shadow_kg1_path(none_mdl),
+            None,
+            "{none_mdl} must not map to a fallback .kg1"
+        );
+    }
+}
+
+#[test]
+fn retail_zero_byte_kg1_audit_and_bone_index_compatibility() {
+    use sh2_assets::formats::kg::companion_shadow_kg1_path;
+    use sh2_assets::formats::mdls::parse_mdl;
+
+    let root = Path::new(ROOT_ASSETS);
+    let data_dir = root.join("data");
+    if !data_dir.exists() {
+        return;
+    }
+
+    let mut all_kg1 = Vec::new();
+    collect_files_with_ext(&data_dir, "kg1", &mut all_kg1);
+
+    let mut zero_byte_paths: Vec<String> = all_kg1
+        .iter()
+        .filter(|p| fs::metadata(p).map(|m| m.len()).unwrap_or(1) == 0)
+        .map(|p| {
+            p.strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/")
+        })
+        .collect();
+    zero_byte_paths.sort();
+
+    // Exact 19 zero-byte `.kg1` files in retail PC (`Silent Hill 2: Restless Dreams`).
+    assert_eq!(
+        zero_byte_paths.len(),
+        19,
+        "Expected 19 retail 0-byte .kg1 files, found {}: {zero_byte_paths:?}",
+        zero_byte_paths.len()
+    );
+
+    let mut resolved_char_lods = 0usize;
+    let mut shadowless_placeholders = 0usize;
+    for kg_rel in &zero_byte_paths {
+        let mdl_rel = kg_rel.replace(".kg1", ".mdl");
+        if let Some(comp_kg_rel) = companion_shadow_kg1_path(&mdl_rel) {
+            let kg_bytes = fs::read(root.join(comp_kg_rel)).expect("read companion .kg1");
+            assert!(
+                !kg_bytes.is_empty(),
+                "companion {comp_kg_rel} for {kg_rel} must be non-empty"
+            );
+            let kg = parse_kg1(&kg_bytes).expect("parse companion .kg1");
+            assert!(
+                !kg.parts.is_empty(),
+                "companion {comp_kg_rel} must have shadow parts"
+            );
+            // `lll_mar.mdl` (`0x105`, 36 bones) shares 73-bone `hhh_mar.kg1` (`0x106`, bone IDs
+            // `0..=41`) per `CharaDataLoadRoom` (`0x00236170`) and remaps bone IDs via
+            // `sh2shd_remap_p_maria_bone_id` (`0x0018c420`, verified `< 36` in `sh2-app`);
+            // verify raw `hhh_mar.kg1` parts against `hhh_mar.mdl` (`73` bones) and all James
+            // LODs directly against their own `.mdl`.
+            let check_mdl_rel = if mdl_rel.ends_with("lll_mar.mdl") {
+                "data/chr/mar/hhh_mar.mdl"
+            } else {
+                mdl_rel.as_str()
+            };
+            let mdl_bytes = fs::read(root.join(check_mdl_rel)).expect("read LOD .mdl");
+            let mdl = parse_mdl(&mdl_bytes).expect("parse LOD .mdl");
+            for part in &kg.parts {
+                assert!(
+                    (part.bone_or_object_id as usize) < mdl.bone_count,
+                    "{comp_kg_rel} part bone {} out of range for {check_mdl_rel} (bone_count={})",
+                    part.bone_or_object_id,
+                    mdl.bone_count
+                );
+            }
+            resolved_char_lods += 1;
+        } else {
+            let empty_kg = parse_kg1(&[]).expect("0-byte .kg1 parses cleanly");
+            assert!(empty_kg.parts.is_empty());
+            shadowless_placeholders += 1;
+        }
+    }
+
+    assert_eq!(
+        resolved_char_lods, 7,
+        "7 zero-byte character LOD .kg1s (6 jms + lll_mar) must resolve to canonical .kg1"
+    );
+    assert_eq!(
+        shadowless_placeholders, 12,
+        "12 intentionally shadowless 0-byte .kg1s (boat, bos, tyu, 9 items)"
+    );
+}

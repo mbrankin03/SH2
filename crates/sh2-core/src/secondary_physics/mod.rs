@@ -154,17 +154,19 @@ impl SecondaryBonePhysics {
 
     /// Configures standard presets for James Sunderland (`hll_jms.mdl` / `hhh_jms.mdl`).
     ///
-    /// Tracks coat tail bones (11, 12, 16, 17, 23, 24) and jacket flaps (27, 28, 31, 32).
+    /// Tracks ONLY coat-tail bones `[11, 12, 16, 17, 23, 24]` (matching [`ThighCapsuleSpec::JAMES`]
+    /// and retail `.mdl` bind positions: roots `11/12` at `(±58.6, -651.7, 43.5)`, mid `16/17` at
+    /// `(±58.6, -612.9, 39.2)`, tips `23/24` at `(±58.6, -537.3, 42.9)`). Arm bones `27, 28, 31, 32`
+    /// (`SLUS_202.28` `shCharacterAnimeReconstruct` `0x00100b10` drives `0x1b`/`0x1c` = `27`/`28`
+    /// for handgun aim; retail `.mdl` places upper arms `27/28` at `(±102.0, -729.7, -40.4)` and
+    /// forearms `31/32` at `(±152.8, -587.2, -41.x)`) are strictly excluded so weapon grip stays
+    /// exact (`SH2-415`).
     pub fn for_james() -> Self {
         let mut sim = Self::new();
         let jacket = SecondaryJointConfig::james_jacket();
 
         // Jacket coat tails (roots 11, 12, mid 16, 17, lower tips 23, 24)
         for &bone in &[11, 12, 16, 17, 23, 24] {
-            sim.register_bone(bone, jacket);
-        }
-        // Lower jacket side flaps (27, 28, 31, 32)
-        for &bone in &[27, 28, 31, 32] {
             sim.register_bone(bone, jacket);
         }
         sim.thigh_capsules = Some(ThighCapsuleSpec::JAMES);
@@ -174,18 +176,21 @@ impl SecondaryBonePhysics {
 
     /// Configures standard presets for Maria (`lll_mar.mdl` / `hhh_mar.mdl`).
     ///
-    /// Tracks skirt cloth bones (12, 17) and chest/torso bones (13, 14, 18, 19).
+    /// Tracks skirt cloth bones `[13, 14, 18, 19]` (matching [`ThighCapsuleSpec::MARIA`],
+    /// parented to hips `3`/`5` at `Y = -363.3..-371.4 mm`) with [`SecondaryJointConfig::maria_skirt`]
+    /// and chest/torso soft-body bones `[12, 17]` (parented to spine `4` at `(±36.4, -713.6, 7.9)`)
+    /// with [`SecondaryJointConfig::maria_chest`] (`SH2-415`).
     pub fn for_maria() -> Self {
         let mut sim = Self::new();
         let skirt = SecondaryJointConfig::maria_skirt();
         let chest = SecondaryJointConfig::maria_chest();
 
-        // Maria skirt cloth bones
-        for &bone in &[12, 17] {
+        // Maria skirt cloth bones (left hip 3 -> 13, 14; right hip 5 -> 18, 19)
+        for &bone in &[13, 14, 18, 19] {
             sim.register_bone(bone, skirt);
         }
-        // Maria chest/torso soft-body jiggle bones
-        for &bone in &[13, 14, 18, 19] {
+        // Maria chest/torso soft-body jiggle bones (spine 4 -> 12, 17)
+        for &bone in &[12, 17] {
             sim.register_bone(bone, chest);
         }
         sim.thigh_capsules = Some(ThighCapsuleSpec::MARIA);

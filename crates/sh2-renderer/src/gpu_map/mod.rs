@@ -2,6 +2,12 @@
 //! vertex/index buffer packing, material sorting, and `stageparts` sub-mesh group
 //! (`part_group` / `variant_index`) visibility filtering (`SH2-78`, `SH2-182`).
 
+mod abyss_floor;
+
+pub use abyss_floor::{
+    cc_pier_abyss_tile_xz_bounds, CC_PIER_ABYSS_FLOOR_Y_MM, MAP_SHADER_FLAG_FOG_MATCHED_ABYSS,
+};
+
 use std::ops::Range;
 
 use sh2_assets::formats::map::{BatchGroup, MapFile, MapVertex};
@@ -95,8 +101,22 @@ fn pack_map_geometry(map: &MapFile) -> PackedMapGeometry {
 
     let mut opaque_end = 0usize;
     let mut decal_end = 0usize;
+    let mut abyss_injected = false;
 
     for (orig_idx, batch) in order {
+        if !abyss_injected && !matches!(batch.group, BatchGroup::Opaque) {
+            if abyss_floor::maybe_inject_cc_pier_abyss_floor(
+                map,
+                &mut vertices,
+                &mut indices,
+                &mut batches,
+                &mut total_gpu_bytes,
+            ) {
+                opaque_end = batches.len();
+                decal_end = batches.len();
+            }
+            abyss_injected = true;
+        }
         let material = map.materials.get(batch.material_index);
         let mut interleaved = batch.interleaved_vertices_for_material(material);
         if interleaved.is_empty() || batch.indices.is_empty() {
@@ -174,6 +194,19 @@ fn pack_map_geometry(map: &MapFile) -> PackedMapGeometry {
             }
             BatchGroup::Transparent => {}
         }
+    }
+
+    if !abyss_injected
+        && abyss_floor::maybe_inject_cc_pier_abyss_floor(
+            map,
+            &mut vertices,
+            &mut indices,
+            &mut batches,
+            &mut total_gpu_bytes,
+        )
+    {
+        opaque_end = batches.len();
+        decal_end = batches.len();
     }
 
     let opaque_range = 0..opaque_end;

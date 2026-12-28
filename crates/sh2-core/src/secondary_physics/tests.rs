@@ -12,12 +12,31 @@ fn test_secondary_physics_presets_and_step() {
     assert!(has_bone(&sim_james, 17));
     assert!(has_bone(&sim_james, 23));
     assert!(has_bone(&sim_james, 24));
+    // James arm bones (`27, 28` upper arms, `31, 32` forearms; `shCharacterAnimeReconstruct` `0x00100b10`)
+    // must NEVER be registered as secondary cloth bones (`SH2-415`).
+    for &arm_bone in &[27, 28, 31, 32] {
+        assert!(
+            !has_bone(&sim_james, arm_bone),
+            "James arm bone {arm_bone} must not be driven by SecondaryBonePhysics"
+        );
+    }
 
     let sim_maria = SecondaryBonePhysics::for_maria();
-    assert!(has_bone(&sim_maria, 12));
-    assert!(has_bone(&sim_maria, 17));
-    assert!(has_bone(&sim_maria, 13));
-    assert!(has_bone(&sim_maria, 14));
+    let maria_joint = |b: usize| sim_maria.joints.iter().find(|j| j.bone_index == b).unwrap();
+    for &skirt_bone in &[13, 14, 18, 19] {
+        assert_eq!(
+            maria_joint(skirt_bone).config.stiffness,
+            SecondaryJointConfig::maria_skirt().stiffness,
+            "Maria skirt bone {skirt_bone} must use maria_skirt() config"
+        );
+    }
+    for &chest_bone in &[12, 17] {
+        assert_eq!(
+            maria_joint(chest_bone).config.stiffness,
+            SecondaryJointConfig::maria_chest().stiffness,
+            "Maria chest bone {chest_bone} must use maria_chest() config"
+        );
+    }
 
     let dt = 1.0 / 60.0;
     let p0 = Vec3::new(0.0, 0.0, 0.0);

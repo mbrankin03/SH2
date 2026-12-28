@@ -1,8 +1,13 @@
 //! GPU-resident skeletal mesh buffers, bone skinning uniforms, and sub-primitive draw batches (`SH2-37`).
 
+mod normal_weld;
 mod runtime;
 mod types;
 
+pub use normal_weld::{
+    compute_welded_opaque_normals, SEAM_WELD_MAX_POS_DIST_SQ_MM2, SEAM_WELD_MAX_UV_DIST_SQ,
+    SEAM_WELD_MIN_NORMAL_DOT,
+};
 pub use types::{GpuSkeletalPrimitive, SkeletalVertex, SkeletonBoneUniforms, MAX_SKELETON_BONES};
 
 use std::collections::HashMap;
@@ -45,6 +50,10 @@ pub struct GpuSkeletalMesh {
     /// Source `.mdl` filename or character label used for per-model/per-material SH2:EE
     /// `SpecularFix` (`Patches/Specular.cpp`) and James-only lighting routing (`SH2-284`).
     pub model_name: String,
+    /// Order-independent welded bind-space normals for opaque strip seams (`SH2-415`), retained
+    /// so `.cls` facial morph uploads in [`Self::update_morphed_positions`] never restore raw
+    /// divergent strip-restart normals.
+    pub welded_normals: std::sync::Arc<[[f32; 3]]>,
     /// `true` when [`Self::model_name`] identifies James Sunderland (`sh2gfw_Get_JmsGunLight`
     /// `0x0028e240` `+0.075` gun-light floor applies only to James).
     pub is_james: bool,
@@ -76,6 +85,8 @@ impl GpuSkeletalMesh {
         model_name: &str,
     ) -> Self {
         let v_count = model.vertices.positions.len();
+        let welded_normals: std::sync::Arc<[[f32; 3]]> =
+            std::sync::Arc::from(compute_welded_opaque_normals(model));
         let mut skeletal_vertices = Vec::with_capacity(v_count);
 
         for i in 0..v_count {
@@ -83,7 +94,7 @@ impl GpuSkeletalMesh {
             skeletal_vertices.push(SkeletalVertex {
                 position: model.vertices.positions[i],
                 _pad0: 0.0,
-                normal: model.vertices.normals[i],
+                normal: welded_normals[i],
                 _pad1: 0.0,
                 uv: model.vertices.uvs[i],
                 bone_indices: [
@@ -240,6 +251,7 @@ impl GpuSkeletalMesh {
             total_indices,
             player_visibility: PlayerMeshVisibility::FullBody,
             model_name: model_name.to_string(),
+            welded_normals,
             is_james: is_james_model_name(model_name),
         }
     }
@@ -307,6 +319,7 @@ impl GpuSkeletalMesh {
             total_indices: self.total_indices,
             player_visibility: self.player_visibility,
             model_name: self.model_name.clone(),
+            welded_normals: std::sync::Arc::clone(&self.welded_normals),
             is_james: self.is_james,
         }
     }

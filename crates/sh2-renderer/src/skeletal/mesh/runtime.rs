@@ -55,10 +55,15 @@ impl GpuSkeletalMesh {
 
         for (i, &pos) in morphed_positions.iter().take(v_count).enumerate() {
             let bones = model.vertices.bone_indices[i];
+            let normal = self
+                .welded_normals
+                .get(i)
+                .copied()
+                .unwrap_or(model.vertices.normals[i]);
             scratch_vertices.push(SkeletalVertex {
                 position: pos,
                 _pad0: 0.0,
-                normal: model.vertices.normals[i],
+                normal,
                 _pad1: 0.0,
                 uv: model.vertices.uvs[i],
                 bone_indices: [

@@ -127,6 +127,15 @@ fn perturb_normal_cotangent(
     return normalize(t * (invmax * tn.x) + b * (invmax * tn.y) + geom_norm * tn.z);
 }
 
+fn eval_coupled_fog_rgb() -> vec3<f32> {
+    let env_tint = select(vec3<f32>(1.0), spotlight.ambient_tint.xyz, spotlight.ambient_tint.w > 0.001);
+    return mix(
+        fog.fog_color.rgb,
+        fog.fog_color.rgb * env_tint,
+        clamp(fog.ambient_fog_coupling, 0.0, 1.0),
+    );
+}
+
 fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
     // Sample diffuse + optional PBR normal/roughness and screen-space derivatives in uniform
     // control flow before any alpha-test or clip-plane discard.
@@ -142,12 +151,17 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
     let dp2 = dpdy(in.world_pos);
     let duv1 = dpdx(in.uv);
     let duv2 = dpdy(in.uv);
-    let out_alpha = in.color.a * tex_color.a;
-    if (out_alpha < (0.5 / 255.0)) {
-        discard;
-    }
     if (dot(camera.clip_plane.xyz, camera.clip_plane.xyz) > 0.0
         && dot(vec4<f32>(in.world_pos, 1.0), camera.clip_plane) < 0.0) {
+        discard;
+    }
+    // Fog-matched opaque abyss floor cap for pier tiles `cc74..cc77` (`MAP_SHADER_FLAG_FOG_MATCHED_ABYSS`,
+    // `SH2-415`): bypasses material alpha-test discard and lighting while writing real depth at `Y = +2750 mm`.
+    if ((in.shader_mode & 0x200u) != 0u) {
+        return vec4<f32>(eval_coupled_fog_rgb(), 1.0);
+    }
+    let out_alpha = in.color.a * tex_color.a;
+    if (out_alpha < (0.5 / 255.0)) {
         discard;
     }
 
@@ -382,12 +396,7 @@ fn fs_transparent_fogged(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     let effective_density = clamp(fog.density * fog.fog_color.a, 0.0, 2.0);
     let fog_factor = clamp(base_curve * effective_density, 0.0, 1.0);
-    let env_tint = select(vec3<f32>(1.0), spotlight.ambient_tint.xyz, spotlight.ambient_tint.w > 0.001);
-    let coupled_fog_rgb = mix(
-        fog.fog_color.rgb,
-        fog.fog_color.rgb * env_tint,
-        clamp(fog.ambient_fog_coupling, 0.0, 1.0),
-    );
+    let coupled_fog_rgb = eval_coupled_fog_rgb();
     let fogged_rgb = mix(shaded.rgb, coupled_fog_rgb, fog_factor);
     return vec4<f32>(fogged_rgb, shaded.a);
 }

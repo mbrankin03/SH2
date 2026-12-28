@@ -95,12 +95,14 @@ fn linear_to_srgb_channel(c: f32) -> f32 {
     return 1.055 * pow(clamped, 1.0 / 2.4) - 0.055;
 }
 
-// Khronos PBR Neutral linear-light highlight shoulder knee (`startCompression = 0.8 - 0.04 = 0.76`,
-// Khronos Group 2024 glTF 2.0 specification; `~0.886` display sRGB = `226/255`). Below this knee,
-// the transfer is exact 1:1 identity (`out = lin`) with zero filmic toe crush so PS2-authored dark
-// horror rooms (`ps09`, `ps21`, `ru25`, `hp137`) and daytime fog (`ob01`, `cb03`) match Vanilla
-// luminance 1:1 (`SH2-435`). Above this knee, a C1-continuous hyperbolic shoulder (identical to
-// `hdr_output.wgsl` `SH2-97`) smoothly rolls off `Rgba16Float` HDR specular/flashlight peaks (`> 1.0`).
+// `native-upgrade` (`math-derived`) Khronos PBR Neutral linear-light highlight shoulder knee
+// (`startCompression = 0.8 - 0.04 = 0.76`, Khronos Group 2024 glTF 2.0 specification; `~0.886`
+// display sRGB = `226/255`). Below this knee, the transfer is exact 1:1 identity (`out = lin`)
+// with zero filmic toe crush so PS2-authored dark horror rooms (`ps09`, `ps21`, `ru25`, `hp137`)
+// and daytime fog (`ob01`, `cb03`) match Vanilla luminance 1:1 (`SH2-435`). Above this knee, a
+// C1-continuous per-channel hyperbolic shoulder (same hyperbolic curve form as `hdr_output.wgsl`
+// `SH2-97`, applied per-channel here vs BT.709 luminance in `hdr_output.wgsl`) smoothly rolls off
+// `Rgba16Float` HDR specular/flashlight peaks (`> 1.0`) without `Inf/Inf` NaN.
 const TONEMAP_SHOULDER_KNEE: f32 = 0.76;
 
 fn compress_shoulder_channel(c: f32) -> f32 {
@@ -109,7 +111,7 @@ fn compress_shoulder_channel(c: f32) -> f32 {
     }
     let headroom = 1.0 - TONEMAP_SHOULDER_KNEE;
     let excess = c - TONEMAP_SHOULDER_KNEE;
-    return TONEMAP_SHOULDER_KNEE + headroom * (excess / (excess + headroom));
+    return 1.0 - (headroom * headroom) / (excess + headroom);
 }
 
 // Optional linear-light highlight-preserving tonemapping (`native-upgrade`, disabled in strict

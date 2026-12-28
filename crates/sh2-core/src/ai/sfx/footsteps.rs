@@ -328,7 +328,14 @@ pub(super) fn step_enemy_footsteps_and_actions(
                     &[2],
                 )
             {
-                if red.sub_state == 2 && ctx.pos.y > -1600.0 {
+                // `enREDAnimeExec` (`SLUS_202.28` `0x0015fcf0:1300-1301`: `*(char*)(work+5) == 2`
+                // and `*(float*)(chara+0x28) > -1600.0`; `sh2pc.exe` `0x004beed8..0x004bef01`:
+                // `BYTE PTR [esi+0x4] == 2`, `fld [ecx+0x24]`, `fcomp ds:0x6ba624 = -1600.0`).
+                // `work+5 == 2` is set by `enREDInitData` (`en_red.c:85-88`) for `sub_type == 6`
+                // (`is_boss_encounter`). Both binaries literally test `pos.z` (`chara+0x28` PS2 /
+                // `+0x24` PC, vs `pos.y` at PC `+0x20` in `enCheckWater` `0x004a5e48`) — preserved
+                // verbatim as Team Silent's exact check, skipping `enCheckWater` when matched.
+                if red.is_boss_encounter && ctx.pos.z > -1600.0 {
                     out.push(EnemySfxEvent::call(
                         SE_RED_STAIRWELL_STEP,
                         pos_arr,

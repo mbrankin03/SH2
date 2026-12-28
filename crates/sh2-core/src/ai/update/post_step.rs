@@ -39,9 +39,16 @@ impl AiSubsystem {
                 .any(|e| matches!(e.controller, ActiveEnemy::RoomInsect(_)));
             self.enemies
                 .retain(|e| !matches!(e.controller, ActiveEnemy::RoomInsect(_)));
-            if had_insects {
+            if had_insects
+                && !self.pending_sfx_events.iter().any(|e| {
+                    e.kind == crate::ai::sfx::EnemySfxKind::Stop
+                        && e.se_id == crate::ai::sfx::SE_INSECT_BUZZ
+                })
+            {
                 self.pending_sfx_events
-                    .push(crate::ai::sfx::EnemySfxEvent::stop(0x49b2));
+                    .push(crate::ai::sfx::EnemySfxEvent::stop(
+                        crate::ai::sfx::SE_INSECT_BUZZ,
+                    ));
             }
             for e in &mut self.enemies {
                 if let ActiveEnemy::MaryBoss(m) = &mut e.controller {

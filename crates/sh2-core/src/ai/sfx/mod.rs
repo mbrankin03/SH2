@@ -11,6 +11,7 @@ mod water;
 #[cfg(test)]
 mod tests;
 
+pub use ambient::SE_INSECT_BUZZ;
 pub use footsteps::SE_RED_KNIFE_CLANG;
 pub use water::{en_check_water, en_water_threshold_y_mm, SE_ENEMY_WATER_STEP};
 

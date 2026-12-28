@@ -206,6 +206,8 @@ pub(super) fn step_enemy_ambient_and_vocals(
                         ));
                     } else if is_3d_prio {
                         let c = (sh_rand_f32(rng_state) * 8.0) as u32;
+                        // `sh2pc.exe` `0x004c4921..0x004c492f` passes `se_id = 0` to
+                        // `enSoundCall3D(1.0, 0x0, pos)` for `c >= 6`, which is a silent no-op.
                         if c < 6 {
                             out.push(EnemySfxEvent::call(
                                 SE_SCU_CRAWL_BASE + c,

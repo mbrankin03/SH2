@@ -10,6 +10,10 @@ pub const SE_ENEMY_WATER_STEP: u32 = 0x4978;
 
 /// Returns the exact PS2/PC Y-down water surface threshold in mm for `room_id`, or `None` when
 /// the room has no standing-water footstep override (`enCheckWater` `0x00141ed0` / `0x004a5dc0`).
+///
+/// Verified zero drift between `SLUS_202.28` and retail PC `sh2pc.exe` jump table
+/// `0x004a5e60` / index map `0x004a5e88` (`0x004a5de6..0x004a5e9f`, floats `0x6b34b4..0x6b34d0`
+/// and `0x69f388 = 160.0`).
 #[must_use]
 pub const fn en_water_threshold_y_mm(room_id: u32) -> Option<f32> {
     match room_id {

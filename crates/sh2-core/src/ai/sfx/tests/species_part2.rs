@@ -348,16 +348,126 @@ fn mary_boss_and_room_insects_sfx_and_live_single_emission() {
     assert_eq!(out[0].se_id, SE_INSECT_BUZZ);
     assert_eq!(out[0].volume, 1.0);
 
-    // Live `AiSubsystem::update` despawn_all emits Stop(0x49b2).
+    // Live `AiSubsystem::update` despawn_all emits Stop(0x49b2) exactly once even when loop was active.
     let mut ai = AiSubsystem::default();
     let mut ins_live = RoomInsectController::new(16, Vec3::new(200.0, 0.0, 0.0), 0.0, true);
     ins_live.state = InsectState::Attack;
     ins_live.despawn_all = true;
-    ai.enemies
-        .push(EnemyActor::new(ActiveEnemy::RoomInsect(ins_live)));
+    let mut ins_actor = EnemyActor::new(ActiveEnemy::RoomInsect(ins_live));
+    ins_actor.sound.ins_loop_active = true;
+    ai.enemies.push(ins_actor);
     ai.update(player, 0.0, true, false, false, dt);
-    assert!(ai
+    let stop_count = ai
         .pending_sfx_events
         .iter()
-        .any(|e| e.kind == EnemySfxKind::Stop && e.se_id == SE_INSECT_BUZZ));
+        .filter(|e| e.kind == EnemySfxKind::Stop && e.se_id == SE_INSECT_BUZZ)
+        .count();
+    assert_eq!(
+        stop_count, 1,
+        "despawn_all must emit Stop(0x49b2) exactly once"
+    );
+}
+
+#[test]
+fn pyramid_head_stairwell_step_checks_is_boss_encounter_and_pos_z() {
+    let mut rng = 0x1357_2468u32;
+    let player = Vec3::ZERO;
+    let mut out = Vec::new();
+    let dt = 1.0 / 60.0;
+
+    // 1. Boss encounter (`work+5 == 2`) with `pos.z > -1600.0` emits `0x3e94` and skips water.
+    let mut red_hit = PyramidHeadController::new(20, Vec3::new(0.0, 0.0, -1500.0), 0.0);
+    red_hit.is_boss_encounter = true;
+    let mut actor_hit = EnemyActor::new(ActiveEnemy::PyramidHead(red_hit));
+    set_actor_clip_frame(&mut actor_hit, PyramidHeadAnimClips::WALK, 1);
+    step_enemy_sfx(
+        &mut actor_hit,
+        185,
+        player,
+        false,
+        false,
+        None,
+        &mut rng,
+        dt,
+        &mut out,
+    );
+    set_actor_clip_frame(&mut actor_hit, PyramidHeadAnimClips::WALK, 2);
+    step_enemy_sfx(
+        &mut actor_hit,
+        185,
+        player,
+        false,
+        false,
+        None,
+        &mut rng,
+        dt,
+        &mut out,
+    );
+    assert!(out.iter().any(|e| e.se_id == SE_RED_STAIRWELL_STEP));
+    assert!(!out
+        .iter()
+        .any(|e| e.se_id == crate::ai::sfx::SE_ENEMY_WATER_STEP));
+    out.clear();
+
+    // 2. Boss encounter with `pos.z <= -1600.0` must NOT emit `0x3e94`.
+    let mut red_far_z = PyramidHeadController::new(21, Vec3::new(0.0, 0.0, -1700.0), 0.0);
+    red_far_z.is_boss_encounter = true;
+    let mut actor_far_z = EnemyActor::new(ActiveEnemy::PyramidHead(red_far_z));
+    set_actor_clip_frame(&mut actor_far_z, PyramidHeadAnimClips::WALK, 1);
+    step_enemy_sfx(
+        &mut actor_far_z,
+        185,
+        player,
+        false,
+        false,
+        None,
+        &mut rng,
+        dt,
+        &mut out,
+    );
+    set_actor_clip_frame(&mut actor_far_z, PyramidHeadAnimClips::WALK, 2);
+    step_enemy_sfx(
+        &mut actor_far_z,
+        185,
+        player,
+        false,
+        false,
+        None,
+        &mut rng,
+        dt,
+        &mut out,
+    );
+    assert!(!out.iter().any(|e| e.se_id == SE_RED_STAIRWELL_STEP));
+    out.clear();
+
+    // 3. Non-boss PH with `sub_state == 2` and `pos.z > -1600.0` must NOT emit `0x3e94`.
+    let mut red_non_boss = PyramidHeadController::new(22, Vec3::new(0.0, 0.0, 0.0), 0.0);
+    red_non_boss.is_boss_encounter = false;
+    red_non_boss.sub_state = 2;
+    let mut actor_non_boss = EnemyActor::new(ActiveEnemy::PyramidHead(red_non_boss));
+    set_actor_clip_frame(&mut actor_non_boss, PyramidHeadAnimClips::WALK, 1);
+    step_enemy_sfx(
+        &mut actor_non_boss,
+        185,
+        player,
+        false,
+        false,
+        None,
+        &mut rng,
+        dt,
+        &mut out,
+    );
+    set_actor_clip_frame(&mut actor_non_boss, PyramidHeadAnimClips::WALK, 2);
+    step_enemy_sfx(
+        &mut actor_non_boss,
+        185,
+        player,
+        false,
+        false,
+        None,
+        &mut rng,
+        dt,
+        &mut out,
+    );
+    assert!(!out.iter().any(|e| e.se_id == SE_RED_STAIRWELL_STEP));
 }

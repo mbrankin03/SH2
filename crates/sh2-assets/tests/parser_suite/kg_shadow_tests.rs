@@ -356,20 +356,25 @@ fn retail_zero_byte_kg1_audit_and_bone_index_compatibility() {
                 !kg.parts.is_empty(),
                 "companion {comp_kg_rel} must have shadow parts"
             );
-            let mdl_bytes = fs::read(root.join(&mdl_rel)).expect("read LOD .mdl");
+            // `lll_mar.mdl` (`0x105`, 36 bones) shares 73-bone `hhh_mar.kg1` (`0x106`, bone IDs
+            // `0..=41`) per `CharaDataLoadRoom` (`0x00236170`) and remaps bone IDs via
+            // `sh2shd_remap_p_maria_bone_id` (`0x0018c420`, verified `< 36` in `sh2-app`);
+            // verify raw `hhh_mar.kg1` parts against `hhh_mar.mdl` (`73` bones) and all James
+            // LODs directly against their own `.mdl`.
+            let check_mdl_rel = if mdl_rel.ends_with("lll_mar.mdl") {
+                "data/chr/mar/hhh_mar.mdl"
+            } else {
+                mdl_rel.as_str()
+            };
+            let mdl_bytes = fs::read(root.join(check_mdl_rel)).expect("read LOD .mdl");
             let mdl = parse_mdl(&mdl_bytes).expect("parse LOD .mdl");
-            // `lll_mar.mdl` (`0x105`, 36 bones) loads `hhh_mar.kg1` (`0x106`, 44-bone NPC Maria)
-            // per `CharaDataLoadRoom` (`0x00236170`) and remaps bone IDs at shadow extrusion time
-            // via `sh2shd_make_reftag_pool_char_p_maria`; all James LODs index directly.
-            if !mdl_rel.ends_with("lll_mar.mdl") {
-                for part in &kg.parts {
-                    assert!(
-                        (part.bone_or_object_id as usize) < mdl.bone_count,
-                        "{comp_kg_rel} part bone {} out of range for {mdl_rel} (bone_count={})",
-                        part.bone_or_object_id,
-                        mdl.bone_count
-                    );
-                }
+            for part in &kg.parts {
+                assert!(
+                    (part.bone_or_object_id as usize) < mdl.bone_count,
+                    "{comp_kg_rel} part bone {} out of range for {check_mdl_rel} (bone_count={})",
+                    part.bone_or_object_id,
+                    mdl.bone_count
+                );
             }
             resolved_char_lods += 1;
         } else {

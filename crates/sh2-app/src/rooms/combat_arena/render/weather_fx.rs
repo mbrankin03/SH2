@@ -111,11 +111,12 @@ fn update_rain(
         .enable_enhanced_rain;
     let cam_forward = Vec3::new(-view_mat.x_axis.z, 0.0, -view_mat.z_axis.z).normalize_or_zero();
     let cam_yaw = cam_forward.x.atan2(cam_forward.z);
-    // `clCollectCharaHeightNormal` (`SLUS_202.28` `0x00135090`): probe `[y - 300, y + 2000]` mm.
+    // `clCollectCharaHeightNormal` (`SLUS_202.28` `0x00135090`, `cl_main.c:1198-1202`):
+    // probe `[y - 500, y + 1500]` mm.
     let floor_y = state
         .sim_core
         .collision
-        .sample_floor_surface(player_pos.x, player_pos.z, player_pos.y, 300.0, 2000.0)
+        .sample_floor_surface(player_pos.x, player_pos.z, player_pos.y, 500.0, 1500.0)
         .map_or(player_pos.y, |s| s.height_y);
 
     state
@@ -177,11 +178,12 @@ fn update_broken_glass(
 ) {
     state.glass_quad_scratch.clear();
     if !state.glass_system.is_empty() {
-        // `clCollectCharaHeightNormal` (`SLUS_202.28` `0x00135090`): probe `[y - 300, y + 2000]` mm.
+        // `clCollectCharaHeightNormal` (`SLUS_202.28` `0x00135090`, `cl_main.c:1198-1202`):
+        // probe `[y - 500, y + 1500]` mm.
         let floor_y = state
             .sim_core
             .collision
-            .sample_floor_surface(player_pos.x, player_pos.z, player_pos.y, 300.0, 2000.0)
+            .sample_floor_surface(player_pos.x, player_pos.z, player_pos.y, 500.0, 1500.0)
             .map_or(player_pos.y, |s| s.height_y);
         state.glass_system.step(dt_secs, floor_y, &mut state.fx_rng);
 
@@ -242,11 +244,12 @@ fn update_broken_glass(
         );
     }
 
-    // `clCollectCharaHeightNormal` (`SLUS_202.28` `0x00135090`): probe `[y - 300, y + 2000]` mm.
+    // `clCollectCharaHeightNormal` (`SLUS_202.28` `0x00135090`, `cl_main.c:1198-1202`):
+    // probe `[y - 500, y + 1500]` mm.
     let floor_y = state
         .sim_core
         .collision
-        .sample_floor_surface(player_pos.x, player_pos.z, player_pos.y, 300.0, 2000.0)
+        .sample_floor_surface(player_pos.x, player_pos.z, player_pos.y, 500.0, 1500.0)
         .map_or(player_pos.y, |s| s.height_y);
     let stage_is_night = state.sim_core.scenario.has_flag(251);
     let (draw_env, is_night) = resolve_room_night_or_day(

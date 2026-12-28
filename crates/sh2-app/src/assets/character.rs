@@ -482,7 +482,21 @@ pub(crate) fn load_character_kg1(base: &Path, mdl_rel: &str) -> Option<KgFile> {
     }
 
     let companion_rel = companion_shadow_kg1_path(mdl_rel)?;
-    read_non_empty_kg1(companion_rel)
+    let mut kg = read_non_empty_kg1(companion_rel)?;
+    // Playable/companion 36-bone Maria rigs (`lll_mar.mdl` `0x105` and `lxx_mar.mdl` `0x10e`)
+    // share 73-bone NPC Maria's `hhh_mar.kg1` (`0x106`, bone IDs `0..=41`); remap every part's
+    // bone ID through `sh2shd_make_reftag_pool_char_p_maria` (`SLUS_202.28` `0x0018c420`,
+    // `sh2shd/sh2shd_char_jms.c:257-325`) so max bone ID `41 -> 32 < 36`.
+    let file_name = mdl_rel.rsplit(['/', '\\']).next().unwrap_or(mdl_rel);
+    if file_name.eq_ignore_ascii_case("lll_mar.mdl")
+        || file_name.eq_ignore_ascii_case("lxx_mar.mdl")
+    {
+        for part in &mut kg.parts {
+            part.bone_or_object_id =
+                sh2_renderer::shadow::sh2shd_remap_p_maria_bone_id(part.bone_or_object_id);
+        }
+    }
+    Some(kg)
 }
 
 /// Locate authentic character, enemy, boss, or weapon model and animation on disk for the single

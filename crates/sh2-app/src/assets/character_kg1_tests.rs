@@ -46,13 +46,25 @@ fn load_character_kg1_resolves_zero_byte_retail_character_lods() {
         );
     }
 
-    // Companion Maria (`lll_mar.mdl`, 0-byte `lll_mar.kg1`) & BFaW `lxx_mar.mdl` -> `hhh_mar.kg1`.
+    // Companion Maria (`lll_mar.mdl`, 0-byte `lll_mar.kg1`) & BFaW `lxx_mar.mdl` -> `hhh_mar.kg1`
+    // with `sh2shd_remap_p_maria_bone_id` (`0x0018c420`) remapping all bone IDs into `< 36`.
     let hhh_mar = load_character_kg1(&root, "data/chr/mar/hhh_mar.mdl")
         .expect("hhh_mar.mdl must load non-empty hhh_mar.kg1");
     for mar_mdl in ["data/chr/mar/lll_mar.mdl", "data/chr2/mar/lxx_mar.mdl"] {
+        let mdl_bytes = std::fs::read(root.join(mar_mdl)).expect("read Maria LOD .mdl");
+        let mdl = sh2_assets::formats::mdls::parse_mdl(&mdl_bytes).expect("parse Maria LOD .mdl");
+        assert_eq!(mdl.bone_count, 36, "{mar_mdl} must be a 36-bone Maria rig");
         let resolved = load_character_kg1(&root, mar_mdl)
             .unwrap_or_else(|| panic!("{mar_mdl} must resolve to canonical hhh_mar.kg1"));
         assert_eq!(resolved.parts.len(), hhh_mar.parts.len());
+        for part in &resolved.parts {
+            assert!(
+                (part.bone_or_object_id as usize) < mdl.bone_count,
+                "{mar_mdl} remapped bone ID {} out of range for bone_count={}",
+                part.bone_or_object_id,
+                mdl.bone_count
+            );
+        }
     }
 
     // Eddie `lll_edi.mdl` (no `lll_edi.kg1` on disk) -> `hhh_edi.kg1`.

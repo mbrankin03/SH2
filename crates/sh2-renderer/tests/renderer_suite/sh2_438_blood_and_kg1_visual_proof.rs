@@ -1,7 +1,8 @@
 //! Headless GPU visual-proof & regression tests for `SH2-438`:
 //! 1. Inverted `sample_floor_surface(pos.x, pos.z, pos.y - 300.0, 2000.0, 1.0)` vs exact
-//!    `clCollectCharaHeightNormal` (`0x00135090`) `(pos.x, pos.z, pos.y, 300.0, 2000.0)` on real
-//!    retail `.cld` floors (`er01.cld` & sloped `ps09.cld`), with before/after blood decal PNGs.
+//!    `clCollectCharaHeightNormal` (`0x00135090`, `cl_main.c:1198-1202`)
+//!    `(pos.x, pos.z, pos.y, 500.0, 1500.0)` on real retail `.cld` floors (`er01.cld` & sloped
+//!    `ps09.cld`), with before/after blood decal PNGs.
 //! 2. Retail 0-byte `.kg1` fallback (`hll_jms.mdl` -> `companion_shadow_kg1_path` ->
 //!    `data/chr/jms/hhh_jms.kg1`) casting authentic PS2 stencil & floor drop shadows on `er01.map`.
 
@@ -87,7 +88,7 @@ fn sh2_438_blood_sample_floor_surface_snaps_to_real_cld_and_renders_proof() {
 
     // 1. Deterministic `.cld` verification on `er01.cld` (flat floor at y = 0.0) and `ps09.cld`
     //    (30.2-degree stairwell): the legacy inverted args `(x, z, y - 300.0, 2000.0, 1.0)`
-    //    return `None` on both floors, while `(x, z, y, 300.0, 2000.0)` hits the exact floor.
+    //    return `None` on both floors, while `(x, z, y, 500.0, 1500.0)` hits the exact floor.
     let er01_cld = parse_cld(&std::fs::read(data_dir.join("bg/er/er01.cld")).unwrap()).unwrap();
     let er01_world = CollisionWorld::from_cld(&er01_cld);
     let er01_pos = Vec3::new(-19_606.6, 0.0, 20_429.55);
@@ -98,7 +99,7 @@ fn sh2_438_blood_sample_floor_surface_snaps_to_real_cld_and_renders_proof() {
         "Legacy inverted args must miss er01.cld floor (proving the SH2-438 bug)"
     );
     let er01_hit = er01_world
-        .sample_floor_surface(er01_pos.x, er01_pos.z, er01_pos.y, 300.0, 2000.0)
+        .sample_floor_surface(er01_pos.x, er01_pos.z, er01_pos.y, 500.0, 1500.0)
         .expect("Fixed clCollectCharaHeightNormal args must hit er01.cld floor");
     assert!(er01_hit.height_y.abs() < 1.0);
 
@@ -112,7 +113,7 @@ fn sh2_438_blood_sample_floor_surface_snaps_to_real_cld_and_renders_proof() {
         "Legacy inverted args must miss ps09.cld stairwell floor"
     );
     let ps09_hit = ps09_world
-        .sample_floor_surface(ps09_pos.x, ps09_pos.z, ps09_pos.y, 300.0, 2000.0)
+        .sample_floor_surface(ps09_pos.x, ps09_pos.z, ps09_pos.y, 500.0, 1500.0)
         .expect("Fixed clCollectCharaHeightNormal args must hit ps09.cld stairwell floor");
     assert!((ps09_hit.height_y - ps09_pos.y).abs() < 300.0);
 
@@ -180,7 +181,7 @@ fn sh2_438_blood_sample_floor_surface_snaps_to_real_cld_and_renders_proof() {
                 BLOOD_DT_30HZ,
                 |pos| {
                     let hit = if use_fixed_probe {
-                        er01_world.sample_floor_surface(pos.x, pos.z, pos.y, 300.0, 2000.0)
+                        er01_world.sample_floor_surface(pos.x, pos.z, pos.y, 500.0, 1500.0)
                     } else {
                         er01_world.sample_floor_surface(pos.x, pos.z, pos.y - 300.0, 2000.0, 1.0)
                     };

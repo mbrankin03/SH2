@@ -207,7 +207,8 @@ fn render_room_case(
             };
         }
     }
-    if !flashlight_on && predraw.dir_lights[1].is_none() {
+    let active_bg_spot = env.bg_spotlight.filter(|_| !has_flashlight);
+    if !flashlight_on && active_bg_spot.is_none() && predraw.dir_lights[1].is_none() {
         let fill_scalar = match profile {
             LightingProfile::Ps2Authentic => CAMERA_FILL_BASE * darkness.flash_level,
             LightingProfile::EnhancedEdition | LightingProfile::NativeEnhanced => {
@@ -248,7 +249,7 @@ fn render_room_case(
         );
         u.set_primary_spot_prescaled_2x(true);
         u
-    } else if let Some(bg) = env.bg_spotlight.filter(|_| !has_flashlight) {
+    } else if let Some(bg) = active_bg_spot {
         let (bg_in, bg_out) = spot_cone_cos_for_profile(bg.cos_outer, profile);
         let mut u = SpotlightUniforms {
             position: [bg.position[0], bg.position[1], bg.position[2], 1.0],
@@ -495,6 +496,21 @@ fn sh2_441_world_lighting_visual_proof() {
     );
     assert!((u_ap30_ps2.color_outer[3] - 0.642).abs() < 1e-3);
     assert!(u_ap30_ee.color_outer[3] > u_ap30_ps2.color_outer[3]);
+    // Per `SLUS_202.28` `Programed_Light_Set` (`0x0028eaf0:465-483`) / `sh2pc.exe`
+    // `FUN_0050ab80:7179-7192`, an active BG fake spotlight sets `JmsSpotOnOff = 1` and
+    // skips the FL-OFF slot-1 camera-fill write, leaving `ap30`'s preset slot-1 light intact.
+    let ap30_env = lookup_draw_env("AP", 30).expect("AP 30 DrawEnvData");
+    let ap30_preset_slot1 = ap30_env.effective_directional_light_color(1);
+    for (label, u) in [("ps2", u_ap30_ps2), ("ee", u_ap30_ee)] {
+        assert!(
+            (u.parallel_colors[1][0] - ap30_preset_slot1[0]).abs() < 1e-5
+                && (u.parallel_colors[1][1] - ap30_preset_slot1[1]).abs() < 1e-5
+                && (u.parallel_colors[1][2] - ap30_preset_slot1[2]).abs() < 1e-5,
+            "ap30 ({label}) with active BG fake spot must skip slot-1 camera fill and retain preset {:?}, got {:?}",
+            ap30_preset_slot1,
+            &u.parallel_colors[1][..3]
+        );
+    }
     assert!(ap30_ps2 > 1.0 && ap30_ee > 1.0);
 
     // 5. `ap88` Blue Creek Stairwell PH fight / siren dynamic light (slot `+2`, `[2.2, 2.2, 2.4]`)

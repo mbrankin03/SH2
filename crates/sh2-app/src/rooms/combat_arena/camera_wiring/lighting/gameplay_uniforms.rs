@@ -206,10 +206,11 @@ pub(super) fn build_gameplay_spotlight_uniforms(
         );
         u
     } else {
-        // Dark room, Flashlight OFF: spotlight is OFF (`[0, 0, 0]`), while dark rooms receive
-        // authentic `s_flash_level` ambient modulation, `DARK_Hosei` trim, and aux parallels.
+        // Dark room, Flashlight OFF (no BG/demo spot): `sh2gfw_LightSet_ForBG` (`0x0017daf0:505-521`)
+        // selects 3-parallel mode (`sh2gfw_setparal3LGT_blk` `0x0017d7f0`, `position.w = 0.0`),
+        // with spotlight OFF (`[0, 0, 0]`), `s_flash_level` ambient modulation, and slot-1 camera fill.
         let mut u = SpotlightUniforms {
-            position: [ctx.spot_pos.x, ctx.spot_pos.y, ctx.spot_pos.z, 1.0],
+            position: [ctx.spot_pos.x, ctx.spot_pos.y, ctx.spot_pos.z, 0.0],
             direction_inner: [
                 ctx.light_dir.x,
                 ctx.light_dir.y,

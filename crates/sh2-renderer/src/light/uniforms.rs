@@ -367,14 +367,25 @@ impl SpotlightUniforms {
         let gun2 = gun_light * 2.0;
         let trim2 = dark_trim * 2.0;
         // Prototype-vs-retail PC `c21` dark-trim drift (`SH2-441`):
-        // - `SLUS_202.28` `sh2gfw_setsp1para2LGT_blk` (`0x0017ddd0:645-648`): scales `0x2ad900`
-        //   (`base_ambient`) by `DARK_Hosei * dark_trim = 0.5 * dark_trim`.
-        // - Retail PC `sh2pc.exe` `FUN_0047a090` (`0x0047a090:7989-7990`, shared across 3-parallel
-        //   and 1-spot+2-parallel): scales `DAT_00942a70` by `2.0 * dark_trim`.
+        // - `SLUS_202.28` `sh2gfw_LightSet_ForBG` (`0x0017daf0:505-521`):
+        //   - 1-spot + 2-parallel (`sh2gfw_setsp1para2LGT_blk` `0x0017ddd0:645-648`): scales
+        //     `0x2ad900` (`base_ambient`) by `DARK_Hosei * dark_trim = 0.5 * dark_trim`.
+        //   - 3-parallel (`sh2gfw_setparal3LGT_blk` `0x0017d7f0:466-471`, daytime or FL-OFF with
+        //     no demo/BG spot): scales `0x2ad900` by `DARK_Hosei * 4.0 * dark_trim = 2.0 * dark_trim`.
+        // - Retail PC `sh2pc.exe` `FUN_0047a090` (`0x0047a090:7989-7990`, shared across both modes):
+        //   always scales `DAT_00942a70` by `2.0 * dark_trim`.
+        let is_spot_mode = self.position[3] > 0.5
+            && (self.color_outer[0] + self.color_outer[1] + self.color_outer[2]) > 1e-4;
         let c21_trim = match lighting_profile {
             sh2_core::config::LightingProfile::EnhancedEdition => trim2,
             sh2_core::config::LightingProfile::Ps2Authentic
-            | sh2_core::config::LightingProfile::NativeEnhanced => dark_trim * DARK_HOSEI,
+            | sh2_core::config::LightingProfile::NativeEnhanced => {
+                if is_spot_mode {
+                    dark_trim * DARK_HOSEI
+                } else {
+                    trim2
+                }
+            }
         };
         // `FUN_0047a090` (`0x0047a090:7978-8008`) + `FUN_00479da0` (`0x00479da0:7925-7940`):
         // - c19 = (ambient * 4.0 + gun2 + trim2 * ambient) * 0.125

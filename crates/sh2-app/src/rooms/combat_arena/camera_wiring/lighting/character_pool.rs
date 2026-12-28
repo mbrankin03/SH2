@@ -103,45 +103,64 @@ pub(super) fn sync_flashlight_and_character_pool(
             lighting_profile,
         });
 
+    // Resolve active `DrawEnvData` BG fake spotlight (`sh2gde_CheckSpot_JmsOrBG`
+    // `0x00175700`, `sh2pc.exe` `0x0059bae0` Room 205 `ap30` glowing dress beam before
+    // flashlight pickup + permanent `ru05`/`ru09` spotlights `0x0047c910`) BEFORE camera fill:
+    // per `SLUS_202.28` `Programed_Light_Set` (`0x0028eaf0:465-483`) and `sh2pc.exe`
+    // `FUN_0050ab80:7179-7192`, an active BG fake spotlight sets `JmsSpotOnOff = 1` and skips
+    // the FL-OFF slot-1 camera-fill write.
+    let active_bg_spot = if state.campaign_orchestrator.is_some() {
+        state.campaign_room_fake_spot
+    } else {
+        sh2_core::campaign::evaluate_room_fake_spot(
+            state.sim_core.scenario.current_stage,
+            room_code,
+            room_num,
+            has_flashlight,
+        )
+    };
+
     // Dark-room camera-space directional fill (`SLUS_202.28` `Programed_Light_Set` `0x0028eaf0` /
     // `sh2pc.exe` `FUN_0050ab80` `0x0050b0cc`): when parallel slot 1 is unused
-    // (`Check_ParallelDemoLight(1) == 0`), replace slot 1 for BOTH BG `.map` (`Get_DemoOrPresetLight`
-    // `0x0017e1e0`) and characters (`sh2gfw_Get_ParallelDemoLight` `0x0017d580`) using the smoothed
-    // camera forward direction (`0x0037b5a0` / `DAT_008a0018`).
-    let cam_fill_override = if is_dark_room && stage_predraw.dir_lights[1].is_none() {
-        let ramp_ratio = if state.jms_spot_man.dark_ramp_step == 0
-            || state.jms_spot_man.dark_ramp_count > state.jms_spot_man.dark_ramp_max
-        {
-            1.0
-        } else {
-            f32::from(state.jms_spot_man.dark_ramp_count)
-                / f32::from(state.jms_spot_man.dark_ramp_max.max(1))
-        };
-        let cam_fill_rgb_scalar = if !spot_active {
-            match lighting_profile {
-                sh2_core::config::LightingProfile::Ps2Authentic => {
-                    sh2_core::lighting::CAMERA_FILL_BASE * dark_trim
+    // (`Check_ParallelDemoLight(1) == 0`) and no BG fake spotlight is active
+    // (`sh2gde_CheckSpot_JmsOrBG() != 0`), replace slot 1 for BOTH BG `.map`
+    // (`Get_DemoOrPresetLight` `0x0017e1e0`) and characters (`sh2gfw_Get_ParallelDemoLight`
+    // `0x0017d580`) using the smoothed camera forward direction (`0x0037b5a0` / `DAT_008a0018`).
+    let cam_fill_override =
+        if is_dark_room && active_bg_spot.is_none() && stage_predraw.dir_lights[1].is_none() {
+            let ramp_ratio = if state.jms_spot_man.dark_ramp_step == 0
+                || state.jms_spot_man.dark_ramp_count > state.jms_spot_man.dark_ramp_max
+            {
+                1.0
+            } else {
+                f32::from(state.jms_spot_man.dark_ramp_count)
+                    / f32::from(state.jms_spot_man.dark_ramp_max.max(1))
+            };
+            let cam_fill_rgb_scalar = if !spot_active {
+                match lighting_profile {
+                    sh2_core::config::LightingProfile::Ps2Authentic => {
+                        sh2_core::lighting::CAMERA_FILL_BASE * dark_trim
+                    }
+                    sh2_core::config::LightingProfile::EnhancedEdition
+                    | sh2_core::config::LightingProfile::NativeEnhanced => {
+                        (darkness.camera_fill_k / sh2_core::lighting::CAMERA_FILL_NORM) * ramp_ratio
+                    }
                 }
-                sh2_core::config::LightingProfile::EnhancedEdition
-                | sh2_core::config::LightingProfile::NativeEnhanced => {
-                    (darkness.camera_fill_k / sh2_core::lighting::CAMERA_FILL_NORM) * ramp_ratio
-                }
+            } else if state.jms_spot_man.ramp_step > 0 && dark_trim >= 0.001 {
+                sh2_core::lighting::CAMERA_FILL_BASE * dark_trim
+            } else {
+                0.0
+            };
+            if cam_fill_rgb_scalar > 1e-6 {
+                let fill_dir = glam::Vec3::from_array(stage_predraw.smoothed_cam_fill_dir)
+                    .normalize_or(glam::Vec3::Z);
+                Some((fill_dir, glam::Vec3::splat(cam_fill_rgb_scalar)))
+            } else {
+                None
             }
-        } else if state.jms_spot_man.ramp_step > 0 && dark_trim >= 0.001 {
-            sh2_core::lighting::CAMERA_FILL_BASE * dark_trim
-        } else {
-            0.0
-        };
-        if cam_fill_rgb_scalar > 1e-6 {
-            let fill_dir = glam::Vec3::from_array(stage_predraw.smoothed_cam_fill_dir)
-                .normalize_or(glam::Vec3::Z);
-            Some((fill_dir, glam::Vec3::splat(cam_fill_rgb_scalar)))
         } else {
             None
-        }
-    } else {
-        None
-    };
+        };
 
     // Collect per-frame `sh2gfw_Get_ParallelDemoLight(1..=2)` overrides for characters
     // (`SLUS_202.28` `sh2gfw_set_CommonCharacterLight` `0x00130d20:1062-1066`):
@@ -223,20 +242,6 @@ pub(super) fn sync_flashlight_and_character_pool(
             enabled: true,
         };
     }
-
-    // Resolve active `DrawEnvData` BG fake spotlight (`sh2gde_CheckSpot_JmsOrBG`
-    // `0x00175700`, `sh2pc.exe` `0x0059bae0` Room 205 `ap30` glowing dress beam before
-    // flashlight pickup + permanent `ru05`/`ru09` spotlights `0x0047c910`).
-    let active_bg_spot = if state.campaign_orchestrator.is_some() {
-        state.campaign_room_fake_spot
-    } else {
-        sh2_core::campaign::evaluate_room_fake_spot(
-            state.sim_core.scenario.current_stage,
-            room_code,
-            room_num,
-            has_flashlight,
-        )
-    };
 
     let room_name_id = sh2_core::campaign::room_name::room_name_for_stage_pos(
         state.sim_core.scenario.current_stage,

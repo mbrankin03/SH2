@@ -2,12 +2,12 @@
 //! skinning, and planar mirror reflection matrices.
 
 mod actors;
+mod cutscene_actors;
 mod sockets;
 
-pub(super) use actors::{
-    evaluate_companion_maria_skinning, evaluate_cutscene_actors_skinning, evaluate_enemy_skinning,
-};
+pub(super) use actors::{evaluate_companion_maria_skinning, evaluate_enemy_skinning};
 pub(crate) use actors::{EnemySkinSnapshot, SkinnedEnemyDraw};
+pub(super) use cutscene_actors::evaluate_cutscene_actors_skinning;
 
 use crate::state::AppState;
 use sh2_assets::formats::anm::{

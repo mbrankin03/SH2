@@ -4,7 +4,8 @@ use glam::Vec3;
 
 use super::camera_compensation::{
     compensate_fog_bounds_for_modern_camera, compute_modern_camera_fog_shift_mm,
-    eval_ps2_hyperbolic_depth_fog, modern_camera_min_near_mm, ModernCameraFogCompensation,
+    eval_ps2_hyperbolic_depth_fog, modern_camera_min_near_mm,
+    should_bypass_fog_compensation_for_dark_fog, ModernCameraFogCompensation,
     ModernCameraFogDamper, MODERN_CAMERA_FPS_HAND_CLEARANCE_MM, MODERN_CAMERA_HEAD_ANCHOR_Y_MM,
     MODERN_CAMERA_JAMES_BODY_CLEARANCE_MM, MODERN_CAMERA_RAIL_DAMPER_TAU_SECS,
 };
@@ -330,4 +331,31 @@ fn sh2_429_cb03_fps_depth_shift_preserves_exact_ps2_hyperbolic_curve() {
         eval_ps2_hyperbolic_depth_fog(450.0 + shift, fog_near, fog_far, 0.0, 1.0),
         0.0
     );
+}
+
+#[test]
+fn sh2_425_dark_indoor_black_fog_bypasses_modern_camera_shift() {
+    // `rr25` / `ap*` / `hp*` / `ps*` / nighttime `cd*`: `SetupDrawEnvData` (`0x00251370:373-390`
+    // / `sh2pc.exe` `0x0047c122`) defaults to `FOGCOL = (0, 0, 0)`, `fog_near = 3000`, `fog_far = 7500`,
+    // and `outdoor_layers_enabled = false`. Shifting inward by `2550 mm` collapses black fog over
+    // James's `6000 mm` flashlight beam (`95.7%` black at `4500 mm`), so bypass to `NONE`.
+    assert!(should_bypass_fog_compensation_for_dark_fog(
+        false,
+        [0.0, 0.0, 0.0]
+    ));
+    // Daytime misty outdoor rooms (`ca12`, `cb03`, `ob01`) keep full SH2-339/SH2-429 compensation.
+    let grey = 70.0 / 255.0;
+    assert!(!should_bypass_fog_compensation_for_dark_fog(
+        true,
+        [grey, grey, grey]
+    ));
+    // Colored indoor fog (e.g. `ru*` / `ma*`) and outdoor black fog (if mist layers active) are preserved.
+    assert!(!should_bypass_fog_compensation_for_dark_fog(
+        false,
+        [0.1, 0.05, 0.05]
+    ));
+    assert!(!should_bypass_fog_compensation_for_dark_fog(
+        true,
+        [0.0, 0.0, 0.0]
+    ));
 }

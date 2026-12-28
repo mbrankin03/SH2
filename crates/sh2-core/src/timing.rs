@@ -148,6 +148,71 @@ impl FlashlightSweepState {
     pub const BUG_ROOM_BATTERY_MAX_INTENSITY: f32 = 7.0;
     /// Bug Room flashlight battery cutoff intensity (`sh2pc.exe` `FUN_0050aa60` `0x0050aa60:7074`: `0.002`).
     pub const BUG_ROOM_BATTERY_CUTOFF_INTENSITY: f32 = 0.002;
+    /// Primary hand-held flashlight actor kind ID (`i_j_light_pos`, `SLUS_202.28`
+    /// `shGetJamesLightPos_Calc_Hand` `0x0010f840`, `Chacter/m3_play.c:4676`; `sh2pc.exe`
+    /// `FUN_00536b90` `0x00536b9c`).
+    pub const HAND_FLASHLIGHT_CHARA_ID: u16 = 0x0418;
+    /// Fallback hand-held flashlight actor kind ID (`SLUS_202.28` `shGetJamesLightPos_Calc_Hand`
+    /// `0x0010f840`, `Chacter/m3_play.c:4678`; `sh2pc.exe` `FUN_00536b90` `0x00536bb1`).
+    pub const HAND_FLASHLIGHT_FALLBACK_CHARA_ID: u16 = 0x0705;
+    /// Local-space bulb origin on `i_j_light.mdl` bone `0` in PS2 mm (`(-15.0, 0.0, 13.0)`),
+    /// identical in `SLUS_202.28` `shGetJamesLightPos_Calc_Hand` (`0x0010f840`,
+    /// `Chacter/m3_play.c:4710-4713`: `0xc1700000, 0x0, 0x41500000`) and retail PC `sh2pc.exe`
+    /// `FUN_00536b90` (`0x00536c19..0x00536c33`).
+    ///
+    /// Prototype-vs-prototype drift: `SLPM_123.45` (E3 2001, `0x001102b0`,
+    /// `0x0025d540..0x0025d550`) used `(-1.0, -16.0, 15.0)`.
+    pub const JAMES_HAND_LIGHT_LOCAL_ORIGIN_MM: Vec3 = Vec3::new(-15.0, 0.0, 13.0);
+    /// Local-space beam target on `i_j_light.mdl` bone `0` in PS2 mm (`(0.0, 0.0, 500.0)`),
+    /// identical in `SLUS_202.28` (`xv$3210` `0x003c7ed0` BSS `0.0`, `yv$3211` `0x003c7ed8` BSS
+    /// `0.0`, `zv$3212` `0x002a8e00` `500.0`) and retail PC `sh2pc.exe` `FUN_00536b90`
+    /// (`DAT_01d7f580` BSS `0.0`, `DAT_01d7f584` BSS `0.0`, `DAT_008ba4a4` `500.0`).
+    ///
+    /// Prototype-vs-prototype drift: `SLPM_123.45` (E3 2001, `0x001102b0`,
+    /// `0x0025d558..0x0025d568`) used `(-1.0, -16.0, 515.0)`.
+    pub const JAMES_HAND_LIGHT_LOCAL_TARGET_MM: Vec3 = Vec3::new(0.0, 0.0, 500.0);
+
+    /// Returns `true` when `kind_id` matches the hand-held cutscene flashlight actor
+    /// (`0x0418` `i_j_light_pos` or fallback `0x0705`, `SLUS_202.28` `0x0010f840` / `sh2pc.exe`
+    /// `FUN_00536b90`).
+    #[inline]
+    #[must_use]
+    pub const fn is_hand_flashlight_kind_id(kind_id: u16) -> bool {
+        matches!(
+            kind_id,
+            Self::HAND_FLASHLIGHT_CHARA_ID | Self::HAND_FLASHLIGHT_FALLBACK_CHARA_ID
+        )
+    }
+
+    /// Evaluates exact `SLUS_202.28` `shGetJamesLightPos_Calc_Hand` (`0x0010f840`,
+    /// `Chacter/m3_play.c:4676-4737`) / retail PC `sh2pc.exe` `FUN_00536b90` (`0x00536b90`)
+    /// from the animated row-major `world_mat * bone0` matrix of `i_j_light_pos` (`0x0418`/`0x0705`).
+    ///
+    /// Returns `(bulb_origin_world_mm, unit_beam_dir_world)`.
+    #[inline]
+    #[must_use]
+    pub fn compute_hand_light_ray(world_bone0_row_major: &[[f32; 4]; 4]) -> (Vec3, Vec3) {
+        let apply = |v: Vec3| -> Vec3 {
+            Vec3::new(
+                world_bone0_row_major[0][0] * v.x
+                    + world_bone0_row_major[0][1] * v.y
+                    + world_bone0_row_major[0][2] * v.z
+                    + world_bone0_row_major[0][3],
+                world_bone0_row_major[1][0] * v.x
+                    + world_bone0_row_major[1][1] * v.y
+                    + world_bone0_row_major[1][2] * v.z
+                    + world_bone0_row_major[1][3],
+                world_bone0_row_major[2][0] * v.x
+                    + world_bone0_row_major[2][1] * v.y
+                    + world_bone0_row_major[2][2] * v.z
+                    + world_bone0_row_major[2][3],
+            )
+        };
+        let origin = apply(Self::JAMES_HAND_LIGHT_LOCAL_ORIGIN_MM);
+        let target = apply(Self::JAMES_HAND_LIGHT_LOCAL_TARGET_MM);
+        let dir = (target - origin).normalize_or(Vec3::Z);
+        (origin, dir)
+    }
 
     /// Evaluates exact `SLUS_202.28` `shGetJamesLightPosOriginal` (`0x0010f0c0`) /
     /// `shGetJamesLightPos_Calc_Chest` (`0x0010f0f0`, `Chacter/m3_play.c:4511-4579`) from James's
@@ -351,5 +416,48 @@ mod tests {
             }
         }
         assert_eq!(forced_off_tick, Some(75));
+    }
+
+    #[test]
+    fn sh2_425_hand_flashlight_ray_matches_slus_0010f840_and_sh2pc_00536b90() {
+        assert!(FlashlightSweepState::is_hand_flashlight_kind_id(0x0418));
+        assert!(FlashlightSweepState::is_hand_flashlight_kind_id(0x0705));
+        assert!(!FlashlightSweepState::is_hand_flashlight_kind_id(0x0103));
+
+        // Identity transform: origin = (-15, 0, 13), target = (0, 0, 500), delta = (15, 0, 487).
+        let id = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
+        let (orig, dir) = FlashlightSweepState::compute_hand_light_ray(&id);
+        let expected_dir = Vec3::new(15.0, 0.0, 487.0).normalize();
+        assert!((orig - Vec3::new(-15.0, 0.0, 13.0)).length() < 1e-4);
+        assert!((dir - expected_dir).length() < 1e-6);
+
+        // 180-degree Y rotation + translation (matching `edi_korosu_a` orientation convention).
+        let t = Vec3::new(-59_944.62, -357.6032, 62_685.582);
+        let rot_180_y = [
+            [-1.0, 0.0, 0.0, t.x],
+            [0.0, 1.0, 0.0, t.y],
+            [0.0, 0.0, -1.0, t.z],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
+        let (orig_r, dir_r) = FlashlightSweepState::compute_hand_light_ray(&rot_180_y);
+        assert!((orig_r - (t + Vec3::new(15.0, 0.0, -13.0))).length() < 1e-3);
+        let expected_dir_r = Vec3::new(-15.0, 0.0, -487.0).normalize();
+        assert!((dir_r - expected_dir_r).length() < 1e-6);
+
+        // 90-degree Z rotation + 90-degree Y rotation checks axis coupling without dropping components.
+        let m = glam::Mat4::from_translation(Vec3::new(100.0, -200.0, 300.0))
+            * glam::Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)
+            * glam::Mat4::from_rotation_x(-0.25);
+        let row_major = m.transpose().to_cols_array_2d();
+        let (orig_m, dir_m) = FlashlightSweepState::compute_hand_light_ray(&row_major);
+        let exp_orig = m.transform_point3(Vec3::new(-15.0, 0.0, 13.0));
+        let exp_tgt = m.transform_point3(Vec3::new(0.0, 0.0, 500.0));
+        assert!((orig_m - exp_orig).length() < 1e-4);
+        assert!((dir_m - (exp_tgt - exp_orig).normalize()).length() < 1e-6);
     }
 }

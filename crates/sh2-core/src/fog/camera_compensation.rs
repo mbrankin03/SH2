@@ -82,6 +82,29 @@ impl Default for ModernCameraFogCompensation {
     }
 }
 
+/// Returns `true` when modern-camera depth-fog compensation must be bypassed because the room uses
+/// pure-black camera-attached darkness culling (`FOGCOL == [0, 0, 0]` from `SLUS_202.28`
+/// `SetupDrawEnvData` `0x00251370:373-390` / `sh2pc.exe` `0x0047c122`) with no outdoor mist layers
+/// (`SH2-425`).
+///
+/// In dark indoor rooms with a distant PS2 Rail camera (e.g. `rr25` `cam #1` at `d_xz = 4485 mm`),
+/// shifting the `[3000, 7500]` mm black darkness curve inward by `delta_d_mm` (`2550 mm` clamped at
+/// `min_near_mm = 450 mm`) collapses black fog over James's `6000 mm` flashlight beam (`95.7%`
+/// black at `4500 mm`), making the room appear unlit in FPS mode (`rr25` Note 14). Returning `NONE`
+/// restores exact retail `SLUS_202.28` / `sh2pc.exe` `SelfView` unshifted darkness bounds while
+/// leaving all misty outdoor and colored-fog rooms (`ca*`, `cb*`, `cc*`, `ob01`, `ma*`) unchanged.
+#[inline]
+#[must_use]
+pub fn should_bypass_fog_compensation_for_dark_fog(
+    outdoor_layers_enabled: bool,
+    fog_color_rgb: [f32; 3],
+) -> bool {
+    !outdoor_layers_enabled
+        && fog_color_rgb[0] == 0.0
+        && fog_color_rgb[1] == 0.0
+        && fog_color_rgb[2] == 0.0
+}
+
 /// Computes the horizontal (XZ-plane) distance in SH2 world mm between a camera eye and the
 /// player's position (`SH2-357`).
 ///

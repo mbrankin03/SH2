@@ -202,6 +202,10 @@ pub(crate) fn execute_dev_command(state: &mut AppState, cmd: DevCommand) {
             }
             if state.drama_demo_session.is_some() {
                 state.drama_demo_session = None;
+                if let Some(ref mut eng) = state.audio_engine {
+                    eng.stop_voice(std::time::Duration::ZERO);
+                }
+                state.campaign_ambient_voice.clear();
             }
             state
                 .dev_console

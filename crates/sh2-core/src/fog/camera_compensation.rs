@@ -112,6 +112,34 @@ pub fn modern_camera_min_near_mm(d_active_mm: f32) -> f32 {
     (clamped_d + MODERN_CAMERA_JAMES_BODY_CLEARANCE_MM).max(MODERN_CAMERA_FPS_HAND_CLEARANCE_MM)
 }
 
+/// Computes the non-negative depth-fog evaluation shift `actual_shift_mm` (`>= 0.0`) so modern
+/// OTS/FPS cameras evaluate the unwarped PS2 `sh2gfw_Set_DepthFog` (`0x00175df0`) curve at
+/// `dist_mm + actual_shift_mm` instead of linearly shifting `(fog_near, fog_far)` (`SH2-429`).
+///
+/// Linearly shifting `(fog_near, fog_far)` changes the `far / near` ratio and distorts the
+/// hyperbolic `1 / z` curve (`FA / z + FB`), inflating foreground mist (e.g. `cb03` FPS `z=1000 mm`
+/// jumped from `34.1%` to `64.9%` and `z=2000 mm` from `74.9%` to `91.5%`). Adding
+/// `actual_shift_mm` to the evaluated distance preserves exact `0.00%` error vs. PS2 Rail at every
+/// depth beyond `min_near` while keeping retail `(fog_near, fog_far)` intact.
+///
+/// - When `delta_d <= 0.0` (or non-finite), returns `0.0` bit-identically.
+/// - Clamps `floor_near` to `min(min_near, fog_near)` so ultra-tight rooms (`fog_near < min_near`)
+///   never shift outward.
+#[inline]
+#[must_use]
+pub fn compute_modern_camera_fog_shift_mm(fog_near: f32, delta_d: f32, min_near: f32) -> f32 {
+    if !delta_d.is_finite() || delta_d <= 0.0 || !fog_near.is_finite() {
+        return 0.0;
+    }
+    let floor_near = if min_near.is_finite() {
+        min_near.max(0.0).min(fog_near)
+    } else {
+        0.0
+    };
+    let adj_near = (fog_near - delta_d).max(floor_near);
+    (fog_near - adj_near).max(0.0)
+}
+
 /// Pure helper shifting `(fog_near, fog_far)` inward by `delta_d` for modern OTS/FPS cameras
 /// while enforcing `min_near` foreground protection and preserving exact PS2 span (`SH2-339`).
 ///
@@ -119,8 +147,8 @@ pub fn modern_camera_min_near_mm(d_active_mm: f32) -> f32 {
 /// - When `delta_d <= 0.0` (or non-finite), returns `(fog_near, fog_far)` bit-identically.
 /// - Clamps `adj_near` to `[min(min_near, fog_near), fog_near]` so ultra-tight dark indoor rooms
 ///   whose vanilla `fog_near` is already `< min_near` are never pushed *outward*.
-/// - Shifts `fog_far` by the exact `actual_shift = fog_near - adj_near`, clamped to
-///   `adj_near + 5.0` mm (`MODERN_CAMERA_FOG_MIN_SPAN_MM`).
+/// - Shifts `fog_far` by the exact `actual_shift = compute_modern_camera_fog_shift_mm(...)`,
+///   clamped to `adj_near + 5.0` mm (`MODERN_CAMERA_FOG_MIN_SPAN_MM`).
 #[inline]
 #[must_use]
 pub fn compensate_fog_bounds_for_modern_camera(
@@ -129,16 +157,14 @@ pub fn compensate_fog_bounds_for_modern_camera(
     delta_d: f32,
     min_near: f32,
 ) -> (f32, f32) {
-    if !delta_d.is_finite() || delta_d <= 0.0 || !fog_near.is_finite() || !fog_far.is_finite() {
+    if !fog_far.is_finite() {
         return (fog_near, fog_far);
     }
-    let floor_near = if min_near.is_finite() {
-        min_near.max(0.0).min(fog_near)
-    } else {
-        0.0
-    };
-    let adj_near = (fog_near - delta_d).max(floor_near);
-    let actual_shift = (fog_near - adj_near).max(0.0);
+    let actual_shift = compute_modern_camera_fog_shift_mm(fog_near, delta_d, min_near);
+    if actual_shift <= 0.0 {
+        return (fog_near, fog_far);
+    }
+    let adj_near = fog_near - actual_shift;
     let adj_far = (fog_far - actual_shift).max(adj_near + MODERN_CAMERA_FOG_MIN_SPAN_MM);
     (adj_near, adj_far)
 }

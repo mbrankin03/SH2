@@ -62,6 +62,7 @@ struct FogUniforms {
     screen_fog_uv: vec4<f32>,
     wind_vec: vec4<f32>,
     particle_color: vec4<f32>,
+    modern_fog_params: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniforms;
@@ -237,8 +238,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         // bright, `SH2-389`).
         let horizon_fog_peak = max(fog.fog_color.r, max(fog.fog_color.g, fog.fog_color.b));
         if (fog.fog_far > fog.fog_near + 1.0 && effective_density > 0.001 && horizon_fog_peak > 0.05) {
-            let frag_curve = eval_depth_curve(in.view_z_radius.x * radial_scale);
-            let bg_curve = select(eval_depth_curve(scene_view_z * radial_scale), 1.0, is_sky);
+            let fog_shift = max(0.0, fog.modern_fog_params.x);
+            let frag_curve = eval_depth_curve(in.view_z_radius.x * radial_scale + fog_shift);
+            let bg_curve = select(eval_depth_curve(scene_view_z * radial_scale + fog_shift), 1.0, is_sky);
             let far_blend = clamp(max(frag_curve, bg_curve) * effective_density, 0.0, 1.0);
             rgb = mix(rgb, fog.fog_color.rgb, far_blend);
         }

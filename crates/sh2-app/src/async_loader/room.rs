@@ -7,6 +7,7 @@ use sh2_core::campaign::RoomLoadManifest;
 use sh2_core::collision::CollisionWorld;
 use sh2_core::config::WorldTextureQuality;
 use sh2_core::scenario::PlayableCharacter;
+use sh2_core::world::{OutdoorArea, OutdoorTileStreamer};
 use sh2_renderer::fog::FogUniforms;
 use sh2_ui::menu::TestRoomKind;
 
@@ -26,6 +27,10 @@ pub(crate) struct PreparedRoomLoad {
     pub enable_sh2ee_world_fixes: bool,
     pub prepared_map: Option<PreparedMapAssets>,
     pub companion_maps: Vec<PreparedMapAssets>,
+    /// Preloaded neighbor outdoor `.map` + `.cld` tiles from the initial PS2 2×2 quadrant
+    /// (`SLUS_202.28` `loadBgAll_PrepareAround` `0x002715d0` / `loadBgAll_ExecLoadRequestOutdoor2x2`
+    /// `0x00271310`, `SH2-429`) so frame 0 renders all adjacent tiles before dismissing the loading screen.
+    pub neighbor_outdoor_tiles: Vec<(u16, PreparedMapAssets, Option<CldFile>)>,
     pub fallback_map: Option<(PreparedMapAssets, FogUniforms)>,
     pub parsed_cld: Option<CldFile>,
     pub needed_enemy_slots: Vec<EnemyAssetSlot>,
@@ -50,6 +55,7 @@ pub(crate) fn spawn_room_load(
     supports_bc: bool,
     needed_enemy_slots: Vec<EnemyAssetSlot>,
     missing_enemy_slots: Vec<EnemyAssetSlot>,
+    player_pos_mm: [f32; 3],
 ) -> PendingRoomLoad {
     let (tx, rx) = mpsc::channel();
     let room_name = manifest.room_id.clone();
@@ -64,10 +70,37 @@ pub(crate) fn spawn_room_load(
                 supports_bc,
                 needed_enemy_slots,
                 missing_enemy_slots,
+                player_pos_mm,
             );
             let _ = tx.send(prepared);
         });
     PendingRoomLoad { generation, rx }
+}
+
+/// Computes the initial PS2 `2×2` outdoor neighbor block requests excluding `primary_block_no`
+/// (`SLUS_202.28` `loadBgAll_PrepareAround` `0x002715d0` / `loadBgAll_ExecLoadRequestOutdoor2x2`
+/// `0x00271310`, `SH2-429`). Always returns `0..=3` neighbor tiles.
+pub(crate) fn initial_outdoor_neighbor_tiles(
+    stage_id: u16,
+    primary_block_no: u16,
+    player_pos_mm: [f32; 3],
+) -> Vec<(u16, String, String, String)> {
+    let Some(area) = OutdoorArea::from_stage_id(stage_id) else {
+        return Vec::new();
+    };
+    let mut streamer =
+        OutdoorTileStreamer::new(sh2_core::config::OutdoorStreamingMode::ClassicPs2LoadBg2x2);
+    let plan = streamer.plan(stage_id, player_pos_mm[0], player_pos_mm[2]);
+    plan.desired_blocks
+        .into_iter()
+        .filter(|&block_no| block_no != primary_block_no)
+        .map(|block_no| {
+            let tile_name = format!("{}{:02}", area.prefix(), block_no);
+            let map_rel = area.map_rel_path(block_no);
+            let cld_rel = area.cld_rel_path(block_no);
+            (block_no, tile_name, map_rel, cld_rel)
+        })
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -79,6 +112,7 @@ fn prepare_room_load_cpu(
     supports_bc: bool,
     needed_enemy_slots: Vec<EnemyAssetSlot>,
     missing_enemy_slots: Vec<EnemyAssetSlot>,
+    player_pos_mm: [f32; 3],
 ) -> PreparedRoomLoad {
     let resolver = sh2_assets::AssetPathResolver::resolve();
 
@@ -126,7 +160,41 @@ fn prepare_room_load_cpu(
         .and_then(|bytes| parse_cld(&bytes).ok());
 
     let prepared_enemies_mutex = std::sync::Mutex::new(Vec::new());
+    let neighbor_tiles_mutex = std::sync::Mutex::new(Vec::new());
+    let primary_block_no = if manifest.is_outdoor {
+        sh2_renderer::GpuMap::parse_base_room_id_from_map_name(&manifest.room_id)
+    } else {
+        0
+    };
+    let neighbor_specs = if manifest.is_outdoor && prepared_map.is_some() {
+        initial_outdoor_neighbor_tiles(manifest.stage_id, primary_block_no, player_pos_mm)
+    } else {
+        Vec::new()
+    };
     std::thread::scope(|scope| {
+        for (block_no, tile_name, map_rel, cld_rel) in &neighbor_specs {
+            let block_no = *block_no;
+            let out_ref = &neighbor_tiles_mutex;
+            let resolver_ref = &resolver;
+            scope.spawn(move || {
+                let Some(tile_map) = load_map_for_quality_from_roots_with_fixes(
+                    map_rel,
+                    tile_name,
+                    quality,
+                    enable_sh2ee_world_fixes,
+                ) else {
+                    return;
+                };
+                let prep_tile = PreparedMapAssets::prepare_cpu(tile_map, quality, supports_bc);
+                let tile_cld = resolver_ref
+                    .resolve_file(cld_rel)
+                    .and_then(|p| std::fs::read(&p).ok())
+                    .and_then(|bytes| parse_cld(&bytes).ok());
+                if let Ok(mut guard) = out_ref.lock() {
+                    guard.push((block_no, prep_tile, tile_cld));
+                }
+            });
+        }
         for slot in &missing_enemy_slots {
             let slot = *slot;
             let out_ref = &prepared_enemies_mutex;
@@ -142,6 +210,8 @@ fn prepare_room_load_cpu(
             });
         }
     });
+    let mut neighbor_outdoor_tiles = neighbor_tiles_mutex.into_inner().unwrap_or_default();
+    neighbor_outdoor_tiles.sort_by_key(|(block_no, _, _)| *block_no);
     let prepared_enemies = prepared_enemies_mutex.into_inner().unwrap_or_default();
 
     PreparedRoomLoad {
@@ -151,6 +221,7 @@ fn prepare_room_load_cpu(
         enable_sh2ee_world_fixes,
         prepared_map,
         companion_maps,
+        neighbor_outdoor_tiles,
         fallback_map,
         parsed_cld,
         needed_enemy_slots,
@@ -251,7 +322,24 @@ pub(crate) fn apply_prepared_room_load(
                 tile_bind_groups,
                 tile_cld,
             );
-            Some((area, block_no, quality_changed))
+            let mut seeded_blocks = vec![block_no];
+            for (nbr_block, nbr_prep, nbr_cld) in prepared.neighbor_outdoor_tiles {
+                let uploaded = nbr_prep.upload_to_gpu(&state.render_ctx);
+                let nbr_collision = nbr_cld.as_ref().map(CollisionWorld::from_cld);
+                state.outdoor_tile_pool.seed_tile(
+                    area,
+                    nbr_block,
+                    uploaded.gpu_map,
+                    uploaded.texture_bind_groups,
+                    nbr_collision,
+                );
+                seeded_blocks.push(nbr_block);
+            }
+            if let Some(merged_collision) = state.outdoor_tile_pool.take_merged_collision_if_dirty()
+            {
+                state.sim_core.collision = merged_collision;
+            }
+            Some((area, seeded_blocks, quality_changed))
         } else {
             state.outdoor_tile_pool.clear();
             None
@@ -341,11 +429,13 @@ pub(crate) fn apply_prepared_room_load(
         ls.mark_completed();
     }
     if let Some(ref mut orch) = state.campaign_orchestrator {
-        if let Some((area, block_no, quality_changed)) = seeded_outdoor_block {
+        if let Some((area, ref seeded_blocks, quality_changed)) = seeded_outdoor_block {
             if quality_changed {
                 orch.outdoor_streamer.reset();
             }
-            orch.outdoor_streamer.mark_resident_for_area(area, block_no);
+            for &b in seeded_blocks {
+                orch.outdoor_streamer.mark_resident_for_area(area, b);
+            }
         } else {
             // Keep `OutdoorTileStreamer` in lockstep with `outdoor_tile_pool.clear()` above
             // (`SLUS_202.28` `loadBg2x2_CleanupNonRequest` `0x0026fd90` / `sh2pc.exe`
@@ -358,7 +448,7 @@ pub(crate) fn apply_prepared_room_load(
     #[cfg(feature = "dev-tools")]
     crate::qa_tour_hud::apply_pending_post_room_load(state);
     state.last_frame = std::time::Instant::now();
-    seeded_outdoor_block.map(|(area, block_no, _)| (area, block_no))
+    seeded_outdoor_block.and_then(|(area, blocks, _)| blocks.first().copied().map(|b| (area, b)))
 }
 
 fn fallback_test_room_for_stage(stage_id: u16) -> TestRoomKind {
@@ -366,5 +456,25 @@ fn fallback_test_room_for_stage(stage_id: u16) -> TestRoomKind {
         2 => TestRoomKind::RestroomStart,
         3 => TestRoomKind::ObservationDeck,
         _ => TestRoomKind::HotelBoilerRoom,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::initial_outdoor_neighbor_tiles;
+
+    #[test]
+    fn sh2_429_cc76_preloads_cc77_neighbor_during_async_stage_entry() {
+        let neighbors = initial_outdoor_neighbor_tiles(14, 76, [79_550.05, 0.0, -60_002.504]);
+        assert!(
+            neighbors.iter().any(|(b, ..)| *b == 77),
+            "expected cc77 to preload with cc76 at spawn (2.5 mm from border), got {neighbors:?}"
+        );
+        assert!(!neighbors.iter().any(|(b, ..)| *b == 76));
+    }
+
+    #[test]
+    fn sh2_429_indoor_stage_returns_no_outdoor_neighbors() {
+        assert!(initial_outdoor_neighbor_tiles(10, 92, [100_243.3, -10.0, -58_899.3]).is_empty());
     }
 }

@@ -45,6 +45,8 @@ struct MapFogUniforms {
     depth_fog_params: vec4<f32>,
     screen_fog_uv: vec4<f32>,
     wind_vec: vec4<f32>,
+    particle_color: vec4<f32>,
+    modern_fog_params: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniforms;
@@ -154,11 +156,6 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
     if (dot(camera.clip_plane.xyz, camera.clip_plane.xyz) > 0.0
         && dot(vec4<f32>(in.world_pos, 1.0), camera.clip_plane) < 0.0) {
         discard;
-    }
-    // Fog-matched opaque abyss floor cap for pier tiles `cc74..cc77` (`MAP_SHADER_FLAG_FOG_MATCHED_ABYSS`,
-    // `SH2-415`): bypasses material alpha-test discard and lighting while writing real depth at `Y = +2750 mm`.
-    if ((in.shader_mode & 0x200u) != 0u) {
-        return vec4<f32>(eval_coupled_fog_rgb(), 1.0);
     }
     let out_alpha = in.color.a * tex_color.a;
     if (out_alpha < (0.5 / 255.0)) {
@@ -315,7 +312,10 @@ fn shade_geometry_fragment(in: VertexOutput) -> vec4<f32> {
             let half_dir = select(view_dir, h_vec / h_len, h_len > 1e-4);
             let spec_primary = pow(max(dot(norm, half_dir), 0.0), shininess)
                 * select(0.0, 1.0, n_dot_l > 0.0);
-            pbr_spec = spotlight.color_outer.xyz * (spec_primary * spot_intensity * atten * pcss_vis * spec_weight);
+            // Scale PBR specular by `primary_bg_scale` (`0.5` for James's pre-scaled flashlight,
+            // `0.25` for parallel/cutscene/BG lights) matching `.map` `VS[5..8]` diffuse scaling
+            // (`sh2pc.exe` `FUN_0047a420:8121-8125`, `SH2-429`).
+            pbr_spec = spotlight.color_outer.xyz * (primary_bg_scale * spec_primary * spot_intensity * atten * pcss_vis * spec_weight);
         }
         // SH2:EE grimy window flashlight specular glint (`FlashlightReflection.cpp:19-20, 98`,
         // `FlashlightReflection.h` `windowVertexShader` / `windowPixelShader:217-249`, `SH2-103`).
@@ -375,7 +375,8 @@ fn fs_transparent_fogged(in: VertexOutput) -> @location(0) vec4<f32> {
     let view_z = 1.0 / max(in.clip_position.w, 1e-6);
     let curve_kind = fog.curve_type & 0xFFu;
     let use_radial = (fog.curve_type & 0x100u) != 0u;
-    let fog_dist = select(view_z, length(in.world_pos - camera.cam_pos.xyz), use_radial);
+    let fog_dist = select(view_z, length(in.world_pos - camera.cam_pos.xyz), use_radial)
+        + max(0.0, fog.modern_fog_params.x);
     let fog_min = min(fog.depth_fog_params.z, fog.depth_fog_params.w);
     let fog_max = max(fog.depth_fog_params.z, fog.depth_fog_params.w);
     let span = max(1e-4, fog.fog_far - fog.fog_near);

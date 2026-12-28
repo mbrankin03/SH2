@@ -214,6 +214,7 @@ pub(super) fn tick_menu_and_loading_screen(state: &mut AppState, dt_sec: f32) {
                     supports_bc,
                     Vec::new(),
                     Vec::new(),
+                    [0.0; 3],
                 );
                 state.async_loader.prewarm_room = Some(crate::async_loader::PrewarmRoom {
                     stage_id: start_stage,

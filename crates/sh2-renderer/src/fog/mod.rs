@@ -51,7 +51,7 @@ pub const FOG_CURVE_FLAG_RADIAL_DISTANCE: u32 = 1 << 8;
 
 /// Uniform buffer for the multi-layered & volumetric fog compute shader.
 ///
-/// Layout is strictly 16-byte aligned for WGSL uniform compliance (total size: 208 bytes).
+/// Layout is strictly 16-byte aligned for WGSL uniform compliance (total size: 240 bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct FogUniforms {
@@ -92,6 +92,11 @@ pub struct FogUniforms {
     /// `fogSetColor` (`SLUS_202.28` `0x0016c410`, `_DAT_0058153c`) RGB tint for 2D `fog_view_screen_fog`
     /// (`0x0016c1c0`, `Fog/fog.c:2704`) and 3D `.fcl` mist particles (`SH2-389`). (Offset 208, size 16)
     pub particle_color: [f32; 4],
+    /// Modern camera depth-fog distance shift `[depth_shift_mm, 0.0, 0.0, 0.0]` (`SH2-429`):
+    /// evaluated as `eval_depth_curve(dist_mm + depth_shift_mm)` so retail `(fog_near, fog_far)`
+    /// remain unwarped under OTS/FPS cameras. Strictly `0.0` in `ClassicPs2Rail` and cutscenes.
+    /// (Offset 224, size 16)
+    pub modern_fog_params: [f32; 4],
 }
 
 impl Default for FogUniforms {
@@ -141,6 +146,7 @@ impl Default for FogUniforms {
                 sh2_core::fog::PS2_FOG_PARTICLE_MIST_RGB[2],
                 1.0,
             ],
+            modern_fog_params: [0.0; 4],
         }
     }
 }
@@ -229,23 +235,24 @@ impl FogUniforms {
         };
     }
 
-    /// Applies modern-camera (OTS / First-Person) depth-fog bound compensation and radial
-    /// distance flag in place (`SH2-339`).
+    /// Applies modern-camera (OTS / First-Person) depth-fog distance shift and radial
+    /// distance flag in place (`SH2-339`, `SH2-429`).
     ///
-    /// Strictly a no-op (bit-identical) when `comp == ModernCameraFogCompensation::NONE`
-    /// (`ClassicPs2Rail`, cutscenes, external handoffs, or when disabled).
+    /// Keeps retail `(fog_near, fog_far)` and `depth_fog_params` unwarped and stores
+    /// `actual_shift_mm` in `modern_fog_params[0]` so GPU shaders evaluate the exact PS2
+    /// hyperbolic curve `eval_depth_curve(dist_mm + actual_shift_mm)` with zero curvature error.
+    /// Strictly a no-op (bit-identical, `modern_fog_params[0] = 0.0`) when
+    /// `comp == ModernCameraFogCompensation::NONE`.
     pub fn apply_modern_camera_compensation(&mut self, comp: &ModernCameraFogCompensation) {
-        if comp.delta_d_mm > 0.0 {
-            let (adj_near, adj_far) = sh2_core::fog::compensate_fog_bounds_for_modern_camera(
+        self.modern_fog_params[0] = if comp.delta_d_mm > 0.0 {
+            sh2_core::fog::compute_modern_camera_fog_shift_mm(
                 self.fog_near,
-                self.fog_far,
                 comp.delta_d_mm,
                 comp.min_near_mm,
-            );
-            let fog_min = self.depth_fog_params[2];
-            let fog_max = self.depth_fog_params[3];
-            self.set_depth_fog_bounds(adj_near, adj_far, fog_min, fog_max);
-        }
+            )
+        } else {
+            0.0
+        };
         if comp.use_radial_distance {
             self.curve_type =
                 (self.curve_type & FOG_CURVE_KIND_MASK) | FOG_CURVE_FLAG_RADIAL_DISTANCE;

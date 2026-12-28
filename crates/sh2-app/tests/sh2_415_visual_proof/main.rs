@@ -6,8 +6,7 @@
 //! 2. `hhh_jms.mdl` hair seam in BOTH Vanilla & Enhanced modes (`ClampToEdge`, opaque
 //!    strip-seam normal weld preserving `red.mdl` helmet & `tprim` hair cards, `.cls` morph
 //!    retention, mirrored-UV cotangent guard; `ru25` `#39`).
-//! 3. `cc74..cc77` fog-matched abyss floor at `Y = +2750.0 mm` (`MAP_SHADER_FLAG_FOG_MATCHED_ABYSS`,
-//!    Day/Sunset/Night + PS2 Rail + FPS downward; `cc77` `#18`).
+//! 3. `cc74..cc77` pier tiles match retail geometry (no synthetic abyss floor quad; updated in `SH2-429`).
 
 mod abyss_proof;
 mod hair_and_abyss;

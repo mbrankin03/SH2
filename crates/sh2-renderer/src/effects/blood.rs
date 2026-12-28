@@ -185,6 +185,7 @@ struct FogUniforms {
     screen_fog_uv: vec4<f32>,
     wind_vec: vec4<f32>,
     particle_color: vec4<f32>,
+    modern_fog_params: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniforms;
@@ -268,7 +269,8 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
     var fog_vis = 1.0;
     let curve_kind = fog.curve_type & 0xFFu;
     let use_radial = (fog.curve_type & 0x100u) != 0u;
-    let z = select(out.clip_position.w, length(world_pos - camera.cam_pos.xyz), use_radial);
+    let z = select(out.clip_position.w, length(world_pos - camera.cam_pos.xyz), use_radial)
+        + max(0.0, fog.modern_fog_params.x);
     if (fog.density > 0.0001 && z > 0.001) {
         let fog_min = min(fog.depth_fog_params.z, fog.depth_fog_params.w);
         let fog_max = max(fog.depth_fog_params.z, fog.depth_fog_params.w);

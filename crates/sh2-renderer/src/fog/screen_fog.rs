@@ -194,6 +194,7 @@ struct FogUniforms {
     screen_fog_uv: vec4<f32>,
     wind_vec: vec4<f32>,
     particle_color: vec4<f32>,
+    modern_fog_params: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> fog: FogUniforms;
@@ -263,9 +264,16 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     );
     // Exact `sh2pc.exe` `FUN_00486fc0` (`0x00486fc0`, `sh2pc_00480000.c:4288-4290`,
     // `D3DTSS_ALPHAOP = D3DTOP_MODULATE(TEXTURE, DIFFUSE)`) & PS2 GS CLUT alpha modulation
-    // (`fog_set_defpacket` `0x00168880`): modulate vertex alpha by `fog.tex` texel so the
-    // fullscreen mist quad never renders as a flat opaque 2D screen sheet (`SH2-229`).
-    let screen_blend = clamp(screen_fog_alpha * screen_fog_texel, 0.0, 1.0);
+    // (`fog_set_defpacket` `0x00168880`):
+    // - `ClassicPs2` preserves exact `clamp(screen_fog_alpha * screen_fog_texel, 0.0, 1.0)`.
+    // - `ModernVolumetric` (`native-upgrade`) uses unattenuated `SLUS_202.28` `fog_view_screen_fog`
+    //   (`0x0016c1c0`) vertex alpha `As = (fog_color_a * fog_alpha_param) >> 9` (`screen_fog_alpha`)
+    //   so tight courtyards (`cb03` cam #22, `alpha_u8 = 16`) retain visible mist (`SH2-429`).
+    let screen_blend = select(
+        screen_fog_alpha,
+        clamp(screen_fog_alpha * screen_fog_texel, 0.0, 1.0),
+        is_classic_ps2,
+    );
     return vec4<f32>(screen_fog_rgb, screen_blend);
 }
 "#;
@@ -427,5 +435,18 @@ mod tests {
         enhanced.step_with_options(&input, true);
         assert!((enhanced.u - 0.5).abs() > 1e-4);
         assert!((enhanced.v - 0.5).abs() > 1e-4);
+    }
+
+    #[test]
+    fn test_screen_fog_wgsl_preserves_classic_ps2_and_unattenuated_modern_alpha() {
+        let src = ScreenFogPipeline::WGSL_SHADER;
+        assert!(
+            src.contains("select(\n        screen_fog_alpha,\n        clamp(screen_fog_alpha * screen_fog_texel, 0.0, 1.0),\n        is_classic_ps2,\n    )"),
+            "ModernVolumetric must use unattenuated vertex alpha while ClassicPs2 stays texel-modulated (SH2-429)"
+        );
+        assert!(
+            src.contains("modern_fog_params: vec4<f32>"),
+            "ScreenFogPipeline FogUniforms must match 240-byte Rust layout (SH2-429)"
+        );
     }
 }

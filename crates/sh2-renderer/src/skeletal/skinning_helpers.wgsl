@@ -16,13 +16,14 @@ fn apply_skeletal_depth_fog(rgb: vec3<f32>, view_z: f32, env_tint_rgb: vec3<f32>
     let fog_max = max(fog.depth_fog_params.z, fog.depth_fog_params.w);
     let span = max(1e-4, fog.fog_far - fog.fog_near);
     let curve_kind = fog.curve_type & 0xFFu;
+    let shifted_z = view_z + max(0.0, fog.modern_fog_params.x);
     var base_curve: f32;
     if (curve_kind == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
         let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;
         let persp_fb = (fog.fog_far * fog_max - fog.fog_near * fog_min) / span;
-        base_curve = clamp(persp_fa / max(view_z, 1e-4) + persp_fb, 0.0, 1.0);
+        base_curve = clamp(persp_fa / max(shifted_z, 1e-4) + persp_fb, 0.0, 1.0);
     } else {
-        let linear_t = clamp((view_z - fog.fog_near) / span, 0.0, 1.0);
+        let linear_t = clamp((shifted_z - fog.fog_near) / span, 0.0, 1.0);
         if (curve_kind == 1u) {
             base_curve = clamp(mix(fog_min, fog_max, 1.0 - exp(-3.0 * linear_t)), 0.0, 1.0);
         } else if (curve_kind == 2u) {

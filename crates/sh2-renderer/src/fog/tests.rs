@@ -6,11 +6,12 @@ use sh2_core::fog::{evaluate_room_fog, RoomFogContext, R_OBSV_DECK_ID};
 
 #[test]
 fn test_fog_uniforms_layout_and_size() {
-    assert_eq!(std::mem::size_of::<FogUniforms>(), 224);
+    assert_eq!(std::mem::size_of::<FogUniforms>(), 240);
     assert_eq!(std::mem::align_of::<FogUniforms>(), 4);
     let d = FogUniforms::default();
     assert_eq!(d.fog_near, PS2_DEFAULT_FOG_NEAR_MM);
     assert_eq!(d.fog_far, PS2_DEFAULT_FOG_FAR_MM);
+    assert_eq!(d.modern_fog_params, [0.0; 4]);
 }
 
 #[test]

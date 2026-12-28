@@ -50,8 +50,9 @@ pub use attack_list::{
 };
 pub use combo_gate::{request_next_attack_is_ok, resolve_combat_clip_timing};
 pub use controller::{
-    CombatController, CombatInputSnapshot, CombatMode, ContinuousWeaponSfxState,
-    HOLD_TIMER_THRESHOLD, PS2_PRESSURE_HEAVY_THRESHOLD,
+    CombatController, CombatInputSnapshot, CombatMode, ContinuousWeaponSfxState, HurtRecoilState,
+    FIRE_WALL_RECOIL_DURATION_SECS, FIRE_WALL_RECOIL_SPEED_MM_S, HOLD_TIMER_THRESHOLD,
+    PS2_PRESSURE_HEAVY_THRESHOLD,
 };
 pub use debug_hitboxes::{
     CombatDebugSegment, CombatDebugSegmentKind, COMBAT_DEBUG_SEGMENT_CAPACITY,

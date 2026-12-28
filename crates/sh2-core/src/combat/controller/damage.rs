@@ -11,6 +11,82 @@ pub const PLAYER_POST_HURT_INVULN_SECS: f32 = 2.0;
 /// setting `_DAT_003c83d8`).
 pub const GUARD_RECOIL_INVULN_SECS: f32 = 8.0 / 30.0;
 
+/// Retail PC `0x4e41`/`0x4e42` recoil speed (`ru21` fire-wall attack kind `0x3e`) in mm/s
+/// (`sh2pc.exe` `FUN_005594b0` `0x005594b0`, `sh2pc_00550000.c:5000-5006`: `0x3f99999a` =
+/// `1.2f * 500.0 = 600.0` mm/s; note PS2 proto `SLUS_202.28` `0x0021f700` `m3_play_common.c:1633`
+/// used `0x3f19999a` = `0.6f * 500.0 = 300.0` mm/s).
+pub const FIRE_WALL_RECOIL_SPEED_MM_S: f32 = 1.2 * 500.0;
+
+/// Duration in seconds of the `0x4e41`/`0x4e42` recoil burst (`uVar3 < 5` frames @ 30 Hz in
+/// `sh2pc.exe` `FUN_005594b0` `0x005594b0` and `SLUS_202.28` `lower_damage` `0x0021f700`).
+pub const FIRE_WALL_RECOIL_DURATION_SECS: f32 = 5.0 / 30.0;
+
+/// Smooth directional damage recoil velocity matching `sh2pc.exe` `FUN_00545330` (`+0x104..+0x10c`)
+/// -> `FUN_005594b0` (`0x005594b0`) / `SLUS_202.28` `lower_damage` (`0x0021f700`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HurtRecoilState {
+    /// Unit horizontal recoil direction derived from `atan2(dx, dz)`.
+    pub dir_xz: glam::Vec3,
+    /// Recoil speed in mm/s (`600.0` for retail PC `0x4e41`/`0x4e42`).
+    pub speed_mm_s: f32,
+    /// Elapsed recoil time in seconds.
+    pub elapsed_secs: f32,
+    /// Active velocity duration in seconds (`5.0 / 30.0` s for `0x4e41`/`0x4e42`).
+    pub duration_secs: f32,
+}
+
+impl HurtRecoilState {
+    /// Constructs a [`HurtRecoilState`] for a scripted hit vector (`FUN_00545330` `0x00545330`,
+    /// e.g. `ru21` `attack_kind = 0x3e`, `[0.0, 0.0, -250.0]` -> unit `-Z` at `600.0 mm/s` for
+    /// `5` frames @ 30 Hz = `100.0 mm` smooth displacement).
+    #[must_use]
+    pub fn from_attack_vector(knockback_vec_mm: glam::Vec3, attack_kind: u8) -> Option<Self> {
+        let dir = glam::Vec3::new(knockback_vec_mm.x, 0.0, knockback_vec_mm.z);
+        let len = dir.length();
+        if len <= 1e-4 {
+            return None;
+        }
+        let (speed_mm_s, duration_secs) = match attack_kind {
+            0x3e => (FIRE_WALL_RECOIL_SPEED_MM_S, FIRE_WALL_RECOIL_DURATION_SECS),
+            _ => (0.0, 0.0),
+        };
+        if speed_mm_s <= 0.0 || duration_secs <= 0.0 {
+            return None;
+        }
+        Some(Self {
+            dir_xz: dir / len,
+            speed_mm_s,
+            elapsed_secs: 0.0,
+            duration_secs,
+        })
+    }
+
+    /// Returns the active world-space recoil velocity in mm/s for the current tick.
+    #[inline]
+    #[must_use]
+    pub fn active_velocity(&self) -> glam::Vec3 {
+        if self.elapsed_secs < self.duration_secs {
+            self.dir_xz * self.speed_mm_s
+        } else {
+            glam::Vec3::ZERO
+        }
+    }
+
+    /// Advances recoil time by `dt` seconds and returns the tick's displacement in mm.
+    pub fn step(&mut self, dt: f32) -> glam::Vec3 {
+        let disp = self.active_velocity() * dt;
+        self.elapsed_secs += dt;
+        disp
+    }
+
+    /// Returns `true` once the active recoil burst has elapsed.
+    #[inline]
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        self.elapsed_secs >= self.duration_secs
+    }
+}
+
 impl CombatController {
     /// Transitions into `CombatMode::Rebound` on melee wall hit or Plank/Pipe standing-enemy hit
     /// (`Chacter/m3_play.c:1348-1429`, `2879-2995`), clamping the paired reverse clip's `end_frame`
@@ -127,6 +203,7 @@ impl CombatController {
     /// Twin PH spear thrust `55`, `PlayerCheckSoundUpper` `0x00284fd0:617-624` / `sh2pc.exe` `0x0054a1d0:6417-6424`).
     pub fn enter_dying_with_attack_id(&mut self, attack_id: Option<u32>, rand_val: u32) {
         self.clear_active_combat_action();
+        self.hurt_recoil = None;
         self.mode = CombatMode::Dying;
         self.anim_frame = 0.0;
         self.anim_ended = false;
@@ -217,6 +294,7 @@ impl CombatController {
         }
 
         self.clear_active_combat_action();
+        self.hurt_recoil = None;
         self.mode = CombatMode::Hurt;
         self.anim_frame = 0.0;
         self.anim_ended = false;
@@ -227,6 +305,12 @@ impl CombatController {
         self.pending_impact_sfx = attack_id.and_then(|id| {
             super::super::attack_list::resolve_player_damage_impact_sfx(id, false, rand_val)
         });
+    }
+
+    /// Arms smooth directional recoil matching `sh2pc.exe` `FUN_00545330` -> `FUN_005594b0`
+    /// (`0x005594b0`) instead of teleporting James by the raw `knockback_mm` vector in one frame.
+    pub fn arm_hurt_recoil(&mut self, knockback_vec_mm: glam::Vec3, attack_kind: u8) {
+        self.hurt_recoil = HurtRecoilState::from_attack_vector(knockback_vec_mm, attack_kind);
     }
 
     /// Player receives unguarded enemy attack damage without an attack-specific impact SE.
@@ -241,6 +325,7 @@ impl CombatController {
             return;
         }
         self.clear_active_combat_action();
+        self.hurt_recoil = None;
         self.mode = CombatMode::Held;
         self.struggle_meter = meter;
         self.anim_frame = 0.0;
@@ -266,6 +351,7 @@ impl CombatController {
         }
 
         if self.struggle_meter <= 0.0 {
+            self.hurt_recoil = None;
             self.mode = CombatMode::Hurt;
             self.invulnerability_timer = PLAYER_POST_HURT_INVULN_SECS;
             self.anim_frame = 0.0;

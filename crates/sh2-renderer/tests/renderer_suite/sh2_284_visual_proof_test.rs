@@ -199,8 +199,11 @@ fn sh2_284_offscreen_visual_proof_screen_fog_tint_halogen_and_jms_gun_light() {
     ctx.render_scene(None, None, &chars);
     let chars_vanilla = readback_ldr_rgba8(&ctx);
 
-    // Enhanced + James gun_light floor (`sh2gfw_Get_JmsGunLight` = 0.075 idle)
-    let jms_spot = JmsSpotManager::new();
+    // Enhanced + idle James `jms_gun_light()` (`sh2gfw_Get_JmsGunLight` = 0.075 idle).
+    // Both `SLUS_202.28` (`0x00130050:646`, `0x001303b0:756`, `0x00130710:822`) and `sh2pc.exe`
+    // (`0x00508410:5522-5565`, `0x005087a0`, `0x00508a40`) subtract `0.075` before applying gun
+    // flash, so idle `0.075` must NOT lift James's ambient relative to `0.0` (`SH2-424`).
+    let mut jms_spot = JmsSpotManager::new();
     assert!((jms_spot.jms_gun_light() - GUN_LIGHT_JMS_BASE_OFFSET).abs() < 1e-6);
     assert!((GUN_LIGHT_NORMALIZED_AMBIENT_MULTIPLIER - 0.5).abs() < 1e-6);
     ctx.update_shadow_config(
@@ -216,7 +219,6 @@ fn sh2_284_offscreen_visual_proof_screen_fog_tint_halogen_and_jms_gun_light() {
     ctx.render_scene(None, None, &chars);
     let chars_enhanced = readback_ldr_rgba8(&ctx);
 
-    // James (left half of frame) should be slightly brighter with `jms_gun_light()` (+0.075 floor)
     let left_luma = |rgba: &[u8]| -> f32 {
         let mut s = 0.0f64;
         let mut c = 0u64;
@@ -231,11 +233,26 @@ fn sh2_284_offscreen_visual_proof_screen_fog_tint_halogen_and_jms_gun_light() {
         }
         (s / c.max(1) as f64) as f32
     };
+    let idle_diff = (left_luma(&chars_enhanced) - left_luma(&chars_vanilla)).abs();
     assert!(
-        left_luma(&chars_enhanced) > left_luma(&chars_vanilla),
-        "James left-half luma must increase with jms_gun_light (+0.075): vanilla={}, enhanced={}",
+        idle_diff < 1.5,
+        "Idle jms_gun_light (0.075) must not add a phantom ambient floor to James (`SH2-424`): vanilla={}, enhanced={}",
         left_luma(&chars_vanilla),
         left_luma(&chars_enhanced)
+    );
+
+    // Firing a gunshot (`gun_light = 0.75` after trigger tick) must brighten James cleanly.
+    jms_spot.trigger_gun_light();
+    jms_spot.propagate_gun_light();
+    assert!(jms_spot.jms_gun_light() > GUN_LIGHT_JMS_BASE_OFFSET + 0.5);
+    ctx.update_jms_gun_light(jms_spot.jms_gun_light());
+    ctx.render_scene(None, None, &chars);
+    let chars_firing = readback_ldr_rgba8(&ctx);
+    assert!(
+        left_luma(&chars_firing) > left_luma(&chars_enhanced) + 1.0,
+        "Active gunshot jms_gun_light must lift James luminance: idle={}, firing={}",
+        left_luma(&chars_enhanced),
+        left_luma(&chars_firing)
     );
     if let Some(ref dir) = proof_dir {
         save_png_rgba(

@@ -168,16 +168,23 @@ impl RenderContext {
                 }
 
                 // 1a. Static level Opaque + Alpha-Cutout batches with Nx MSAA + Alpha-to-Coverage.
+                let shifted_bgs = self.active_shifted_map_bgs();
                 for item in maps {
+                    let (item_bg, item_frustum) = crate::context::select_map_bind_group_and_frustum(
+                        item.gpu_map.base_room_id,
+                        &shifted_bgs,
+                        &geo_bg,
+                        main_frustum,
+                    );
                     self.draw_map_batches_for_group_with_camera(
                         &mut rpass,
                         item.gpu_map,
                         item.texture_bind_groups,
                         BatchGroup::Opaque,
                         opaque_msaa_pipe,
-                        &geo_bg,
+                        item_bg,
                         vis_filter,
-                        main_frustum,
+                        item_frustum,
                     );
                 }
 
@@ -223,10 +230,16 @@ impl RenderContext {
             || (active_mirror.is_some()
                 && self.mirror_glass_overlay_enabled.load(Ordering::Relaxed))
             || self.dust_particle_count.load(Ordering::Relaxed) > 0
-            || self
-                .billboard_fx_batches
-                .lock()
-                .is_ok_and(|g| !g.alpha.is_empty() || !g.additive.is_empty())
+            || self.billboard_fx_batches.lock().is_ok_and(|g| {
+                !g.alpha.is_empty()
+                    || if self.config.enable_fog {
+                        g.additive
+                            .iter()
+                            .any(|b| b.slot != crate::effects::FxTextureSlot::Fire)
+                    } else {
+                        !g.additive.is_empty()
+                    }
+            })
             || self.rain_segment_count.load(Ordering::Relaxed) > 0
             || self.boatmask_enabled.load(Ordering::Relaxed)
             || !debug_lines.is_empty();

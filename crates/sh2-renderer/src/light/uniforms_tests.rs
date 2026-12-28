@@ -109,3 +109,68 @@ fn test_primary_spot_prescaled_2x_preserved_across_set_draw_env_constants() {
     u.set_primary_spot_prescaled_2x(false);
     assert_eq!(u.map_vertex_ambient_c22[3], 0.0);
 }
+
+#[test]
+fn sh2_436_ru49_and_ru25_draw_env_constants_match_live_retail() {
+    // Live retail `sh2pc.exe` capture for `ru49` (`0x000d0031`, `env.ambient = 0.15`,
+    // `s_flash_level = 8.0` via `FUN_0050ab80` `0x0050b0b4`):
+    // - `c19 = 3.0 * 0.125 = 0.375`
+    // - `c21 = 0.765 * 0.0625 = 0.0478125`
+    // - `char_global_ambient`: `0.615` in `EnhancedEdition` (`0.15 * 2.0 * 1.05 + 0.3 * min(8.0, 1.0)`),
+    //   `0.315` in `Ps2Authentic` & `NativeEnhanced` (`SLUS_202.28` `0x00128e70`).
+    let ru49 = sh2_core::lighting::lookup_draw_env("RU", 49).expect("RU room 49 DrawEnvData");
+    let mut u = SpotlightUniforms::default();
+    u.set_draw_env_constants(
+        ru49,
+        0.0,
+        8.0,
+        true,
+        sh2_core::config::LightingProfile::EnhancedEdition,
+    );
+    assert!((u.map_ambient_c19[0] - 0.375).abs() < 1e-6);
+    assert!((u.map_base_ambient_c21[0] - 0.047_812_5).abs() < 1e-6);
+    assert!((u.char_global_ambient[0] - 0.615).abs() < 1e-5);
+
+    for profile in [
+        sh2_core::config::LightingProfile::Ps2Authentic,
+        sh2_core::config::LightingProfile::NativeEnhanced,
+    ] {
+        u.set_draw_env_constants(ru49, 0.0, 8.0, true, profile);
+        assert!((u.char_global_ambient[0] - 0.315).abs() < 1e-5);
+    }
+
+    // Live retail `sh2pc.exe` capture for `ru25` (`0x000d0019`, `env.ambient = 0.25`):
+    // - Gameplay FL-OFF (`dark_trim = 0.75`): `c19 = 0.171875`, `char_global_ambient = 0.750`
+    //   in `EnhancedEdition` vs `0.525` in `Ps2Authentic` & `NativeEnhanced`.
+    // - Cutscene `red_taiketsu` (`dark_trim = 1.0`): `c19 = 0.1875`, `c21 = 0.0084375`,
+    //   `char_global_ambient = 0.825` in `EnhancedEdition` vs `0.525` in `Ps2Authentic` & `NativeEnhanced`.
+    let ru25 = sh2_core::lighting::lookup_draw_env("RU", 25).expect("RU room 25 DrawEnvData");
+    u.set_draw_env_constants(
+        ru25,
+        0.0,
+        0.75,
+        true,
+        sh2_core::config::LightingProfile::EnhancedEdition,
+    );
+    assert!((u.map_ambient_c19[0] - 0.171_875).abs() < 1e-6);
+    assert!((u.char_global_ambient[0] - 0.750).abs() < 1e-5);
+
+    u.set_draw_env_constants(
+        ru25,
+        0.0,
+        1.0,
+        true,
+        sh2_core::config::LightingProfile::EnhancedEdition,
+    );
+    assert!((u.map_ambient_c19[0] - 0.1875).abs() < 1e-6);
+    assert!((u.map_base_ambient_c21[0] - 0.008_437_5).abs() < 1e-6);
+    assert!((u.char_global_ambient[0] - 0.825).abs() < 1e-5);
+
+    for profile in [
+        sh2_core::config::LightingProfile::Ps2Authentic,
+        sh2_core::config::LightingProfile::NativeEnhanced,
+    ] {
+        u.set_draw_env_constants(ru25, 0.0, 0.75, true, profile);
+        assert!((u.char_global_ambient[0] - 0.525).abs() < 1e-5);
+    }
+}

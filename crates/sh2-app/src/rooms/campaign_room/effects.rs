@@ -178,6 +178,9 @@ impl CampaignRoomController {
         state
             .render_ctx
             .set_map_visibility_filter(effects.map_visibility_filter.clone());
+        state
+            .render_ctx
+            .set_room_translations(&effects.room_translations);
         state.campaign_room_fake_spot = effects.room_fake_spot;
 
         // Sync live Maria companion (`MariaInitOnConnect` `SLUS_202.28` `0x00227e30`, `flag(15)`).

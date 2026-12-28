@@ -106,7 +106,8 @@ pub struct AiSubsystem {
     /// True while James is actively swinging a melee weapon (`sh2pc.exe` `FUN_004a6730`,
     /// `0x004b4940` Mary hover descent gate & `0x004b4790` Beginner/Easy mercy guard).
     pub player_melee_swinging: bool,
-    /// Player collision radius in mm (`enGetPlayerSize()`, `200.0` mm for James).
+    /// Player collision radius in mm (`enGetPlayerSize()` `SLUS_202.28` `0x00142c80` ->
+    /// `move_col.radius` `_DAT_003c81cc`, `175.0` mm base for James, `150.0` mm for Maria).
     pub player_radius_mm: f32,
     /// `--dev` 1-Hit Kill playtest assist (`SH2-380`): when `true`, any enemy hit deals lethal
     /// damage (`100_000.0` AP). Always `false` in normal Vanilla PS2 gameplay.
@@ -149,7 +150,7 @@ impl Default for AiSubsystem {
             player_is_aiming: false,
             player_no_damage: false,
             player_melee_swinging: false,
-            player_radius_mm: 200.0,
+            player_radius_mm: crate::collision::JAMES_MOVE_RADIUS,
             dev_one_hit_kill: false,
             rng_state: 0x1999_0901,
             next_dynamic_id: 10_000,

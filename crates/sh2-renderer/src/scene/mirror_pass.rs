@@ -244,8 +244,15 @@ impl RenderContext {
                 }
             }
             if !fx_batches.additive.is_empty() {
-                rpass.set_pipeline(&self.billboard_fx_pipeline.mirror_pipeline_additive);
                 for batch in &fx_batches.additive {
+                    let pipeline = if batch.slot == crate::effects::FxTextureSlot::Fire {
+                        &self
+                            .billboard_fx_pipeline
+                            .mirror_pipeline_additive_fire_fogged
+                    } else {
+                        &self.billboard_fx_pipeline.mirror_pipeline_additive
+                    };
+                    rpass.set_pipeline(pipeline);
                     let byte_start = u64::from(batch.start) * stride;
                     let byte_end = u64::from(batch.start + batch.count) * stride;
                     rpass.set_bind_group(

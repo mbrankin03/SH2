@@ -480,6 +480,7 @@ impl CombatController {
             CombatMode::Hurt => {
                 if self.anim_ended {
                     self.clear_active_combat_action();
+                    self.hurt_recoil = None;
                     self.mode = CombatMode::Free;
                     // `m3_play_2d.c:1646-1650` & `m3_play_3d.c:2685-2689`: exiting `lower_st == 0x19`
                     // clears `DAT_003c8411` and sets `_DAT_003c83d8 = 2.0f` (`0x40000000`).

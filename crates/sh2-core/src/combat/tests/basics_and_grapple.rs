@@ -172,9 +172,9 @@ fn test_enemy_player_and_enemy_enemy_collision_separation() {
 
     arena.resolve_character_separations();
 
-    // James 200mm + SCU `enSetSize` 150mm = 350mm separation
+    // James `JAMES_MOVE_RADIUS` (175mm, `0x00107d40` / `0x00142c80`) + SCU `enSetSize` 150mm = 325mm separation
     let separation = (arena.player_position.x - arena.ai.enemies[0].position().x).abs();
-    assert!(separation >= 349.0, "separation was {}", separation);
+    assert!(separation >= 324.0, "separation was {}", separation);
     assert!(arena.player_position.x < initial_player_x);
     assert!(arena.ai.enemies[0].position().x > initial_enemy_x);
 

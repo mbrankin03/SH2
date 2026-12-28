@@ -87,6 +87,7 @@ impl AppState {
         self.map_texture_bind_groups.clear();
         self.active_map_source = super::ActiveMapSource::None;
         self.companion_gpu_maps.clear();
+        self.render_ctx.set_room_translations(&[]);
         self.enemy_assets.evict_all();
 
         // Reset combat & 60 Hz simulation state so dead player HP/mode, active enemies,

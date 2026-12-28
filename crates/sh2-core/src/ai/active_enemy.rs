@@ -63,7 +63,7 @@ pub struct EnemyUpdateContext<'a> {
 impl Default for EnemyUpdateContext<'_> {
     fn default() -> Self {
         Self {
-            player_radius_mm: 200.0,
+            player_radius_mm: crate::collision::JAMES_MOVE_RADIUS,
             player_ammo_empty: false,
             player_spraying: false,
             player_weapon: crate::combat::attack_list::WeaponGrip::None,
@@ -321,7 +321,13 @@ impl ActiveEnemy {
                 ctx.path_sway_sample,
                 dt,
             ),
-            Self::Creeper(e) => e.update_with_wall_source(target, wall_source, dt),
+            Self::Creeper(e) => e.update_with_context(
+                target,
+                wall_source,
+                ctx.forbidden_areas,
+                ctx.path_sway_sample,
+                dt,
+            ),
             Self::PyramidHead(e) => e.update_with_wall_source(
                 target,
                 lighting,

@@ -115,6 +115,13 @@ pub struct LabyrinthElevatorState {
     /// by `audio_fade_dt * 6.0` at `0x00583388`/`0x0058339b`) feeding `FUN_005169f0(0x4654, ...)`
     /// (`0x00582f48..0x00582f6c`).
     pub audio_speed_frame_mm: f32,
+    /// Latched cabin Y displacement when cruise speed was first reached (`_DAT_01d835dc`, `0x005833d6`),
+    /// used to begin symmetric deceleration at `-45600.0 - accel_dist_mm`.
+    pub accel_dist_mm: f32,
+    /// Horizontal shaft shake offset `[x, z]` in PS2 mm (`_DAT_01d835f4`, `_DAT_01d835fc`, `0x0058332e..0x00583364`).
+    pub shake_xz_mm: [f32; 2],
+    /// Deterministic ANSI-LCG state backing `FUN_00448670` (`shRandI`) / `FUN_00448690` (`shRandF`).
+    pub rng_state: u32,
 }
 
 impl Default for LabyrinthElevatorState {
@@ -132,6 +139,9 @@ impl Default for LabyrinthElevatorState {
             arrived: false,
             audio_fade_secs: 0.0,
             audio_speed_frame_mm: 0.0,
+            accel_dist_mm: 0.0,
+            shake_xz_mm: [0.0, 0.0],
+            rng_state: 0x1999_0901,
         }
     }
 }
@@ -189,6 +199,17 @@ pub struct StageModelTickInput<'a> {
     pub camera_pos_mm: Option<[f32; 3]>,
 }
 
+/// Per-room world-space translation override emitted by `stagemdl.c`
+/// (e.g. `sh2pc.exe` `FUN_00582d60` `0x0058341e..0x0058344a` calling `FUN_0047d260` on
+/// `0xb0043..=0xb0045` = `ps67..=ps69` to scroll the Labyrinth elevator shaft).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RoomTranslationOverride {
+    /// Numeric room file ID (e.g. `67` for `ps67.map`, matching `GpuMap::base_room_id`).
+    pub room_id: u16,
+    /// World-space offset `[x, y, z]` in PS2 mm added to the room's static geometry.
+    pub offset_mm: [f32; 3],
+}
+
 /// Output produced by [`super::super::StageModelManager::tick`] for the current frame.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StageModelTickOutput {
@@ -201,9 +222,17 @@ pub struct StageModelTickOutput {
     /// Sound effect IDs to stop this frame (`FUN_00515f10`, e.g. `0x4654` on elevator arrival).
     pub stop_sound_ids: Vec<u16>,
     /// Global `EventFlags` bits raised by stage model state machines this frame (e.g. `flag(313)`,
-    /// `flag(315)` from `FUN_00582d60`).
+    /// `flag(314)`, `flag(315)` from `FUN_00582d60`).
     pub set_flags: Vec<usize>,
     /// Optional retail PC `DAT_0079b830` (`can_quicksave`) lock/unlock write (e.g. `FUN_00582d60`
     /// `0x00583159` -> `Some(false)` while descending, `0x005831ba` -> `Some(true)` on arrival).
     pub set_can_quicksave: Option<bool>,
+    /// Per-room world-space translation overrides (`FUN_0047d260`, e.g. `ps67..=ps69` elevator shaft).
+    pub room_translations: Vec<RoomTranslationOverride>,
+    /// Optional scripted camera shake mode write (`sh2pc.exe` `FUN_0051d020` `DAT_01f81210`, e.g.
+    /// `Some(1)` during Labyrinth elevator descent, `Some(3)` on arrival, `Some(0)` after `0.5 s`).
+    pub set_camera_shake_mode: Option<i32>,
+    /// Optional gamepad vibration command emitted this frame (`sh2pc.exe` `FUN_004f4dc0`, e.g.
+    /// Labyrinth elevator gate slide, descent vibration, and arrival thump).
+    pub haptic_rumble: Option<crate::input::HapticFeedback>,
 }

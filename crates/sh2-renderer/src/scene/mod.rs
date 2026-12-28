@@ -214,6 +214,9 @@ impl RenderContext {
             .ok()
             .map(|cam| glam::Mat4::from_cols_array_2d(&cam.view_proj));
         let main_frustum = main_view_proj.and_then(Frustum::from_view_proj);
+        // Update shifted companion-map camera uniforms once per frame when active (`FUN_0047d260`,
+        // e.g. `ps67..=ps69` Labyrinth elevator shaft scroll in `sh2pc.exe` `0x0058341e`).
+        let _ = self.prepare_shifted_map_camera(maps);
         if let Some(ref vp) = main_view_proj {
             self.prepare_skeletal_transparent_sort(skeletal_meshes, vp);
         }

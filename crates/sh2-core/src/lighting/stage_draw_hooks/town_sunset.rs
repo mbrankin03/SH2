@@ -268,6 +268,7 @@ pub(super) fn apply_town_west_predraw(
                 slot: 1,
                 direction: TOWN_WEST_DIR_START,
                 color: TOWN_WEST_COLOR_START,
+                character_only: false,
             });
             return;
         }
@@ -301,6 +302,7 @@ pub(super) fn apply_town_west_predraw(
             slot: 1,
             direction: sunset.dir_light_1_dir,
             color: sunset.dir_light_1_color,
+            character_only: false,
         });
         out.clear_color_rgb_override = Some(sunset.fog_and_clear_rgb);
         out.fog_override = Some(fog);
@@ -315,6 +317,7 @@ pub(super) fn apply_town_west_predraw(
             slot: 1,
             direction: TOWN_WEST_DIR_START,
             color: TOWN_WEST_COLOR_START,
+            character_only: false,
         });
     }
 }

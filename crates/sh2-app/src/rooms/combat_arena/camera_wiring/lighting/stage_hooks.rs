@@ -4,8 +4,8 @@
 use crate::state::AppState;
 use sh2_core::lighting::stage_draw_hooks::{
     evaluate_stage_predraw_hooks, StagePreDrawInput, StagePreDrawOutput, FLAG_AP42_TV_LIGHT_ON,
-    FLAG_RU73_LIGHTING_SUPPRESSED, FLAG_TOWN_WEST_ROSEWATER_DONE, FLAG_TOWN_WEST_SUNSET_COMPLETE,
-    FLAG_TOWN_WEST_SUNSET_START,
+    FLAG_AP88_PH_SIREN_DONE, FLAG_AP88_PH_SIREN_START, FLAG_RU73_LIGHTING_SUPPRESSED,
+    FLAG_TOWN_WEST_ROSEWATER_DONE, FLAG_TOWN_WEST_SUNSET_COMPLETE, FLAG_TOWN_WEST_SUNSET_START,
 };
 
 /// Evaluates retail `sh2pc.exe` per-stage `PreDraw` / `PostDraw` hooks for the current frame,
@@ -91,6 +91,8 @@ pub(super) fn evaluate_runtime_stage_predraw(
             .sim_core
             .scenario
             .has_flag(FLAG_RU73_LIGHTING_SUPPRESSED),
+        flag_ap88_ph_siren_active: state.sim_core.scenario.has_flag(FLAG_AP88_PH_SIREN_START)
+            && !state.sim_core.scenario.has_flag(FLAG_AP88_PH_SIREN_DONE),
         ticks_30hz,
     };
 

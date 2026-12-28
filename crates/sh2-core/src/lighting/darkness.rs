@@ -95,6 +95,49 @@ pub const fn is_ru_fl_off_boost_map(packed_map_id: Option<u32>) -> bool {
     )
 }
 
+/// Exact 8 indoor rooms where `SLUS_202.28` `sh2gfw_Set_JmsSpot_OnOrOff` (`0x0017e3c0`) and
+/// retail PC `sh2pc.exe` `FUN_0047b190` (`0x0047b190`) force James's flashlight OFF every frame
+/// (`sh2gfw_ForceOff_JmsSPOT` `0x0028e6e0` / `FUN_0050a670`):
+/// - `0x0009_0054` (`ap84`)
+/// - `0x000b_0055` (`ps85`)
+/// - `0x000b_00bd` (`ps189`)
+/// - `0x000b_00c1` (`ps193`)
+/// - `0x000c_005b` (`rr91`)
+/// - `0x000d_0015` (`ru21`)
+/// - `0x000d_0049` (`ru73`)
+/// - `0x000e_0001` (`qp01`)
+pub const FORCE_OFF_FLASHLIGHT_MAP_IDS: [u32; 8] = [
+    0x0009_0054,
+    0x000b_0055,
+    0x000b_00bd,
+    0x000b_00c1,
+    0x000c_005b,
+    0x000d_0015,
+    0x000d_0049,
+    0x000e_0001,
+];
+
+/// Returns `true` if `packed_map_id` is one of the 8 indoor rooms where James's flashlight is
+/// forced OFF by `SLUS_202.28` `sh2gfw_Set_JmsSpot_OnOrOff` (`0x0017e3c0`) and `sh2pc.exe`
+/// `FUN_0047b190` (`0x0047b190`).
+#[inline]
+#[must_use]
+pub const fn is_flashlight_forced_off_map(packed_map_id: Option<u32>) -> bool {
+    matches!(
+        packed_map_id,
+        Some(
+            0x0009_0054
+                | 0x000b_0055
+                | 0x000b_00bd
+                | 0x000b_00c1
+                | 0x000c_005b
+                | 0x000d_0015
+                | 0x000d_0049
+                | 0x000e_0001
+        )
+    )
+}
+
 /// Authentic PS2 flashlight color scale ratio (`1.2 / 4.0 = 0.3`, `EnhancedFlashlight.cpp:49,64`,
 /// `sh2pc.exe` `0x47a535`), preventing washed-out PC walls.
 pub const PS2_FLASHLIGHT_COLOR_SCALE: f32 =

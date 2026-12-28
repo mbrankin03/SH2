@@ -265,3 +265,33 @@ fn sh2_436_ru41_ru45_ru49_ru57_fl_off_scaling_parity() {
     assert!(!is_ru_fl_off_boost_map(Some(0x000d_0019)));
     assert!(!is_ru_fl_off_boost_map(None));
 }
+
+#[test]
+fn sh2_441_force_off_flashlight_8_indoor_rooms_matches_slus_0017e3c0() {
+    // Exact 8 indoor rooms from `SLUS_202.28` `sh2gfw_Set_JmsSpot_OnOrOff` (`0x0017e3c0`) and
+    // `sh2pc.exe` `FUN_0047b190` (`0x0047b190`).
+    let expected = [
+        0x0009_0054, // ap84
+        0x000b_0055, // ps85
+        0x000b_00bd, // ps189
+        0x000b_00c1, // ps193
+        0x000c_005b, // rr91
+        0x000d_0015, // ru21
+        0x000d_0049, // ru73
+        0x000e_0001, // qp01
+    ];
+    assert_eq!(FORCE_OFF_FLASHLIGHT_MAP_IDS, expected);
+    for id in expected {
+        assert!(
+            is_flashlight_forced_off_map(Some(id)),
+            "expected 0x{id:08x} to force flashlight OFF"
+        );
+    }
+    for allowed in [0x0009_001e, 0x000b_0059, 0x000d_0031, 0x0009_0058] {
+        assert!(
+            !is_flashlight_forced_off_map(Some(allowed)),
+            "0x{allowed:08x} must not force flashlight OFF"
+        );
+    }
+    assert!(!is_flashlight_forced_off_map(None));
+}

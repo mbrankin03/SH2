@@ -309,3 +309,24 @@ fn resolve_room_shadow_opacity_honors_ps2_draw_env_shadow_color_and_sh2ee_overri
             < 1e-6
     );
 }
+
+#[test]
+fn sh2_441_room205_enemy_reveal_activates_on_ap30_not_ap46() {
+    assert_eq!(
+        evaluate_enemy_reveal_lighting(None, 0.0, "ap30", false, LightingProfile::EnhancedEdition),
+        ENEMY_REVEAL_MIN_LEVEL
+    );
+    assert_eq!(
+        evaluate_enemy_reveal_lighting(None, 0.0, "ap30", true, LightingProfile::EnhancedEdition),
+        ENEMY_REVEAL_MAX_LEVEL
+    );
+    assert_eq!(
+        evaluate_enemy_reveal_lighting(None, 0.0, "ap30", false, LightingProfile::Ps2Authentic),
+        1.0
+    );
+    // Legacy wrong room code `ap46` must not activate Room 205 reveal lighting.
+    assert_eq!(
+        evaluate_enemy_reveal_lighting(None, 0.0, "ap46", false, LightingProfile::EnhancedEdition),
+        1.0
+    );
+}

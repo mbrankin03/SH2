@@ -30,7 +30,7 @@ pub(super) fn sync_clustered_lights(
     }
     let hero_pcss_shadows = video.shadow_quality == sh2_core::config::ShadowQualityMode::NativePcss;
 
-    let mut lights = build_clustered_light_inputs(
+    let mut lights = build_clustered_light_inputs_with_profile(
         spot_uniforms,
         draw_env,
         demo_lights,
@@ -39,6 +39,7 @@ pub(super) fn sync_clustered_lights(
         bg_spot_active,
         shadow_opacity,
         hero_pcss_shadows,
+        video.lighting_profile,
     );
 
     // 5. Optional native-upgrade VFX dynamic point lights (strictly gated off in Vanilla PS2 mode,
@@ -79,6 +80,32 @@ pub(crate) fn build_clustered_light_inputs(
     bg_spot_active: bool,
     shadow_opacity: f32,
     hero_pcss_shadows: bool,
+) -> Vec<ClusteredLightInput> {
+    build_clustered_light_inputs_with_profile(
+        spot_uniforms,
+        draw_env,
+        demo_lights,
+        has_active_spotlight_cone,
+        is_james_chest_flashlight,
+        bg_spot_active,
+        shadow_opacity,
+        hero_pcss_shadows,
+        sh2_core::config::LightingProfile::NativeEnhanced,
+    )
+}
+
+/// Profile-aware builder assembling binary-sourced clustered BG light inputs (`SH2-441`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_clustered_light_inputs_with_profile(
+    spot_uniforms: &SpotlightUniforms,
+    draw_env: Option<&DrawEnvData>,
+    demo_lights: Option<&[DemoLightState]>,
+    has_active_spotlight_cone: bool,
+    is_james_chest_flashlight: bool,
+    bg_spot_active: bool,
+    shadow_opacity: f32,
+    hero_pcss_shadows: bool,
+    lighting_profile: sh2_core::config::LightingProfile,
 ) -> Vec<ClusteredLightInput> {
     let mut lights = Vec::with_capacity(16);
 
@@ -158,10 +185,11 @@ pub(crate) fn build_clustered_light_inputs(
                     let dir = (glam::Vec3::from_array(dl.interest)
                         - glam::Vec3::from_array(dl.position))
                     .normalize_or(glam::Vec3::NEG_Z);
-                    // Exact `sh2pc.exe` `FUN_0047a420` (`0x0047a420:8136`) -> `FUN_005b3b00`
-                    // (`0x005b3b00:1443`), matching `light/cutscene/mod.rs` with zero heuristics (`SH2-412`).
-                    let (inner_cos, outer_cos) =
-                        sh2_renderer::light::retail_pc_spot_cone_cos(dl.cone[0].cos());
+                    // Unified spotlight cone-angle math by `LightingProfile` (`SH2-441`).
+                    let (inner_cos, outer_cos) = sh2_renderer::light::spot_cone_cos_for_profile(
+                        dl.cone[0].cos(),
+                        lighting_profile,
+                    );
                     lights.push(ClusteredLightInput {
                         kind: ClusterLightKind::Spot,
                         position_mm: dl.position,
@@ -202,11 +230,11 @@ pub(crate) fn build_clustered_light_inputs(
                     .length_squared()
                         < 1.0;
                 if !same_as_primary && bg.far_dist > bg.near_dist {
-                    // Exact `sh2pc.exe` `FUN_0047a420` (`0x0047a420:8104-8136`, `FUN_0047da30`
-                    // `DrawEnvData + 0xc0`) -> `FUN_005b3b00` (`0x005b3b00:1443`), with zero
-                    // heuristic clamps (`SH2-412`).
-                    let (inner_cos, outer_cos) =
-                        sh2_renderer::light::retail_pc_spot_cone_cos(bg.cos_outer);
+                    // Unified spotlight cone-angle math by `LightingProfile` (`SH2-441`).
+                    let (inner_cos, outer_cos) = sh2_renderer::light::spot_cone_cos_for_profile(
+                        bg.cos_outer,
+                        lighting_profile,
+                    );
                     lights.push(ClusteredLightInput {
                         kind: ClusterLightKind::Spot,
                         position_mm: bg.position,

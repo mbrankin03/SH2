@@ -23,7 +23,8 @@ pub use dynamic_lights::{
     RU73_ROOFTOP_VERTEX_AMBIENT_RGB, RU73_STAIRWELL_AMBIENT_RGB, RU73_STAIRWELL_BASE_AMBIENT_RGB,
     RU73_STAIRWELL_BASE_COLOR_RGB, RU73_STAIRWELL_DIR_LIGHT_01_COLOR,
     RU73_STAIRWELL_DIR_LIGHT_01_DIR, RU73_STAIRWELL_DIR_LIGHT_2_COLOR,
-    RU73_STAIRWELL_DIR_LIGHT_2_DIR, RU73_STAIRWELL_VERTEX_AMBIENT_RGB, STAIRWELL_TRACK_LIGHT_COLOR,
+    RU73_STAIRWELL_DIR_LIGHT_2_DIR, RU73_STAIRWELL_VERTEX_AMBIENT_RGB,
+    STAIRWELL_PH_SIREN_LIGHT_COLOR, STAIRWELL_PH_SIREN_LIGHT_DIR, STAIRWELL_TRACK_LIGHT_COLOR,
     TOWN_EAST_DAY_LIGHT_COLOR, TOWN_EAST_DAY_LIGHT_DIR,
 };
 pub use stage_fog::{
@@ -41,6 +42,14 @@ pub use town_sunset::{
 /// Event flag index `69` (`sh2pc.exe` `BYTE PTR ds:0x1f7a9e8 & 0x20`, `(0x1f7a9e8 - 0x1f7a9e0)*8 + 5`):
 /// Wood Side Apartments 2F Room 208 (`ap42`) TV light active toggle (`0x0059bec0`).
 pub const FLAG_AP42_TV_LIGHT_ON: u32 = 69;
+
+/// Event flag index `147` (`sh2pc.exe` `DWORD PTR ds:0x1f7a9f0 & 0x80000`, `0x005963d5`):
+/// Blue Creek Stairwell (`ap88`) Pyramid Head fight siren started (enables slot `+2` light `0x0059643f`).
+pub const FLAG_AP88_PH_SIREN_START: u32 = 147;
+
+/// Event flag index `148` (`sh2pc.exe` `DWORD PTR ds:0x1f7a9f0 & 0x100000`, `0x0059634a`):
+/// Blue Creek Stairwell (`ap88`) Pyramid Head siren sequence finished (clears slot `+2` light).
+pub const FLAG_AP88_PH_SIREN_DONE: u32 = 148;
 
 /// Packed `NowMapId` for Wood Side 2F Hallway `ap50` (`0x0009_0032`, `sh2pc.exe` `0x0059bed2`).
 pub const MAP_ID_AP50: u32 = 0x0009_0032;
@@ -102,7 +111,7 @@ pub const BFWA_APART_BASE_AMBIENT_DEFAULT: f32 = 0.4;
 pub const BFWA_APART_BASE_AMBIENT_BRIGHT: f32 = 0.5;
 
 /// One dynamic directional light slot override produced by a stage `PreDraw` hook
-/// (`sh2pc.exe` `FUN_0047b210` `0x0047b210`, slots `0..=2`).
+/// (`SLUS_202.28` `sh2gfw_Set_PallarelLight` `0x0017d3c0` / `sh2pc.exe` `FUN_0047b210` `0x0047b210`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DynamicDirectionalLightOverride {
     /// Target `DrawEnvData.directional_lights` index (`0..=2`).
@@ -111,6 +120,24 @@ pub struct DynamicDirectionalLightOverride {
     pub direction: [f32; 3],
     /// Linear RGB light color.
     pub color: [f32; 3],
+    /// When `true` (negative `param_3 < 0`, e.g. Labyrinth `FUN_0047b210(..., -2)`), writes
+    /// `DemoLightWork[slot] = -1`: characters read it via `sh2gfw_Get_ParallelDemoLight` (`0x0017d580`),
+    /// while BG `.map` `Get_DemoOrPresetLight` (`0x0017e1e0`) / `FUN_0047af10` (`< 1` guard) ignores it.
+    pub character_only: bool,
+}
+
+impl DynamicDirectionalLightOverride {
+    /// Returns the signed PS2/PC `sh2gfw_Set_PallarelLight` / `FUN_0047b210` slot argument
+    /// (negative for character-only slots like Labyrinth `-2`, non-negative for BG+character slots).
+    #[inline]
+    #[must_use]
+    pub const fn signed_slot(&self) -> i8 {
+        if self.character_only {
+            -(self.slot as i8)
+        } else {
+            self.slot as i8
+        }
+    }
 }
 
 /// Active 2D post-filter requested by a stage `PostDraw` hook (`Exec_PostDraw_OVfunc`).
@@ -168,6 +195,8 @@ pub struct StagePreDrawInput {
     pub flag_town_west_sunset_complete: bool,
     /// Flag `510` (`0x1f7aa1c & 0x40000000`, `ru73` lighting override suppressed at `0x0044071b`).
     pub flag_ru73_lighting_suppressed: bool,
+    /// Blue Creek Stairwell (`ap88`) PH fight siren active (`flag 147 && !flag 148`, `0x0059643f`).
+    pub flag_ap88_ph_siren_active: bool,
     /// Number of 30 Hz PS2 draw ticks to advance stateful oscillators (`ru21`, Labyrinth, Stairwell).
     pub ticks_30hz: u32,
 }
@@ -191,6 +220,7 @@ impl Default for StagePreDrawInput {
             flag_town_west_sunset_started: false,
             flag_town_west_sunset_complete: false,
             flag_ru73_lighting_suppressed: false,
+            flag_ap88_ph_siren_active: false,
             ticks_30hz: 0,
         }
     }
@@ -218,6 +248,11 @@ pub struct StageDrawHookState {
     pub lab_ps137: CameraTrackDirLightState,
     /// Blue Creek Stairwell `ap88` (`0x005966c0`) camera-tracking directional light state.
     pub stairwell_ap88: CameraTrackDirLightState,
+    /// Smoothed camera-fill forward direction (`SLUS_202.28` `Programed_Light_Set` `0x0028eaf0`
+    /// `0x0037b5a0` / `sh2pc.exe` `FUN_0050ab80` `DAT_008a0018`).
+    pub cam_fill_dir: CameraTrackDirLightState,
+    /// Whether `cam_fill_dir` has been seeded from the initial camera forward vector.
+    pub cam_fill_initialized: bool,
     /// Last 30 Hz PS2 draw tick (`sim_core.tick_counter / 2`) stepped by `sh2-app`.
     pub last_tick_30hz: u64,
 }
@@ -234,6 +269,8 @@ impl Default for StageDrawHookState {
             lab_main: CameraTrackDirLightState::new(true),
             lab_ps137: CameraTrackDirLightState::new(true),
             stairwell_ap88: CameraTrackDirLightState::new(false),
+            cam_fill_dir: CameraTrackDirLightState::new(false),
+            cam_fill_initialized: false,
             last_tick_30hz: 0,
         }
     }
@@ -263,15 +300,22 @@ pub struct StagePreDrawOutput {
     pub fog_override: Option<StageFogOverride>,
     /// Active 2D `PostDraw` filter (`rr91`, `ru21` `demo_id == 0x53`).
     pub post_filter: StagePostDrawFilter,
+    /// Smoothed camera-fill directional light vector (`SLUS_202.28` `0x0037b5a0` / `sh2pc.exe`
+    /// `DAT_008a0018`) for dark-room positive slot-1 camera fill (`Programed_Light_Set` `0x0028eaf0`).
+    pub smoothed_cam_fill_dir: [f32; 3],
 }
 
 impl StagePreDrawOutput {
-    /// Applies all lighting mutations (`dir_lights`, `ambient`/`base_color`/`base_ambient`/
-    /// `vertex_ambient`, `point_light_count`, `point_light_0_color`) directly to a mutable copy
-    /// of `DrawEnvData`.
+    /// Applies all BG-visible lighting mutations (`dir_lights` where `!character_only`,
+    /// `ambient`/`base_color`/`base_ambient`/`vertex_ambient`, `point_light_count`,
+    /// `point_light_0_color`) directly to a mutable copy of `DrawEnvData`.
+    ///
+    /// Negative-slot character-only lights (`ov.character_only == true`, e.g. Labyrinth `-2`
+    /// `0x005835f0`/`0x005817c0`/`0x00580760`) are intentionally skipped here so BG `.map`
+    /// geometry retains its preset `DrawEnvData` light per `Get_DemoOrPresetLight` (`0x0017e1e0`).
     pub fn apply_to_draw_env(&self, env: &mut DrawEnvData) {
         for ov in self.dir_lights.iter().flatten() {
-            if ov.slot < env.directional_lights.len() {
+            if !ov.character_only && ov.slot < env.directional_lights.len() {
                 env.directional_lights[ov.slot].direction = ov.direction;
                 env.directional_lights[ov.slot].color = ov.color;
             }
@@ -357,6 +401,17 @@ pub fn evaluate_stage_predraw_hooks(
         post_filter: evaluate_stage_postdraw_filter(input.packed_map_id, input.demo_id),
         ..Default::default()
     };
+    // Update smoothed camera-fill direction (`SLUS_202.28` `Programed_Light_Set` `0x0028eaf0`
+    // `0x0037b5a0` / `sh2pc.exe` `FUN_0050ab80` `DAT_008a0018`).
+    if !state.cam_fill_initialized {
+        state.cam_fill_dir.seed(input.cam_forward);
+        state.cam_fill_initialized = true;
+    } else {
+        for _ in 0..input.ticks_30hz {
+            state.cam_fill_dir.step(input.cam_forward);
+        }
+    }
+    out.smoothed_cam_fill_dir = state.cam_fill_dir.direction();
     let area_id = input.packed_map_id >> 16;
 
     // Track Town West sunset start timestamp (`DAT_01f7addc`) once `flag 152` rises.
@@ -395,6 +450,7 @@ pub fn evaluate_stage_predraw_hooks(
                     slot: 1,
                     direction: TOWN_EAST_DAY_LIGHT_DIR,
                     color: TOWN_EAST_DAY_LIGHT_COLOR,
+                    character_only: false,
                 });
             }
             out.fog_override = evaluate_cb_town_east_fog(
@@ -428,16 +484,29 @@ pub fn evaluate_stage_predraw_hooks(
                     Some(if input.event_progress == 4 { 5 } else { 4 });
             } else if input.packed_map_id == MAP_ID_AP42 {
                 out.point_light_count_override = Some(u8::from(input.flag_ap42_tv_on));
-            } else if input.packed_map_id == 0x0009_0058 && input.demo_id != 0x13 {
-                // Blue Creek flooded stairwell `ap88` (`0x005966c0`)
-                for _ in 0..input.ticks_30hz {
-                    state.stairwell_ap88.step(input.cam_forward);
+            } else if input.packed_map_id == 0x0009_0058 {
+                if input.demo_id != 0x13 {
+                    // Blue Creek flooded stairwell `ap88` (`0x005966c0`, positive slot `+1`)
+                    for _ in 0..input.ticks_30hz {
+                        state.stairwell_ap88.step(input.cam_forward);
+                    }
+                    out.dir_lights[1] = Some(DynamicDirectionalLightOverride {
+                        slot: 1,
+                        direction: state.stairwell_ap88.direction(),
+                        color: STAIRWELL_TRACK_LIGHT_COLOR,
+                        character_only: false,
+                    });
                 }
-                out.dir_lights[1] = Some(DynamicDirectionalLightOverride {
-                    slot: 1,
-                    direction: state.stairwell_ap88.direction(),
-                    color: STAIRWELL_TRACK_LIGHT_COLOR,
-                });
+                if input.flag_ap88_ph_siren_active {
+                    // Blue Creek Stairwell `ap88` PH fight / siren dynamic light (`sh2pc.exe`
+                    // `0x0059643f`, `0x008df350`/`0x008df360`, positive slot `+2`).
+                    out.dir_lights[2] = Some(DynamicDirectionalLightOverride {
+                        slot: 2,
+                        direction: STAIRWELL_PH_SIREN_LIGHT_DIR,
+                        color: STAIRWELL_PH_SIREN_LIGHT_COLOR,
+                        character_only: false,
+                    });
+                }
             }
         }
         // Area 0x0B: Labyrinth (`ps89` `0x005835f0`, `ps93/173/177/181` `0x005817c0`, `ps137` `0x00580760`)

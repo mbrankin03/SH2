@@ -174,3 +174,59 @@ fn sh2_436_ru49_and_ru25_draw_env_constants_match_live_retail() {
         assert!((u.char_global_ambient[0] - 0.525).abs() < 1e-5);
     }
 }
+
+#[test]
+fn sh2_441_c21_dark_trim_and_spot_cone_cos_by_profile() {
+    let ap18 = sh2_core::lighting::lookup_draw_env("AP", 18).expect("AP 18");
+    let mut u = SpotlightUniforms::default();
+
+    // `SLUS_202.28` `sh2gfw_setsp1para2LGT_blk` (`0x0017ddd0:648`): `0.5 * dark_trim` in
+    // `Ps2Authentic` and `NativeEnhanced` (canonical PS2 baseline).
+    for profile in [
+        sh2_core::config::LightingProfile::Ps2Authentic,
+        sh2_core::config::LightingProfile::NativeEnhanced,
+    ] {
+        u.set_draw_env_constants(ap18, 0.0, 1.0, true, profile);
+        let expected_ps2_c21 =
+            (ap18.base_ambient[0] * (1.0 + 0.5 * 1.0)) * PS2_MAP_BASE_AMBIENT_C21_SCALE;
+        assert!((u.map_base_ambient_c21[0] - expected_ps2_c21).abs() < 1e-7);
+    }
+
+    // `sh2pc.exe` `FUN_0047a090` (`0x0047a090:7989-7990`): `2.0 * dark_trim` in `EnhancedEdition`.
+    u.set_draw_env_constants(
+        ap18,
+        0.0,
+        1.0,
+        true,
+        sh2_core::config::LightingProfile::EnhancedEdition,
+    );
+    let expected_pc_c21 =
+        (ap18.base_ambient[0] * (1.0 + 2.0 * 1.0)) * PS2_MAP_BASE_AMBIENT_C21_SCALE;
+    assert!((u.map_base_ambient_c21[0] - expected_pc_c21).abs() < 1e-7);
+
+    // Unified spotlight cone-angle math by profile (`SH2-441`)
+    let fl_cos = std::f32::consts::FRAC_1_SQRT_2;
+    let (in_ps2_fl, out_ps2_fl) =
+        spot_cone_cos_for_profile(fl_cos, sh2_core::config::LightingProfile::Ps2Authentic);
+    assert!((in_ps2_fl - 1.0).abs() < 1e-6);
+    assert!((out_ps2_fl - fl_cos).abs() < 1e-6);
+
+    let (in_ps2_bg, out_ps2_bg) =
+        spot_cone_cos_for_profile(0.642, sh2_core::config::LightingProfile::Ps2Authentic);
+    assert!((in_ps2_bg - 1.0).abs() < 1e-6);
+    assert!((out_ps2_bg - 0.642).abs() < 1e-6);
+
+    for profile in [
+        sh2_core::config::LightingProfile::EnhancedEdition,
+        sh2_core::config::LightingProfile::NativeEnhanced,
+    ] {
+        assert_eq!(
+            spot_cone_cos_for_profile(fl_cos, profile),
+            retail_pc_spot_cone_cos(fl_cos)
+        );
+        assert_eq!(
+            spot_cone_cos_for_profile(0.642, profile),
+            retail_pc_spot_cone_cos(0.642)
+        );
+    }
+}

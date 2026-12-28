@@ -114,17 +114,39 @@ fn dds_point_and_spot_lights_apply_in_dark_room_cutscene() {
         u.position[3], 1.0,
         "dark room with .dds spot uses Spot1Parallel2"
     );
-    let expected_outer =
-        ((std::f32::consts::FRAC_PI_2 - demo_spot.cone[0].cos()).max(0.0) * 0.5).cos();
+    // `build_cutscene_light_uniforms` defaults to `Ps2Authentic`: raw `SLUS_202.28` `cos(cone[0])`
+    // (`0x0017d750` -> `0x0017ddd0:624`, `SH2-441`).
+    assert!((u.direction_inner[3] - 1.0).abs() < 1e-6, "inner_cos = 1.0");
     assert!(
-        (u.direction_inner[3] - 1.0).abs() < 1e-6,
-        "FUN_005b3b00 inner_cos = 1.0"
-    );
-    assert!(
-        (u.color_outer[3] - expected_outer).abs() < 1e-6,
-        "FUN_0047a420 -> FUN_005b3b00 outer_cos mismatch: got {}, expected {}",
+        (u.color_outer[3] - demo_spot.cone[0].cos()).abs() < 1e-6,
+        "Ps2Authentic raw outer_cos mismatch: got {}, expected {}",
         u.color_outer[3],
-        expected_outer
+        demo_spot.cone[0].cos()
+    );
+    // `EnhancedEdition` uses `sh2pc.exe` `FUN_0047a420` -> `FUN_005b3b00` (`retail_pc_spot_cone_cos`).
+    let u_ee = build_cutscene_light_uniforms_with_profile(
+        &mut pool,
+        &CutsceneLightInput {
+            draw_env: None,
+            demo_lights: &[demo_spot, demo_pt],
+            ambient_tint: [1.0, 1.0, 1.0, 1.0],
+            base_amb_scale: 1.0,
+            is_dark_room: true,
+            cam_eye: Vec3::new(0.0, -1500.0, 2000.0),
+            actor_pos: Vec3::new(0.0, -900.0, 0.0),
+            flashlight_suppressed: false,
+            dark_trim: 0.0,
+        },
+        None,
+        0.0,
+        sh2_core::config::LightingProfile::EnhancedEdition,
+    );
+    let (_, expected_outer_ee) = super::super::retail_pc_spot_cone_cos(demo_spot.cone[0].cos());
+    assert!(
+        (u_ee.color_outer[3] - expected_outer_ee).abs() < 1e-6,
+        "EnhancedEdition outer_cos mismatch: got {}, expected {}",
+        u_ee.color_outer[3],
+        expected_outer_ee
     );
     assert_eq!(
         u.map_vertex_ambient_c22[3], 0.0,

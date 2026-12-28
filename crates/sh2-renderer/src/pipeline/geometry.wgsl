@@ -302,14 +302,18 @@ fn shade_geometry_fragment_ex(in: VertexOutput) -> ShadedGeometry {
             od0 = select(in.color.rgb, vec3<f32>(1.0, 1.0, 1.0), halogen_fb);
         } else if (base_shader_mode == 1u || base_shader_mode == 2u || base_shader_mode == 6u) {
             // `VS[5]` (`0x008ef230`) / `VS[7]` (`0x008efa10`): `r3 = (diffuse + c19) * c26`, `oD0 = clamp(2.0 * r3, 0, 1)`.
-            let r3 = (bg_diffuse + spotlight.map_ambient_c19.xyz + camera_fill * 0.5) * in.color.rgb;
+            // `camera_fill` (`0.3 * flash_level * 0.25 = 0.075 * flash_level`) is already in `bg_diffuse`
+            // space (`0.25x`), so `2.0 * r3` yields exact `0.15 * flash_level` (no double-halving; `SH2-441`).
+            let r3 = (bg_diffuse + camera_fill + spotlight.map_ambient_c19.xyz) * in.color.rgb;
             od0 = clamp(r3 * 2.0, vec3<f32>(0.0), vec3<f32>(1.0));
         } else {
             // `VS[6]` (`0x008ef490`) / `VS[8]` (`0x008efb68`, modes `4, 5, 7`):
             // `r3 = (diffuse + c21) * c20 + v5 * c22`, `oD0 = clamp(2.0 * r3, 0, 1)`.
-            let r3 = (bg_diffuse + spotlight.map_base_ambient_c21.xyz) * spotlight.map_base_color_c20.xyz
-                + in.color.rgb * spotlight.map_vertex_ambient_c22.xyz
-                + camera_fill * 0.5;
+            // `camera_fill` belongs to `diffuse` inside `* c20` (`Programed_Light_Set` `0x0028eaf0`
+            // slot 1 parallel light -> `bg_diffuse`, `SH2-441`).
+            let r3 = (bg_diffuse + camera_fill + spotlight.map_base_ambient_c21.xyz)
+                * spotlight.map_base_color_c20.xyz
+                + in.color.rgb * spotlight.map_vertex_ambient_c22.xyz;
             od0 = clamp(r3 * 2.0, vec3<f32>(0.0), vec3<f32>(1.0));
         }
         var pbr_spec = vec3<f32>(0.0, 0.0, 0.0);

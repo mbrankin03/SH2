@@ -75,6 +75,12 @@ pub const WATER_20_BASE_RGB: [f32; 3] = [240.0, 255.0, 230.0];
 /// `0x00283250`: `0x3e4ccccd` = `0.2f` when spotlight is off, clamped `[0.2, 1.0]` when on).
 pub const WATER_POOL_MIN_SPOT_SCALE: f32 = 0.2;
 
+/// Retail PC alpha normalization for `HH_Class_Water_Pool_00` (`sh2pc.exe` `0x004d0b32`
+/// `ds:0x9636cc = 0x3f000000` (`0.5f`), multiplied at `0x004d0c4c`): compensates for PC
+/// `water40.tbn2` storing alpha in `0..255` (`max = 242`) vs PS2 GS `0..128` so 4 stacked
+/// ripples per footstep do not over-saturate the floor.
+pub const WATER_POOL_PC_ALPHA_SCALE: f32 = 0.5;
+
 /// Converts a [`WaterSplashDroplet`] (`Effect2/hh_class_water_splash_phenomenon_00.c` `0x00268b80`
 /// -> class `0x13` `Effect2/hh_class_water_20.c` `0x00266400..0x00266b20`) into an **additive**
 /// `sprash.tbn2` camera-facing billboard quad (`HH_Class_Prefix_Water_20` `0x00266a10`:
@@ -105,6 +111,8 @@ pub fn water_splash_droplet_to_quad(d: &WaterSplashDroplet, spot_ratio: f32) -> 
     let interp_alpha = WATER_20_ALPHA_START * (1.0 - alpha_t) + WATER_20_ALPHA_END * alpha_t;
     let alpha_gs =
         (interp_alpha * spot_ratio.clamp(0.0, 1.0) + WATER_20_ADD_ALPHA).clamp(0.0, 255.0);
+    // Retail PC `sprash.tbn2` stores alpha in `0..255` (`max = 251`, 2× PS2 GS `0..128`) and
+    // `sh2pc.exe` `0x004ed488` multiplies vertex alpha by `ds:0x6315c0 = 1.0 / 255.0`.
     GpuFxQuad {
         pos_mode: [d.pos.x, d.pos.y, d.pos.z, 0.0],
         basis_x: [half, half, 0.0, 0.0],
@@ -114,7 +122,7 @@ pub fn water_splash_droplet_to_quad(d: &WaterSplashDroplet, spot_ratio: f32) -> 
             WATER_20_BASE_RGB[0] / 255.0,
             WATER_20_BASE_RGB[1] / 255.0,
             WATER_20_BASE_RGB[2] / 255.0,
-            (alpha_gs / 128.0).clamp(0.0, 1.0),
+            (alpha_gs / 255.0).clamp(0.0, 1.0),
         ],
     }
 }
@@ -221,7 +229,7 @@ pub fn append_water_pool_quads(
                 WATER_POOL_MIN_SPOT_SCALE
             };
             let mut quad = GpuFxQuad::from_water_ripple(r);
-            quad.color_alpha[3] *= color_scale;
+            quad.color_alpha[3] *= color_scale * WATER_POOL_PC_ALPHA_SCALE;
             alpha_out.push(quad);
         }
     }
@@ -306,31 +314,32 @@ mod tests {
         );
         assert_eq!(sys.droplets.len(), 6);
 
-        // `age = 0.0`, spotlight ON (`1.0`): scale = 0.1 -> half = 5.0 mm; alpha = (102 + 12) / 128
+        // `age = 0.0`, spotlight ON (`1.0`): scale = 0.1 -> half = 5.0 mm;
+        // alpha = (102 + 12) / 255 (`sh2pc.exe` `0x004ed488` `ds:0x6315c0 = 1/255`).
         let q0 = water_splash_droplet_to_quad(&sys.droplets[0], 1.0);
         assert!((q0.basis_x[0] - 5.0).abs() < 1e-3);
-        assert!((q0.color_alpha[3] - (114.0 / 128.0)).abs() < 1e-4);
+        assert!((q0.color_alpha[3] - (114.0 / 255.0)).abs() < 1e-4);
         assert!((q0.color_alpha[0] - (240.0 / 255.0)).abs() < 1e-4);
         assert!((q0.color_alpha[1] - 1.0).abs() < 1e-4);
         assert!((q0.color_alpha[2] - (230.0 / 255.0)).abs() < 1e-4);
 
-        // `age = 0.0`, spotlight OFF (`0.0`): ambient floor `add_a_86 = 12.0 / 128.0` (`0x00266710`).
+        // `age = 0.0`, spotlight OFF (`0.0`): ambient floor `add_a_86 = 12.0 / 255.0` (`0x00266710`).
         let q0_dark = water_splash_droplet_to_quad(&sys.droplets[0], 0.0);
-        assert!((q0_dark.color_alpha[3] - (12.0 / 128.0)).abs() < 1e-4);
+        assert!((q0_dark.color_alpha[3] - (12.0 / 255.0)).abs() < 1e-4);
 
         // `age = 0.05`: seg0 end -> scale_t = 0.5 -> scale = 1.8 -> half = 90.0 mm;
-        // alpha_t = 0.9 -> alpha = (102*0.1 + 10*0.9 + 12) / 128 = 31.2 / 128
+        // alpha_t = 0.9 -> alpha = (102*0.1 + 10*0.9 + 12) / 255 = 31.2 / 255
         sys.step(0.05);
         let q1 = water_splash_droplet_to_quad(&sys.droplets[0], 1.0);
         assert!((q1.basis_x[0] - 90.0).abs() < 1e-2);
-        assert!((q1.color_alpha[3] - (31.2 / 128.0)).abs() < 1e-3);
+        assert!((q1.color_alpha[3] - (31.2 / 255.0)).abs() < 1e-3);
 
-        // `age = 0.45`: seg1 end -> scale = 3.5 -> half = 175.0 mm; alpha = (10 + 12) / 128
+        // `age = 0.45`: seg1 end -> scale = 3.5 -> half = 175.0 mm; alpha = (10 + 12) / 255
         let mut d_end = sys.droplets[0];
         d_end.age = 0.45;
         let q2 = water_splash_droplet_to_quad(&d_end, 1.0);
         assert!((q2.basis_x[0] - 175.0).abs() < 1e-2);
-        assert!((q2.color_alpha[3] - (22.0 / 128.0)).abs() < 1e-3);
+        assert!((q2.color_alpha[3] - (22.0 / 255.0)).abs() < 1e-3);
     }
 
     #[test]
@@ -371,7 +380,7 @@ mod tests {
         assert_eq!(shell_q.len(), 8);
         assert_eq!(spark_q.len(), 2);
         assert_eq!(pool_q.len(), 1);
-        assert!((pool_q[0].color_alpha[3] - (218.5 / 255.0) * 0.2).abs() < 0.02);
+        assert!((pool_q[0].color_alpha[3] - (218.5 / 255.0) * 0.2 * 0.5).abs() < 0.02);
         assert_eq!(smoke_q.len(), 16);
     }
 }

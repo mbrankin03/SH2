@@ -82,19 +82,21 @@ pub(in super::super) fn update_listener_acoustics_and_footsteps(state: &mut AppS
             room_0xb8_flag,
         );
         if water_dispatch.pool_ripple_count > 0 || water_dispatch.emit_splash {
-            let splash_pos = p_pos
-                + glam::Vec3::new(
-                    0.0,
-                    super::super::super::vfx::WATER_SPLASH_IMPACT_Y_OFFSET_MM,
-                    0.0,
-                );
+            // `HH_Class_Plural_Phenomenon_01` (`SLUS_202.28` `0x00286ea0:106-116`, `sh2pc.exe`
+            // `0x004ebdbd..0x004ebe43`) posts `Water_Pool_00` (`0x29`/`0x2c`) on the floor plane
+            // (without `HH_Effect_Object_WaterSplash_Impact_Post`'s `-50.0 mm` vertical splash
+            // offset at `0x0025adc0:304`), so ripples lie flush on the puddle instead of floating
+            // 54 mm above James's boots (`SH2-432`).
             for _ in 0..water_dispatch.pool_ripple_count {
-                state
-                    .vfx
-                    .water_pools
-                    .spawn_ripple(splash_pos, &mut state.fx_rng);
+                state.vfx.water_pools.spawn_ripple(p_pos, &mut state.fx_rng);
             }
             if water_dispatch.emit_splash {
+                let splash_pos = p_pos
+                    + glam::Vec3::new(
+                        0.0,
+                        super::super::super::vfx::WATER_SPLASH_IMPACT_Y_OFFSET_MM,
+                        0.0,
+                    );
                 let impact_vel =
                     glam::Vec3::from_array(sh2_core::effects::WATER_FOOTSTEP_SPLASH_VEL_MM_S);
                 state.vfx.water_splashes.spawn_footstep_splash(

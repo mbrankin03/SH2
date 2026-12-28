@@ -161,12 +161,18 @@ pub(super) fn tick_stage34_labyrinth_w(
             mgr.labyrinth_elevator.audio_speed_frame_mm = 0.0;
             if !mgr.labyrinth_elevator.arrived {
                 mgr.labyrinth_elevator.arrived = true;
-                // `sh2pc.exe` `0x005831ad..0x005831b2`: `FUN_00515f10(0x4654)` stops looping rumble.
+                // `sh2pc.exe` `0x005831ad..0x005831ba`: `FUN_00515f10(0x4654)` stops looping rumble
+                // and restores `DAT_0079b830 = 1` (`can_quicksave`).
                 out.stop_sound_ids.push(SE_LABYRINTH_ELEVATOR_LOOP);
+                out.set_can_quicksave = Some(true);
             }
-        } else if !emitted_loop_fade {
-            out.audio_volume_updates
-                .push((SE_LABYRINTH_ELEVATOR_LOOP, fade_ratio * base_volume));
+        } else {
+            // `sh2pc.exe` `0x00583159`: `DAT_0079b830 = 0` while Labyrinth elevator is descending.
+            out.set_can_quicksave = Some(false);
+            if !emitted_loop_fade {
+                out.audio_volume_updates
+                    .push((SE_LABYRINTH_ELEVATOR_LOOP, fade_ratio * base_volume));
+            }
         }
     }
 

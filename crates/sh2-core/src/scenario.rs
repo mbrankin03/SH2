@@ -127,6 +127,8 @@ pub struct ScenarioState {
     pub active_elevator: Option<crate::world::MultiFloorElevatorPanel>,
     /// Per-frame `EventMain` `sys.flag` word (`SLUS_202.28` `0x010f08a4` / `sh2pc.exe` `DAT_00932194`).
     pub event_main_sys_flags: u32,
+    /// Retail PC Pause Menu Save / Quicksave lock flag (`sh2pc.exe` `DAT_0079b830`, default `true` = `1`).
+    pub can_quicksave: bool,
 }
 
 impl Default for ScenarioState {
@@ -194,6 +196,7 @@ impl ScenarioState {
                     ending_tracker: crate::endings::EndingPointTracker::default(),
                     active_elevator: None,
                     event_main_sys_flags: 0,
+                    can_quicksave: true,
                 }
             }
             ScenarioKind::BornFromAWish => {
@@ -244,6 +247,7 @@ impl ScenarioState {
                     ending_tracker: crate::endings::EndingPointTracker::default(),
                     active_elevator: None,
                     event_main_sys_flags: 0,
+                    can_quicksave: true,
                 }
             }
         }

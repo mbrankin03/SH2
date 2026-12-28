@@ -19,6 +19,7 @@ pub mod io;
 pub mod npc_spawns;
 pub mod orchestrator;
 pub mod prop_transform;
+pub mod quicksave;
 pub mod replay;
 pub mod retail_events;
 pub mod room_name;
@@ -61,6 +62,10 @@ pub use npc_spawns::{
 };
 pub use orchestrator::CampaignOrchestrator;
 pub use prop_transform::{build_prop_world_matrix, prop_uses_world_screen_ry_pi};
+pub use quicksave::{
+    can_pause_quicksave, evaluate_pause_quicksave, is_quicksave_forbidden_stage,
+    QUICKSAVE_FORBIDDEN_STAGES,
+};
 pub use replay::{
     built_in_replay_routes, compare_dumps, decode_dump_gzip, encode_dump_gzip, find_built_in_route,
     fnv1a_64_hex, read_dump_file, verify_double_run_determinism, write_dump_file, BuiltInRouteSpec,

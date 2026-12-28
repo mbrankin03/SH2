@@ -329,36 +329,15 @@ impl CampaignRoomController {
         state.campaign_pickups.clear();
 
         // Initialize or restore live combat/animation/UI state so loading a save or starting a new
-        // game after dying never inherits `CombatMode::Dead`, `0 HP`, `animation_locked`, or a
-        // stale weapon from a prior session (`SH2-226`).
-        let initial_weapon = if !is_continue {
-            let base_max_hp = sh2_core::scenario::player_base_max_hp(scenario, action_diff);
-            state.sim_core.scenario.max_health = base_max_hp;
-            state.sim_core.scenario.health = base_max_hp;
-            sh2_core::combat::WeaponGrip::None
-        } else {
-            let max_hp = if state.sim_core.scenario.max_health.is_finite()
-                && state.sim_core.scenario.max_health > 0.0
-            {
-                state.sim_core.scenario.max_health
-            } else {
-                sh2_core::scenario::player_base_max_hp(scenario, action_diff)
-            };
-            state.sim_core.scenario.max_health = max_hp;
-            if !state.sim_core.scenario.health.is_finite() || state.sim_core.scenario.health <= 0.0
-            {
-                state.sim_core.scenario.health = max_hp;
-            }
-            let current_weapon = state.combat_arena.player.weapon;
-            let still_owned =
-                sh2_core::combat::CombatController::weapon_grip_to_item_id(current_weapon)
-                    .is_some_and(|id| state.sim_core.scenario.inventory_mgr.has_item(id));
-            if still_owned {
-                current_weapon
-            } else {
-                sh2_core::combat::WeaponGrip::None
-            }
-        };
+        // game after dying never inherits `CombatMode::Dead`, `0 HP`, `animation_locked`, a stale
+        // weapon, or a stale `DAT_0079b830 = 0` quicksave lock from a prior session (`SH2-226`, `SH2-421`).
+        let initial_weapon = reset_scenario_for_session(
+            &mut state.sim_core.scenario,
+            scenario,
+            action_diff,
+            state.combat_arena.player.weapon,
+            is_continue,
+        );
         state.combat_arena.reset_for_session(
             state.sim_core.scenario.health,
             state.sim_core.scenario.max_health,
@@ -505,5 +484,44 @@ impl RoomController for CampaignRoomController {
         surface_view: &wgpu::TextureView,
     ) {
         hud::render_hud(state, encoder, surface_view);
+    }
+}
+
+/// Resets `ScenarioState` HP, weapon grip, and retail PC `DAT_0079b830` (`can_quicksave`,
+/// `sh2pc.exe` `FUN_00408260` `0x00408315`) when starting a New Game (`!is_continue`) or
+/// continuing from a loaded save (`is_continue`).
+pub(crate) fn reset_scenario_for_session(
+    scenario: &mut sh2_core::scenario::ScenarioState,
+    scenario_kind: sh2_core::scenario::ScenarioKind,
+    action_diff: sh2_core::config::ActionDifficulty,
+    current_weapon: sh2_core::combat::WeaponGrip,
+    is_continue: bool,
+) -> sh2_core::combat::WeaponGrip {
+    if !is_continue {
+        let base_max_hp = sh2_core::scenario::player_base_max_hp(scenario_kind, action_diff);
+        scenario.max_health = base_max_hp;
+        scenario.health = base_max_hp;
+        // Retail PC `FUN_00408260` (`sh2pc.exe` `0x00408315`): restore `DAT_0079b830 = 1`
+        // on New Game so a prior boss lock or `DAT_01fb8117` death latch never leaks across sessions.
+        scenario.can_quicksave = true;
+        sh2_core::combat::WeaponGrip::None
+    } else {
+        let max_hp = if scenario.max_health.is_finite() && scenario.max_health > 0.0 {
+            scenario.max_health
+        } else {
+            sh2_core::scenario::player_base_max_hp(scenario_kind, action_diff)
+        };
+        scenario.max_health = max_hp;
+        if !scenario.health.is_finite() || scenario.health <= 0.0 {
+            scenario.health = max_hp;
+        }
+        let still_owned =
+            sh2_core::combat::CombatController::weapon_grip_to_item_id(current_weapon)
+                .is_some_and(|id| scenario.inventory_mgr.has_item(id));
+        if still_owned {
+            current_weapon
+        } else {
+            sh2_core::combat::WeaponGrip::None
+        }
     }
 }

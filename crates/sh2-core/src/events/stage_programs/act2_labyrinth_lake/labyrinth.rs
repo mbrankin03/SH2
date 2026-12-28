@@ -252,7 +252,8 @@ pub(super) fn tick_bespoke(
             out.finished = true;
             true
         }
-        // Stage 35 `#3`: Angela TV + Abstract Daddy scripted boss spawn (`sh2pc.exe` `0x00580c60`, `demo 67`)
+        // Stage 35 `#3`: Angela TV + Abstract Daddy scripted boss spawn (`sh2pc.exe` `0x00580c60`,
+        // `demo 67`, clears `DAT_0079b830 = 0` at `0x00580c7f`)
         (35, 3) => {
             out.sound_effects.push(0xeac7);
             out.requested_demo = Some(67);
@@ -264,11 +265,13 @@ pub(super) fn tick_bespoke(
                 yaw_rad: ABSTRACT_DADDY_SPAWN_YAW_RAD,
                 sub_type: 0x0d,
             });
+            out.set_can_quicksave = Some(false);
             p.locked = false;
             out.finished = true;
             true
         }
-        // Stage 35 `#4`: Post-Abstract Daddy Angela cutscene + boss despawn (`sh2pc.exe` `0x00580ec0`, `demo 68`)
+        // Stage 35 `#4`: Post-Abstract Daddy Angela cutscene + boss despawn (`sh2pc.exe` `0x00580ec0`,
+        // `demo 68`, restores `DAT_0079b830 = 1` at `0x00580fae`)
         (35, 4) => {
             out.scripted_enemy_despawns.push(ScriptedEnemyDespawn {
                 kind: 0x0204,
@@ -276,6 +279,7 @@ pub(super) fn tick_bespoke(
             });
             out.requested_demo = Some(68);
             out.requested_demo_post_pose = Some(ABSTRACT_DADDY_POST_OUTRO_JAMES_POSE);
+            out.set_can_quicksave = Some(true);
             p.locked = false;
             out.finished = true;
             true

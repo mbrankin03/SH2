@@ -73,12 +73,24 @@ pub(super) fn handle_combat_arena_key_input(
             }
             state.clear_held_gameplay_keys();
             let stage_name = state.active_test_room.label();
-            let can_save = state
-                .menu_ctrl
-                .options_menu
-                .original_config
-                .game
-                .save_anywhere;
+            // Retail PC `FUN_0044c630` (`sh2pc.exe` `0x0044c630`): gate Pause Menu entry `[2]`
+            // ("Save") on `DAT_0079b830` (`can_quicksave`), forbidden boss/ending stages, and
+            // `DAT_01fb8117` (player dying/dead), composed with the `save_anywhere` Options toggle.
+            let player_dying_or_dead = matches!(
+                state.combat_arena.player.mode,
+                sh2_core::combat::CombatMode::Dying | sh2_core::combat::CombatMode::Dead
+            );
+            let can_save = sh2_core::campaign::evaluate_pause_quicksave(
+                &mut state.sim_core.scenario.can_quicksave,
+                state.sim_core.scenario.current_stage,
+                player_dying_or_dead,
+                state
+                    .menu_ctrl
+                    .options_menu
+                    .original_config
+                    .game
+                    .save_anywhere,
+            );
             state
                 .menu_ctrl
                 .pause_menu

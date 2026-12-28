@@ -136,6 +136,8 @@ pub(crate) fn load_current_qa_tour_stop(state: &mut AppState) {
     // Reset scenario flags, inventory, and player combat state for deterministic stop entry.
     state.sim_core.scenario.flags = EventFlags::default();
     state.sim_core.scenario.inventory_mgr = InventoryManager::new();
+    // Retail PC `FUN_00408260` (`sh2pc.exe` `0x00408315`): restore `DAT_0079b830 = 1` on warp.
+    state.sim_core.scenario.can_quicksave = true;
     for &flag_id in stop.pre_set_flags {
         state.sim_core.scenario.flags.set(flag_id, true);
     }

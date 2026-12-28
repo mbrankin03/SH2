@@ -198,6 +198,8 @@ pub(super) fn tick_normal_bespoke(
             flags.set(ACT1_FLAG_ROOF_PYRAMID_HEAD_PUSHED, true);
             out.apply_roof_ph_push = true;
             out.requested_demo = Some(35);
+            // `sh2pc.exe` `0x0058cb90`: `DAT_0079b830 = 1` after roof PH ambush.
+            out.set_can_quicksave = Some(true);
             p.locked = false;
             out.finished = true;
             true

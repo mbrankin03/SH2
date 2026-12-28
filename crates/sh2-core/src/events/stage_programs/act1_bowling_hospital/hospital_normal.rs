@@ -300,6 +300,8 @@ pub const HOSPITAL_NORMAL_SPECS: &[StaticProgSpec] = &[
         va: 0x0058cff0,
         msg_id: Some(4),
         locks_player: true,
+        // `sh2pc.exe` `0x0058d0eb`: `DAT_0079b830 = 0` when roof door locks behind James.
+        set_can_quicksave: Some(false),
         ..StaticProgSpec::BASE
     },
 ];

@@ -217,6 +217,8 @@ pub struct StageProgramRunner {
     ufo_slideshow: Option<crate::endings::UfoSlideShowPlayer>,
     /// Stage 21 `#3` (`EvProgTriheadOnRoof` `0x0058cad0`): pending roof push HP drop.
     pending_apply_roof_ph_push: bool,
+    /// Pending retail PC `DAT_0079b830` (`can_quicksave`) lock/unlock write.
+    pending_set_can_quicksave: Option<bool>,
 }
 
 impl StageProgramRunner {
@@ -272,6 +274,7 @@ impl StageProgramRunner {
         self.pending_deleted_item_model = None;
         self.pending_enemy_wake_kind = None;
         self.pending_apply_roof_ph_push = false;
+        self.pending_set_can_quicksave = None;
     }
 
     /// Aborts any running stage program and hides any active cutaway still.
@@ -299,6 +302,7 @@ impl StageProgramRunner {
         self.pending_deleted_item_model = None;
         self.pending_enemy_wake_kind = None;
         self.pending_apply_roof_ph_push = false;
+        self.pending_set_can_quicksave = None;
         overlay.set_picture(None, flags);
     }
 
@@ -479,6 +483,11 @@ impl StageProgramRunner {
     /// Consumes and returns whether Stage 21 `#3` (`EvProgTriheadOnRoof`) requested the roof push HP drop.
     pub fn take_apply_roof_ph_push(&mut self) -> bool {
         std::mem::take(&mut self.pending_apply_roof_ph_push)
+    }
+
+    /// Consumes and returns any pending retail PC `DAT_0079b830` (`can_quicksave`) lock/unlock write.
+    pub fn take_set_can_quicksave(&mut self) -> Option<bool> {
+        self.pending_set_can_quicksave.take()
     }
 
     /// Returns scripted event-actor spawns emitted during the last `tick` (`CharaWorkCreate`

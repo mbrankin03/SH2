@@ -342,61 +342,121 @@ pub fn sh2shd_get_demo_jms_shadow_env(
 }
 
 /// Evaluates `sh2shd_get_drop_shadow_env` (`SLUS_202.28` `0x0027fb70`).
+///
+/// Prototype-vs-retail drift: retail PC `sh2pc.exe` `FUN_005ab580` (`0x005ab580:4943-4989`)
+/// adds stage `3` room `0x40` (`radius_or_alpha = 16.0`), changes stage `5` to
+/// `(param1 = 32.0, radius_or_alpha = 32.0, blur_or_mode = 0)`, and adds stage `9` room `0x54`
+/// (`ap84`) plus stage `0xb` rooms `0xbd | 0xc1` (`ps189`/`ps193`) with
+/// `(param1 = 32.0, radius_or_alpha = 32.0)`.
 #[must_use]
 pub fn sh2shd_get_drop_shadow_env(
     stage_id: i16,
     room_id: i16,
-    jms_x_mm: f32,
-    jms_z_mm: f32,
+    _jms_x_mm: f32,
+    _jms_z_mm: f32,
 ) -> DropShadowEnv {
     let mut env = DEFAULT_DROP_ENV;
     match stage_id {
-        5 => env.radius_or_alpha = 128.0, // 0x43000000
-        3 if room_id == 0x33 => {
-            if jms_x_mm < -99_100.0 || (jms_x_mm < -98_700.0 && jms_z_mm < 39_550.0) {
-                env.radius_or_alpha = 128.0;
-            }
-        }
         1 if matches!(room_id, 10 | 11 | 13 | 14) => {
             env.radius_or_alpha = 64.0; // 0x42800000
             env.blur_or_mode = 0;
+        }
+        3 if room_id == 0x40 => {
+            env.radius_or_alpha = 16.0; // 0x41800000
+        }
+        5 => {
+            env.param1 = 32.0; // 0x42000000
+            env.radius_or_alpha = 32.0; // 0x42000000
+            env.blur_or_mode = 0;
+        }
+        9 if room_id == 0x54 => {
+            env.param1 = 32.0; // 0x42000000
+            env.radius_or_alpha = 32.0; // 0x42000000
+        }
+        0xb if matches!(room_id, 0xbd | 0xc1) => {
+            env.param1 = 32.0; // 0x42000000
+            env.radius_or_alpha = 32.0; // 0x42000000
         }
         _ => {}
     }
     env
 }
 
-/// Evaluates `sh2shd_get_demo_drop_shadow_env` (`SLUS_202.28` `0x0027fcb0`).
+/// Evaluates `sh2shd_get_demo_drop_shadow_env` (`SLUS_202.28` `0x0027fcb0` / retail `sh2pc.exe`
+/// `FUN_005ada20` `0x005ada20:6287-6359`), using frame `0.0` for frame-dependent demo `0x5c`.
 #[must_use]
 pub fn sh2shd_get_demo_drop_shadow_env(demo_id: i32) -> DropShadowEnv {
+    sh2shd_get_demo_drop_shadow_env_at_frame(demo_id, 0.0)
+}
+
+/// Frame-aware variant of [`sh2shd_get_demo_drop_shadow_env`] matching retail PC `sh2pc.exe`
+/// `FUN_005ada20` (`0x005ada20:6287-6359`).
+///
+/// Prototype-vs-retail drift vs `SLUS_202.28` `0x0027fcb0`: shifts `0x1c..=0x1e` to
+/// `0x1b`/`0x1d`/`0x1e | 0x1f`, adds demo `2`, `0x48..=0x4b` (`killer_edi`..`killer_edi_4`),
+/// `0x58`, `0x5a`, `0x5b`, `0x5c` (`DAT_01f7a7b8 < 745.0` threshold), `0x5d`, `0x5e`, and `0x60`.
+#[must_use]
+pub fn sh2shd_get_demo_drop_shadow_env_at_frame(demo_id: i32, demo_frame: f32) -> DropShadowEnv {
     let mut env = DEFAULT_DROP_ENV;
     match demo_id {
-        0x1c..=0x1e => {
-            env.param1 = 32.0; // 0x42000000
-            env.radius_or_alpha = 32.0;
+        2 => {
+            env.param1 = 16.0; // 0x41800000
+            env.radius_or_alpha = 16.0; // 0x41800000
             env.blur_or_mode = 0;
         }
         3 | 4 => {
             env.radius_or_alpha = 128.0; // 0x43000000
             env.blur_or_mode = 0;
         }
+        0x1b => {
+            env.param1 = 0.0;
+            env.radius_or_alpha = 16.0; // 0x41800000
+            env.blur_or_mode = 0;
+        }
+        0x1d => {
+            env.param1 = 32.0; // 0x42000000
+            env.radius_or_alpha = 16.0; // 0x41800000
+            env.blur_or_mode = 0;
+        }
+        0x1e | 0x1f => {
+            env.param1 = 8.0; // 0x41000000
+            env.radius_or_alpha = 8.0; // 0x41000000
+            env.blur_or_mode = 0;
+        }
+        0x48..=0x4b | 0x58 | 0x5a | 0x5b | 0x5d | 0x5e | 0x60 => {
+            env.param1 = 32.0; // 0x42000000
+            env.radius_or_alpha = 32.0; // 0x42000000
+            env.blur_or_mode = 0;
+        }
+        0x5c => {
+            if demo_frame < 745.0 {
+                env.param1 = 8.0; // 0x41000000
+                env.radius_or_alpha = 16.0; // 0x41800000
+            } else {
+                env.param1 = 32.0; // 0x42000000
+                env.radius_or_alpha = 32.0; // 0x42000000
+            }
+            env.blur_or_mode = 0;
+        }
         _ => {}
     }
     env
 }
 
-/// Evaluates `check_bg_light_exist` (`SLUS_202.28` `0x00280b70`):
+/// Evaluates `check_bg_light_exist` (`SLUS_202.28` `0x00280b70` / retail `sh2pc.exe` `FUN_005abde0`
+/// `0x005abde0:5245-5276`):
+/// - Stage `7`, Room `1`: returns `0` (retail PC addition)
+/// - Stage `9`, Room `0x2a`: returns `0` (spotlight; note `ap30` is `0x1e`, returning `9` in both)
+/// - Stage `0x0c`, Room `0x19`: returns `0` (retail PC addition)
 /// - Stage `0x0c`, Room `0x5b`: returns `4` (parallel light)
-/// - Stage `9`, Room `0x2a`: returns `0` (spotlight)
+/// - Stage `0x10`, Room `0x45`: returns `0` (retail PC addition)
 /// - Otherwise: returns `9` (none)
 #[must_use]
 pub const fn check_bg_light_exist(stage_id: i16, room_id: i16) -> i16 {
-    if stage_id == 0x0c && room_id == 0x5b {
-        4
-    } else if stage_id == 9 && room_id == 0x2a {
-        0
-    } else {
-        9
+    match (stage_id, room_id) {
+        (7, 1) | (9, 0x2a) | (0x0c, 0x19) | (0x10, 0x45) => 0,
+        (0x0c, 0x5b) => 4,
+        _ => 9,
     }
 }
 
@@ -457,9 +517,46 @@ mod tests {
             sh2shd_get_demo_shadow_env_for_char(0x28, 0x100, 800.0, Vec3::ZERO).flag,
             0x29a
         );
+        assert_eq!(check_bg_light_exist(7, 1), 0);
+        assert_eq!(check_bg_light_exist(0x0c, 0x19), 0);
         assert_eq!(check_bg_light_exist(0x0c, 0x5b), 4);
+        assert_eq!(check_bg_light_exist(0x10, 0x45), 0);
         assert_eq!(check_bg_light_exist(9, 0x2a), 0);
+        assert_eq!(check_bg_light_exist(9, 0x1e), 9); // ap30 returns 9 in both SLUS and sh2pc
         assert_eq!(check_bg_light_exist(10, 1), 9);
+    }
+
+    #[test]
+    fn drop_shadow_env_matches_retail_sh2pc_drift() {
+        // `FUN_005ab580`: ap84 (9, 0x54) & ps189/ps193 (0xb, 0xbd/0xc1)
+        let ap84 = sh2shd_get_drop_shadow_env(9, 0x54, 0.0, 0.0);
+        assert_eq!(ap84.param1, 32.0);
+        assert_eq!(ap84.radius_or_alpha, 32.0);
+        assert_eq!(ap84.blur_or_mode, 8);
+        let ps189 = sh2shd_get_drop_shadow_env(0xb, 0xbd, 0.0, 0.0);
+        assert_eq!(ps189.param1, 32.0);
+        assert_eq!(ps189.radius_or_alpha, 32.0);
+        assert_eq!(
+            sh2shd_get_drop_shadow_env(3, 0x40, 0.0, 0.0).radius_or_alpha,
+            16.0
+        );
+        assert_eq!(sh2shd_get_drop_shadow_env(5, 0, 0.0, 0.0).blur_or_mode, 0);
+
+        // `FUN_005ada20`: killer_edi (0x48..=0x4b) and frame-gated 0x5c
+        for demo in [0x48, 0x49, 0x4a, 0x4b, 0x58, 0x5b, 0x5d, 0x5e, 0x60] {
+            let env = sh2shd_get_demo_drop_shadow_env(demo);
+            assert_eq!(env.param1, 32.0, "demo {demo:#x}");
+            assert_eq!(env.radius_or_alpha, 32.0, "demo {demo:#x}");
+            assert_eq!(env.blur_or_mode, 0, "demo {demo:#x}");
+        }
+        assert_eq!(
+            sh2shd_get_demo_drop_shadow_env_at_frame(0x5c, 500.0).param1,
+            8.0
+        );
+        assert_eq!(
+            sh2shd_get_demo_drop_shadow_env_at_frame(0x5c, 800.0).param1,
+            32.0
+        );
     }
 
     #[test]

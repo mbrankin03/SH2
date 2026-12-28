@@ -370,3 +370,48 @@ fn test_sh2_220_campaign_pickup_cache_shares_vram_across_instances() {
     assert_eq!(cache.resident_asset_count(), 0);
     assert_eq!(cache.resident_instance_count(), 0);
 }
+
+#[test]
+fn sh2_421_new_game_resets_locked_or_dead_can_quicksave() {
+    use sh2_core::campaign::evaluate_pause_quicksave;
+    use sh2_core::combat::WeaponGrip;
+    use sh2_core::config::ActionDifficulty;
+    use sh2_core::scenario::{ScenarioKind, ScenarioState};
+
+    let mut scenario = ScenarioState::new(ScenarioKind::LetterFromSilentHeaven);
+    scenario.current_stage = 44;
+
+    // 1. Simulate a boss lock (`DAT_0079b830 = 0`) followed by a `DAT_01fb8117` dying/dead latch
+    //    and 0 HP from a prior session.
+    scenario.health = 0.0;
+    assert!(!evaluate_pause_quicksave(
+        &mut scenario.can_quicksave,
+        scenario.current_stage,
+        true,
+        true,
+    ));
+    assert!(!scenario.can_quicksave);
+
+    // 2. Starting a New Game (`is_continue == false`) via `CampaignRoomController::start_session`'s
+    //    `reset_scenario_for_session` must restore `can_quicksave = true` (`FUN_00408260` `0x00408315`),
+    //    full HP, and empty weapon grip.
+    let weapon = super::super::reset_scenario_for_session(
+        &mut scenario,
+        ScenarioKind::LetterFromSilentHeaven,
+        ActionDifficulty::Normal,
+        WeaponGrip::WoodenPlank,
+        false,
+    );
+    assert_eq!(weapon, WeaponGrip::None);
+    assert!(scenario.health > 0.0);
+    assert!(
+        scenario.can_quicksave,
+        "New Game must restore DAT_0079b830 = 1 (sh2pc.exe 0x00408315)"
+    );
+    assert!(evaluate_pause_quicksave(
+        &mut scenario.can_quicksave,
+        3,
+        false,
+        true,
+    ));
+}

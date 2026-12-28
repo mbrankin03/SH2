@@ -167,15 +167,34 @@ fn sh2_421_all_other_retail_stage_lock_unlock_pairs() {
 fn sh2_421_stage_34_labyrinth_elevator_descent_locks_and_arrival_unlocks() {
     let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
     sim.scenario.current_stage = 34;
+    let mut parts = StagePartsState::default();
+    let mut models = StageModelManager::new();
+    let mut effects = CampaignEffects::default();
+
+    // Idle before descent starts (`descending == false`): must leave `can_quicksave == true` untouched.
+    tick_stage_runtime(
+        &mut sim,
+        &mut parts,
+        &mut models,
+        34,
+        66,
+        1.0,
+        false,
+        &[],
+        &[],
+        &mut effects,
+    );
+    assert!(
+        sim.scenario.can_quicksave,
+        "Idle Labyrinth elevator before descent must not lock can_quicksave"
+    );
+
     sim.scenario.flags.set(FLAG_LABYRINTH_ELEVATOR_CLOSE, true);
     // `flag(313)` (`0x02000000` in `DAT_01f7aa04`, `FUN_00582d60` `0x00583159`): elevator descending.
     sim.scenario.flags.set(313, true);
-    let mut parts = StagePartsState::default();
-    let mut models = StageModelManager::new();
     models.start_labyrinth_elevator_descent();
 
     // Mid-descent tick (`0x00583159`): `DAT_0079b830 = 0`.
-    let mut effects = CampaignEffects::default();
     tick_stage_runtime(
         &mut sim,
         &mut parts,
@@ -209,5 +228,23 @@ fn sh2_421_stage_34_labyrinth_elevator_descent_locks_and_arrival_unlocks() {
     assert!(
         sim.scenario.can_quicksave,
         "Labyrinth elevator arrival must restore can_quicksave (0x005831ba)"
+    );
+
+    // Subsequent idle tick after arrival (`descending == false`): stays `true`.
+    tick_stage_runtime(
+        &mut sim,
+        &mut parts,
+        &mut models,
+        34,
+        66,
+        1.0,
+        false,
+        &[],
+        &[],
+        &mut effects,
+    );
+    assert!(
+        sim.scenario.can_quicksave,
+        "Post-arrival idle Labyrinth elevator must keep can_quicksave == true"
     );
 }

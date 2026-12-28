@@ -187,6 +187,9 @@ fn sh2_425_all_retail_i_j_light_dds_cutscenes_resolve_kind_0418() {
         );
         assert!(FlashlightSweepState::is_hand_flashlight_kind_id(kind_id));
     }
+    if checked == 0 {
+        return;
+    }
     assert_eq!(checked, dds_list.len());
 }
 

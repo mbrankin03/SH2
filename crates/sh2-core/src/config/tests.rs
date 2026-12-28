@@ -392,3 +392,50 @@ fn test_handheld_low_ram_profile_and_ps2_authentic_untouched() {
         );
     }
 }
+
+#[test]
+fn sh2_433_anti_aliasing_msaa4x_cycle_serde_and_vanilla_guard() {
+    assert_eq!(AntiAliasingMode::default(), AntiAliasingMode::Off);
+    assert_eq!(AntiAliasingMode::Off.sample_count(), 1);
+    assert!(!AntiAliasingMode::Off.uses_msaa());
+    assert!(!AntiAliasingMode::Off.uses_msaa4x());
+    assert!(!AntiAliasingMode::Off.uses_msaa8x());
+    assert_eq!(AntiAliasingMode::SmaaUltra.next(), AntiAliasingMode::Msaa4x);
+    assert_eq!(AntiAliasingMode::Msaa4x.next(), AntiAliasingMode::Msaa8x);
+    assert_eq!(AntiAliasingMode::Msaa8x.next(), AntiAliasingMode::Off);
+    assert_eq!(AntiAliasingMode::Off.prev(), AntiAliasingMode::Msaa8x);
+    assert_eq!(AntiAliasingMode::Msaa8x.prev(), AntiAliasingMode::Msaa4x);
+    assert_eq!(AntiAliasingMode::Msaa4x.prev(), AntiAliasingMode::SmaaUltra);
+    assert!(AntiAliasingMode::Msaa4x.is_enabled());
+    assert!(AntiAliasingMode::Msaa4x.uses_msaa());
+    assert!(AntiAliasingMode::Msaa4x.uses_msaa4x());
+    assert!(!AntiAliasingMode::Msaa4x.uses_msaa8x());
+    assert_eq!(AntiAliasingMode::Msaa4x.sample_count(), 4);
+    assert_eq!(AntiAliasingMode::Msaa4x.label(), "4x MSAA + A2C");
+    assert!(AntiAliasingMode::Msaa8x.is_enabled());
+    assert!(AntiAliasingMode::Msaa8x.uses_msaa());
+    assert!(AntiAliasingMode::Msaa8x.uses_msaa8x());
+    assert!(!AntiAliasingMode::Msaa8x.uses_msaa4x());
+    assert_eq!(AntiAliasingMode::Msaa8x.sample_count(), 8);
+    assert_eq!(AntiAliasingMode::Msaa8x.label(), "8x MSAA + A2C");
+
+    // Round-trip JSON persistence for Msaa4x and Msaa8x while legacy configs still parse.
+    for mode in [AntiAliasingMode::Msaa4x, AntiAliasingMode::Msaa8x] {
+        let mut cfg = AppConfig::default();
+        cfg.video.anti_aliasing = mode;
+        let json = serde_json::to_string(&cfg).expect("serialize AppConfig with MSAA");
+        let decoded: AppConfig = serde_json::from_str(&json).expect("deserialize MSAA AppConfig");
+        assert_eq!(decoded.video.anti_aliasing, mode);
+
+        // Strict 1:1 Vanilla PS2 and SH2:EE presets must reset anti_aliasing to Off (sample_count = 1).
+        let mut ps2 = decoded.clone();
+        ps2.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
+        assert_eq!(ps2.video.anti_aliasing, AntiAliasingMode::Off);
+        assert_eq!(ps2.video.anti_aliasing.sample_count(), 1);
+
+        let mut sh2ee = decoded;
+        sh2ee.apply_enhanced_preset(EnhancedPreset::Sh2ee);
+        assert_eq!(sh2ee.video.anti_aliasing, AntiAliasingMode::Off);
+        assert_eq!(sh2ee.video.anti_aliasing.sample_count(), 1);
+    }
+}

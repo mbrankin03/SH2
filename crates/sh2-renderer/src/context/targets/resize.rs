@@ -42,6 +42,9 @@ impl RenderContext {
         self.prev_frame_view = prev_frame_view;
         self.prev_frame_valid.store(false, Ordering::Relaxed);
 
+        // Reallocate lazy 4x MSAA targets only if currently allocated (`SH2-433`).
+        self.resize_msaa_if_allocated(width, height);
+
         // Reallocate lazy GTAO target only if currently allocated.
         if let Ok(mut guard) = self.gtao_resources.write() {
             if guard.is_some() {

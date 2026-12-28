@@ -5,6 +5,7 @@
 mod compute_pass;
 mod main_pass;
 mod mirror_pass;
+mod msaa_pass;
 pub(crate) mod skeletal_pass;
 mod water_pass;
 

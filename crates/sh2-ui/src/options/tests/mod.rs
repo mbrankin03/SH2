@@ -93,7 +93,7 @@ fn test_options_tab_switching_and_editing() {
     menu.adjust_value(-1);
     assert!(!menu.draft_config.video.oled_pillarbar_guard);
 
-    // Verify Pre-Grain SMAA & Film Grain Style toggles (indices 25 & 26, `SH2-86`)
+    // Verify Pre-Grain SMAA / 4x MSAA + A2C & Film Grain Style toggles (indices 25 & 26, `SH2-86`, `SH2-433`)
     menu.selected_index = 25;
     assert_eq!(
         menu.draft_config.video.anti_aliasing,
@@ -114,6 +114,32 @@ fn test_options_tab_switching_and_editing() {
         menu.draft_config.video.anti_aliasing,
         sh2_core::config::AntiAliasingMode::SmaaUltra
     );
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.video.anti_aliasing,
+        sh2_core::config::AntiAliasingMode::Msaa4x
+    );
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.video.anti_aliasing,
+        sh2_core::config::AntiAliasingMode::Msaa8x
+    );
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.video.anti_aliasing,
+        sh2_core::config::AntiAliasingMode::Off
+    );
+    menu.adjust_value(-1);
+    assert_eq!(
+        menu.draft_config.video.anti_aliasing,
+        sh2_core::config::AntiAliasingMode::Msaa8x
+    );
+    menu.adjust_value(-1);
+    assert_eq!(
+        menu.draft_config.video.anti_aliasing,
+        sh2_core::config::AntiAliasingMode::Msaa4x
+    );
+    menu.adjust_value(-1);
     menu.adjust_value(-1);
     menu.adjust_value(-1);
     menu.adjust_value(-1);

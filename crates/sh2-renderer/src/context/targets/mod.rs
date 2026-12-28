@@ -2,6 +2,7 @@
 //! for [`RenderContext`] (`SH2-295`).
 
 mod lazy;
+mod msaa;
 mod resize;
 
 use crate::{fog, pipeline, post, shadow};

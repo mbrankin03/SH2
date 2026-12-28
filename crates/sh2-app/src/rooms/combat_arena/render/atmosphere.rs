@@ -154,7 +154,16 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         cutscene_locks_gameplay,
         video.modern_camera_fog_compensation,
     );
-    effective_fog.apply_modern_camera_compensation(&modern_fog_comp);
+    let bypass_dark_fog = sh2_core::fog::should_bypass_fog_compensation_for_dark_fog([
+        effective_fog.fog_color[0],
+        effective_fog.fog_color[1],
+        effective_fog.fog_color[2],
+    ]);
+    effective_fog.apply_modern_camera_compensation(if bypass_dark_fog {
+        &sh2_core::fog::ModernCameraFogCompensation::NONE
+    } else {
+        &modern_fog_comp
+    });
 
     if let Some(ref session) = state.drama_demo_session {
         if session.player.locks_gameplay_input() {

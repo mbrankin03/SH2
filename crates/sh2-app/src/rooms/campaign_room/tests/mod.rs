@@ -40,5 +40,6 @@ mod sh2_414_vfx_and_water_visual_proof;
 mod sh2_423_shadows_visual_proof;
 mod sh2_428_boat_and_lighthouse_visual_proof;
 mod sh2_434_boat_oar_alignment_visual_proof;
+mod sh2_437_dark_fog_bypass_visual_proof;
 mod stage4_visuals;
 mod stage5_visuals;

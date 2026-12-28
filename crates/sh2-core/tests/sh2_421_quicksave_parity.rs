@@ -212,19 +212,24 @@ fn sh2_421_stage_34_labyrinth_elevator_descent_locks_and_arrival_unlocks() {
         "Labyrinth elevator descent must lock can_quicksave (0x00583159)"
     );
 
-    // Advance past `-45600.0 mm` arrival (`500 mm/s` -> 92 s total) (`0x005831ba`): `DAT_0079b830 = 1`.
-    tick_stage_runtime(
-        &mut sim,
-        &mut parts,
-        &mut models,
-        34,
-        66,
-        100.0,
-        false,
-        &[],
-        &[],
-        &mut effects,
-    );
+    // Advance at authentic 60 Hz past `-45600.0 mm` arrival (`0x005831ba`): `DAT_0079b830 = 1`.
+    for _ in 0..6_000 {
+        tick_stage_runtime(
+            &mut sim,
+            &mut parts,
+            &mut models,
+            34,
+            66,
+            1.0 / 60.0,
+            false,
+            &[],
+            &[],
+            &mut effects,
+        );
+        if models.labyrinth_elevator.arrived {
+            break;
+        }
+    }
     assert!(
         sim.scenario.can_quicksave,
         "Labyrinth elevator arrival must restore can_quicksave (0x005831ba)"

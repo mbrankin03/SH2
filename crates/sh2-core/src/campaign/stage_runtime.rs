@@ -213,12 +213,22 @@ pub fn tick_stage_runtime(
         camera_pos_mm: Some(camera_eye_mm),
     });
     effects.active_stage_models = mdl_out.instances;
+    effects.room_translations = mdl_out.room_translations;
     for flag_bit in mdl_out.set_flags {
         sim.scenario.flags.set(flag_bit, true);
     }
     if let Some(allow) = mdl_out.set_can_quicksave {
         // Retail PC `DAT_0079b830` (`can_quicksave`), e.g. `FUN_00582d60` (`0x00583159`/`0x005831ba`).
         sim.scenario.can_quicksave = allow;
+    }
+    if let Some(shake_mode) = mdl_out.set_camera_shake_mode {
+        // Retail PC `DAT_01f81210` (`FUN_0051d020`), e.g. `FUN_00582d60` (`0x0058328e`, `0x00582da9`, `0x00582dd6`).
+        sim.camera_quake.set_mode(shake_mode);
+    }
+    sim.camera_quake.tick(dt_sec);
+    if let Some(haptic) = mdl_out.haptic_rumble {
+        // Retail PC `FUN_004f4dc0`, e.g. `FUN_00582d60` (`0x00582fd6`, `0x00583286`, `0x0058319b`).
+        sim.input.trigger_haptics(haptic);
     }
     for cue in mdl_out.audio_cues {
         // Managed 2D flag (`SE_FLAG_MANAGED_2D = 8`) keeps looping `0x4654` addressable by

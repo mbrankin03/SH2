@@ -4,6 +4,7 @@ use crate::collision::raycast::EyeHitKind;
 use sh2_assets::formats::cld::{parse_cld, FloorTriangle, HitPolyColumn, HitPolyPlane};
 
 fn make_floor_quad(y: f32, half: f32, material: u32) -> HitPolyPlane {
+    // Retail `.cld` floor winding: `(p[2] - p[0]) × (p[1] - p[0])` points upward (`-Y`).
     HitPolyPlane {
         kind: 0,
         shape: 1,
@@ -13,9 +14,9 @@ fn make_floor_quad(y: f32, half: f32, material: u32) -> HitPolyPlane {
         flg: 0,
         p: [
             [-half, y, -half, 1.0],
-            [half, y, -half, 1.0],
-            [half, y, half, 1.0],
             [-half, y, half, 1.0],
+            [half, y, half, 1.0],
+            [half, y, -half, 1.0],
         ],
     }
 }

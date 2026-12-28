@@ -20,6 +20,20 @@ use std::f32::consts::TAU;
 use super::types::*;
 use super::StageModelManager;
 
+/// Deterministic 31-bit LCG matching retail `sh2pc.exe` `FUN_00448670` (`0x00448670`):
+/// `imul ecx, ecx, 0x3e39b193; mov eax, 0x3039; sub eax, ecx; and eax, 0x7fffffff`
+/// (`state * 0xc1c64e6d + 0x3039 & 0x7fffffff`, raw 31-bit value) and `FUN_00448690` (`0x00448690`).
+#[inline]
+fn next_rand_i(state: &mut u32) -> u32 {
+    *state = state.wrapping_mul(0xc1c6_4e6d).wrapping_add(0x3039) & 0x7fff_ffff;
+    *state
+}
+
+#[inline]
+fn next_rand_f(state: &mut u32) -> f32 {
+    (next_rand_i(state) as f32) * (1.0 / 2_147_483_648.0)
+}
+
 /// Advances Stage 34 (`labyrinth_w`) animated stage models: Elevator Gate (`0x0530`),
 /// Rotating Cube (`0x0522`), and Spinning Fan (`0x0523`).
 pub(super) fn tick_stage34_labyrinth_w(
@@ -57,19 +71,27 @@ pub(super) fn tick_stage34_labyrinth_w(
     let travel = mgr.labyrinth_elevator.gate_travel_mm.max(1.0);
     let paused = input.flags.get(FLAG_LABYRINTH_ELEVATOR_PAUSE);
     let f_close = input.flags.get(FLAG_LABYRINTH_ELEVATOR_CLOSE);
+    let f_closed_ready = input.flags.get(FLAG_LABYRINTH_ELEVATOR_CLOSED_READY);
     let f_open = input.flags.get(FLAG_LABYRINTH_ELEVATOR_OPEN);
     let el = &mut mgr.labyrinth_elevator;
     let mut emitted_loop_fade = false;
 
     if !paused {
+        let mut gate_sliding = false;
         if f_open {
             if el.open_wait_secs == 0.0 {
                 out.audio_cues.push(StageModelAudioCue {
                     sound_id: SE_LABYRINTH_ELEVATOR_STOP,
                     volume: 1.0,
                 });
+                // `sh2pc.exe` `FUN_00582d60` (`0x00582da9`): `FUN_0051d020(3)`.
+                out.set_camera_shake_mode = Some(LABYRINTH_ELEVATOR_SHAKE_ARRIVAL);
             }
             el.open_wait_secs += dt;
+            if el.open_wait_secs > LABYRINTH_ELEVATOR_SHAKE_ARRIVAL_SECS {
+                // `sh2pc.exe` `FUN_00582d60` (`0x00582dc9..0x00582dd6`): `FUN_0051d020(0)`.
+                out.set_camera_shake_mode = Some(0);
+            }
             if el.open_wait_secs > LABYRINTH_ELEVATOR_GATE_WAIT_SECS {
                 if el.gate_offset_mm == 0.0 {
                     out.audio_cues.push(StageModelAudioCue {
@@ -83,6 +105,9 @@ pub(super) fn tick_stage34_labyrinth_w(
                 let next = el.gate_offset_mm + dt * el.gate_velocity_mm_per_sec;
                 if next > LABYRINTH_ELEVATOR_GATE_OPEN_FLAG_MM {
                     out.set_flags.push(FLAG_LABYRINTH_ELEVATOR_OPENED);
+                }
+                if next <= travel {
+                    gate_sliding = true;
                 }
                 el.gate_offset_mm = next.min(travel);
             }
@@ -122,11 +147,12 @@ pub(super) fn tick_stage34_labyrinth_w(
             if next < 0.0 {
                 el.gate_offset_mm = 0.0;
                 el.close_wait_secs += dt;
-                if el.close_wait_secs > LABYRINTH_ELEVATOR_GATE_WAIT_SECS {
+                if el.close_wait_secs > LABYRINTH_ELEVATOR_GATE_WAIT_SECS && !f_closed_ready {
                     out.set_flags.push(FLAG_LABYRINTH_ELEVATOR_CLOSED_READY);
                 }
             } else {
                 el.gate_offset_mm = next;
+                gate_sliding = true;
             }
             el.gate_target_open = false;
         } else {
@@ -136,48 +162,164 @@ pub(super) fn tick_stage34_labyrinth_w(
             el.open_wait_secs = 0.0;
             el.gate_target_open = true;
         }
+        if gate_sliding {
+            // `sh2pc.exe` `FUN_00582d60` (`0x00582fd6`): `FUN_004f4dc0(&DAT_008f0c90, 0, 0.5f)`.
+            out.haptic_rumble = Some(crate::input::HapticFeedback {
+                heavy_rumble: LABYRINTH_ELEVATOR_GATE_RUMBLE,
+                light_rumble: LABYRINTH_ELEVATOR_GATE_RUMBLE,
+                heartbeat_pulse: 0.0,
+                duration_ticks: LABYRINTH_ELEVATOR_RUMBLE_TICKS_60HZ,
+            });
+        }
     }
     el.gate_open_ratio = (el.gate_offset_mm / travel).clamp(0.0, 1.0);
 
-    // Animate elevator descent toward -45600.0 mm (`sh2pc.exe` `0x00583164..0x005833d0`).
-    if mgr.labyrinth_elevator.descending {
-        mgr.labyrinth_elevator.audio_fade_secs += audio_fade_dt;
-        // `sh2pc.exe` `0x00583383..0x005833d0`: ramp `_DAT_01d835e4` by `dt * 6.0` (`0x0069f344`),
-        // clamped to `dt * 500.0` (`0x0062d230`).
+    // Animate elevator shaft descent toward -45600.0 mm (`sh2pc.exe` `FUN_00582d60`
+    // `0x00583135..0x00583418`):
+    // - Gated directly on `flag(313) && !flag(314)` (or explicit debug `el.descending`).
+    // - Ramps `_DAT_01d835e4` (`audio_speed_frame_mm`) by `±dt * 6.0`, clamped to `[0, dt * 500.0]`.
+    // - On arrival (`cabin_y_mm < -45600.0`), clamps to `-45600.0`, raises `flag(314)` (and `29`
+    //   if `28` is set), stops `0x4654`, and restores `DAT_0079b830 = 1` (`can_quicksave`).
+    let el = &mut mgr.labyrinth_elevator;
+    if f_open {
+        el.cabin_y_mm = LABYRINTH_ELEVATOR_BOTTOM_Y_MM;
+        el.descending = false;
+        el.shake_xz_mm = [0.0, 0.0];
+    } else if f_closed_ready || el.descending {
+        el.descending = true;
+        el.audio_fade_secs += audio_fade_dt;
         let max_frame_mm = audio_fade_dt * LABYRINTH_ELEVATOR_SPEED_MM_PER_SEC;
-        mgr.labyrinth_elevator.audio_speed_frame_mm = (mgr.labyrinth_elevator.audio_speed_frame_mm
-            + audio_fade_dt * LABYRINTH_ELEVATOR_SPEED_RAMP_FACTOR)
-            .min(max_frame_mm);
         let fade_ratio = if max_frame_mm > 0.0 {
-            (mgr.labyrinth_elevator.audio_speed_frame_mm / max_frame_mm).clamp(0.0, 1.0)
+            (el.audio_speed_frame_mm / max_frame_mm).clamp(0.0, 1.0)
         } else {
             0.0
         };
 
-        mgr.labyrinth_elevator.cabin_y_mm -= LABYRINTH_ELEVATOR_SPEED_MM_PER_SEC * dt;
-        if mgr.labyrinth_elevator.cabin_y_mm <= LABYRINTH_ELEVATOR_BOTTOM_Y_MM {
-            mgr.labyrinth_elevator.cabin_y_mm = LABYRINTH_ELEVATOR_BOTTOM_Y_MM;
-            mgr.labyrinth_elevator.descending = false;
-            mgr.labyrinth_elevator.audio_speed_frame_mm = 0.0;
-            if !mgr.labyrinth_elevator.arrived {
-                mgr.labyrinth_elevator.arrived = true;
-                // `sh2pc.exe` `0x005831ad..0x005831ba`: `FUN_00515f10(0x4654)` stops looping rumble
-                // and restores `DAT_0079b830 = 1` (`can_quicksave`).
+        // `sh2pc.exe` `0x005832be..0x00583328`: random vertical jitter added to speed displacement.
+        let at_cruise = el.audio_speed_frame_mm >= max_frame_mm && max_frame_mm > 0.0;
+        let jitter_mod = if at_cruise {
+            LABYRINTH_ELEVATOR_JITTER_CRUISE_MOD
+        } else {
+            LABYRINTH_ELEVATOR_JITTER_ACCEL_MOD
+        };
+        let jitter_mm = dt * ((next_rand_i(&mut el.rng_state) % jitter_mod) as f32);
+        // Scale `audio_speed_frame_mm` when `dt != audio_fade_dt` (e.g. large test steps).
+        let step_speed_mm = if audio_fade_dt > 0.0 {
+            el.audio_speed_frame_mm * (dt / audio_fade_dt)
+        } else {
+            0.0
+        };
+        el.cabin_y_mm -= jitter_mm + step_speed_mm;
+
+        // Check arrival right after advancing (matching `0x00583153..0x005831ba` without a
+        // 1-frame overshoot below `-45600.0 mm`).
+        if el.cabin_y_mm <= LABYRINTH_ELEVATOR_BOTTOM_Y_MM {
+            el.cabin_y_mm = LABYRINTH_ELEVATOR_BOTTOM_Y_MM;
+            el.descending = false;
+            el.audio_speed_frame_mm = 0.0;
+            el.shake_xz_mm = [0.0, 0.0];
+            if !el.arrived {
+                el.arrived = true;
+                out.set_flags.push(FLAG_LABYRINTH_ELEVATOR_OPEN);
+                if input.flags.get(FLAG_LABYRINTH_ELEVATOR_ARRIVAL_COND) {
+                    out.set_flags.push(FLAG_LABYRINTH_ELEVATOR_ARRIVAL_DONE);
+                }
+                // `sh2pc.exe` `0x0058319b..0x005831ba`: heavy arrival rumble `FUN_004f4dc0(&DAT_008f0818, 0, 1.0f)`,
+                // `FUN_00515f10(0x4654)` stops looping rumble, and restores `DAT_0079b830 = 1` (`can_quicksave`).
+                out.haptic_rumble = Some(crate::input::HapticFeedback {
+                    heavy_rumble: LABYRINTH_ELEVATOR_ARRIVAL_RUMBLE,
+                    light_rumble: LABYRINTH_ELEVATOR_ARRIVAL_RUMBLE,
+                    heartbeat_pulse: 0.0,
+                    duration_ticks: LABYRINTH_ELEVATOR_RUMBLE_TICKS_60HZ,
+                });
                 out.stop_sound_ids.push(SE_LABYRINTH_ELEVATOR_LOOP);
                 out.set_can_quicksave = Some(true);
             }
         } else {
             // `sh2pc.exe` `0x00583159`: `DAT_0079b830 = 0` while Labyrinth elevator is descending.
             out.set_can_quicksave = Some(false);
+            // `sh2pc.exe` `0x00583200..0x0058328e`: descent vibration `FUN_004f4dc0` + camera shake `FUN_0051d020(1)`.
+            let rumble_strength = if el.accel_dist_mm == 0.0 {
+                (fade_ratio * LABYRINTH_ELEVATOR_ACCEL_RUMBLE_SCALE
+                    + LABYRINTH_ELEVATOR_ACCEL_RUMBLE_BASE)
+                    .clamp(0.0, 1.0)
+            } else {
+                ((next_rand_f(&mut el.rng_state) * LABYRINTH_ELEVATOR_CRUISE_RUMBLE_JITTER
+                    + LABYRINTH_ELEVATOR_CRUISE_RUMBLE_BASE)
+                    * fade_ratio)
+                    .clamp(0.0, 1.0)
+            };
+            out.haptic_rumble = Some(crate::input::HapticFeedback {
+                heavy_rumble: rumble_strength,
+                light_rumble: rumble_strength,
+                heartbeat_pulse: 0.0,
+                duration_ticks: LABYRINTH_ELEVATOR_RUMBLE_TICKS_60HZ,
+            });
+            out.set_camera_shake_mode = Some(LABYRINTH_ELEVATOR_SHAKE_DESCENT);
             if !emitted_loop_fade {
                 out.audio_volume_updates
                     .push((SE_LABYRINTH_ELEVATOR_LOOP, fade_ratio * base_volume));
             }
+            // `sh2pc.exe` `0x0058332e..0x00583364`: `rand() % 6 - 3` mm X/Z shake.
+            el.shake_xz_mm = [
+                (next_rand_i(&mut el.rng_state) % LABYRINTH_ELEVATOR_SHAKE_MOD) as f32
+                    - LABYRINTH_ELEVATOR_SHAKE_BIAS_MM,
+                (next_rand_i(&mut el.rng_state) % LABYRINTH_ELEVATOR_SHAKE_MOD) as f32
+                    - LABYRINTH_ELEVATOR_SHAKE_BIAS_MM,
+            ];
+            // `sh2pc.exe` `0x0058336a..0x00583418`: accelerate until `-45600.0 - accel_dist_mm`,
+            // then decelerate; clamp `_DAT_01d835e4` to `[0.0, audio_fade_dt * 500.0]`.
+            let decel_start_y = LABYRINTH_ELEVATOR_BOTTOM_Y_MM - el.accel_dist_mm;
+            let ramp = audio_fade_dt * LABYRINTH_ELEVATOR_SPEED_RAMP_FACTOR;
+            if el.cabin_y_mm >= decel_start_y {
+                el.audio_speed_frame_mm += ramp;
+            } else {
+                el.audio_speed_frame_mm -= ramp;
+            }
+            if el.audio_speed_frame_mm >= max_frame_mm {
+                el.audio_speed_frame_mm = max_frame_mm;
+                if el.accel_dist_mm == 0.0 {
+                    el.accel_dist_mm = el.cabin_y_mm;
+                }
+            }
+            if el.audio_speed_frame_mm < 0.0 {
+                el.audio_speed_frame_mm = 0.0;
+            }
         }
     }
 
-    // `sh2pc.exe` `FUN_00582d60` (`0x00582fe2..0x005830a0`): bone 0 `-gate_offset_z`, bone 1 `+gate_offset_z`.
-    let gate_offset_z = mgr.labyrinth_elevator.gate_open_ratio * travel;
+    // `sh2pc.exe` `FUN_00582d60` (`0x00582fe2..0x005830a0`): `b_ell.mdl` stays fixed at `Y = 0`
+    // while bones `0` (`-gate_offset_z`) and `1` (`+gate_offset_z`) vibrate when closed/moving.
+    let gate_offset_z = el.gate_open_ratio * travel;
+    let max_frame_mm = audio_fade_dt * LABYRINTH_ELEVATOR_SPEED_MM_PER_SEC;
+    let gate_jitter_amp = if max_frame_mm > 0.0 && el.gate_offset_mm != travel {
+        (el.audio_speed_frame_mm * LABYRINTH_ELEVATOR_GATE_JITTER_SCALE) / max_frame_mm
+    } else {
+        0.0
+    };
+    let mut jitter_xyz = || -> [f32; 3] {
+        if gate_jitter_amp == 0.0 {
+            [0.0, 0.0, 0.0]
+        } else {
+            [
+                (next_rand_f(&mut el.rng_state) - 0.5) * gate_jitter_amp,
+                (next_rand_f(&mut el.rng_state) - 0.5) * gate_jitter_amp,
+                (next_rand_f(&mut el.rng_state) - 0.5) * gate_jitter_amp,
+            ]
+        }
+    };
+    let j0 = jitter_xyz();
+    let j1 = jitter_xyz();
+    let shaft_offset = [el.shake_xz_mm[0], el.cabin_y_mm, el.shake_xz_mm[1]];
+    if shaft_offset != [0.0, 0.0, 0.0] {
+        // `sh2pc.exe` `0x0058341e..0x0058344a`: `FUN_0047d260(0xb0043..=0xb0045, &DAT_01d835f4)`.
+        for &room_id in &LABYRINTH_SHAFT_ROOM_IDS {
+            out.room_translations.push(RoomTranslationOverride {
+                room_id,
+                offset_mm: shaft_offset,
+            });
+        }
+    }
     out.instances.push(StageModelInstance {
         kind: StageModelKind::LabyrinthElevatorGate,
         instance_id: 0,
@@ -185,23 +327,19 @@ pub(super) fn tick_stage34_labyrinth_w(
         asset_rel_path: StageModelKind::LabyrinthElevatorGate.asset_rel_path(),
         anm_rel_path: None,
         visible: true,
-        position_mm: [
-            LABYRINTH_ELEVATOR_GATE_POS_MM[0],
-            LABYRINTH_ELEVATOR_GATE_POS_MM[1] + mgr.labyrinth_elevator.cabin_y_mm,
-            LABYRINTH_ELEVATOR_GATE_POS_MM[2],
-        ],
+        position_mm: LABYRINTH_ELEVATOR_GATE_POS_MM,
         rotation_rad: [0.0, 0.0, 0.0],
         anim_id: None,
         anim_start_frame_offset: 0,
         bone_overrides: vec![
             BoneTransformOverride {
                 bone_index: 0,
-                translation_mm: [0.0, 0.0, -gate_offset_z],
+                translation_mm: [j0[0], j0[1], -gate_offset_z + j0[2]],
                 rotation_rad: [0.0, 0.0, 0.0],
             },
             BoneTransformOverride {
                 bone_index: 1,
-                translation_mm: [0.0, 0.0, gate_offset_z],
+                translation_mm: [j1[0], j1[1], gate_offset_z + j1[2]],
                 rotation_rad: [0.0, 0.0, 0.0],
             },
         ],

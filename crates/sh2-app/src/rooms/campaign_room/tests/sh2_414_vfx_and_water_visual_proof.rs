@@ -19,7 +19,6 @@ use sh2_assets::formats::texture::decode_texture_bytes;
 use sh2_assets::{AssetPathResolver, TextureLoader};
 use sh2_core::animation::JamesBasicClips;
 use sh2_core::campaign::ScriptedPlayerDamage;
-use sh2_core::collision::{CollisionConfig, CollisionWorld};
 use sh2_core::combat::CombatController;
 use sh2_core::config::{FogQuality, LightingProfile, WorldTextureQuality};
 use sh2_core::effects::{
@@ -476,26 +475,18 @@ fn sh2_414_layer4_ru21_fire_smoke_ap92_splash_and_knockback_proof() {
             let bind_locals = compute_bind_locals(&j_model.parents, &j_model.initial_matrices);
             let kb_eye = Vec3::new(-100_000.0, -2_236.5, -76_900.0);
             let mut pos = Vec3::new(-100_000.0, -5.0, -78_680.0);
-            let mut arena_pos = pos;
             let mut hp = 100.0;
             let mut player = CombatController::new(false, false);
             player.health = 100.0;
             player.max_health = 100.0;
             let mut info = PlayingInfo::default();
-            let col =
-                CollisionWorld::create_synthetic_room(400_000.0, 400_000.0, 20_000.0, 0.0, 0.0);
-            let cfg = CollisionConfig::default();
 
             for frame in 0..30usize {
                 if frame == 8 {
                     apply_scripted_player_damage_core(
                         &mut player,
                         &mut hp,
-                        &mut pos,
-                        &mut arena_pos,
                         &mut info,
-                        &col,
-                        &cfg,
                         frame as u32,
                         ScriptedPlayerDamage {
                             attack_kind: 0x3e,
@@ -521,7 +512,6 @@ fn sh2_414_layer4_ru21_fire_smoke_ap92_splash_and_knockback_proof() {
                 };
                 if frame < 8 {
                     pos.z += 22.0;
-                    arena_pos = pos;
                 }
                 let pose = evaluate_pose(&j_model.parents, &bind_locals, &j_anm.frames[anm_idx]);
                 let mut skin = compute_skin_matrices_with_inv(&pose, &j_model.inv_initial_matrices);

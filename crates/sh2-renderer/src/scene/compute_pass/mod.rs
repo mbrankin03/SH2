@@ -22,28 +22,41 @@ impl RenderContext {
         vis_filter: Option<&MapPartVisibilityFilter>,
         main_frustum: Option<&Frustum>,
     ) {
+        let shifted_bgs = self.active_shifted_map_bgs();
         for item in maps {
+            let (item_bg, item_frustum) = crate::context::select_map_bind_group_and_frustum(
+                item.gpu_map.base_room_id,
+                &shifted_bgs,
+                decal_bg,
+                main_frustum,
+            );
             self.draw_map_batches_for_group_with_camera(
                 rpass,
                 item.gpu_map,
                 item.texture_bind_groups,
                 BatchGroup::Decal,
                 &self.geometry_pipeline.decal_fogged_pipeline,
-                decal_bg,
+                item_bg,
                 vis_filter,
-                main_frustum,
+                item_frustum,
             );
         }
         for item in maps {
+            let (item_bg, item_frustum) = crate::context::select_map_bind_group_and_frustum(
+                item.gpu_map.base_room_id,
+                &shifted_bgs,
+                geo_bg,
+                main_frustum,
+            );
             self.draw_map_batches_for_group_with_camera(
                 rpass,
                 item.gpu_map,
                 item.texture_bind_groups,
                 BatchGroup::Transparent,
                 &self.geometry_pipeline.transparent_fogged_pipeline,
-                geo_bg,
+                item_bg,
                 vis_filter,
-                main_frustum,
+                item_frustum,
             );
         }
     }

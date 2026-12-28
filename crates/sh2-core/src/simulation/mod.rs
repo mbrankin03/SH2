@@ -43,6 +43,8 @@ pub struct SimulationCore {
     pub clock: EngineClock,
     /// Authentic PS2 camera controller.
     pub camera: Ps2CameraController,
+    /// Scripted camera shake state (`sh2pc.exe` `FUN_0051d020` / `FUN_0051e920`, `DAT_01f81210`).
+    pub camera_quake: crate::camera::CameraQuakeState,
     /// Toggleable Over-the-Shoulder 3D & First-Person camera orchestrator (`SH2-93`).
     pub modern_camera: ModernCameraRig,
     /// Exponential damper tracking background PS2 Rail eye distance for modern-camera fog parity (`SH2-339`).
@@ -131,6 +133,12 @@ pub struct SimulationCore {
     /// `Swing`/`Shot`/`Rebound`/`Lower`/`Hurt`/`Stomp`) so Search View camera and James head-look
     /// suppress in exact lockstep (`PlayerCheckNeckAngle` `0x00108e10`, `m3_play.c:1502-1581`).
     pub combat_search_view_suppressed: bool,
+    /// When `true`, `tick()` locks player stick locomotion and turning (`lower_st == 0x19`
+    /// in `SLUS_202.28` `Chacter/m3_play_2d.c:1278,1949` / `sh2pc.exe` `FUN_005594b0` `0x005594b0`),
+    /// preventing input jitter against hazards such as `ru21` flames while in `Hurt`/`Dying`/`Dead`.
+    pub hurt_movement_locked: bool,
+    /// Active smooth recoil velocity state stepped at 60 Hz during [`Self::hurt_movement_locked`].
+    pub hurt_recoil: Option<crate::combat::HurtRecoilState>,
     /// Reusable zero-allocation scratch buffer for [`Self::sync_camera_enemies_from_ai`].
     pub(crate) camera_enemy_scratch: Vec<crate::event_camera::EnemyCameraTarget>,
 }
@@ -174,6 +182,7 @@ impl SimulationCore {
         Self {
             clock: EngineClock::new(60),
             camera,
+            camera_quake: crate::camera::CameraQuakeState::default(),
             modern_camera,
             modern_camera_fog_damper: crate::fog::ModernCameraFogDamper::default(),
             stick_sensitivity: 1.0,
@@ -217,6 +226,8 @@ impl SimulationCore {
             hero_head_bone_model: None,
             search_neck_look: crate::animation::HeadLookTracker::default(),
             combat_search_view_suppressed: false,
+            hurt_movement_locked: false,
+            hurt_recoil: None,
             camera_enemy_scratch: Vec::with_capacity(crate::event_camera::VC_MAX_CAMERA_TARGETS),
         }
     }
@@ -297,13 +308,34 @@ impl SimulationCore {
                 self.flashlight_toggled_since_last_poll = Some(is_on);
             }
 
-            // 3. Update character position and turning via authentic PS2 locomotion controller + SH2-93 camera bridge
+            // 3. Update character position and turning via authentic PS2 locomotion controller + SH2-93 camera bridge.
+            // During `Hurt`/`Dying`/`Dead` (`lower_st == 0x19`, `m3_play_2d.c:1278,1949`), stick
+            // locomotion is locked and motion comes strictly from `lower_damage` / `FUN_005594b0` recoil.
             let dt = 1.0 / 60.0;
-            let (locomotion_in, is_tank) = self.prepare_locomotion_for_camera();
-
-            let out =
+            let out = if self.hurt_movement_locked {
+                let recoil_delta = if let Some(ref mut recoil) = self.hurt_recoil {
+                    let d = recoil.step(dt);
+                    if recoil.is_finished() {
+                        self.hurt_recoil = None;
+                    }
+                    d
+                } else {
+                    Vec3::ZERO
+                };
+                let linear_speed = recoil_delta.length() / dt;
+                LocomotionOutput {
+                    delta_position: recoil_delta,
+                    turn_speed_rad_per_sec: 0.0,
+                    state: LocomotionState::Stand,
+                    linear_speed,
+                    footstep_triggered: false,
+                    footstep_volume: 0.0,
+                }
+            } else {
+                let (locomotion_in, is_tank) = self.prepare_locomotion_for_camera();
                 self.locomotion
-                    .update(&locomotion_in, &mut self.scenario.player_yaw, dt, is_tank);
+                    .update(&locomotion_in, &mut self.scenario.player_yaw, dt, is_tank)
+            };
 
             // Apply locomotion delta with collision wall pushback and floor sampling
             let desired_pos = self.scenario.player_position + out.delta_position;

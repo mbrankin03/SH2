@@ -14,13 +14,12 @@ impl SimulationCore {
     /// `FirstPerson`, crossfades, and external handoffs (`SH2-93`).
     #[inline]
     pub fn active_camera_snapshot(&self, alpha: f32) -> CameraSnapshot {
-        if self.modern_camera.active_mode == GameplayCameraMode::ClassicPs2Rail
+        let snap = if self.modern_camera.active_mode == GameplayCameraMode::ClassicPs2Rail
             && matches!(self.modern_camera.transition, ModeTransitionState::Settled)
             && matches!(
                 self.modern_camera.handoff,
                 ExternalCameraHandoff::GameplayActive
-            )
-        {
+            ) {
             let t = alpha.clamp(0.0, 1.0);
             let prev = &self.camera.prev_snapshot;
             let curr = &self.camera.curr_snapshot;
@@ -35,7 +34,8 @@ impl SimulationCore {
             }
         } else {
             self.modern_camera.interpolated_snapshot(alpha)
-        }
+        };
+        self.camera_quake.apply_to_snapshot(snap)
     }
 
     /// Evaluates the active sub-frame camera eye position in SH2 world units (`SH2-93`).
@@ -76,6 +76,10 @@ impl SimulationCore {
     /// Evaluates the active sub-frame view matrix across `ClassicPs2Rail`, `OverTheShoulder`, `FirstPerson`, and handoffs (`SH2-93`).
     #[inline]
     pub fn active_view_matrix(&self, alpha: f32) -> Mat4 {
+        if self.camera_quake.is_active() {
+            let snap = self.active_camera_snapshot(alpha);
+            return Mat4::look_at_rh(snap.eye, snap.target, snap.up);
+        }
         if self.modern_camera.active_mode == GameplayCameraMode::ClassicPs2Rail
             && matches!(self.modern_camera.transition, ModeTransitionState::Settled)
             && matches!(

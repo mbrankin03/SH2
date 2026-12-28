@@ -40,6 +40,7 @@ use crate::config::{CombatInputMode, ControlOptions, PS2_HEAVY_PRESSURE_THRESHOL
 
 mod attacks;
 mod damage;
+pub use damage::{HurtRecoilState, FIRE_WALL_RECOIL_DURATION_SECS, FIRE_WALL_RECOIL_SPEED_MM_S};
 mod input;
 mod weapons;
 
@@ -200,6 +201,8 @@ pub struct CombatController {
     pub max_health: f32,
     /// Gradual health recovery pool from healing items.
     pub health_recovery_pool: f32,
+    /// Active smooth recoil velocity state for `CombatMode::Hurt` (`FUN_005594b0` `0x005594b0`).
+    pub hurt_recoil: Option<damage::HurtRecoilState>,
     /// Temporary invulnerability timer after getting hit (seconds).
     pub invulnerability_timer: f32,
     /// Grab struggle counter meter (`_DAT_003c83d0`, in seconds).
@@ -295,6 +298,7 @@ impl CombatController {
             health: max_hp,
             max_health: max_hp,
             health_recovery_pool: 0.0,
+            hurt_recoil: None,
             invulnerability_timer: 0.0,
             struggle_meter: 0.0,
             low_health_pulse: 1.0,

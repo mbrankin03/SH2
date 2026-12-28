@@ -112,16 +112,25 @@ impl RenderContext {
         }
 
         // 1a. Render static level Opaque + Alpha-Cutout batches across all resident maps first
+        let shifted_bg = self.shifted_map_geometry_bind_group();
         for item in maps {
+            let (item_bg, item_frustum) = if self
+                .room_translation_for(item.gpu_map.base_room_id)
+                .is_some()
+            {
+                (&*shifted_bg, None)
+            } else {
+                (&*geo_bg, main_frustum)
+            };
             self.draw_map_batches_for_group_with_camera(
                 &mut rpass,
                 item.gpu_map,
                 item.texture_bind_groups,
                 BatchGroup::Opaque,
                 &self.geometry_pipeline.pipeline,
-                &geo_bg,
+                item_bg,
                 vis_filter,
-                main_frustum,
+                item_frustum,
             );
         }
 
@@ -165,21 +174,30 @@ impl RenderContext {
         // alpha-blended `Decal` chain-link fences (`cb64` `batch[8]/[11]`) and foliage composite
         // over already-fogged opaque backgrounds.
         if !self.config.enable_fog {
+            let shifted_bg = self.shifted_map_geometry_bind_group();
             let decal_bg = if active_mirror.is_some_and(|m| m.should_clip_post_fog_decals()) {
                 self.mirror_decal_geometry_bind_group()
             } else {
                 Arc::clone(geo_bg)
             };
             for item in maps {
+                let (item_bg, item_frustum) = if self
+                    .room_translation_for(item.gpu_map.base_room_id)
+                    .is_some()
+                {
+                    (&*shifted_bg, None)
+                } else {
+                    (&*decal_bg, main_frustum)
+                };
                 self.draw_map_batches_for_group_with_camera(
                     rpass,
                     item.gpu_map,
                     item.texture_bind_groups,
                     BatchGroup::Decal,
                     &self.geometry_pipeline.decal_pipeline,
-                    &decal_bg,
+                    item_bg,
                     vis_filter,
-                    main_frustum,
+                    item_frustum,
                 );
             }
         }
@@ -206,16 +224,25 @@ impl RenderContext {
         // AFTER `FogComputePipeline` onto `fog_color_view` with in-shader depth fog (`SH2-229`)
         // so distant opaque walls/grass behind chain-link fences & foliage are already fogged.
         if !self.config.enable_fog {
+            let shifted_bg = self.shifted_map_geometry_bind_group();
             for item in maps {
+                let (item_bg, item_frustum) = if self
+                    .room_translation_for(item.gpu_map.base_room_id)
+                    .is_some()
+                {
+                    (&*shifted_bg, None)
+                } else {
+                    (&**geo_bg, main_frustum)
+                };
                 self.draw_map_batches_for_group_with_camera(
                     rpass,
                     item.gpu_map,
                     item.texture_bind_groups,
                     BatchGroup::Transparent,
                     &self.geometry_pipeline.transparent_pipeline,
-                    geo_bg,
+                    item_bg,
                     vis_filter,
-                    main_frustum,
+                    item_frustum,
                 );
             }
         }

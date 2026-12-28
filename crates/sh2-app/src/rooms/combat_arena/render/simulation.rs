@@ -60,7 +60,15 @@ pub(super) fn step_simulation_and_audio(
         .audio
         .enable_double_footstep_fix;
     super::super::camera_wiring::sync_camera_enemies_for_tick(state);
+    // Lock stick locomotion during `Hurt`/`Dying`/`Dead` (`lower_st == 0x19` in `SLUS_202.28`
+    // `Chacter/m3_play_2d.c:1278,1949`) and drive `FUN_005594b0` (`0x005594b0`) recoil smoothly.
+    state.sim_core.hurt_movement_locked = matches!(
+        state.combat_arena.player.mode,
+        sh2_core::CombatMode::Hurt | sh2_core::CombatMode::Dying | sh2_core::CombatMode::Dead
+    );
+    state.sim_core.hurt_recoil = state.combat_arena.player.hurt_recoil;
     let ticks_processed = state.sim_core.update(dt);
+    state.combat_arena.player.hurt_recoil = state.sim_core.hurt_recoil;
     let combat_pad_edges = if ticks_processed > 0 {
         state.sim_core.input.take_combat_edge_triggers()
     } else {

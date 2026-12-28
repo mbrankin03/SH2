@@ -213,6 +213,7 @@ pub fn tick_stage_runtime(
         camera_pos_mm: Some(camera_eye_mm),
     });
     effects.active_stage_models = mdl_out.instances;
+    effects.room_translations = mdl_out.room_translations;
     for flag_bit in mdl_out.set_flags {
         sim.scenario.flags.set(flag_bit, true);
     }

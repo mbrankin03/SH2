@@ -326,10 +326,11 @@ fn test_sh2_413_labyrinth_elevator_gate_flag_machine_fun_00582d60() {
         .set_flags
         .contains(&FLAG_LABYRINTH_ELEVATOR_CLOSED_READY));
 
-    // Verify `FUN_005169f0` fade-up of `0x4654` during `f_close` + descent (`0x00582f48..0x00582f6c`
-    // runs before `0x00583383..0x005833d0` increments `_DAT_01d835e4`):
-    // tick 1 emits `0.0` and ramps to `6.0*dt`, tick 2 emits `6/500`, tick 3 (vanilla) `(12/500)*0.8`.
-    mgr.start_labyrinth_elevator_descent();
+    // Apply `flag(313)` emitted in `out_c2` (matching `tick_stage_runtime`) and verify descent
+    // starts automatically without requiring any separate `start_labyrinth_elevator_descent()` call.
+    for bit in out_c2.set_flags {
+        flags.set(bit, true);
+    }
     let mut vanilla_in = tick_input(34, 1.0 / 60.0, &flags);
     vanilla_in.enable_sh2ee_fixes = false;
     let out_desc_0 = mgr.tick(&vanilla_in);
@@ -340,6 +341,21 @@ fn test_sh2_413_labyrinth_elevator_gate_flag_machine_fun_00582d60() {
         .expect("f_close must emit 0x4654 fade update")
         .1;
     assert_eq!(vol0, 0.0);
+    // `b_ell.mdl` stays fixed at `Y = 0` (`0x00582fe2`), while `ps67..=ps69` scroll vertically
+    // (`FUN_0047d260(0xb0043..=0xb0045)` at `0x0058341e..0x0058344a`).
+    let gate_desc = out_desc_0
+        .instances
+        .iter()
+        .find(|m| m.kind == StageModelKind::LabyrinthElevatorGate)
+        .unwrap();
+    assert_eq!(gate_desc.position_mm[1], 0.0);
+    assert_eq!(out_desc_0.room_translations.len(), 3);
+    assert_eq!(out_desc_0.room_translations[0].room_id, 67);
+    assert_eq!(out_desc_0.room_translations[1].room_id, 68);
+    assert_eq!(out_desc_0.room_translations[2].room_id, 69);
+    assert!(out_desc_0.room_translations[0].offset_mm[1] < 0.0);
+    assert_eq!(out_desc_0.set_can_quicksave, Some(false));
+
     let out_desc_ee = mgr.tick(&tick_input(34, 1.0 / 60.0, &flags));
     let ee_vol = out_desc_ee
         .audio_volume_updates
@@ -356,11 +372,33 @@ fn test_sh2_413_labyrinth_elevator_gate_flag_machine_fun_00582d60() {
         .expect("vanilla f_close must emit 0x4654 fade update")
         .1;
     assert!((van_vol - (12.0 / 500.0) * 0.8).abs() < 1e-5);
-    // Arrival stops `0x4654` via `FUN_00515f10(0x4654)` (`0x005831ad`).
-    let out_arrive = mgr.tick(&tick_input(34, 100.0, &flags));
+
+    // Step at authentic 60 Hz until crossing `-45600.0 mm` (`0x00583153..0x005831ba`): sets
+    // `flag(314)`, clamps shaft offset to `-45600.0 mm`, stops `0x4654`, and restores quicksave.
+    flags.set(FLAG_LABYRINTH_ELEVATOR_ARRIVAL_COND, true);
+    let mut out_arrive = StageModelTickOutput::default();
+    for _ in 0..6_000 {
+        out_arrive = mgr.tick(&tick_input(34, 1.0 / 60.0, &flags));
+        if out_arrive
+            .stop_sound_ids
+            .contains(&SE_LABYRINTH_ELEVATOR_LOOP)
+        {
+            break;
+        }
+    }
     assert!(out_arrive
         .stop_sound_ids
         .contains(&SE_LABYRINTH_ELEVATOR_LOOP));
+    assert!(out_arrive.set_flags.contains(&FLAG_LABYRINTH_ELEVATOR_OPEN));
+    assert!(out_arrive
+        .set_flags
+        .contains(&FLAG_LABYRINTH_ELEVATOR_ARRIVAL_DONE));
+    assert_eq!(out_arrive.set_can_quicksave, Some(true));
+    assert_eq!(mgr.labyrinth_elevator.cabin_y_mm, -45_600.0);
+    assert_eq!(
+        out_arrive.room_translations[0].offset_mm,
+        [0.0, -45_600.0, 0.0]
+    );
 
     // Set flag 314: emits 0x4656, waits 2.0 s, emits 0x4655, opens past 292.5 -> sets flag(315).
     flags.set(FLAG_LABYRINTH_ELEVATOR_OPEN, true);

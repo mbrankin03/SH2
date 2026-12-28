@@ -96,6 +96,10 @@ pub(super) fn step_combat_arena_ticks(
             state.combat_arena.player.weapon,
             false,
         );
+        // Keep `enGetPlayerSize` (`SLUS_202.28` `0x00142c80` -> `_DAT_003c81cc`) and
+        // `CombatArena` separation radius in exact lockstep with `sim_core.player_column.move_col`
+        // (`175.0` mm James / `150.0` mm Maria base) so `sim_core` and `separation.rs` never fight.
+        state.combat_arena.ai.player_radius_mm = state.sim_core.player_column.move_col.radius;
         // While held in a boss grapple (`CombatMode::Held`), `PlayerCheckHuggedPos` (`0x0021bdc0`)
         // owns James's 3D world position (including Y elevation for Flesh Lips / PH / Mary), so do
         // not overwrite `combat_arena.player_position` with `sim_core`'s floor-snapped position.

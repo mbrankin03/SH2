@@ -47,6 +47,15 @@ impl RenderContext {
             .clone()
     }
 
+    /// Returns a cloned `Arc` handle to the shifted companion-map geometry bind group (`FUN_0047d260`).
+    #[must_use]
+    pub fn shifted_map_geometry_bind_group(&self) -> Arc<wgpu::BindGroup> {
+        self.shifted_map_geometry_bind_group
+            .read()
+            .expect("shifted_map_geometry_bind_group lock poisoned")
+            .clone()
+    }
+
     /// Returns a cloned `Arc` handle to the fog compute bind group.
     #[must_use]
     pub fn fog_bind_group(&self) -> Arc<wgpu::BindGroup> {
@@ -348,6 +357,13 @@ impl RenderContext {
             *g = make_bg(
                 "Planar Mirror Decal Clip Geometry Bind Group",
                 &self.mirror_decal_camera_buffer,
+                &self.spotlight_buffer,
+            );
+        }
+        if let Ok(mut g) = self.shifted_map_geometry_bind_group.write() {
+            *g = make_bg(
+                "Shifted Companion Map Geometry Bind Group",
+                &self.shifted_map_camera_buffer,
                 &self.spotlight_buffer,
             );
         }

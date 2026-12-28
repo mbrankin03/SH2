@@ -325,6 +325,7 @@ impl RenderContext {
             water_camera_buffer: buffers.water_camera_buffer,
             mirror_camera_buffer: buffers.mirror_camera_buffer,
             mirror_decal_camera_buffer: buffers.mirror_decal_camera_buffer,
+            shifted_map_camera_buffer: buffers.shifted_map_camera_buffer,
             spotlight_buffer: buffers.spotlight_buffer,
             spotlight_shadow_buffer: buffers.spotlight_shadow_buffer,
             pcss_shadow_buffer: buffers.pcss_shadow_buffer,
@@ -385,6 +386,9 @@ impl RenderContext {
             mirror_geometry_bind_group: RwLock::new(bind_groups.mirror_geometry_bind_group),
             mirror_decal_geometry_bind_group: RwLock::new(
                 bind_groups.mirror_decal_geometry_bind_group,
+            ),
+            shifted_map_geometry_bind_group: RwLock::new(
+                bind_groups.shifted_map_geometry_bind_group,
             ),
             spotlight_shadow_bind_group: bind_groups.spotlight_shadow_bind_group,
             pcss_shadow_bind_group: bind_groups.pcss_shadow_bind_group,
@@ -474,6 +478,7 @@ impl RenderContext {
             last_camera_uniforms: std::sync::Mutex::new(pipeline::CameraUniforms::default()),
             planar_mirror: std::sync::Mutex::new(None),
             map_visibility_filter: std::sync::Mutex::new(None),
+            room_translations: std::sync::Mutex::new(Vec::new()),
             mirror_glass_overlay_enabled: std::sync::atomic::AtomicBool::new(false),
             water_plane_height_mm: std::sync::atomic::AtomicU32::new(
                 crate::water::DEFAULT_WATER_HEIGHT_MM.to_bits(),

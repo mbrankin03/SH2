@@ -252,6 +252,8 @@ pub struct CampaignEffects {
     /// Active animated stage-placed `.mdl` props (`stagemdl.c`: Hotel Music Box, Labyrinth Cube,
     /// Labyrinth Elevator Gate, Old Man Coin, Maria Resting S3) with per-bone transform overrides.
     pub active_stage_models: Vec<StageModelInstance>,
+    /// Per-room world-space translation overrides (`FUN_0047d260`, e.g. `ps67..=ps69` elevator shaft).
+    pub room_translations: Vec<crate::events::stagemdl::RoomTranslationOverride>,
     /// Active dynamic `DrawEnvData` background / fake spotlight (`sh2gde_CheckSpot_JmsOrBG`
     /// `0x00175700`, `sh2pc.exe` `0x0059bae0` Room 205 `ap30` glowing dress beam + permanent
     /// `ru05`/`ru09` spotlights `0x0047c910`).

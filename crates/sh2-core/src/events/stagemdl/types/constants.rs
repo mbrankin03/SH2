@@ -193,10 +193,27 @@ pub const LABYRINTH_CUBE_ALIGNMENT_TABLE: [u8; 16] =
 
 /// Labyrinth Elevator bottom floor Y coordinate in PS2 mm (`-45600.0`, `sh2pc.exe` `0x0071eb68`).
 pub const LABYRINTH_ELEVATOR_BOTTOM_Y_MM: f32 = -45_600.0;
+/// Labyrinth Elevator companion shaft room IDs scrolled vertically via `FUN_0047d260`
+/// (`sh2pc.exe` `0x0058341e..0x0058344a`: `0xb0043 = ps67`, `0xb0044 = ps68`, `0xb0045 = ps69`).
+pub const LABYRINTH_SHAFT_ROOM_IDS: [u16; 3] = [67, 68, 69];
 /// Labyrinth Elevator max speed factor (`500.0 mm/s`, `sh2pc.exe` `0x0062d230`).
 pub const LABYRINTH_ELEVATOR_SPEED_MM_PER_SEC: f32 = 500.0;
 /// Labyrinth Elevator per-frame displacement ramp (`6.0 * dt` mm/frame^2, `sh2pc.exe` `0x0069f344` at `0x00583388`/`0x0058339b`).
 pub const LABYRINTH_ELEVATOR_SPEED_RAMP_FACTOR: f32 = 6.0;
+/// Labyrinth Elevator gate bone vibration multiplier (`1.8`, `sh2pc.exe` `0x00582fdf`: `_DAT_01d835e4 * 1.8 / (dt * 500.0)`).
+pub const LABYRINTH_ELEVATOR_GATE_JITTER_SCALE: f32 = 1.8;
+/// Labyrinth Elevator shaft horizontal shake modulus (`6` -> `rand() % 6 - 3` mm, `sh2pc.exe` `0x00583334..0x00583364`).
+pub const LABYRINTH_ELEVATOR_SHAKE_MOD: u32 = 6;
+/// Labyrinth Elevator shaft horizontal shake bias (`3.0` mm, `sh2pc.exe` `0x0058333b`/`0x00583359`).
+pub const LABYRINTH_ELEVATOR_SHAKE_BIAS_MM: f32 = 3.0;
+/// Labyrinth Elevator cruise vertical jitter modulus (`0x258 = 600` mm/s, `sh2pc.exe` `0x005832dc`).
+pub const LABYRINTH_ELEVATOR_JITTER_CRUISE_MOD: u32 = 600;
+/// Labyrinth Elevator accel/decel vertical jitter modulus (`0x12c = 300` mm/s, `sh2pc.exe` `0x00583300`).
+pub const LABYRINTH_ELEVATOR_JITTER_ACCEL_MOD: u32 = 300;
+/// Secondary condition flag checked on Labyrinth elevator arrival (`DAT_01f7a9e0 & 0x10000000` -> flag `28`, `sh2pc.exe` `0x0058317b`).
+pub const FLAG_LABYRINTH_ELEVATOR_ARRIVAL_COND: usize = 28;
+/// Secondary completion flag raised on arrival if [`FLAG_LABYRINTH_ELEVATOR_ARRIVAL_COND`] is set (`DAT_01f7a9e0 |= 0x20000000` -> flag `29`, `sh2pc.exe` `0x00583192`).
+pub const FLAG_LABYRINTH_ELEVATOR_ARRIVAL_DONE: usize = 29;
 /// Labyrinth Elevator Gate travel distance in PS2 mm (`450.0` = `0x43e10000`, `sh2pc.exe` `0x00582fd0`).
 pub const LABYRINTH_ELEVATOR_GATE_TRAVEL_MM: f32 = 450.0;
 /// Labyrinth Elevator Gate translation speed in PS2 mm/s (`1000.0` = `0x447a0000`, `sh2pc.exe` `0x00582f06`).

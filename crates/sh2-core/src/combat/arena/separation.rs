@@ -7,7 +7,9 @@
 
 use super::*;
 use crate::ai::EnemyActor;
-use crate::collision::character::CollisionColumn;
+use crate::collision::character::{
+    CollisionColumn, PLAYER_MOVE_COL_Y_BOTTOM_OFFSET, PLAYER_MOVE_COL_Y_TOP_OFFSET,
+};
 use crate::collision::solver::{
     cl_collect_chara_all, sh_atan2, CharaCollectEntry, WallCollectContext, CL_NO_MOVE_ANGLE,
 };
@@ -111,11 +113,14 @@ impl CombatArena {
         let mut entries = [CharaCollectEntry::EMPTY; 2];
         let p = self.player_position;
         entries[0] = CharaCollectEntry {
+            // `PlayerSetColumn_SetTarget` (`SLUS_202.28` `0x00107d40` / `sh2pc.exe` `0x0052f110`):
+            // `move_col` spans `[pos.y - 50.0 .. pos.y - 850.0]`, radius `enGetPlayerSize`
+            // (`0x00142c80` -> `move_col.radius`: `175.0` James, `150.0` Maria).
             col: CollisionColumn::new(
                 p.x,
-                p.y - 50.0,
+                p.y + PLAYER_MOVE_COL_Y_BOTTOM_OFFSET,
                 p.z,
-                p.y - 1600.0,
+                p.y + PLAYER_MOVE_COL_Y_TOP_OFFSET,
                 self.ai.player_radius_mm,
                 JAMES_COLLISION_WEIGHT,
             ),
@@ -171,11 +176,14 @@ impl CombatArena {
         if include_player {
             let p = self.player_position;
             entries[count] = CharaCollectEntry {
+                // `PlayerSetColumn_SetTarget` (`SLUS_202.28` `0x00107d40` / `sh2pc.exe` `0x0052f110`):
+                // `move_col` spans `[pos.y - 50.0 .. pos.y - 850.0]`, radius `enGetPlayerSize`
+                // (`0x00142c80` -> `move_col.radius`: `175.0` James, `150.0` Maria).
                 col: CollisionColumn::new(
                     p.x,
-                    p.y - 50.0,
+                    p.y + PLAYER_MOVE_COL_Y_BOTTOM_OFFSET,
                     p.z,
-                    p.y - 1600.0,
+                    p.y + PLAYER_MOVE_COL_Y_TOP_OFFSET,
                     self.ai.player_radius_mm,
                     JAMES_COLLISION_WEIGHT,
                 ),
@@ -201,11 +209,14 @@ impl CombatArena {
                 }
             }
             entries[count] = CharaCollectEntry {
+                // Companion Maria `move_col` (`SLUS_202.28` `Chacter/m3_maria.c:154-163`:
+                // `_DAT_011b6dac = 150.0`, weight `2`, vertical span `[pos.y - 50 .. pos.y - 850]`
+                // matching `sh2pc.exe` `0x0052f110`).
                 col: CollisionColumn::new(
                     mp.x,
-                    mp.y - 50.0,
+                    mp.y + PLAYER_MOVE_COL_Y_BOTTOM_OFFSET,
                     mp.z,
-                    mp.y - 1500.0,
+                    mp.y + PLAYER_MOVE_COL_Y_TOP_OFFSET,
                     crate::ai::maria::MARIA_COL_RADIUS_MM,
                     MARIA_COLLISION_WEIGHT,
                 ),

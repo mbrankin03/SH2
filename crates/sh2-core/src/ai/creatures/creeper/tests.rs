@@ -1,4 +1,5 @@
 use super::*;
+use crate::ai::sensory::AiWallSource;
 use sh2_assets::formats::cld::WallSegment;
 
 #[test]

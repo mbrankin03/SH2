@@ -4,11 +4,9 @@
 //! - `enTYUInitData` (`0x00165000`): HP `[1.0, 250.0, 400.0, 600.0]` (`0x2ab2a0`),
 //!   Endurance `[1.0, 100.0, 150.0, 240.0]` (`0x2ab2c0`), initial state by subtype (`0/2 => Straight`,
 //!   `1/3 => OnWall`, `4 => OnCeiling`, `5 => Dead`).
-//! - `enTYUCtrlAutomatic` (`0x00165220`): 9-state FSM:
-//!   `0 = Straight`, `1 = Chase`, `2 = Gathering`, `3 = Escape`, `4 = OnWall`,
-//!   `5 = OnCeiling`, `6 = Attack`, `7 = Down`, `8 = Dead`.
-//! - `enTYUCheckNearWall` (`0x00167090`): 4-ray `500.0` mm `.cld` wall probe, offsets `50.0` mm
-//!   from hit surface, sets `rot_x = PI/2`, `yaw = 0`, `rot_z = PI - atan2(nx, nz)`.
+//! - `enTYUCtrlAutomatic` (`0x00165220`): 9-state FSM (see `fsm`).
+//! - `enTYUCheckNearWall` (`0x00167090`), `enTYUCheckWall` (`0x001675f0`), and
+//!   `enTYUCheckUnderWall` (`0x00167880`) (see `wall_avoid`).
 //! - `enTYUCanSeePlayer` (`0x001679c0`): Beginner (`mode == 0`) returns `0`; `dist < 150.0 &&
 //!   angle < PI/3` (`1.0471976`) returns `2` (Attack); else `dist <= TYU_SEE_RANGE[mode]`
 //!   (`[0.0, 500.0, 600.0, 750.0]`, `0x2ab330`) returns `1` (Chase).
@@ -20,17 +18,19 @@
 //!   `300` ticks unless instant-death; on recovery adds `+100.0` HP (`0x42c80000`) and enters
 //!   `Escape` if endurance `<= 0` else `Chase`.
 
-use crate::ai::creatures::anim::{
-    CreatureAnimStateKind, CreatureAnimationController, CreeperAnimClips,
-};
-use crate::ai::creatures::CreatureStats;
-use crate::ai::sensory::{normalize_angle, AiWallSource, DifficultyLevel, PerceivableTarget};
-use glam::Vec3;
-use serde::{Deserialize, Serialize};
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, PI};
+mod fsm;
+mod wall_avoid;
 
 #[cfg(test)]
 mod tests;
+
+use crate::ai::creatures::anim::CreatureAnimationController;
+use crate::ai::creatures::CreatureStats;
+use crate::ai::pathfinding::EnemyPathState;
+use crate::ai::sensory::{normalize_angle, DifficultyLevel, PerceivableTarget};
+use glam::Vec3;
+use serde::{Deserialize, Serialize};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, PI};
 
 /// Sight detection ranges by difficulty (`enTYUCanSeePlayer` `SLUS_202.28` `0x001679c0`, `0x2ab330`).
 pub const TYU_SEE_RANGE_MM: [f32; 4] = [0.0, 500.0, 600.0, 750.0];
@@ -46,6 +46,9 @@ pub const TYU_SPEED_SCALE: [f32; 4] = [0.8, 0.9, 1.0, 1.1];
 
 /// Base movement speed in mm/s (`enTYUGetSpeed` `SLUS_202.28` `0x00167bf0`).
 pub const TYU_BASE_SPEED_MM_S: f32 = 1250.0;
+
+/// Body collision radius in mm (`enTYUInitData` `SLUS_202.28` `0x00165000`: `enSetSize(0x42c80000, ...)` = `100.0`).
+pub const TYU_BODY_RADIUS_MM: f32 = 100.0;
 
 /// Attack duration in 60 Hz ticks (`enTYUSetAttackTime` `SLUS_202.28` `0x00167c50`, `0x2ab368`).
 pub const TYU_ATTACK_TIME_TICKS: [i16; 4] = [60, 40, 30, 20];
@@ -68,11 +71,18 @@ pub const TYU_ATTACK_RANGE_MM: f32 = 150.0;
 /// Melee attack half-angle cone in radians (`PI / 3 = 1.0471976`, `enTYUCanSeePlayer` `0x001679c0` line 1587).
 pub const TYU_ATTACK_HALF_ANGLE_RAD: f32 = FRAC_PI_3;
 
-/// Wall-probe ray half-length (`0x43fa0000 = 500.0` mm, `enTYUCheckNearWall` `SLUS 0x00167090:1217`).
+/// Wall-probe ray half-length (`0x43fa0000 = 500.0` mm, `enTYUCheckNearWall` `SLUS 0x00167090:1217`
+/// & `enTYUCheckWall` `0x001675f0`).
 pub const TYU_WALL_PROBE_HALF_LEN_MM: f32 = 500.0;
 
 /// Wall surface standoff distance (`0x42480000 = 50.0` mm, `enTYUCheckNearWall` `SLUS 0x00167090:1240`).
 pub const TYU_WALL_OFFSET_MM: f32 = 50.0;
+
+/// Wall bounce/pushback clearance distance (`0x42c80000 = 100.0` mm, `enTYUCheckWall` `SLUS_202.28` `0x001675f0`).
+pub const TYU_WALL_PUSH_DIST_MM: f32 = 100.0;
+
+/// Vertical ray offset used by `enTYUCheckWall` (`SLUS_202.28` `0x001675f0`: `-50.0` floor, `+50.0` ceiling).
+pub const TYU_CHECK_WALL_Y_OFFSET_MM: f32 = 50.0;
 
 /// Authentic 9-state Creeper FSM (`enTYUCtrlAutomatic` `SLUS_202.28` `0x00165220`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -117,6 +127,10 @@ pub struct CreeperController {
     pub gather_target: Option<Vec3>,
     /// Deterministic RNG roll `[0.0, 1.0)` for `enTYUCtrlAttack` `0.1` repeat check.
     pub attack_repeat_roll: f32,
+    /// Persistent pathfinding state (`enInitPath` / `enSetPath` in `en_tyu.c`).
+    pub path: EnemyPathState,
+    /// Deterministic ANSI-LCG state backing `shRandF()` wander turns (`0x001653f0` / `0x00166050`).
+    pub(crate) rng_state: u32,
     pub difficulty: DifficultyLevel,
     pub stats: CreatureStats,
     pub speed: f32,
@@ -163,6 +177,8 @@ impl CreeperController {
             timer_ticks: 0.0,
             gather_target: None,
             attack_repeat_roll: 0.5,
+            path: EnemyPathState::new(yaw),
+            rng_state: 0x2020_0001u32.wrapping_add(id.wrapping_mul(2654435761)),
             difficulty,
             stats: CreatureStats::new(TYU_HP[idx], TYU_ENDURANCE[idx], 0.0),
             speed: TYU_SPEED_SCALE[idx] * TYU_BASE_SPEED_MM_S,
@@ -218,61 +234,6 @@ impl CreeperController {
         }
     }
 
-    /// Authentic 4-ray `.cld` wall-normal probe (`enTYUCheckNearWall` `SLUS_202.28`
-    /// `0x00167090:1215-1388`): casts 4 orthogonal `±500.0` mm rays around `self.position`, picks
-    /// the closest wall hit, snaps `self.position` `50.0` mm off the wall surface, and sets
-    /// `self.wall_rot_z = normalize_angle(PI - atan2(nx, nz))` + `self.yaw = 0.0`.
-    pub fn probe_near_wall(&mut self, wall_source: AiWallSource<'_>) -> bool {
-        if wall_source.is_empty() {
-            return false;
-        }
-        let vx = self.yaw.sin() * TYU_WALL_PROBE_HALF_LEN_MM;
-        let vz = self.yaw.cos() * TYU_WALL_PROBE_HALF_LEN_MM;
-        let p = self.position;
-        let rays = [
-            (
-                Vec3::new(p.x - vx, p.y, p.z - vz),
-                Vec3::new(p.x + vx, p.y, p.z + vz),
-            ),
-            (
-                Vec3::new(p.x + vz, p.y, p.z - vx),
-                Vec3::new(p.x - vz, p.y, p.z + vx),
-            ),
-            (
-                Vec3::new(p.x - vz, p.y, p.z + vx),
-                Vec3::new(p.x + vz, p.y, p.z - vx),
-            ),
-            (
-                Vec3::new(p.x + vx, p.y, p.z + vz),
-                Vec3::new(p.x - vx, p.y, p.z - vz),
-            ),
-        ];
-
-        let mut best: Option<(f32, Vec3, [f32; 2])> = None;
-        for (from, to) in rays {
-            if let Some((hit, normal)) = wall_source.check_hit_eyes_only_wall(from, to) {
-                let dist = ((p.x - hit.x).powi(2) + (p.z - hit.z).powi(2)).sqrt();
-                if best.is_none_or(|(bd, _, _)| dist < bd) {
-                    best = Some((dist, hit, normal));
-                }
-            }
-        }
-        let Some((_, hit, mut normal)) = best else {
-            return false;
-        };
-        // Orient wall normal outward toward the Creeper's side of the wall (`enTYUCheckNearWall`
-        // `0x00167090`: snaps `50.0` mm away from the wall toward the creature).
-        if normal[0] * (p.x - hit.x) + normal[1] * (p.z - hit.z) < 0.0 {
-            normal[0] = -normal[0];
-            normal[1] = -normal[1];
-        }
-        self.position.x = hit.x + normal[0] * TYU_WALL_OFFSET_MM;
-        self.position.z = hit.z + normal[1] * TYU_WALL_OFFSET_MM;
-        self.yaw = 0.0;
-        self.wall_rot_z = normalize_angle(PI - normal[0].atan2(normal[1]));
-        true
-    }
-
     /// Evaluates `enTYUCanSeePlayer` (`SLUS_202.28` `0x001679c0` lines 1561-1600):
     /// - `0`: not detected (always `0` on Beginner `mode == 0`)
     /// - `1`: within `TYU_SEE_RANGE_MM[mode]` -> `Chase`
@@ -296,244 +257,19 @@ impl CreeperController {
         }
     }
 
-    /// Steps one tick of `enTYUCtrlAutomatic` (`SLUS_202.28` `0x00165220`) without `.cld` walls.
-    pub fn update(&mut self, target: &PerceivableTarget, dt: f32) {
-        self.update_with_wall_source(target, AiWallSource::Slice(&[]), dt);
+    pub(crate) fn next_rand_f(&mut self) -> f32 {
+        self.rng_state = self
+            .rng_state
+            .wrapping_mul(1_103_515_245)
+            .wrapping_add(12_345);
+        (((self.rng_state >> 16) & 0x7fff) as f32) / 32_768.0
     }
 
-    /// Steps one tick of `enTYUCtrlAutomatic` (`SLUS_202.28` `0x00165220`) with `.cld` wall probing
-    /// (`enTYUCheckNearWall` `0x00167090`).
-    pub fn update_with_wall_source(
-        &mut self,
-        target: &PerceivableTarget,
-        wall_source: AiWallSource<'_>,
-        dt: f32,
-    ) {
-        if self.state == TyuState::Dead {
-            return;
-        }
-
-        let ticks = dt * 60.0;
-        let max_turn = TYU_ROT_SPEED_RAD_PER_TICK * ticks;
-        let dx = target.position.x - self.position.x;
-        let dz = target.position.z - self.position.z;
-        let player_dir = dx.atan2(dz);
-        let mut anim_speed_scale = TYU_SPEED_SCALE[self.difficulty.as_index()];
-
-        match self.state {
-            TyuState::Straight => {
-                // `enTYUCtrlStraight` (`0x001653f0`)
-                if self.gather_target.is_some() {
-                    self.state = TyuState::Gathering;
-                    self.sub_state = 0;
-                } else {
-                    self.position.x += self.yaw.sin() * self.speed * dt;
-                    self.position.z += self.yaw.cos() * self.speed * dt;
-                    match self.can_see_player(target) {
-                        2 => {
-                            self.state = TyuState::Attack;
-                            self.sub_state = 0;
-                        }
-                        1 => {
-                            self.state = TyuState::Chase;
-                            self.sub_state = 0;
-                        }
-                        _ => {}
-                    }
-                }
-            }
-
-            TyuState::Chase => {
-                // `enTYUCtrlChase` (`0x00165760`)
-                self.turn_towards(player_dir, max_turn);
-                let speed_rate = normalize_angle(player_dir - self.yaw)
-                    .cos()
-                    .clamp(0.25, 1.0);
-                anim_speed_scale *= speed_rate;
-                self.position.x += self.yaw.sin() * self.speed * speed_rate * dt;
-                self.position.z += self.yaw.cos() * self.speed * speed_rate * dt;
-                match self.can_see_player(target) {
-                    2 => {
-                        self.state = TyuState::Attack;
-                        self.sub_state = 0;
-                    }
-                    0 => {
-                        self.state = TyuState::Straight;
-                        self.sub_state = 0;
-                    }
-                    _ => {}
-                }
-            }
-
-            TyuState::Gathering => {
-                // `enTYUCtrlGathering` (`0x00165930`)
-                if let Some(goal) = self.gather_target {
-                    let gdx = goal.x - self.position.x;
-                    let gdz = goal.z - self.position.z;
-                    let gdir = gdx.atan2(gdz);
-                    self.turn_towards(gdir, max_turn);
-                    self.position.x += self.yaw.sin() * self.speed * dt;
-                    self.position.z += self.yaw.cos() * self.speed * dt;
-                    match self.can_see_player(target) {
-                        2 => {
-                            self.state = TyuState::Attack;
-                            self.sub_state = 0;
-                        }
-                        1 => {
-                            self.state = TyuState::Chase;
-                            self.sub_state = 0;
-                        }
-                        _ => {}
-                    }
-                } else {
-                    self.state = TyuState::Straight;
-                    self.sub_state = 0;
-                }
-            }
-
-            TyuState::Escape => {
-                // `enTYUCtrlEscape` (`0x00165b10` lines 521-543): flee orthogonal (`player_dir + PI/2`)
-                let escape_dir = normalize_angle(player_dir + FRAC_PI_2);
-                self.turn_towards(escape_dir, max_turn);
-                self.position.x += self.yaw.sin() * self.speed * dt;
-                self.position.z += self.yaw.cos() * self.speed * dt;
-                if self.can_see_player(target) == 0 {
-                    self.state = TyuState::Straight;
-                    self.sub_state = 0;
-                }
-            }
-
-            TyuState::OnWall => {
-                // `enTYUCtrlOnWall` (`0x00165d80` lines 597-657): probe nearest wall on `sub_state == 0`,
-                // climb vertically, turn back if > 2000 mm above player, and dismount onto floor.
-                if self.sub_state == 0 {
-                    if self.probe_near_wall(wall_source) || wall_source.is_empty() {
-                        self.sub_state = 1;
-                    } else if self.subtype == 3 {
-                        self.subtype = 2;
-                        self.state = TyuState::Straight;
-                        self.sub_state = 0;
-                    }
-                }
-                if self.position.y < target.position.y - 2000.0 {
-                    self.yaw = PI;
-                }
-                self.position.y += self.yaw.cos() * self.speed * dt;
-                if self.position.y >= target.position.y {
-                    self.position.y = target.position.y;
-                    self.yaw = normalize_angle(PI - self.wall_rot_z);
-                    self.wall_rot_z = 0.0;
-                    self.subtype = 2;
-                    self.state = TyuState::Straight;
-                    self.sub_state = 0;
-                }
-            }
-
-            TyuState::OnCeiling => {
-                // `enTYUCtrlOnCeiling` (`0x00166050`)
-                self.position.x += self.yaw.sin() * self.speed * dt;
-                self.position.z += self.yaw.cos() * self.speed * dt;
-            }
-
-            TyuState::Attack => {
-                // `enTYUCtrlAttack` (`0x00166200` lines 735-763):
-                // Attack timer `[60, 40, 30, 20]` ticks (`0x2ab368`). On expiry: if still in
-                // attack range, 10% repeat (`< 0.1`), else `Escape`; if in sight `Chase`; else `Straight`.
-                if self.sub_state == 0 {
-                    self.timer_ticks = TYU_ATTACK_TIME_TICKS[self.difficulty.as_index()] as f32;
-                    self.sub_state = 1;
-                }
-                self.timer_ticks -= ticks;
-                if self.timer_ticks <= 0.0 {
-                    match self.can_see_player(target) {
-                        2 => {
-                            if self.attack_repeat_roll < 0.1 {
-                                self.sub_state = 0;
-                            } else {
-                                self.state = TyuState::Escape;
-                                self.sub_state = 0;
-                            }
-                        }
-                        1 => {
-                            self.state = TyuState::Chase;
-                            self.sub_state = 0;
-                        }
-                        _ => {
-                            self.state = TyuState::Straight;
-                            self.sub_state = 0;
-                        }
-                    }
-                }
-            }
-
-            TyuState::Down => {
-                // `enTYUCtrlDown` (`0x00166330`):
-                // - `sub_state == -1 / -2`: falling from wall/ceiling at `1500.0` mm/s (`0x44bb8000`)
-                // - `sub_state == 1`: stunned/knocked down; when timer expires, if endurance <= 0
-                //   adds `+100.0` HP (`0x42c80000`) and enters `Escape`, else enters `Chase`.
-                // - `sub_state == 2`: dying countdown (`300` ticks) -> `Dead`.
-                if self.sub_state < 0 {
-                    self.position.y += 1500.0 * dt;
-                    if self.position.y >= target.position.y {
-                        self.position.y = target.position.y;
-                        self.wall_rot_z = 0.0;
-                        self.subtype = if self.subtype == 3 { 2 } else { 0 };
-                        self.sub_state = if self.sub_state == -1 { 2 } else { 1 };
-                    }
-                } else {
-                    self.timer_ticks -= ticks;
-                    if self.timer_ticks <= 0.0 {
-                        if self.sub_state == 2 {
-                            self.state = TyuState::Dead;
-                            self.sub_state = 0;
-                        } else if self.stats.endurance <= 0.0 {
-                            self.stats.health =
-                                (self.stats.health + 100.0).min(self.stats.max_health);
-                            self.stats.endurance = self.stats.max_endurance;
-                            self.state = TyuState::Escape;
-                            self.sub_state = 0;
-                        } else {
-                            self.state = TyuState::Chase;
-                            self.sub_state = 0;
-                        }
-                    }
-                }
-            }
-
-            TyuState::Dead => {}
-        }
-
-        // `enTYUCtrlAutomatic` (`SLUS_202.28` `0x00165220` L165) calls `enTYUAnimeExec(work)`
-        // (`0x00167bc0`) every tick. `enTYUCtrlDown` (`0x00166330` L875) pauses animation via
-        // `enAnimePause` on grounded entry (`sub_state >= 0`) and restarts on recovery (`L845`),
-        // while continuing to play during wall/ceiling falls (`sub_state < 0`).
-        let anim_active = match self.state {
-            TyuState::Straight
-            | TyuState::Chase
-            | TyuState::Gathering
-            | TyuState::Escape
-            | TyuState::OnWall
-            | TyuState::OnCeiling
-            | TyuState::Attack => true,
-            TyuState::Down => self.sub_state < 0,
-            TyuState::Dead => false,
-        };
-        if anim_active {
-            self.anim.transition_to(
-                CreatureAnimStateKind::Locomotion,
-                CreeperAnimClips::SCUTTLE,
-                CreeperAnimClips::SCUTTLE_ROOT_MOTION_PER_FRAME,
-                None,
-                None,
-            );
-            self.anim.update(dt * anim_speed_scale, self.yaw);
-        }
-    }
-
-    fn turn_towards(&mut self, desired_yaw: f32, max_step: f32) {
+    pub(crate) fn turn_towards(&mut self, desired_yaw: f32, max_step: f32) {
         let diff = normalize_angle(desired_yaw - self.yaw);
         let step = diff.clamp(-max_step, max_step);
         self.yaw = normalize_angle(self.yaw + step);
+        self.path.cur_angle = self.yaw;
     }
 
     /// Applies post-damage FSM state transitions (`enTYUCtrlDown` `SLUS_202.28` `0x00166330`

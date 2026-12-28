@@ -1,6 +1,7 @@
 //! Runtime uniform updates, render-state setters, fog noise upload, and skeletal mesh compilation.
 
 mod fx_and_water;
+mod room_translations;
 
 use crate::{effects, fog, light, pipeline, post, shadow};
 

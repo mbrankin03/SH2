@@ -271,6 +271,7 @@ pub(crate) fn execute_qa_launcher_action(state: &mut AppState, action: QaLaunche
             state.qa_tour = None;
             state.qa_tour_surface = None;
             state.qa_tour_pending_post_load = false;
+            state.qa_tour_pending_cutscene_fade_in = false;
             state.dev_console.push_log("[QA Tour] Stopped active tour.");
         }
         QaLauncherAction::RefreshReproFolders => {

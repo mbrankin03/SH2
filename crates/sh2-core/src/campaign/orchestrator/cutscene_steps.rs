@@ -14,9 +14,11 @@ use super::super::cutscene_handoff::{
     apply_post_cutscene_handoff, apply_post_demo_stage_effects,
     apply_post_demo_stage_flags_with_rng, build_fmv_trigger_from_chain, ending_stage_for_demo_no,
     tick_demo_stage_hooks, DramaDemoTrigger, FmvTrigger, AUTO_STAGE_DEMO_RULES,
+    STG22_GO_TO_URA_B_DEMO_NO, STG22_GO_TO_URA_B_POST_POS_MM, STG22_GO_TO_URA_B_POST_YAW_RAD,
+    STG22_GO_TO_URA_B_ROOM_ID,
 };
 use super::super::io::{CampaignEffects, CampaignTickInput, ScriptedEnemyDespawn};
-use super::super::state::{CampaignPhase, FmvExitState, PS2_DEFAULT_FADE_SPEED};
+use super::super::state::{CampaignPhase, FmvExitState, ScreenFadeState, PS2_DEFAULT_FADE_SPEED};
 use super::CampaignOrchestrator;
 
 impl CampaignOrchestrator {
@@ -120,6 +122,16 @@ impl CampaignOrchestrator {
                     }
                 }
                 Some(CutsceneSequenceStep::InEngineDemo { demo_no: next_demo }) => {
+                    // Run the completed segment's post-demo flags & effects before chaining into
+                    // the next in-engine segment (e.g. `go_to_ura_a` `42` -> `go_to_ura_b` `43`:
+                    // despawns Flesh Lips `0x0a..=0x0c`, sets `213`/`215`, clears `521`;
+                    // `sh2pc.exe` Stage 22 `ev_prog[3]` `0x0058b75a..0x0058b868`, `SH2-427`).
+                    apply_post_demo_stage_flags_with_rng(
+                        demo_no,
+                        &mut sim.scenario.flags,
+                        &mut self.rng,
+                    );
+                    apply_post_demo_stage_effects(demo_no, sim, effects);
                     self.start_drama_demo_at_cursor(
                         DramaDemoTrigger {
                             demo_no: u32::from(next_demo),
@@ -180,6 +192,14 @@ impl CampaignOrchestrator {
             let (spawn_pos, spawn_yaw) =
                 resolve_closet_post_cutscene_spawn(enable_sh2ee_world_fixes);
             (Some(spawn_pos), Some(spawn_yaw))
+        } else if demo_no == STG22_GO_TO_URA_B_DEMO_NO && sim.scenario.current_stage == 22 {
+            // `sh2pc.exe` Stage 22 `ev_prog[4]` (`0x0058b908..0x0058b913`, `0x008d73a4`):
+            // always wake James in Otherworld 1F Garden (`hp170`), overriding any caller pose
+            // (such as QA Tour's `hp37` entry pose for `go_to_ura_a`, `SH2-427`).
+            (
+                Some(STG22_GO_TO_URA_B_POST_POS_MM),
+                Some(STG22_GO_TO_URA_B_POST_YAW_RAD),
+            )
         } else {
             (post_pos, post_yaw)
         };
@@ -191,6 +211,30 @@ impl CampaignOrchestrator {
             effective_yaw,
             restore_policy,
         );
+
+        // When `go_to_ura_b` finishes while a different room (e.g. `hp37`) is still loaded as the
+        // campaign room manifest, trigger a same-stage black transition into `hp170` so gameplay
+        // never resumes on `hp37.map` (`SH2-427`).
+        if demo_no == STG22_GO_TO_URA_B_DEMO_NO
+            && sim.scenario.current_stage == 22
+            && self
+                .active_manifest
+                .as_ref()
+                .is_none_or(|m| !m.room_id.eq_ignore_ascii_case(STG22_GO_TO_URA_B_ROOM_ID))
+        {
+            let cmd = StageTransitionCommand {
+                dest_stage: 22,
+                stage_change_mode: 22,
+                is_connected_stage: false,
+                observation_mode: false,
+                dest_pos: STG22_GO_TO_URA_B_POST_POS_MM,
+                dest_rot_y: STG22_GO_TO_URA_B_POST_YAW_RAD,
+            };
+            self.request_transition(22, cmd, Some(STG22_GO_TO_URA_B_ROOM_ID.to_string()));
+            self.fade = ScreenFadeState::new_black();
+            effects.fade_alpha = self.fade.black_alpha();
+            return;
+        }
 
         // `Patches/ChangeClosetSpawn.cpp:61-64`: restore camera projection (`448.0`) on the frame
         // `CS_APT_RPT_CLOSET` (`0x0E`) transitions back to gameplay (`curr_cutscene_id = 0`).

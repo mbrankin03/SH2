@@ -7,7 +7,7 @@ use super::super::atmosphere::{
     resolve_cutscene_room_id, AtmosphereEvalInput, AtmosphereGradingEvaluation,
     ScreenTransitionState,
 };
-use super::super::culling::should_cull_parked_offscreen_actor;
+use super::super::culling::{is_actor_despawned_to_origin, should_cull_parked_offscreen_actor};
 use super::super::piston_kinematics::ClosetDoorReplacementState;
 use super::super::special_fx::{SpecialFxEvalInput, SpecialFxEvaluation};
 use super::super::stage_fixes::{
@@ -155,17 +155,8 @@ impl DramaDemoPlayer {
             if idx < DEMO_MAX_CHARS {
                 let raw_last = Vec3::from_array(self.evaluator.last.char_positions[idx]);
                 let raw_next = Vec3::from_array(self.evaluator.next.char_positions[idx]);
-                let clean_name = actor.actor_name.trim_matches('\0').trim();
-                let is_handheld_item = clean_name.starts_with("i_")
-                    || clean_name.starts_with("I_")
-                    || clean_name.eq_ignore_ascii_case("bdcard_pos");
-                let raw_at_origin =
-                    raw_last.length_squared() < 1e-4 && raw_next.length_squared() < 1e-4;
-                let despawned_to_origin = raw_at_origin
-                    && (is_handheld_item
-                        || clean_name.eq_ignore_ascii_case("dmr_pos")
-                        || clean_name.eq_ignore_ascii_case("b_cha_pos")
-                        || clean_name.eq_ignore_ascii_case("b_hul_pos"));
+                let despawned_to_origin =
+                    is_actor_despawned_to_origin(&actor.actor_name, raw_last, raw_next);
                 let script_vis = self.current_state.char_visible[idx] && !despawned_to_origin;
                 let pos = Vec3::from_array(self.current_state.char_positions[idx]);
                 let last_pos = raw_last + offset_vec;
@@ -182,27 +173,33 @@ impl DramaDemoPlayer {
 
                 let hidden_by_scene_fix = self.closet_fix.should_hide_actor(&actor.actor_name)
                     || hei_lau_entry.hidden_before_entry;
-                let culled_by_frustum =
-                    if hei_lau_entry.active && !hei_lau_entry.hidden_before_entry {
-                        // During the smooth widescreen pre-roll entry walk (`172.0..240.0`) and authored
-                        // walk (`240.0..292.0`) in `hei_lau`, keep James visible so he walks seamlessly in.
-                        false
-                    } else {
-                        should_cull_parked_offscreen_actor(
-                            self.widescreen_mode,
-                            self.viewport_aspect,
-                            script_vis,
-                            self.camera.eye,
-                            self.camera.interest,
-                            self.camera.roll_radians,
-                            fov_y_4x3,
-                            fov_x_4x3,
-                            pos,
-                            last_pos,
-                            next_pos,
-                            actor.bounding_sphere,
-                        )
-                    };
+                let enters_in_current_shot = self
+                    .shot_visibility
+                    .actor_enters_4x3_in_shot(self.scene_frame, idx);
+                let culled_by_frustum = if (hei_lau_entry.active
+                    && !hei_lau_entry.hidden_before_entry)
+                    || enters_in_current_shot
+                {
+                    // Keep actors visible when either `hei_lau` pre-roll entry is active OR
+                    // the actor enters the authored `4:3` frustum within the same continuous
+                    // camera shot (preventing pan-sweep pop-in/pop-out in `16:9`+, `SH2-427`).
+                    false
+                } else {
+                    should_cull_parked_offscreen_actor(
+                        self.widescreen_mode,
+                        self.viewport_aspect,
+                        script_vis,
+                        self.camera.eye,
+                        self.camera.interest,
+                        self.camera.roll_radians,
+                        fov_y_4x3,
+                        fov_x_4x3,
+                        pos,
+                        last_pos,
+                        next_pos,
+                        actor.bounding_sphere,
+                    )
+                };
 
                 actor.script_visible = script_vis;
                 actor.culled_offscreen_4x3 =

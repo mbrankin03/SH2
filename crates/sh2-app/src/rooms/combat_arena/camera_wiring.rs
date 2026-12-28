@@ -185,7 +185,12 @@ pub(crate) fn sync_player_pose_and_visibility(state: &mut AppState) {
             }
         }
     };
-    let right_hand_pose = if sh2_core::should_unequip_weapon_in_cutscene(
+    let is_rowing = !is_dds_cutscene_active
+        && sh2_core::campaign::CampaignBoatTracker::is_rowing_active(
+            state.sim_core.scenario.current_stage,
+            &state.sim_core.scenario.flags,
+        );
+    let default_right_hand_pose = if sh2_core::should_unequip_weapon_in_cutscene(
         enable_cutscene_unequip,
         is_dds_cutscene_active,
     ) {
@@ -197,11 +202,16 @@ pub(crate) fn sync_player_pose_and_visibility(state: &mut AppState) {
             .weapon
             .right_hand_pose_index_for_state(hand_pose_state)
     };
-    let left_hand_pose = sh2_core::effective_left_hand_pose(
+    let default_left_hand_pose = sh2_core::effective_left_hand_pose(
         state.combat_arena.player.weapon,
         hand_pose_state,
         enable_cutscene_unequip,
         is_dds_cutscene_active,
+    );
+    let (right_hand_pose, left_hand_pose) = sh2_core::campaign::resolve_james_boat_hand_poses(
+        is_rowing,
+        default_right_hand_pose,
+        default_left_hand_pose,
     );
 
     if let Some(ref mut jms) = state.character {

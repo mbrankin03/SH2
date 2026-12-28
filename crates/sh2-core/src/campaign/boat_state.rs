@@ -99,6 +99,31 @@ pub const JAMES_BOAT_ANM_REL_PATH: &str = "data/chr/jms/jms_stg_lake.anm";
 /// inside `data/chr/jms/jms_stg_lake.anm` (`1044 - 1024 = 20` at `sh2pc.exe` `0x008cc708`/`0x008cc714`).
 pub const JAMES_STG_LAKE_ROWING_FRAME_OFFSET: u32 = 20;
 
+/// Seated rowing right-hand oar-grip fist submesh pose index (`SLUS_202.28` `PlayerCheckModelParts`
+/// `0x001098d0` L1920 `_DAT_003c83bc = 5`; `sh2pc.exe` `FUN_0052fa50` `0x0052fa50` `DAT_01fb80bc = 5`).
+pub const JAMES_BOAT_RIGHT_HAND_POSE: u8 = 5;
+
+/// Seated rowing left-hand oar-grip fist submesh pose index (`SLUS_202.28` `PlayerCheckModelParts`
+/// `0x001098d0` L1921 `_DAT_003c83c0 = 0x10`; `sh2pc.exe` `FUN_0052fa50` `0x0052fa50` `DAT_01fb80c0 = 0x10`).
+pub const JAMES_BOAT_LEFT_HAND_POSE: u8 = 0x10;
+
+/// Resolves James's `(right_hand_pose, left_hand_pose)` submesh indices matching
+/// `SLUS_202.28` `PlayerCheckModelParts` (`0x001098d0`) / `sh2pc.exe` `FUN_0052fa50` (`0x0052fa50`):
+/// when live Toluca Lake rowing is active (`0x10b` boat present and `_sh2jms + 4 & 0x20000`),
+/// forces closed oar-grip fists (`5`, `0x10`); otherwise preserves weapon/cutscene hand poses.
+#[must_use]
+pub const fn resolve_james_boat_hand_poses(
+    is_rowing: bool,
+    default_right: u8,
+    default_left: u8,
+) -> (u8, u8) {
+    if is_rowing {
+        (JAMES_BOAT_RIGHT_HAND_POSE, JAMES_BOAT_LEFT_HAND_POSE)
+    } else {
+        (default_right, default_left)
+    }
+}
+
 /// Applies `BoatSetHeight` (`SLUS_202.28` `0x0026ccc0`: `(0.0 + 7.18) * 500.0 = 3590.0` mm;
 /// retail PC `sh2pc.exe` `FUN_0053efa0`: `(0.0 + 7.38) * 500.0 = 3690.0` mm) to a raw parked
 /// boat spawn position from `stg_lake.c` (`0x008ccb44` pier / `0x008cca0c` hotel dock).

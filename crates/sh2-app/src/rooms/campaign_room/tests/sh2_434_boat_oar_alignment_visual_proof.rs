@@ -15,8 +15,8 @@ use sh2_core::boat::{sync_james_to_boat_pose, BoatRowMode, RowboatController, Ro
 use sh2_core::campaign::{
     apply_post_cutscene_handoff, boat_anim_frame_range, james_boat_anim_frame_range,
     sample_clip_loop_frames, BOAT_ANM_REL_PATH, BOAT_MDL_REL_PATH, FLAG_LAKE_BOARDED_BOAT,
-    JAMES_BOAT_ANM_REL_PATH, LAKE_BOAT_ROW_START_POS_MM, LAKE_BOAT_ROW_START_YAW_RAD,
-    STAGE_LAKE_ID,
+    JAMES_BOAT_ANM_REL_PATH, JAMES_BOAT_LEFT_HAND_POSE, JAMES_BOAT_RIGHT_HAND_POSE,
+    LAKE_BOAT_ROW_START_POS_MM, LAKE_BOAT_ROW_START_YAW_RAD, STAGE_LAKE_ID,
 };
 use sh2_core::config::{FogQuality, WaterQualityMode};
 use sh2_core::effects::{
@@ -172,22 +172,38 @@ fn sh2_434_render_rowing_hand_alignment_visual_proof() {
         sh2_core::config::WorldTextureQuality::OriginalPs2,
     )
     .expect("boat asset");
+    // Stage 38 live gameplay uses 41-bone `lll_jms.mdl` (`CharaDataLoadStage` `0x00235fe0`,
+    // `Event/chara_data_load.c:203-210`), matching `jms_stg_lake.anm`'s 41-bone skeleton and
+    // carrying the `pose_index = 5` / `0x10` closed oar-grip fist submeshes (`PlayerCheckModelParts`
+    // `SLUS_202.28` `0x001098d0` / `sh2pc.exe` `FUN_0052fa50`).
     let mut james_after = load_character_asset(
         &ctx,
         "James Lake",
-        &["data/chr/jms/hhh_jms.mdl"],
+        &["data/chr/jms/lll_jms.mdl"],
         &[JAMES_BOAT_ANM_REL_PATH],
         sh2_core::config::WorldTextureQuality::OriginalPs2,
     )
     .expect("james jms_stg_lake asset");
+    james_after
+        .gpu_mesh
+        .set_right_hand_pose(JAMES_BOAT_RIGHT_HAND_POSE);
+    james_after
+        .gpu_mesh
+        .set_left_hand_pose(JAMES_BOAT_LEFT_HAND_POSE);
     let mut james_before = load_character_asset(
         &ctx,
         "James Legacy Boat",
-        &["data/chr/jms/hhh_jms.mdl"],
+        &["data/chr/jms/lll_jms.mdl"],
         &["data/chr/jms/jms_boat.anm"],
         sh2_core::config::WorldTextureQuality::OriginalPs2,
     )
     .expect("james legacy jms_boat asset");
+    james_before
+        .gpu_mesh
+        .set_right_hand_pose(sh2_core::JAMES_EMPTY_RIGHT_HAND_POSE);
+    james_before
+        .gpu_mesh
+        .set_left_hand_pose(sh2_core::JAMES_EMPTY_LEFT_HAND_POSE);
 
     // Step live rowing simulation so camera tracks the boat identically to live Stage 38 gameplay.
     let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);

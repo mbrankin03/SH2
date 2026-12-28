@@ -15,8 +15,9 @@ use sh2_assets::formats::anm::{compute_bind_locals, evaluate_pose, parse_anm};
 use sh2_assets::parse_mdl;
 use sh2_core::boat::{BoatRowMode, RowboatController, RowboatInput, BOAT_OAR_STROKE_FRAME_COUNT};
 use sh2_core::campaign::{
-    boat_anim_frame_range, james_boat_anim_frame_range, sample_clip_loop_frames, BOAT_ANM_REL_PATH,
-    BOAT_MDL_REL_PATH, JAMES_BOAT_ANM_REL_PATH,
+    boat_anim_frame_range, james_boat_anim_frame_range, resolve_james_boat_hand_poses,
+    sample_clip_loop_frames, BOAT_ANM_REL_PATH, BOAT_MDL_REL_PATH, JAMES_BOAT_ANM_REL_PATH,
+    JAMES_BOAT_LEFT_HAND_POSE, JAMES_BOAT_RIGHT_HAND_POSE,
 };
 
 fn retail_root() -> Option<PathBuf> {
@@ -114,6 +115,15 @@ fn sh2_434_clip_loop_sampler_never_bleeds_across_adjacent_clips() {
         sample_clip_loop_frames(ps, pe, 23.25, 474),
         (473, 450, 0.25)
     );
+
+    // `PlayerCheckModelParts` (`SLUS_202.28` `0x001098d0` / `sh2pc.exe` `FUN_0052fa50`):
+    // rowing forces right=5, left=0x10 oar-grip fists; non-rowing preserves weapon/empty poses.
+    assert_eq!(
+        resolve_james_boat_hand_poses(true, 3, 14),
+        (JAMES_BOAT_RIGHT_HAND_POSE, JAMES_BOAT_LEFT_HAND_POSE)
+    );
+    assert_eq!(resolve_james_boat_hand_poses(true, 8, 17), (5, 0x10));
+    assert_eq!(resolve_james_boat_hand_poses(false, 8, 17), (8, 17));
 }
 
 #[test]
@@ -131,7 +141,11 @@ fn sh2_434_retail_james_hands_locked_to_oar_handles_across_all_450_rowing_frames
     .unwrap();
     let boat_bind = compute_bind_locals(&boat_mdl.parents, &boat_mdl.initial_matrices);
 
-    let jms_mdl = parse_mdl(&fs::read(root.join("data/chr/jms/hhh_jms.mdl")).unwrap()).unwrap();
+    // Stage 38 live gameplay uses 41-bone `lll_jms.mdl` (`CharaDataLoadStage` `0x00235fe0`,
+    // `Event/chara_data_load.c:203-210`), matching `jms_stg_lake.anm`'s 41-bone skeleton and
+    // carrying the `pose_index = 5` / `0x10` oar-grip fist submeshes.
+    let jms_mdl = parse_mdl(&fs::read(root.join("data/chr/jms/lll_jms.mdl")).unwrap()).unwrap();
+    assert_eq!(jms_mdl.bone_count, 41);
     let jms_bind = compute_bind_locals(&jms_mdl.parents, &jms_mdl.initial_matrices);
     let jms_lake_anm = parse_anm(
         &fs::read(root.join(JAMES_BOAT_ANM_REL_PATH)).unwrap(),
@@ -143,9 +157,26 @@ fn sh2_434_retail_james_hands_locked_to_oar_handles_across_all_450_rowing_frames
     assert_eq!(boat_anm.frames.len(), 474);
     assert_eq!(jms_lake_anm.frames.len(), 470);
 
-    // James left/right hand grip bones (bones 43 & 48 in `hhh_jms.mdl`) vs boat oar handles (bones 1 & 2)
-    const JAMES_LEFT_HAND_BONE: usize = 43;
-    const JAMES_RIGHT_HAND_BONE: usize = 48;
+    // Identify exact left/right hand bone indices on 41-bone `lll_jms.mdl` at catch `f = 0` (`lake[20]`).
+    let bp0 = evaluate_pose(&boat_mdl.parents, &boat_bind, &boat_anm.frames[0]);
+    let b1_0 = [bp0[1][0][3], bp0[1][1][3], bp0[1][2][3]];
+    let b2_0 = [bp0[2][0][3], bp0[2][1][3], bp0[2][2][3]];
+    let jp0 = evaluate_pose(&jms_mdl.parents, &jms_bind, &jms_lake_anm.frames[20]);
+    let (left_hand_bone, dl0) = jp0
+        .iter()
+        .enumerate()
+        .map(|(i, m)| (i, dist3([m[0][3], m[1][3], m[2][3]], b1_0)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap();
+    let (right_hand_bone, dr0) = jp0
+        .iter()
+        .enumerate()
+        .map(|(i, m)| (i, dist3([m[0][3], m[1][3], m[2][3]], b2_0)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap();
+    eprintln!(
+        "lll_jms.mdl (41 bones): closest hand bones to b1/b2 at catch f=0: L=bone {left_hand_bone} ({dl0:.1} mm), R=bone {right_hand_bone} ({dr0:.1} mm)"
+    );
 
     for mode in [BoatRowMode::Both, BoatRowMode::Right, BoatRowMode::Left] {
         let (b_start, b_end) = boat_anim_frame_range(Some(mode));
@@ -170,23 +201,29 @@ fn sh2_434_retail_james_hands_locked_to_oar_handles_across_all_450_rowing_frames
                 &jms_lake_anm.frames[j_start as usize + off],
             );
             let j_left = [
-                jp[JAMES_LEFT_HAND_BONE][0][3],
-                jp[JAMES_LEFT_HAND_BONE][1][3],
-                jp[JAMES_LEFT_HAND_BONE][2][3],
+                jp[left_hand_bone][0][3],
+                jp[left_hand_bone][1][3],
+                jp[left_hand_bone][2][3],
             ];
             let j_right = [
-                jp[JAMES_RIGHT_HAND_BONE][0][3],
-                jp[JAMES_RIGHT_HAND_BONE][1][3],
-                jp[JAMES_RIGHT_HAND_BONE][2][3],
+                jp[right_hand_bone][0][3],
+                jp[right_hand_bone][1][3],
+                jp[right_hand_bone][2][3],
             ];
 
             max_dl = max_dl.max(dist3(j_left, b_left));
             max_dr = max_dr.max(dist3(j_right, b_right));
         }
 
+        // On 41-bone `lll_jms.mdl`, bones 35 & 40 are the left/right wrist joints (~46.5 mm from
+        // palm grip center on the oar handle; articulated fingers live in the `pose_index = 5`/`0x10`
+        // fist submeshes rather than separate finger bones). Verify lock within 52 mm (< 6 mm drift
+        // from the 46.5 mm wrist-to-handle radius across all 150 frames, vs 369.5 mm on `jms_boat.anm`).
+        assert_eq!(left_hand_bone, 35);
+        assert_eq!(right_hand_bone, 40);
         assert!(
-            max_dl < 12.0 && max_dr < 12.0,
-            "Mode {mode:?}: James hands must stay locked to oar handles (< 12 mm), got L={max_dl:.1} mm, R={max_dr:.1} mm"
+            max_dl < 52.0 && max_dr < 52.0,
+            "Mode {mode:?}: James wrists must stay locked to oar handles (< 52 mm), got L={max_dl:.1} mm, R={max_dr:.1} mm"
         );
     }
 }

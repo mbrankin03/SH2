@@ -8,7 +8,7 @@ use sh2_assets::formats::cls::{parse_cls, ClsFile};
 use sh2_assets::formats::kg::{parse_kg1, KgFile};
 use sh2_assets::formats::mdls::{companion_texture_mdl_path, parse_mdl, ModelFile};
 use sh2_core::config::WorldTextureQuality;
-use sh2_core::SecondaryBonePhysics;
+use sh2_core::{FootIkSolver, SecondaryBonePhysics};
 use sh2_renderer::{GpuSkeletalMesh, RenderContext, SkeletalVertex};
 
 use super::character_textures::{
@@ -61,7 +61,7 @@ pub(crate) struct CharacterAsset {
     pub secondary_physics: SecondaryBonePhysics,
     pub head_look: sh2_core::HeadLookTracker,
     pub arms_pitch: sh2_core::BothArmsPitchTracker,
-    pub foot_ik: sh2_core::FootIkSolver,
+    pub foot_ik: FootIkSolver,
 }
 
 impl CharacterAsset {
@@ -142,15 +142,8 @@ impl PreparedCharacterAsset {
             }
         }
 
-        let is_maria = self.name.contains("Maria") || model_name.contains("_mar");
         let secondary_physics = select_secondary_physics(self.name, model_name);
-        // `FootIkSolver::solve_if_enabled` is only invoked for the active player (James or Maria);
-        // non-player models receive an empty `SecondaryBonePhysics::new()` above (`SH2-415`).
-        let foot_ik = if is_maria {
-            sh2_core::FootIkSolver::for_maria()
-        } else {
-            sh2_core::FootIkSolver::for_james()
-        };
+        let foot_ik = select_foot_ik(self.name, model_name);
 
         let pose_scratch = Vec::with_capacity(self.model.bone_count);
         let skin_scratch = Vec::with_capacity(self.model.bone_count);
@@ -427,6 +420,20 @@ pub(crate) fn select_secondary_physics(name: &str, model_name: &str) -> Secondar
         SecondaryBonePhysics::for_maria()
     } else {
         SecondaryBonePhysics::new()
+    }
+}
+
+/// Selects the analytical 2-bone Foot IK rig explicitly by character identity (`James`/`_jms` or
+/// `Maria`/`_mar`), returning an unconfigured no-op [`FootIkSolver::new`] for all enemies, NPCs,
+/// props, and weapons so James's leg bone indices are never assigned to unrelated skeletons
+/// (`SH2-422`).
+pub(crate) fn select_foot_ik(name: &str, model_name: &str) -> FootIkSolver {
+    if name.contains("James") || model_name.contains("_jms") {
+        FootIkSolver::for_james()
+    } else if name.contains("Maria") || model_name.contains("_mar") {
+        FootIkSolver::for_maria()
+    } else {
+        FootIkSolver::new()
     }
 }
 

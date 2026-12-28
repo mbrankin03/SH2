@@ -186,23 +186,33 @@ fn cluster_index_from_screen_z(pixel_xy: vec2<f32>, view_z: f32) -> u32 {
     return cx + cy * 16u + cz * 144u;
 }
 
+struct ClusteredLightResult {
+    diffuse: vec3<f32>,
+    specular: vec3<f32>,
+};
+
 // Evaluates all non-primary clustered point/spot lights affecting `world_pos` with exact PS2
-// linear distance falloff (`sh2gfw_setsp1para2LGT_blk` 0x0017ddd0) and shadow atlas PCSS.
-fn evaluate_clustered_extra_lights(
+// linear distance falloff (`sh2gfw_setsp1para2LGT_blk` 0x0017ddd0), shadow atlas PCSS, and
+// optional Blinn-Phong specular (`NativeEnhanced` 4K PBR only when `compute_spec == true`, `SH2-442`).
+fn evaluate_clustered_extra_lights_with_spec(
     pixel_xy: vec2<f32>,
     view_z: f32,
     world_pos: vec3<f32>,
     norm: vec3<f32>,
     geom_norm: vec3<f32>,
     has_normal: bool,
-) -> vec3<f32> {
+    view_dir: vec3<f32>,
+    shininess: f32,
+    compute_spec: bool,
+) -> ClusteredLightResult {
     if (cluster_u.counts.y == 0u || cluster_u.counts.x == 0u) {
-        return vec3<f32>(0.0);
+        return ClusteredLightResult(vec3<f32>(0.0), vec3<f32>(0.0));
     }
     let c_idx = cluster_index_from_screen_z(pixel_xy, view_z);
     let cell = cluster_grid[c_idx];
     let count = min(cell.count, 32u);
-    var accum = vec3<f32>(0.0);
+    var accum_diff = vec3<f32>(0.0);
+    var accum_spec = vec3<f32>(0.0);
 
     for (var i = 0u; i < count; i = i + 1u) {
         let li = cluster_light_indices[cell.offset + i];
@@ -240,8 +250,37 @@ fn evaluate_clustered_extra_lights(
         if (l.info.y < 16u) {
             vis = evaluate_atlas_pcss_visibility(l.info.y, world_pos, geom_norm, -l_dir);
         }
-        accum = accum + l.color_far.xyz * (ndotl * cone * atten * vis);
+        let light_term = l.color_far.xyz * (cone * atten * vis);
+        accum_diff = accum_diff + light_term * ndotl;
+        if (compute_spec && has_normal) {
+            let h_vec = -l_dir + view_dir;
+            let h_len = length(h_vec);
+            let half_dir = select(view_dir, h_vec / h_len, h_len > 1e-4);
+            let spec_val = pow(max(dot(norm, half_dir), 0.0), shininess);
+            accum_spec = accum_spec + light_term * spec_val;
+        }
     }
-    return accum;
+    return ClusteredLightResult(accum_diff, accum_spec);
+}
+
+fn evaluate_clustered_extra_lights(
+    pixel_xy: vec2<f32>,
+    view_z: f32,
+    world_pos: vec3<f32>,
+    norm: vec3<f32>,
+    geom_norm: vec3<f32>,
+    has_normal: bool,
+) -> vec3<f32> {
+    return evaluate_clustered_extra_lights_with_spec(
+        pixel_xy,
+        view_z,
+        world_pos,
+        norm,
+        geom_norm,
+        has_normal,
+        vec3<f32>(0.0, 0.0, 1.0),
+        16.0,
+        false,
+    ).diffuse;
 }
 "#;

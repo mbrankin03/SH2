@@ -73,6 +73,7 @@ struct SkeletalFogUniforms {
 @group(0) @binding(10) var<uniform> shadow_atlas_u: ShadowAtlasUniforms;
 @group(0) @binding(11) var shadow_atlas_tex: texture_depth_2d;
 @group(0) @binding(12) var<storage, read> cluster_light_indices: array<u32>;
+@group(0) @binding(13) var screen_shadow_tex: texture_2d<f32>;
 @group(1) @binding(0) var<uniform> skeleton: SkeletonBones;
 @group(2) @binding(0) var diffuse_texture: texture_2d<f32>;
 @group(2) @binding(1) var diffuse_sampler: sampler;
@@ -255,24 +256,40 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     // `0x3d3851ec` = `0.045f` in `SetupDrawEnvData` `0x00251370`, `sh2gfw_setparal3LGT_blk` `0x0017d7f0` line 457,
     // `sh2gfw_setsp1para2LGT_blk` `0x0017ddd0` line 639).
     let base_ambient = vec3<f32>(0.045, 0.045, 0.045);
+    let pbr_smoothness = clamp(1.0 - n_sample.a, 0.0, 0.88);
+    let pbr_shininess = mix(10.0, 80.0, pbr_smoothness * pbr_smoothness);
+    let compute_pbr_spec = has_pbr_normal && mat_type != 4u;
     var spot_diffuse = spotlight.color_outer.xyz * (n_dot_l * spot_cone * attenuation * pcss_vis);
+    var pbr_extra_spec = vec3<f32>(0.0, 0.0, 0.0);
     for (var pi: u32 = 0u; pi < 3u; pi = pi + 1u) {
         let p_dir_en = spotlight.parallel_dirs[pi];
         if (p_dir_en.w > 0.5) {
             let p_len = length(p_dir_en.xyz);
             let p_dir = select(vec3<f32>(0.0, 1.0, 0.0), p_dir_en.xyz / p_len, p_len > 1e-4);
-            spot_diffuse = spot_diffuse + spotlight.parallel_colors[pi].xyz * max(dot(norm, -p_dir), 0.0);
+            let p_ndotl = max(dot(norm, -p_dir), 0.0);
+            spot_diffuse = spot_diffuse + spotlight.parallel_colors[pi].xyz * p_ndotl;
+            if (compute_pbr_spec && p_ndotl > 0.0) {
+                let ph_vec = -p_dir + view_dir;
+                let ph_len = length(ph_vec);
+                let p_half = select(view_dir, ph_vec / ph_len, ph_len > 1e-4);
+                pbr_extra_spec = pbr_extra_spec + spotlight.parallel_colors[pi].xyz * pow(max(dot(norm, p_half), 0.0), pbr_shininess);
+            }
         }
     }
     if (cluster_u.counts.y != 0u) {
-        spot_diffuse = spot_diffuse + evaluate_clustered_extra_lights(
+        let cl_res = evaluate_clustered_extra_lights_with_spec(
             in.clip_position.xy,
             in.view_z,
             in.world_pos,
             norm,
             norm,
             true,
+            view_dir,
+            pbr_shininess,
+            compute_pbr_spec,
         );
+        spot_diffuse = spot_diffuse + cl_res.diffuse;
+        pbr_extra_spec = pbr_extra_spec + cl_res.specular;
     }
     // Always evaluate character-only `CharacterLightPool` / `.dds` `DemoPointLight` slots
     // (`SLUS_202.28` `sh2gfw_Get_DemoPointLight` `0x0017d680`, `sh2gfw_model_light.c:1116`).
@@ -288,7 +305,14 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
             let pt_dist = length(pt_vec);
             let pt_dir = select(vec3<f32>(0.0, 1.0, 0.0), pt_vec / pt_dist, pt_dist > 1e-4);
             let pt_atten = clamp((pt_col_far.w - pt_dist) / max(pt_col_far.w - pt_pos_near.w, 1e-4), 0.0, 1.0);
-            spot_diffuse = spot_diffuse + pt_col_far.xyz * (max(dot(norm, pt_dir), 0.0) * pt_atten);
+            let pt_ndotl = max(dot(norm, pt_dir), 0.0);
+            spot_diffuse = spot_diffuse + pt_col_far.xyz * (pt_ndotl * pt_atten);
+            if (compute_pbr_spec && pt_ndotl > 0.0 && pt_atten > 0.0) {
+                let pth_vec = pt_dir + view_dir;
+                let pth_len = length(pth_vec);
+                let pt_half = select(view_dir, pth_vec / pth_len, pth_len > 1e-4);
+                pbr_extra_spec = pbr_extra_spec + pt_col_far.xyz * (pow(max(dot(norm, pt_half), 0.0), pbr_shininess) * pt_atten);
+            }
         }
     }
     // Secondary character-only extra point lights 4 & 5 packed by `skeletal_pass` into unused
@@ -387,17 +411,18 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
 
     // Subtle roughness-modulated PBR specular sheen when a 4K normal+roughness map is bound
     // (inactive in strict Vanilla PS2 / SH2:EE where `default_normal_view` has `has_pbr_normal == false`).
-    if has_pbr_normal && mat_type != 4u {
-        let smoothness = clamp(1.0 - n_sample.a, 0.0, 0.88);
-        let shininess = mix(10.0, 80.0, smoothness * smoothness);
-        let spec_weight = PBR_SKELETAL_SPEC_STRENGTH * smoothness * smoothness;
+    // Responds smoothly to primary spotlight, aux parallel lights, character point lights, and
+    // clustered extra lights so PBR sheen never vanishes abruptly when the flashlight is off (`SH2-442`).
+    if compute_pbr_spec {
+        let spec_weight = PBR_SKELETAL_SPEC_STRENGTH * pbr_smoothness * pbr_smoothness;
         let h_vec = -l_dir + view_dir;
         let h_len = length(h_vec);
         let half_dir = select(view_dir, h_vec / h_len, h_len > 1e-4);
-        let spec_primary = pow(max(dot(norm, half_dir), 0.0), shininess)
+        let spec_primary = pow(max(dot(norm, half_dir), 0.0), pbr_shininess)
             * select(0.0, 1.0, n_dot_l > 0.0);
         final_rgb = final_rgb
-            + spotlight.color_outer.xyz * (spec_primary * spot_cone * attenuation * pcss_vis * spec_weight) * env_tint_rgb;
+            + (spotlight.color_outer.xyz * (spec_primary * spot_cone * attenuation * pcss_vis) + pbr_extra_spec)
+            * (spec_weight * env_tint_rgb);
     }
 
     // MakeEnvironPacket (`SLUS_202.28` `0x0012cf20`, dispatched by `MakeDrawPacket` `0x0012d5a0`
@@ -502,7 +527,22 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     }
 
     // Post-depth-fog `TransparentSortedFogged` / `TransparentSortedFoggedFringe` (`pass_mode == 2u || 4u`, `SH2-192`, `SH2-206`):
+    // Apply Pass 1.5/1.5b screen-space shadow darkening BEFORE depth fog when `apply_to_skeletal`
+    // (`shadow.b > 0.5`, i.e. `Check_DrawOrder == CharacterBeforeShadow`) so transparent hair cards
+    // match shadowed opaque hair caps (`SLUS_202.28` `Draw_Character_And_Shadow` `0x001a0500`, `SH2-442`).
     if (pass_mode == 2u || pass_mode == 4u) && shade_mode == 0 {
+        let s_dims = textureDimensions(screen_shadow_tex);
+        if (s_dims.x > 1u && s_dims.y > 1u) {
+            let s_coord = clamp(vec2<i32>(in.clip_position.xy), vec2<i32>(0), vec2<i32>(s_dims) - vec2<i32>(1));
+            let shadow = textureLoad(screen_shadow_tex, s_coord, 0);
+            if (shadow.r > 0.001 && shadow.b > 0.5) {
+                final_rgb = select(
+                    final_rgb * (1.0 - shadow.r),
+                    max(final_rgb - vec3<f32>(shadow.r), vec3<f32>(0.0)),
+                    shadow.g > 0.5,
+                );
+            }
+        }
         let fog_dist = select(in.view_z, length(in.world_pos - camera.cam_pos.xyz), (fog.curve_type & 0x100u) != 0u);
         final_rgb = apply_skeletal_depth_fog(final_rgb, fog_dist, env_tint_rgb);
     }

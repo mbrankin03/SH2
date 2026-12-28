@@ -226,6 +226,7 @@ impl RenderContext {
         shadow_atlas_uniform_buf: &wgpu::Buffer,
         shadow_atlas_depth_view: &wgpu::TextureView,
         cluster_light_indices_buf: &wgpu::Buffer,
+        screen_shadow_view: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
@@ -282,6 +283,10 @@ impl RenderContext {
                 wgpu::BindGroupEntry {
                     binding: 12,
                     resource: cluster_light_indices_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 13,
+                    resource: wgpu::BindingResource::TextureView(screen_shadow_view),
                 },
             ],
         })

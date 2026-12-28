@@ -151,7 +151,30 @@ pub fn evaluate_ps2_shadow_color(base_r: u32, base_a: u32, scale_factor: f32) ->
     [rgb, rgb, rgb, a]
 }
 
-/// Uniform block for a single `ShadowBlurPipeline` pass (`16` bytes, 16-byte aligned).
+/// Opt-in `EnhancedEditionSoft` bilateral shadow blur relative depth tolerance (`4%` of view Z;
+/// `native-upgrade` parameter, inactive in `ClassicPs2Stencil` / `Ps2Authentic`, `SH2-442`).
+pub const BILATERAL_DEPTH_REL_SIGMA: f32 = 0.04;
+
+/// Opt-in `EnhancedEditionSoft` bilateral shadow blur minimum depth tolerance in PS2 world mm
+/// (`80 mm` = 8 cm; `native-upgrade` parameter, inactive in `ClassicPs2Stencil` / `Ps2Authentic`, `SH2-442`).
+pub const BILATERAL_DEPTH_MIN_SIGMA_MM: f32 = 80.0;
+
+/// Evaluates the Gaussian depth edge-stopping weight used by `bilateral.wgsl` (`SH2-442`).
+///
+/// Mirrors `sample_bilateral_tap` for deterministic CPU unit testing.
+#[must_use]
+pub fn evaluate_bilateral_depth_weight(
+    z_center_mm: f32,
+    z_tap_mm: f32,
+    rel_sigma: f32,
+    min_sigma_mm: f32,
+) -> f32 {
+    let sigma = (z_center_mm.abs() * rel_sigma.max(0.005)).max(min_sigma_mm.max(10.0));
+    let dz = (z_tap_mm - z_center_mm) / sigma;
+    (-dz * dz).exp()
+}
+
+/// Uniform block for [`super::ShadowBlurPipeline`] passes (`32` bytes, 16-byte aligned).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable, PartialEq)]
 pub struct ShadowBlurUniforms {
@@ -160,6 +183,8 @@ pub struct ShadowBlurUniforms {
     /// `uv_flip_sign` alternates per pass (`+1.0` / `-1.0`) matching `shdw_Work2Work` (`0x001766a0`)
     /// so the bilinear half-texel offset blurs symmetrically without net shadow translation.
     pub params: [f32; 4],
+    /// `(is_subtractive, apply_to_skeletal, depth_rel_sigma, depth_min_sigma_mm)` (`SH2-442`).
+    pub composite_flags: [f32; 4],
 }
 
 impl Default for ShadowBlurUniforms {
@@ -170,6 +195,12 @@ impl Default for ShadowBlurUniforms {
                 0.5 / (PS2_SHADOW_WORK_SIZE as f32),
                 (PS2_DEFAULT_ROOM_SHADOW_COLOR as f32) / PS2_GS_NEUTRAL_RGB,
                 1.0,
+            ],
+            composite_flags: [
+                0.0,
+                1.0,
+                BILATERAL_DEPTH_REL_SIGMA,
+                BILATERAL_DEPTH_MIN_SIGMA_MM,
             ],
         }
     }
@@ -237,8 +268,35 @@ mod tests {
 
     #[test]
     fn blur_uniforms_alignment() {
-        assert_eq!(std::mem::size_of::<ShadowBlurUniforms>(), 16);
+        assert_eq!(std::mem::size_of::<ShadowBlurUniforms>(), 32);
         assert_eq!(PS2_SHADOW_BLUR_PASS_COUNT, 4);
         assert_eq!(PS2_SHADOW_WORK_SIZE, 256);
+    }
+
+    #[test]
+    fn bilateral_depth_weight_stops_cross_silhouette_bleed_and_preserves_continuous_surfaces() {
+        // Continuous floor/wall (`dz = 20 mm` at `z = 2000 mm`, `sigma = 80 mm`): weight > 0.9
+        let w_flat = evaluate_bilateral_depth_weight(
+            2000.0,
+            2020.0,
+            BILATERAL_DEPTH_REL_SIGMA,
+            BILATERAL_DEPTH_MIN_SIGMA_MM,
+        );
+        assert!(
+            w_flat > 0.9,
+            "continuous surface must retain blur weight, got {w_flat}"
+        );
+
+        // Foreground character (`z = 1500 mm`) vs shadowed background wall (`z = 3500 mm`): weight ~ 0
+        let w_edge = evaluate_bilateral_depth_weight(
+            1500.0,
+            3500.0,
+            BILATERAL_DEPTH_REL_SIGMA,
+            BILATERAL_DEPTH_MIN_SIGMA_MM,
+        );
+        assert!(
+            w_edge < 1e-6,
+            "depth discontinuity must stop shadow bleed, got {w_edge}"
+        );
     }
 }

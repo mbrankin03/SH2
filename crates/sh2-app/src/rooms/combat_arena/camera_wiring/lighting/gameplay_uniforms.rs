@@ -58,13 +58,15 @@ pub(super) fn build_gameplay_spotlight_uniforms(
     // drives `s_flash_level` (`0x0089ffc0`) from `FUN_0050a3c0` (`0.0`/`0.3`/`0.75`/`1.0`) and
     // scales it by `8.0f` (`DAT_008a0038`) in `ru41`/`ru45`/`ru49`/`ru57`, ramping linearly over
     // 450 ticks (`DAT_0089ff90 = 0x1c2`) after turning the flashlight off (`SH2-436`).
-    // Under `LightingProfile::Ps2Authentic`, preserve `SLUS_202.28` `JmsSpotManager::dark_trim_factor`
-    // verbatim (`0x0028eaf0`).
+    // Strictly scoped to retail PC `LightingProfile::EnhancedEdition` (which pairs it with
+    // `FUN_0050dd00` `+0.3` character `trim_add`); both `Ps2Authentic` and `NativeEnhanced`
+    // preserve `SLUS_202.28` `JmsSpotManager::dark_trim_factor` (`0x0028eaf0`) so characters
+    // and walls stay matched in dark rooms (`SH2-442`).
     let effective_dark_trim = if !pool.spot_active
         && ctx.is_dark_room
-        && !matches!(
+        && matches!(
             video.lighting_profile,
-            sh2_core::config::LightingProfile::Ps2Authentic
+            sh2_core::config::LightingProfile::EnhancedEdition
         ) {
         let ramp_ratio = if state.jms_spot_man.dark_ramp_step == 0
             || state.jms_spot_man.dark_ramp_count > state.jms_spot_man.dark_ramp_max

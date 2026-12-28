@@ -391,9 +391,9 @@ fn sh2_436_ru49_fl_off_and_ru25_trim_add_visual_proof() {
         "ru49_fl_on_ee.png",
     );
     // After `SH2-441` fixed `geometry.wgsl` camera-fill double-halving and `* c20` placement,
-    // `Ps2Authentic` (camera fill `0.075 * c20` = `0.105` on camera-facing mode 4/5/7 walls) and
-    // `EnhancedEdition`/`NativeEnhanced` (`c19 = 0.375`, `c21 = 0.0478125 * c20` with `0.01x`
-    // suppressed camera fill) both render clearly visible and measurably distinct.
+    // `Ps2Authentic` and `NativeEnhanced` (SH2-442 PS2 baseline: camera fill `0.075 * c20` =
+    // `0.105` on camera-facing mode 4/5/7 walls) stay matched while `EnhancedEdition`
+    // (`c19 = 0.375`, `c21 = 0.0478125 * c20` with `0.01x` suppressed camera fill) differs.
     assert!(
         ru49_ps2 > 1.5 && ru49_ee > 1.5 && ru49_ne > 1.5,
         "ru49 FL-OFF must render visible geometry across all profiles: ps2={ru49_ps2:.2}, ee={ru49_ee:.2}, ne={ru49_ne:.2}"
@@ -401,6 +401,10 @@ fn sh2_436_ru49_fl_off_and_ru25_trim_add_visual_proof() {
     assert!(
         (ru49_ee - ru49_ps2).abs() > 0.1,
         "ru49 FL-OFF EnhancedEdition must differ from Ps2Authentic: ee={ru49_ee:.2}, ps2={ru49_ps2:.2}"
+    );
+    assert!(
+        (ru49_ne - ru49_ps2).abs() < 0.5,
+        "ru49 FL-OFF NativeEnhanced (SH2-442 PS2 baseline) must stay matched to Ps2Authentic instead of mixing retail PC 8x c19 boost: ne={ru49_ne:.2}, ps2={ru49_ps2:.2}, ee={ru49_ee:.2}"
     );
     assert!(
         ru49_on > 1.0,

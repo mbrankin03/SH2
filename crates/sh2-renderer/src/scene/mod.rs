@@ -416,6 +416,12 @@ impl RenderContext {
         // already rendered in Pass 1b (`!shadow_before_character`), matching the PS2/PC hardware
         // Z-buffer (`Draw_Character_And_Shadow` `0x001a0500`) so BG/actor shadows behind foreground
         // characters or FPS hands/weapons never bleed onto them (`SH2-406`).
+        let drop_verts = self
+            .drop_shadow_vertex_count
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let drop_active =
+            drop_verts > 0 && !self.pcss_enabled.load(std::sync::atomic::Ordering::Relaxed);
+
         if stencil_active {
             let geo_bg = self.geometry_bind_group();
             let stencil_skeletal: &[SkeletalDrawItem<'_>] = if shadow_before_character {
@@ -427,13 +433,23 @@ impl RenderContext {
                 .soft_shadow_blur_enabled
                 .load(std::sync::atomic::Ordering::Relaxed)
             {
+                let bilateral_bg = if self
+                    .depth_aware_shadow_blur
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                {
+                    Some(&self.shadow_bilateral_bind_group)
+                } else {
+                    None
+                };
                 self.stencil_shadow_pipeline
                     .encode_soft_stencil_blur_pass_multi(
                         encoder,
                         &self.hdr_color_view,
+                        &self.screen_shadow_view,
                         &self.stencil_depth_view,
                         &self.shadow_mask_view,
                         &self.shadow_mask_bind_group,
+                        bilateral_bg,
                         &self.shadow_blur_pipeline,
                         self.shadow_composite_mode(),
                         &geo_bg,
@@ -451,6 +467,7 @@ impl RenderContext {
                     .encode_stencil_volume_pass_multi(
                         encoder,
                         &self.hdr_color_view,
+                        &self.screen_shadow_view,
                         &self.stencil_depth_view,
                         &geo_bg,
                         &self.shadow_darken_bind_group,
@@ -463,14 +480,13 @@ impl RenderContext {
                         main_frustum.as_ref(),
                     );
             }
+            self.screen_shadow_dirty
+                .store(true, std::sync::atomic::Ordering::Relaxed);
         }
 
         // 1.5b. Single-hit order-independent floor drop shadows (`SLUS_202.28` `0x001a4890`
         // GS `DATE=1, DATM=0`; SH2:EE `IDirect3DDevice8.cpp:2031-2052`, `SH2-423`).
-        let drop_verts = self
-            .drop_shadow_vertex_count
-            .load(std::sync::atomic::Ordering::Relaxed);
-        if drop_verts > 0 && !self.pcss_enabled.load(std::sync::atomic::Ordering::Relaxed) {
+        if drop_active {
             let geo_bg = self.geometry_bind_group();
             let drop_skeletal: &[SkeletalDrawItem<'_>] = if shadow_before_character {
                 &[]
@@ -480,6 +496,8 @@ impl RenderContext {
             self.stencil_shadow_pipeline.encode_drop_shadow_pass_multi(
                 encoder,
                 &self.hdr_color_view,
+                &self.screen_shadow_view,
+                stencil_active,
                 &self.stencil_depth_view,
                 &self.shadow_mask_view,
                 &self.shadow_mask_bind_group,
@@ -493,6 +511,29 @@ impl RenderContext {
                 drop_verts,
                 main_frustum.as_ref(),
             );
+            self.screen_shadow_dirty
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        } else if !stencil_active
+            && self
+                .screen_shadow_dirty
+                .swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            // Clear stale Pass 1.5/1.5b shadow mask to `0.0` whenever shadows turn off or switch
+            // to `NativePcss` so Pass 2b hair/decals/blood and Contact GTAO never read stale data (`SH2-442`).
+            let _rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Clear Stale Screen Shadow Mask Pass (SH2-442)"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.screen_shadow_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
         }
 
         // 1.6. Deferred skeletal character pass when `Check_DrawOrder` (`0x001a08a0`) returned

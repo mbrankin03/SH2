@@ -72,6 +72,7 @@ impl RenderContext {
         };
         self.shadow_composite_mode
             .store(val, std::sync::atomic::Ordering::Relaxed);
+        self.sync_shadow_blur_uniforms();
     }
 
     /// Returns the active PS2 GS stencil shadow composite blend mode (`0x00175f90`).
@@ -85,14 +86,33 @@ impl RenderContext {
 
     /// Updates the room shadow blur composite opacity (`Get_ShadowColor` `0x00176040`).
     pub fn set_shadow_blur_opacity(&self, opacity: f32) {
-        self.shadow_blur_pipeline
-            .update_uniforms(&self.queue, opacity);
+        self.last_shadow_blur_opacity.store(
+            opacity.clamp(0.0, 1.0).to_bits(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        self.sync_shadow_blur_uniforms();
     }
 
     /// Sets the PS2 character vs. shadow draw order (`Check_DrawOrder` `0x001a08a0`).
     pub fn set_shadow_draw_order(&self, order: shadow::ShadowDrawOrder) {
         self.shadow_draw_order
             .store(order as u8, std::sync::atomic::Ordering::Relaxed);
+        self.sync_shadow_blur_uniforms();
+    }
+
+    fn sync_shadow_blur_uniforms(&self) {
+        let opacity = f32::from_bits(
+            self.last_shadow_blur_opacity
+                .load(std::sync::atomic::Ordering::Relaxed),
+        );
+        let apply_to_skeletal =
+            self.shadow_draw_order() != shadow::ShadowDrawOrder::ShadowBeforeCharacter;
+        self.shadow_blur_pipeline.update_uniforms_with_flags(
+            &self.queue,
+            opacity,
+            self.shadow_composite_mode(),
+            apply_to_skeletal,
+        );
     }
 
     /// Installs or clears the active stenciled planar mirror specification (`SH2-101`).

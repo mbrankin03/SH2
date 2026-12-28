@@ -203,6 +203,16 @@ pub struct RenderContext {
     pub shadow_mask_texture: wgpu::Texture,
     pub shadow_mask_view: wgpu::TextureView,
     pub shadow_mask_bind_group: wgpu::BindGroup,
+    /// Full-resolution Pass 1.5/1.5b effective shadow darkening texture (`Rgba8Unorm`:
+    /// `.r` = shadow alpha, `.g` = subtractive mode, `.b` = `apply_to_skeletal`) sampled by Pass 2b
+    /// hair/decal/blood shaders and Contact GTAO (`SH2-442`).
+    pub screen_shadow_texture: wgpu::Texture,
+    pub screen_shadow_view: wgpu::TextureView,
+    /// 1x1 zeroed `[0, 0, 0, 0]` shadow mask bound in water/mirror reflection bind groups (`SH2-442`).
+    pub dummy_shadow_mask_texture: wgpu::Texture,
+    pub dummy_shadow_mask_view: wgpu::TextureView,
+    /// Bind group for opt-in `EnhancedEditionSoft` depth-aware bilateral shadow composite (`SH2-442`).
+    pub shadow_bilateral_bind_group: wgpu::BindGroup,
     pub fog_noise_texture: wgpu::Texture,
     pub fog_noise_view: wgpu::TextureView,
     pub fog_noise_sampler: wgpu::Sampler,
@@ -345,6 +355,14 @@ pub struct RenderContext {
     /// True when 16-bit scRGB HDR output (`native-upgrade`, `SH2-97`) is active.
     pub hdr_output_enabled: std::sync::atomic::AtomicBool,
     pub soft_shadow_blur_enabled: std::sync::atomic::AtomicBool,
+    /// True when `ShadowQualityMode::EnhancedEditionSoft` is active (enables depth-aware bilateral
+    /// soft shadow composite; `false` in `ClassicPs2Stencil` for 1:1 PS2 4-pass GS blur, `SH2-442`).
+    pub depth_aware_shadow_blur: std::sync::atomic::AtomicBool,
+    /// True when `screen_shadow_texture` contains non-zero shadow data from the previous frame and
+    /// needs clearing if no stencil or drop shadows run this frame (`SH2-442`).
+    pub screen_shadow_dirty: std::sync::atomic::AtomicBool,
+    /// Last uploaded shadow blur opacity (`f32::to_bits()`) for syncing MRT composite flags (`SH2-442`).
+    pub last_shadow_blur_opacity: std::sync::atomic::AtomicU32,
     pub shadow_composite_mode: std::sync::atomic::AtomicU8,
     pub shadow_draw_order: std::sync::atomic::AtomicU8,
     pub clear_color_rgba: std::sync::atomic::AtomicU32,

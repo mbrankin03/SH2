@@ -62,6 +62,7 @@ struct MapFogUniforms {
 @group(0) @binding(10) var<uniform> shadow_atlas_u: ShadowAtlasUniforms;
 @group(0) @binding(11) var shadow_atlas_tex: texture_depth_2d;
 @group(0) @binding(12) var<storage, read> cluster_light_indices: array<u32>;
+@group(0) @binding(13) var screen_shadow_tex: texture_2d<f32>;
 
 @group(1) @binding(0) var diffuse_texture: texture_2d<f32>;
 @group(1) @binding(1) var diffuse_sampler: sampler;
@@ -223,9 +224,19 @@ fn shade_geometry_fragment_ex(in: VertexOutput) -> ShadedGeometry {
     let primary_diffuse = spotlight.color_outer.xyz * (n_dot_l * spot_intensity * atten * pcss_vis);
     var diffuse = primary_diffuse;
 
+    // Camera view direction (needed for camera fill, PBR specular, and SH2:EE grime glint).
+    let cam_vec = camera.cam_pos.xyz - in.world_pos;
+    let cam_len = length(cam_vec);
+    let view_dir = select(vec3<f32>(0.0, 0.0, 1.0), cam_vec / cam_len, cam_len > 1e-4);
+
+    // Precompute PBR smoothness/shininess when a 4K normal+roughness pack is active (`NativeEnhanced`).
+    let pbr_smoothness = clamp(1.0 - n_sample.a, 0.0, 0.90);
+    let pbr_shininess = mix(10.0, 96.0, pbr_smoothness * pbr_smoothness);
+
     // Auxiliary parallel directional lights (`sh2gfw_setparal3LGT_blk` 0x0017d7f0: 3 parallel lights;
     // `sh2gfw_setsp1para2LGT_blk` 0x0017ddd0: 2 parallel lights in slots 1..2).
     var aux_parallel_diffuse = vec3<f32>(0.0, 0.0, 0.0);
+    var aux_parallel_spec = vec3<f32>(0.0, 0.0, 0.0);
     for (var pi: u32 = 0u; pi < 3u; pi = pi + 1u) {
         let p_dir_en = spotlight.parallel_dirs[pi];
         if (p_dir_en.w > 0.5) {
@@ -233,6 +244,13 @@ fn shade_geometry_fragment_ex(in: VertexOutput) -> ShadedGeometry {
             let p_dir = select(vec3<f32>(0.0, 1.0, 0.0), p_dir_en.xyz / p_len, p_len > 1e-4);
             let p_ndotl = select(1.0, max(dot(norm, -p_dir), 0.0), has_normal);
             aux_parallel_diffuse = aux_parallel_diffuse + spotlight.parallel_colors[pi].xyz * p_ndotl;
+            if (has_pbr_normal && p_ndotl > 0.0) {
+                let ph_vec = -p_dir + view_dir;
+                let ph_len = length(ph_vec);
+                let p_half = select(view_dir, ph_vec / ph_len, ph_len > 1e-4);
+                let p_spec = pow(max(dot(norm, p_half), 0.0), pbr_shininess);
+                aux_parallel_spec = aux_parallel_spec + spotlight.parallel_colors[pi].xyz * p_spec;
+            }
         }
     }
     diffuse = diffuse + aux_parallel_diffuse;
@@ -243,23 +261,26 @@ fn shade_geometry_fragment_ex(in: VertexOutput) -> ShadedGeometry {
     // `0x0017daf0` & `sh2pc.exe` `FUN_0047b3c0` `0x0047b3c0` never call `sh2gfw_Get_DemoPointLight`
     // `0x0017d680`, which is character-only in `Chacter_Draw/sh2gfw_model_light.c:1116`, `SH2-356`).
     var point_diffuse = vec3<f32>(0.0, 0.0, 0.0);
+    var clustered_spec = vec3<f32>(0.0, 0.0, 0.0);
     if (cluster_u.counts.y != 0u) {
         let frag_view_z = 1.0 / max(in.clip_position.w, 1e-6);
-        point_diffuse = evaluate_clustered_extra_lights(
+        let cl_res = evaluate_clustered_extra_lights_with_spec(
             in.clip_position.xy,
             frag_view_z,
             in.world_pos,
             norm,
             geom_norm,
             has_normal,
+            view_dir,
+            pbr_shininess,
+            has_pbr_normal,
         );
+        point_diffuse = cl_res.diffuse;
+        clustered_spec = cl_res.specular;
     }
     diffuse = diffuse + point_diffuse;
 
     // Authentic camera view-space directional fill light (`sh2pc.exe` `0x50b036`, `k = 0.3 * s_flash_level * 0.25`)
-    let cam_vec = camera.cam_pos.xyz - in.world_pos;
-    let cam_len = length(cam_vec);
-    let view_dir = select(vec3<f32>(0.0, 0.0, 1.0), cam_vec / cam_len, cam_len > 1e-4);
     let cam_fill_ndotl = select(1.0, max(dot(norm, view_dir), 0.0), has_normal);
     let camera_fill = vec3<f32>(spotlight.fill_and_range.x * cam_fill_ndotl);
 
@@ -318,19 +339,18 @@ fn shade_geometry_fragment_ex(in: VertexOutput) -> ShadedGeometry {
         }
         var pbr_spec = vec3<f32>(0.0, 0.0, 0.0);
         if (has_pbr_normal && base_shader_mode != 0u && base_shader_mode != 3u) {
-            let smoothness = clamp(1.0 - n_sample.a, 0.0, 0.90);
-            let shininess = mix(10.0, 96.0, smoothness * smoothness);
             let fresnel = 1.0 + 0.5 * pow(1.0 - max(dot(norm, view_dir), 0.0), 3.0);
-            let spec_weight = PBR_WORLD_SPEC_STRENGTH * smoothness * smoothness * fresnel;
+            let spec_weight = PBR_WORLD_SPEC_STRENGTH * pbr_smoothness * pbr_smoothness * fresnel;
             let h_vec = -l_dir + view_dir;
             let h_len = length(h_vec);
             let half_dir = select(view_dir, h_vec / h_len, h_len > 1e-4);
-            let spec_primary = pow(max(dot(norm, half_dir), 0.0), shininess)
+            let spec_primary = pow(max(dot(norm, half_dir), 0.0), pbr_shininess)
                 * select(0.0, 1.0, n_dot_l > 0.0);
             // Scale PBR specular by `primary_bg_scale` (`0.5` for James's pre-scaled flashlight,
-            // `0.25` for parallel/cutscene/BG lights) matching `.map` `VS[5..8]` diffuse scaling
-            // (`sh2pc.exe` `FUN_0047a420:8121-8125`, `SH2-429`).
-            pbr_spec = spotlight.color_outer.xyz * (primary_bg_scale * spec_primary * spot_intensity * atten * pcss_vis * spec_weight);
+            // `0.25` for parallel/cutscene/BG lights) and include aux parallel + clustered extra
+            // lights so 4K PBR specular responds smoothly when the flashlight is off (`SH2-442`).
+            pbr_spec = spotlight.color_outer.xyz * (primary_bg_scale * spec_primary * spot_intensity * atten * pcss_vis * spec_weight)
+                + (aux_parallel_spec + clustered_spec) * (0.25 * spec_weight);
         }
         // SH2:EE grimy window flashlight specular glint (`FlashlightReflection.cpp:19-20, 98`,
         // `FlashlightReflection.h` `windowVertexShader` / `windowPixelShader:217-249`, `SH2-103`).
@@ -418,6 +438,22 @@ fn fs_opaque_a2c(in: VertexOutput) -> @location(0) vec4<f32> {
 @fragment
 fn fs_transparent_fogged(in: VertexOutput) -> @location(0) vec4<f32> {
     let shaded = shade_geometry_fragment(in);
+    // Apply Pass 1.5/1.5b screen-space stencil & drop shadow darkening before depth fog so
+    // `BatchGroup::Decal` floor decals and `BatchGroup::Transparent` geometry match Pass 1
+    // opaque surfaces (`SLUS_202.28` `Draw_Character_And_Shadow` `0x001a0500`, `SH2-442`).
+    var lit_rgb = shaded.rgb;
+    let s_dims = textureDimensions(screen_shadow_tex);
+    if (s_dims.x > 1u && s_dims.y > 1u) {
+        let s_coord = clamp(vec2<i32>(in.clip_position.xy), vec2<i32>(0), vec2<i32>(s_dims) - vec2<i32>(1));
+        let shadow = textureLoad(screen_shadow_tex, s_coord, 0);
+        if (shadow.r > 0.001) {
+            lit_rgb = select(
+                lit_rgb * (1.0 - shadow.r),
+                max(lit_rgb - vec3<f32>(shadow.r), vec3<f32>(0.0)),
+                shadow.g > 0.5,
+            );
+        }
+    }
     let view_z = 1.0 / max(in.clip_position.w, 1e-6);
     let curve_kind = fog.curve_type & 0xFFu;
     let use_radial = (fog.curve_type & 0x100u) != 0u;
@@ -444,6 +480,6 @@ fn fs_transparent_fogged(in: VertexOutput) -> @location(0) vec4<f32> {
     let effective_density = clamp(fog.density * fog.fog_color.a, 0.0, 2.0);
     let fog_factor = clamp(base_curve * effective_density, 0.0, 1.0);
     let coupled_fog_rgb = eval_coupled_fog_rgb();
-    let fogged_rgb = mix(shaded.rgb, coupled_fog_rgb, fog_factor);
+    let fogged_rgb = mix(lit_rgb, coupled_fog_rgb, fog_factor);
     return vec4<f32>(fogged_rgb, shaded.a);
 }

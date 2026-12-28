@@ -156,6 +156,7 @@ impl RenderContext {
                     &self.depth_view,
                     &self.hdr_color_view,
                     &color_view,
+                    &self.screen_shadow_view,
                 );
                 *guard = Some(GtaoTargetResources {
                     color_texture,
@@ -306,12 +307,15 @@ impl RenderContext {
 
     // ── 5 & 6. PCSS 2048x2048 & Shadow Atlas 4096x4096 lazy depth targets ───────────────────────
 
-    fn rebuild_shadow_geometry_bind_groups_with_views(
+    pub(crate) fn rebuild_shadow_geometry_bind_groups_with_views(
         &self,
         pcss_view: &wgpu::TextureView,
         atlas_view: &wgpu::TextureView,
     ) {
-        let make_bg = |label: &str, cam_buf: &wgpu::Buffer, spot_buf: &wgpu::Buffer| {
+        let make_bg = |label: &str,
+                       cam_buf: &wgpu::Buffer,
+                       spot_buf: &wgpu::Buffer,
+                       screen_shadow_view: &wgpu::TextureView| {
             Arc::new(Self::create_geometry_bind_group_with_views(
                 &self.device,
                 &self.geometry_pipeline,
@@ -329,6 +333,7 @@ impl RenderContext {
                 &self.shadow_atlas_uniform_buffer,
                 atlas_view,
                 &self.cluster_light_indices_buffer,
+                screen_shadow_view,
             ))
         };
 
@@ -337,6 +342,7 @@ impl RenderContext {
                 "Geometry Bind Group",
                 &self.camera_buffer,
                 &self.spotlight_buffer,
+                &self.screen_shadow_view,
             );
         }
         if let Ok(mut g) = self.water_geometry_bind_group.write() {
@@ -344,6 +350,7 @@ impl RenderContext {
                 "Water Reflection Geometry Bind Group",
                 &self.water_camera_buffer,
                 &self.spotlight_buffer,
+                &self.dummy_shadow_mask_view,
             );
         }
         if let Ok(mut g) = self.mirror_geometry_bind_group.write() {
@@ -351,6 +358,7 @@ impl RenderContext {
                 "Planar Mirror Geometry Bind Group",
                 &self.mirror_camera_buffer,
                 &self.spotlight_buffer,
+                &self.dummy_shadow_mask_view,
             );
         }
         if let Ok(mut g) = self.mirror_decal_geometry_bind_group.write() {
@@ -358,6 +366,7 @@ impl RenderContext {
                 "Planar Mirror Decal Clip Geometry Bind Group",
                 &self.mirror_decal_camera_buffer,
                 &self.spotlight_buffer,
+                &self.screen_shadow_view,
             );
         }
         if let Ok(mut g) = self.shifted_map_geometry_bind_group.write() {
@@ -378,6 +387,7 @@ impl RenderContext {
                 &self.shadow_atlas_uniform_buffer,
                 atlas_view,
                 &self.cluster_light_indices_buffer,
+                &self.screen_shadow_view,
             ));
         }
         if let Ok(mut extra) = self.shifted_map_extra_slots.write() {
@@ -393,6 +403,7 @@ impl RenderContext {
                     &format!("Skeletal CharacterLightPool Slot {slot} Bind Group"),
                     &self.camera_buffer,
                     buf,
+                    &self.screen_shadow_view,
                 ));
             }
         }

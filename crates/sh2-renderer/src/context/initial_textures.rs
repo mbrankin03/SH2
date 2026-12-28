@@ -20,6 +20,10 @@ pub(super) struct InitialTextures {
     pub shadow_mask_texture: wgpu::Texture,
     pub shadow_mask_view: wgpu::TextureView,
     pub shadow_mask_bind_group: wgpu::BindGroup,
+    pub screen_shadow_texture: wgpu::Texture,
+    pub screen_shadow_view: wgpu::TextureView,
+    pub dummy_shadow_mask_texture: wgpu::Texture,
+    pub dummy_shadow_mask_view: wgpu::TextureView,
     pub fog_noise_texture: wgpu::Texture,
     pub fog_noise_view: wgpu::TextureView,
     pub fog_noise_sampler: wgpu::Sampler,
@@ -144,6 +148,59 @@ pub(super) fn create_initial_textures(
             },
         ],
     });
+
+    let screen_shadow_texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Pass 1.5/1.5b Screen-Space Shadow Factor Texture (SH2-442)"),
+        size: wgpu::Extent3d {
+            width: config.width.max(1),
+            height: config.height.max(1),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: shadow::ShadowBlurPipeline::WORK_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let screen_shadow_view =
+        screen_shadow_texture.create_view(&wgpu::TextureViewDescriptor::default());
+
+    let dummy_shadow_mask_texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("1x1 Zero Screen-Space Shadow Fallback Texture (SH2-442)"),
+        size: wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: shadow::ShadowBlurPipeline::WORK_FORMAT,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        wgpu::ImageCopyTexture {
+            texture: &dummy_shadow_mask_texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &[0u8, 0, 0, 0],
+        wgpu::ImageDataLayout {
+            offset: 0,
+            bytes_per_row: Some(4),
+            rows_per_image: Some(1),
+        },
+        wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+    );
+    let dummy_shadow_mask_view =
+        dummy_shadow_mask_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
     let fog_noise_size = 256u32;
     let fog_noise_rgba = fog::generate_procedural_fog_noise_rgba(fog_noise_size);
@@ -432,6 +489,10 @@ pub(super) fn create_initial_textures(
         shadow_mask_texture,
         shadow_mask_view,
         shadow_mask_bind_group,
+        screen_shadow_texture,
+        screen_shadow_view,
+        dummy_shadow_mask_texture,
+        dummy_shadow_mask_view,
         fog_noise_texture,
         fog_noise_view,
         fog_noise_sampler,

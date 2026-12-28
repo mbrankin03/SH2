@@ -209,6 +209,17 @@ impl GeometryPipeline {
                     },
                     count: None,
                 },
+                // 13: Pass 1.5/1.5b screen-space shadow darkening factor (`SH2-442`)
+                wgpu::BindGroupLayoutEntry {
+                    binding: 13,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
 

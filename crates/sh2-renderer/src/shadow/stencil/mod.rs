@@ -15,18 +15,22 @@ use super::volume::ShadowVolumeVertex;
 /// Maximum vertices reserved in the reusable GPU shadow volume / drop shadow vertex buffer.
 pub const MAX_SHADOW_VOLUME_VERTICES: usize = 65_536;
 
-/// Uniform buffer controlling shadow darkening opacity & tint (`16` bytes, 16-byte aligned).
+/// Uniform buffer controlling shadow darkening opacity, tint, and Pass 2b cohesion flags (`32` bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub struct ShadowDarkenUniforms {
     /// Shadow tint RGB (`[0.0, 0.0, 0.0]` for pure dark shadow) and alpha opacity (`w`, e.g. `170/255`).
     pub color_opacity: [f32; 4],
+    /// `[apply_to_skeletal, 0.0, 0.0, 0.0]` (`1.0` when `Check_DrawOrder == CharacterBeforeShadow`,
+    /// `0.0` when `ShadowBeforeCharacter`, `0x001a08a0`, `SH2-442`).
+    pub flags: [f32; 4],
 }
 
 impl Default for ShadowDarkenUniforms {
     fn default() -> Self {
         Self {
             color_opacity: [0.0, 0.0, 0.0, 170.0 / 255.0],
+            flags: [1.0, 0.0, 0.0, 0.0],
         }
     }
 }
@@ -66,6 +70,35 @@ impl StencilShadowPipeline {
 
     pub(crate) const WGSL_DROP_COMPOSITE_SHADER: &'static str = include_str!("drop_composite.wgsl");
 
+    /// Dedicated MRT fullscreen darkening shader for hard stencil shadows (`soft_shadow_blur_enabled == false`)
+    /// binding only `ShadowDarkenUniforms` at `@group(0)` so `geometry_bind_group` (which reads
+    /// `screen_shadow_view`) is never bound while writing MRT `@location(1) screen_shadow` (`SH2-442`).
+    pub(crate) const WGSL_DARKEN_QUAD_SHADER: &'static str = r#"
+struct ShadowDarkenUniforms {
+    color_opacity: vec4<f32>,
+    flags: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> darken: ShadowDarkenUniforms;
+struct DarkenOut {
+    @location(0) hdr: vec4<f32>,
+    @location(1) screen_shadow: vec4<f32>,
+};
+@vertex
+fn vs_fullscreen(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+    let x = f32((vid << 1u) & 2u) * 2.0 - 1.0;
+    let y = f32(vid & 2u) * 2.0 - 1.0;
+    return vec4<f32>(x, y, 0.0, 1.0);
+}
+@fragment
+fn fs_darken_mrt() -> DarkenOut {
+    let a = clamp(darken.color_opacity.a, 0.0, 1.0);
+    var out: DarkenOut;
+    out.hdr = vec4<f32>(darken.color_opacity.rgb, a);
+    out.screen_shadow = vec4<f32>(a, 0.0, darken.flags.x, 1.0);
+    return out;
+}
+"#;
+
     /// Creates the two-pass stencil shadow volume and single-hit floor drop-shadow GPU pipelines.
     #[must_use]
     pub fn new(
@@ -86,6 +119,10 @@ impl StencilShadowPipeline {
         let drop_composite_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("PS2 Single-Hit Drop Shadow Composite Shader"),
             source: wgpu::ShaderSource::Wgsl(Self::WGSL_DROP_COMPOSITE_SHADER.into()),
+        });
+        let darken_quad_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("PS2 Stencil Darken Quad MRT Shader (SH2-442)"),
+            source: wgpu::ShaderSource::Wgsl(Self::WGSL_DARKEN_QUAD_SHADER.into()),
         });
 
         let darken_bind_group_layout =
@@ -285,24 +322,36 @@ impl StencilShadowPipeline {
                 cache: None,
             });
 
-        // 3. Fullscreen darkening quad where stencil != 0 (`0x445540`)
+        // 3. Fullscreen darkening quad where stencil != 0 (`0x445540`) + MRT `screen_shadow` (`SH2-442`)
+        let darken_quad_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("PS2 Stencil Shadow Darkening Quad Layout"),
+            bind_group_layouts: &[&darken_bind_group_layout],
+            push_constant_ranges: &[],
+        });
         let darken_quad_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("PS2 Stencil Shadow Darkening Quad Pipeline"),
-            layout: Some(&layout),
+            layout: Some(&darken_quad_layout),
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: &darken_quad_shader,
                 entry_point: Some("vs_fullscreen"),
                 buffers: &[],
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_darken"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: hdr_color_format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                module: &darken_quad_shader,
+                entry_point: Some("fs_darken_mrt"),
+                targets: &[
+                    Some(wgpu::ColorTargetState {
+                        format: hdr_color_format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        format: super::blur::ShadowBlurPipeline::WORK_FORMAT,
+                        blend: Some(wgpu::BlendState::REPLACE),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                ],
                 compilation_options: Default::default(),
             }),
             primitive: wgpu::PrimitiveState {
@@ -427,11 +476,18 @@ impl StencilShadowPipeline {
                 fragment: Some(wgpu::FragmentState {
                     module: &drop_composite_shader,
                     entry_point: Some("fs_drop_composite"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: hdr_color_format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
+                    targets: &[
+                        Some(wgpu::ColorTargetState {
+                            format: hdr_color_format,
+                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
+                        Some(wgpu::ColorTargetState {
+                            format: super::blur::ShadowBlurPipeline::WORK_FORMAT,
+                            blend: Some(max_blend),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
+                    ],
                     compilation_options: Default::default(),
                 }),
                 primitive: wgpu::PrimitiveState {
@@ -464,7 +520,7 @@ mod tests {
 
     #[test]
     fn shadow_darken_uniforms_alignment() {
-        assert_eq!(std::mem::size_of::<ShadowDarkenUniforms>(), 16);
+        assert_eq!(std::mem::size_of::<ShadowDarkenUniforms>(), 32);
         assert_eq!(std::mem::align_of::<ShadowDarkenUniforms>(), 4);
     }
 }

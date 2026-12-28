@@ -179,6 +179,7 @@ impl RenderContext {
                         &self.shadow_atlas_uniform_buffer,
                         atlas_view,
                         &self.cluster_light_indices_buffer,
+                        &self.screen_shadow_view,
                     ));
                     extra.push(ShiftedMapSlot {
                         camera_buffer,

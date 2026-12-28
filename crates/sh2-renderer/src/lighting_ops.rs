@@ -29,6 +29,13 @@ impl RenderContext {
     ) {
         let pcss_on = matches!(shadow_mode, sh2_core::config::ShadowQualityMode::NativePcss);
         self.set_pcss_enabled(pcss_on);
+        self.depth_aware_shadow_blur.store(
+            matches!(
+                shadow_mode,
+                sh2_core::config::ShadowQualityMode::EnhancedEditionSoft
+            ),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let params = [
             if pcss_on { 1.0 } else { 0.0 },
             opacity.clamp(0.0, 1.0),
@@ -44,8 +51,15 @@ impl RenderContext {
             params_offset,
             bytemuck::bytes_of(&params),
         );
+        let apply_to_skeletal =
+            if self.shadow_draw_order() == shadow::ShadowDrawOrder::ShadowBeforeCharacter {
+                0.0
+            } else {
+                1.0
+            };
         let darken_u = shadow::ShadowDarkenUniforms {
             color_opacity: [0.0, 0.0, 0.0, opacity.clamp(0.0, 1.0)],
+            flags: [apply_to_skeletal, 0.0, 0.0, 0.0],
         };
         self.queue
             .write_buffer(&self.shadow_darken_buffer, 0, bytemuck::bytes_of(&darken_u));
@@ -93,8 +107,15 @@ impl RenderContext {
         self.drop_shadow_vertex_count
             .store(dv_count as u32, std::sync::atomic::Ordering::Relaxed);
 
+        let apply_to_skeletal =
+            if self.shadow_draw_order() == shadow::ShadowDrawOrder::ShadowBeforeCharacter {
+                0.0
+            } else {
+                1.0
+            };
         let darken_u = shadow::ShadowDarkenUniforms {
             color_opacity: [0.0, 0.0, 0.0, opacity.clamp(0.0, 1.0)],
+            flags: [apply_to_skeletal, 0.0, 0.0, 0.0],
         };
         self.queue
             .write_buffer(&self.shadow_darken_buffer, 0, bytemuck::bytes_of(&darken_u));
@@ -197,34 +218,44 @@ impl RenderContext {
         );
         self.blood_view = tex.create_view(&wgpu::TextureViewDescriptor::default());
         self.blood_texture = tex;
-        let make_blood_bg = |label: &str, cam_buf: &wgpu::Buffer| {
-            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(label),
-                layout: &self.blood_pipeline.bind_group_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: cam_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&self.blood_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::Sampler(&self.fog_noise_sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: self.fog_buffer.as_entire_binding(),
-                    },
-                ],
-            })
-        };
-        self.blood_bind_group = make_blood_bg("Effect2 Blood Bind Group", &self.camera_buffer);
+        let make_blood_bg =
+            |label: &str, cam_buf: &wgpu::Buffer, screen_shadow_view: &wgpu::TextureView| {
+                self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(label),
+                    layout: &self.blood_pipeline.bind_group_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: cam_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(&self.blood_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: wgpu::BindingResource::Sampler(&self.fog_noise_sampler),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: self.fog_buffer.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: wgpu::BindingResource::TextureView(screen_shadow_view),
+                        },
+                    ],
+                })
+            };
+        self.blood_bind_group = make_blood_bg(
+            "Effect2 Blood Bind Group",
+            &self.camera_buffer,
+            &self.screen_shadow_view,
+        );
         self.mirror_blood_bind_group = make_blood_bg(
             "Mirror Effect2 Blood Bind Group",
             &self.mirror_camera_buffer,
+            &self.dummy_shadow_mask_view,
         );
     }
 

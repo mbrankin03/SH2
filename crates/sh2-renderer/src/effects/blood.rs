@@ -192,6 +192,7 @@ struct FogUniforms {
 @group(0) @binding(1) var blood_tex: texture_2d<f32>;
 @group(0) @binding(2) var blood_sampler: sampler;
 @group(0) @binding(3) var<uniform> fog: FogUniforms;
+@group(0) @binding(4) var screen_shadow_tex: texture_2d<f32>;
 
 struct InstanceInput {
     @location(0) pos_yaw: vec4<f32>,
@@ -318,6 +319,15 @@ fn pool_spoke_radius(ang_rad: f32, variant: u32) -> f32 {
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+    // Match PS2 `Draw_Character_And_Shadow` (`0x001a0500`, where `EFCTKickPacket` runs BEFORE
+    // `sh2gfw_ShadowControl_Main`): scaling `Cs` by `(1.0 - shadow.r)` yields `(Cd - Cs*As)*(1-s)`
+    // in subtractive mode and `lerp(Cd, Cs, As)*(1-s)` in alpha mode (`SH2-442`).
+    var shadow_scale = 1.0;
+    let s_dims = textureDimensions(screen_shadow_tex);
+    if (s_dims.x > 1u && s_dims.y > 1u) {
+        let s_coord = clamp(vec2<i32>(in.clip_position.xy), vec2<i32>(0), vec2<i32>(s_dims) - vec2<i32>(1));
+        shadow_scale = clamp(1.0 - textureLoad(screen_shadow_tex, s_coord, 0).r, 0.0, 1.0);
+    }
     if (in.pool_local_and_kind.z >= 1.5) {
         // `SLUS_202.28` `HH_Class_Prefix_Blood_02` (`0x00255130`) -> `sh2_SpecularMappingTEX0`
         // (`0x0012f0a0`) / `mdl_SpecularMappingMakeTexture` (`0x0012f0c0`): `pow(sqrt(1 - r^2), 8)`.
@@ -333,14 +343,14 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         if (alpha < 0.004) {
             discard;
         }
-        return vec4<f32>(in.color_alpha.rgb, alpha);
+        return vec4<f32>(in.color_alpha.rgb * shadow_scale, alpha);
     }
     let tex = textureSample(blood_tex, blood_sampler, in.uv);
     let alpha = tex.a * in.color_alpha.a;
     if (alpha < 0.004) {
         discard;
     }
-    return vec4<f32>(in.color_alpha.rgb * tex.rgb, alpha);
+    return vec4<f32>(in.color_alpha.rgb * tex.rgb * shadow_scale, alpha);
 }
 "#;
 
@@ -392,6 +402,16 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
                         min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
                     },
                     count: None,
                 },

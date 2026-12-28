@@ -150,10 +150,11 @@ impl FlashlightSweepState {
     pub const BUG_ROOM_BATTERY_CUTOFF_INTENSITY: f32 = 0.002;
     /// Primary hand-held flashlight actor kind ID (`i_j_light_pos`, `SLUS_202.28`
     /// `shGetJamesLightPos_Calc_Hand` `0x0010f840`, `Chacter/m3_play.c:4676`; `sh2pc.exe`
-    /// `FUN_00536b90` `0x00536b9c`).
+    /// `FUN_00536b90` `0x00536b9d`, `push 0x418`, imm32 `0x00536b9e`).
     pub const HAND_FLASHLIGHT_CHARA_ID: u16 = 0x0418;
     /// Fallback hand-held flashlight actor kind ID (`SLUS_202.28` `shGetJamesLightPos_Calc_Hand`
-    /// `0x0010f840`, `Chacter/m3_play.c:4678`; `sh2pc.exe` `FUN_00536b90` `0x00536bb1`).
+    /// `0x0010f840`, `Chacter/m3_play.c:4678`; `sh2pc.exe` `FUN_00536b90` `0x00536bb0`, `push 0x705`,
+    /// imm32 `0x00536bb1`).
     pub const HAND_FLASHLIGHT_FALLBACK_CHARA_ID: u16 = 0x0705;
     /// Local-space bulb origin on `i_j_light.mdl` bone `0` in PS2 mm (`(-15.0, 0.0, 13.0)`),
     /// identical in `SLUS_202.28` `shGetJamesLightPos_Calc_Hand` (`0x0010f840`,

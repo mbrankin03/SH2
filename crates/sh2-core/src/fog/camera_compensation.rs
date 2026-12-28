@@ -84,15 +84,26 @@ impl Default for ModernCameraFogCompensation {
 
 /// Returns `true` when modern-camera depth-fog compensation must be bypassed because the room uses
 /// pure-black camera-attached darkness culling (`FOGCOL == [0, 0, 0]` from `SLUS_202.28`
-/// `SetupDrawEnvData` `0x00251370:373-390` / `sh2pc.exe` `0x0047c122`) with no outdoor mist layers
-/// (`SH2-425`).
+/// `SetupDrawEnvData` `0x00251370`, `GFW/sh2_DrawEnvData.c:386-390` — note prototype `fog_far`
+/// defaulted to `8000.0` at lines `373-378` while `7500.0` was the `DAT_002ad7e8` clip default at
+/// lines `412-419`; retail PC `sh2pc.exe` nighttime default `FOGCOL = (0, 0, 0)` at
+/// `0x0047bef7..0x0047bf05` and `clearcolor = (0, 0, 0, 0x7c)` at `0x0047bf34..0x0047bf49`, with
+/// `fog_far = 7500.0`) and no outdoor mist layers (`SH2-425`).
 ///
 /// In dark indoor rooms with a distant PS2 Rail camera (e.g. `rr25` `cam #1` at `d_xz = 4485 mm`),
 /// shifting the `[3000, 7500]` mm black darkness curve inward by `delta_d_mm` (`2550 mm` clamped at
 /// `min_near_mm = 450 mm`) collapses black fog over James's `6000 mm` flashlight beam (`95.7%`
 /// black at `4500 mm`), making the room appear unlit in FPS mode (`rr25` Note 14). Returning `NONE`
-/// restores exact retail `SLUS_202.28` / `sh2pc.exe` `SelfView` unshifted darkness bounds while
-/// leaving all misty outdoor and colored-fog rooms (`ca*`, `cb*`, `cc*`, `ob01`, `ma*`) unchanged.
+/// restores exact retail `SLUS_202.28` / `sh2pc.exe` `SelfView` unshifted darkness bounds for
+/// black-fog non-outdoor rooms (including `MA[3]` `0x00100011` / `ma17`, whose `scale = 0.001`
+/// yields `(0, 0, 0)` with `outdoor_layers_enabled == false`, and nighttime `cb*`/`cd*` under
+/// Flag 251) while leaving all misty daytime outdoor and non-zero colored-fog rooms (`ca*`,
+/// daytime `cb*`, `cc*`, `ob01`, and colored `ma*`/`ru*`) unchanged.
+///
+/// Known follow-up (intentionally not widened here): black-fog `FOG_ROOM`s `ps185`/`ps189`/`ps193`
+/// (and `ru73` below `cam_y = -16000.0`) set `outdoor_layers_enabled == true`, and `MA[10]`/`[13]`/
+/// `[16]` plus `RU[6]`/`[7]`/`[14]` use near-black `(8..40)` RGB fog, so they are not covered by
+/// this exact zero-RGB check.
 #[inline]
 #[must_use]
 pub fn should_bypass_fog_compensation_for_dark_fog(

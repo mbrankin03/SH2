@@ -335,10 +335,13 @@ fn sh2_429_cb03_fps_depth_shift_preserves_exact_ps2_hyperbolic_curve() {
 
 #[test]
 fn sh2_425_dark_indoor_black_fog_bypasses_modern_camera_shift() {
-    // `rr25` / `ap*` / `hp*` / `ps*` / nighttime `cd*`: `SetupDrawEnvData` (`0x00251370:373-390`
-    // / `sh2pc.exe` `0x0047c122`) defaults to `FOGCOL = (0, 0, 0)`, `fog_near = 3000`, `fog_far = 7500`,
-    // and `outdoor_layers_enabled = false`. Shifting inward by `2550 mm` collapses black fog over
-    // James's `6000 mm` flashlight beam (`95.7%` black at `4500 mm`), so bypass to `NONE`.
+    // `rr25` / `ap*` / `hp*` / `ps*` / nighttime `cb*` & `cd*` (Flag 251): `SLUS_202.28`
+    // `SetupDrawEnvData` (`0x00251370`, `GFW/sh2_DrawEnvData.c:386-390`, prototype `fog_far = 8000`
+    // at `373-378`, `DAT_002ad7e8 = 7500` clip default at `412-419`) and retail `sh2pc.exe`
+    // (`0x0047bef7..0x0047bf05`, `clearcolor` at `0x0047bf34..0x0047bf49`) default to
+    // `FOGCOL = (0, 0, 0)`, `fog_near = 3000`, `fog_far = 7500`, and `outdoor_layers_enabled = false`.
+    // Shifting inward by `2550 mm` collapses black fog over James's `6000 mm` flashlight beam
+    // (`95.7%` black at `4500 mm`), so bypass to `NONE`.
     assert!(should_bypass_fog_compensation_for_dark_fog(
         false,
         [0.0, 0.0, 0.0]

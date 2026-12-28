@@ -63,7 +63,9 @@ pub(crate) fn evaluate_cutscene_actors_skinning(state: &mut AppState) {
         .zip(session.actor_assets.iter())
         .any(|(actor, asset_opt)| {
             actor.visible
-                && asset_opt.is_some()
+                && asset_opt
+                    .as_ref()
+                    .is_some_and(|asset| !asset.anm.frames.is_empty())
                 && actor.anim_info.is_some_and(|info| {
                     FlashlightSweepState::is_hand_flashlight_kind_id(info.kind_id)
                 })

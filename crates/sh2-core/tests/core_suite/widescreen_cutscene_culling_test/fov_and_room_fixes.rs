@@ -168,6 +168,7 @@ fn test_smart_offscreen_4x3_parked_actor_frustum_culling_at_16x9_21x9_32x9() {
         subtitle_windows: &[],
         stream_no: 0,
         stream_start: 0,
+        stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,

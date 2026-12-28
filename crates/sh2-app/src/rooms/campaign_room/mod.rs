@@ -275,6 +275,12 @@ impl CampaignRoomController {
 
         state.async_loader.cancel_active_preserving_prewarm();
         state.drama_demo_session = None;
+        // Stop any active cutscene/ambient voice stream immediately (`shSdCall(0x3f4)`) so
+        // dialogue never bleeds across session restarts or QA tour stop warps (`SH2-426`).
+        if let Some(ref mut eng) = state.audio_engine {
+            eng.stop_voice(Duration::ZERO);
+        }
+        state.campaign_ambient_voice.clear();
         crate::rooms::fmv_player::stop_active_fmv_session(state);
         state.campaign_credits_seq = None;
         state.bgm_stage_override = None;

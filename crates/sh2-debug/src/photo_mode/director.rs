@@ -243,6 +243,19 @@ pub fn compute_director_voice_sync(
     stream_start: i16,
     scene_frame: f32,
 ) -> DirectorVoiceSync {
+    compute_director_voice_sync_with_seek(stream_no, stream_start, 0, scene_frame)
+}
+
+/// Variant of [`compute_director_voice_sync`] accounting for `stream_seek_frames` pre-roll
+/// (e.g., `piano_lau_b` `212` frames into `voice.afs[105]`, `sh2pc.exe` Stage 40 `0x0057bd25..0x0057bd87`
+/// / `0x00715d00`).
+#[must_use]
+pub fn compute_director_voice_sync_with_seek(
+    stream_no: i32,
+    stream_start: i16,
+    stream_seek_frames: u16,
+    scene_frame: f32,
+) -> DirectorVoiceSync {
     if stream_no <= 0 {
         return DirectorVoiceSync::NoVoiceStream;
     }
@@ -250,8 +263,8 @@ pub fn compute_director_voice_sync(
     if scene_frame < start_f {
         DirectorVoiceSync::StopBeforeStreamStart
     } else {
-        let offset_secs =
-            f64::from(scene_frame - start_f) / f64::from(sh2_core::cutscene::CUTSCENE_NATIVE_FPS);
+        let offset_secs = f64::from(scene_frame - start_f + f32::from(stream_seek_frames))
+            / f64::from(sh2_core::cutscene::CUTSCENE_NATIVE_FPS);
         DirectorVoiceSync::SeekToSeconds(offset_secs.max(0.0))
     }
 }
@@ -370,9 +383,10 @@ impl DirectorInspectorState {
             return None;
         }
         self.voice_resync_pending = false;
-        Some(compute_director_voice_sync(
+        Some(compute_director_voice_sync_with_seek(
             player.info.stream_no,
             player.info.stream_start,
+            player.info.stream_seek_frames,
             player.scene_frame,
         ))
     }

@@ -17,9 +17,9 @@ pub use camera::{
     PHOTO_ROLL_MAX_DEG, PHOTO_SENSOR_HEIGHT_MM,
 };
 pub use director::{
-    compute_aspect_rect, compute_director_voice_sync, compute_safe_frame_rects, DirectorAction,
-    DirectorActorSummary, DirectorCameraReadout, DirectorInspectorState, DirectorVoiceSync,
-    SafeFrameGuide, SafeFrameRect,
+    compute_aspect_rect, compute_director_voice_sync, compute_director_voice_sync_with_seek,
+    compute_safe_frame_rects, DirectorAction, DirectorActorSummary, DirectorCameraReadout,
+    DirectorInspectorState, DirectorVoiceSync, SafeFrameGuide, SafeFrameRect,
 };
 pub use overrides::{
     PhotoAtmosphereOverrides, PHOTO_FOG_COLOR_PRESETS, PHOTO_FOG_DENSITY_MAX, PHOTO_FOG_DENSITY_MIN,

@@ -305,6 +305,19 @@ pub(crate) fn update_camera_uniforms(
             ),
         }
     };
+    let far_clip = resolve_active_camera_far_clip_mm(state);
+    let (proj, inv_proj) = state
+        .render_ctx
+        .perspective_projection(fov, near_clip, far_clip);
+    state
+        .render_ctx
+        .update_camera(proj * view, inv_proj, cam_pos);
+}
+
+/// Resolves the active camera perspective far-clip distance in PS2 world mm for the current room,
+/// matching [`update_camera_uniforms`] so GPU Z-buffer occlusion tests (e.g. lens flare
+/// `shLensFlareLightCenterIsVisible` `0x00187090`) share the exact Reverse-Z projection (`SH2-420`).
+pub(crate) fn resolve_active_camera_far_clip_mm(state: &AppState) -> f32 {
     let active_demo = state
         .drama_demo_session
         .as_ref()
@@ -328,18 +341,12 @@ pub(crate) fn update_camera_uniforms(
         .original_config
         .game
         .enable_sh2ee_world_fixes;
-    let far_clip = sh2_core::lighting::resolve_room_far_clip_mm(
+    sh2_core::lighting::resolve_room_far_clip_mm(
         draw_env,
         cutscene_far_clip_override,
         enable_sh2ee_world_fixes,
         crate::rooms::DEFAULT_CAMERA_Z_FAR,
-    );
-    let (proj, inv_proj) = state
-        .render_ctx
-        .perspective_projection(fov, near_clip, far_clip);
-    state
-        .render_ctx
-        .update_camera(proj * view, inv_proj, cam_pos);
+    )
 }
 
 /// Splits a PS2 room code like `"rr21"` or `"ap108"` into `("rr", 21)` for `DrawEnvData` lookup.

@@ -31,10 +31,10 @@ pub use atlas::{
     SHADOW_ATLAS_SIZE, WGSL_SHADOW_ATLAS_FUNCTIONS,
 };
 pub use bg_extrude::{
-    compute_kg2_billboard_basis, extrude_kg2_part_into, sphere_passes_bg_spot_cull,
-    BgPartExtrudeContext, BG_SPOT_CULL_PULLBACK_MM, BG_SPOT_CULL_RANGE_MM,
-    BG_STRIP_TYPE4_Y_CLAMP_SLOPE, SHADOW_ENV_FLAG_FORCE_DRAW, SHADOW_ENV_FLAG_FORCE_Y_CLAMP,
-    SHADOW_ENV_FLAG_SUPPRESS,
+    compute_kg2_billboard_basis, extrude_kg2_part_into, part_passes_bg_spot_cull,
+    strip_passes_bg_spot_cull, BgPartExtrudeContext, BG_SPOT_CULL_PULLBACK_MM,
+    BG_SPOT_CULL_RANGE_MM, BG_STRIP_TYPE4_Y_CLAMP_SLOPE, PLANAR_FRONT_CAP_INWARD_BIAS_MM,
+    SHADOW_ENV_FLAG_FORCE_DRAW, SHADOW_ENV_FLAG_FORCE_Y_CLAMP, SHADOW_ENV_FLAG_SUPPRESS,
 };
 pub use bg_shadow::{
     bg_kg2_part_extrude_dist_mm, bg_kg2_strip_enabled, build_bg_kg2_shadow_volumes,
@@ -106,6 +106,7 @@ pub use volume::{
     flatten_kg1_drop_shadow, flatten_kg1_drop_shadow_with_bias,
     flatten_kg1_drop_shadow_with_height_alpha, ShadowVolumeScratch, ShadowVolumeVertex,
     DEFAULT_BG_SHADOW_EXTRUDE_DIST_MM, DEFAULT_CHR_SHADOW_EXTRUDE_DIST_MM,
-    DEFAULT_SHADOW_EXTRUDE_DIST_MM, DROP_SHADOW_FLOOR_BIAS_MM, MAX_KG1_SHADOW_CASTERS,
-    PC_DROP_SHADOW_FLOOR_BIAS_MM, PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR,
+    DEFAULT_SHADOW_EXTRUDE_DIST_MM, DROP_SHADOW_FLOOR_BIAS_MM, FRONT_CAP_MAX_BIAS_FRACTION,
+    FRONT_CAP_RAY_BIAS_MM, MAX_KG1_SHADOW_CASTERS, PC_DROP_SHADOW_FLOOR_BIAS_MM,
+    PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR,
 };

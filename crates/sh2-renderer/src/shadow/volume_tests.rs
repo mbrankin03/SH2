@@ -146,3 +146,51 @@ fn flatten_kg1_drop_shadow_fallback_matches_negated_slus_1871_slope() {
         );
     }
 }
+
+#[test]
+fn front_cap_ray_bias_clamps_to_quarter_extrude_dist_and_matches_side_near_edges() {
+    let kg = single_quad_kg();
+    let mats = [Mat4::IDENTITY.to_cols_array_2d()];
+    let light = Vec3::new(0.0, 0.0, 1000.0);
+
+    // Normal extrusion (4000 mm): front cap biased by full `FRONT_CAP_RAY_BIAS_MM` (4.0 mm) away from light (`z < 0`).
+    let normal = extrude_kg1_stencil_volume(&kg, &mats, light, 4000.0);
+    assert_eq!(normal.len(), 36);
+    // `extrude_part_triangles` interleaves (front, back) per triangle: `[0..3]` & `[6..9]` are
+    // front caps, `[3..6]` & `[9..12]` are back caps, and `[12..]` are side quads.
+    let front_verts = [&normal[0..3], &normal[6..9]].concat();
+    let front_max_z = front_verts
+        .iter()
+        .map(|v| v.position[2])
+        .fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        front_max_z < -3.9 && front_max_z > -4.1,
+        "expected front cap biased ~-4.0 mm along ray, got max_z={front_max_z}"
+    );
+    // Side-quad near vertices must match front-cap vertices identically (watertight).
+    let front_pts: Vec<[i32; 3]> = front_verts
+        .iter()
+        .map(|v| v.position.map(|c| (c * 100.0).round() as i32))
+        .collect();
+    for v in &normal[12..] {
+        if v.position[2] > -100.0 {
+            let key = v.position.map(|c| (c * 100.0).round() as i32);
+            assert!(
+                front_pts.contains(&key),
+                "side-quad near vertex {key:?} must match a front-cap vertex"
+            );
+        }
+    }
+
+    // Tiny extrusion (8.0 mm): ray bias must clamp to `0.25 * 8.0 = 2.0` mm.
+    let short = extrude_kg1_stencil_volume(&kg, &mats, light, 8.0);
+    let short_front_max_z = [&short[0..3], &short[6..9]]
+        .concat()
+        .iter()
+        .map(|v| v.position[2])
+        .fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        short_front_max_z < -1.9 && short_front_max_z > -2.1,
+        "expected clamped ray bias ~-2.0 mm for 8 mm extrusion, got {short_front_max_z}"
+    );
+}

@@ -192,6 +192,8 @@ pub(super) fn update_world_effects(
     );
     super::water::update_indoor_room_water(state, water_room_id, player_pos, fog_dt, effective_fog);
 
+    let camera_far_clip_mm =
+        crate::rooms::combat_arena::camera_wiring::resolve_active_camera_far_clip_mm(state);
     super::super::weather_fx::update_weather_and_lens_flare(
         state,
         alpha,
@@ -200,6 +202,7 @@ pub(super) fn update_world_effects(
         view_mat,
         effective_fog.fog_near,
         effective_fog.fog_far.max(1000.0),
+        camera_far_clip_mm,
         [
             effective_fog.fog_color[0],
             effective_fog.fog_color[1],

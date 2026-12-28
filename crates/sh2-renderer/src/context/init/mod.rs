@@ -8,7 +8,7 @@ mod adapter;
 mod bind_groups;
 mod samplers;
 
-pub use adapter::select_memory_hints;
+pub use adapter::{select_memory_hints, select_required_device_features};
 
 use super::buffers::create_initial_buffers;
 use super::initial_textures::create_initial_textures;
@@ -36,14 +36,7 @@ impl RenderContext {
 
         let adapter = request_headless_adapter(&instance)?;
 
-        let adapter_features = adapter.features();
-        let mut required_features = wgpu::Features::empty();
-        if adapter_features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC) {
-            required_features |= wgpu::Features::TEXTURE_COMPRESSION_BC;
-        }
-        if adapter_features.contains(wgpu::Features::TEXTURE_COMPRESSION_ASTC) {
-            required_features |= wgpu::Features::TEXTURE_COMPRESSION_ASTC;
-        }
+        let required_features = select_required_device_features(adapter.features());
 
         let memory_hints = select_memory_hints(cfg!(target_os = "android"), low_ram_profile);
         let (device, queue) = pollster::block_on(adapter.request_device(

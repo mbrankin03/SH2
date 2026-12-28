@@ -42,6 +42,18 @@ pub const PC_DROP_SHADOW_FLOOR_BIAS_MM: f32 = 16.0;
 /// `FUN_005a4b50` (`0x005a4b50`) where `L_x / L_y = -0.1` and `L_z / L_y = -0.1`.
 pub const PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR: [f32; 3] = [-1_000.0, 10_000.0, -1_000.0];
 
+/// GPU Z-fail numerical-precision bias (no PS2/PC binary counterpart): front-cap offset along the
+/// extrusion ray in PS2 world mm (`4.0` mm) for triangle strips (`strip_type 5 | 6 | 8 | 9` and
+/// `.kg1`) and billboards (`3 | 4 | 10`), pushing front caps and side-quad near edges slightly
+/// behind coplanar surface depth in both `ClassicPs2Stencil` and Enhanced modes while keeping
+/// volumes watertight (`SH2-420`).
+pub const FRONT_CAP_RAY_BIAS_MM: f32 = 4.0;
+
+/// GPU Z-fail numerical-precision bias (no PS2/PC binary counterpart): maximum fraction of
+/// `extrude_dist` allowed for [`FRONT_CAP_RAY_BIAS_MM`] so short shadow volumes never invert front
+/// and back caps (`SH2-420`).
+pub const FRONT_CAP_MAX_BIAS_FRACTION: f32 = 0.25;
+
 /// Compact 16-byte vertex for shadow volume and drop-shadow GPU buffers.
 ///
 /// `alpha` is `1.0` for stencil shadow volumes and evaluates `sh2shd_get_height_for_alpha`
@@ -312,7 +324,7 @@ pub(super) fn extrude_part_triangles(
     mat: Mat4,
     light_pos: Vec3,
     extrude_dist: f32,
-    strip_filter: impl Fn(u16) -> bool,
+    strip_filter: impl Fn(&sh2_assets::formats::kg::KgStrip) -> bool,
     scratch: &mut ShadowVolumeScratch,
     out: &mut Vec<ShadowVolumeVertex>,
 ) {
@@ -322,7 +334,7 @@ pub(super) fn extrude_part_triangles(
     edge_counts.clear();
 
     for strip in &part.strips {
-        if !strip_filter(strip.strip_type) {
+        if !strip_filter(strip) {
             continue;
         }
         for tri in strip.to_triangles() {
@@ -339,12 +351,16 @@ pub(super) fn extrude_part_triangles(
                 continue;
             }
 
-            // Front cap (original triangle, slightly pushed away from light to avoid self-shadowing)
+            // Front cap pushed along the extrusion ray (clamped to `0.25 * extrude_dist`) to
+            // avoid coplanar Z-fail self-shadowing while matching side-quad near edges (`SH2-420`).
+            let f0 = bias_front_cap_point(v0, light_pos, extrude_dist, FRONT_CAP_RAY_BIAS_MM);
+            let f1 = bias_front_cap_point(v1, light_pos, extrude_dist, FRONT_CAP_RAY_BIAS_MM);
+            let f2 = bias_front_cap_point(v2, light_pos, extrude_dist, FRONT_CAP_RAY_BIAS_MM);
             let e0 = extrude_point(v0, light_pos, extrude_dist);
             let e1 = extrude_point(v1, light_pos, extrude_dist);
             let e2 = extrude_point(v2, light_pos, extrude_dist);
 
-            push_tri(out, v0, v1, v2);
+            push_tri(out, f0, f1, f2);
             // Far extruded back cap (reversed winding to close the volume)
             push_tri(out, e0, e2, e1);
 
@@ -363,17 +379,36 @@ pub(super) fn extrude_part_triangles(
         }
     }
 
-    // Extrude every remaining silhouette edge into a quad (2 triangles)
+    // Extrude every remaining silhouette edge into a quad (2 triangles) sharing the exact
+    // biased front-cap vertices `(f0, f1)` so the closed volume stays watertight.
     for &(a, b, count) in edge_counts.values() {
         if count == 0 {
             continue;
         }
         let (p0, p1) = if count > 0 { (a, b) } else { (b, a) };
+        let f0 = bias_front_cap_point(p0, light_pos, extrude_dist, FRONT_CAP_RAY_BIAS_MM);
+        let f1 = bias_front_cap_point(p1, light_pos, extrude_dist, FRONT_CAP_RAY_BIAS_MM);
         let e0 = extrude_point(p0, light_pos, extrude_dist);
         let e1 = extrude_point(p1, light_pos, extrude_dist);
-        push_tri(out, p0, e0, p1);
-        push_tri(out, p1, e0, e1);
+        push_tri(out, f0, e0, f1);
+        push_tri(out, f1, e0, e1);
     }
+}
+
+#[inline]
+pub(super) fn bias_front_cap_point(
+    p: Vec3,
+    light_pos: Vec3,
+    extrude_dist: f32,
+    bias_mm: f32,
+) -> Vec3 {
+    let clamped = bias_mm
+        .min(FRONT_CAP_MAX_BIAS_FRACTION * extrude_dist)
+        .max(0.0);
+    if clamped <= 0.0 {
+        return p;
+    }
+    extrude_point(p, light_pos, clamped)
 }
 
 #[inline]

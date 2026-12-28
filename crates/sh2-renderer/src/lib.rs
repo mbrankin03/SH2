@@ -32,9 +32,9 @@ pub use context::{
     prepare_mipmapped_texture_cpu_owned, prepare_normal_roughness_texture_cpu,
     prepare_normal_roughness_texture_cpu_owned,
     prepare_normal_roughness_texture_cpu_with_atlas_mode, prepare_precompressed_dds_cpu,
-    prepare_precompressed_dds_cpu_with_atlas_mode, select_memory_hints, PreparedGpuTexture,
-    RenderContext, RendererConfig, SkeletalDrawItem, TextureCompressionLayout,
-    RGBA8_FALLBACK_MAX_DIM,
+    prepare_precompressed_dds_cpu_with_atlas_mode, select_memory_hints,
+    select_required_device_features, PreparedGpuTexture, RenderContext, RendererConfig,
+    SkeletalDrawItem, TextureCompressionLayout, RGBA8_FALLBACK_MAX_DIM,
 };
 pub use fmv::{FmvUniforms, FmvVideoPipeline, GpuYuvVideoSurface};
 pub use frustum::Frustum;

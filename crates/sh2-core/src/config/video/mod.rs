@@ -88,9 +88,6 @@ pub struct VideoOptions {
     /// Interactive oar water ripple rings on Toluca Lake (`native-upgrade`, `SH2-80`). Disabled in strict 1:1 Vanilla PS2 mode.
     #[serde(default)]
     pub enable_oar_ripples: bool,
-    /// Subtle screen-space heat-haze distortion, embers, and flickering orange point-light bounce for fire (`native-upgrade`, `SH2-100`). Disabled in strict 1:1 Vanilla PS2 mode.
-    #[serde(default)]
-    pub enable_fire_heat_haze: bool,
     /// Dynamic micro-point-light flash on metallic bullet impact sparks (`native-upgrade`, `SH2-100`). Disabled in strict 1:1 Vanilla PS2 mode.
     #[serde(default)]
     pub enable_spark_flash_lights: bool,
@@ -222,7 +219,6 @@ impl Default for VideoOptions {
             water_quality: WaterQualityMode::default(),
             enable_water_reflections: false,
             enable_oar_ripples: false,
-            enable_fire_heat_haze: false,
             enable_spark_flash_lights: false,
             enable_enhanced_rain: false,
             enable_forward_fog_parallax: false,

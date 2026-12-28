@@ -3,7 +3,7 @@
 //!   falling drops, 3-stage expanding death pools, bloody footprints (`hh_class_blood_footmark_00.c`),
 //!   and optional Persistent Room Decals & Coagulation mode (`SH2-79`).
 //! - [`fire_smoke`]: Angela's staircase fire (`stg_hotel_fire.c`, `hh_class_fire_phenomenon_00.c`,
-//!   `hh_class_flame_00..03.c`), rising smoke (`ef_smoke.c`), and toggleable native fire embers/light.
+//!   `hh_class_flame_00..03.c`), dark rising smoke (`hh_class_smoke_00.c`), and generic smoke (`ef_smoke.c`).
 //! - [`water_rain`]: Flooded corridor ripples (`hh_class_water_pool_00.c`, `hh_class_water_00.c`,
 //!   `hh_class_water_common.c`), splashes (`hh_class_water_splash_phenomenon_00.c`), and rain (`ef_rain.c`).
 //! - [`combat_fx`]: Brass shell casings (`ef_cartridge.c`), metallic impact sparks (`ef_sparks.c`),
@@ -58,10 +58,10 @@ pub use creeper_decal::{
     SQUASHED_CREEPER_TEX_INDEX, SQUASHED_CREEPER_TEX_PATH, SQUASHED_CREEPER_Y_OFFSET_MM,
 };
 pub use fire_smoke::{
-    FireEmber, FirePhenomenon, FlameClassKind, FlameEmitter, FlameInitParams, FlameParticle,
+    FirePhenomenon, FlameClassKind, FlameEmitter, FlameInitParams, FlameParticle,
     HotelFireDemoEntry, HotelFirePostInfo, SmokeParticle, SmokeSystem, FLAME_00_PARM_TABLE,
-    FLAME_02_PARM_TABLE, FLAME_GRAVITY_ACCEL_MM_S2, FLAME_UV_QUADRANTS, HOTEL_FIRE_POST_INFO_DEMO,
-    HOTEL_FIRE_POST_INFO_NORMAL,
+    FLAME_GRAVITY_ACCEL_MM_S2, FLAME_UV_QUADRANTS, HOTEL_FIRE_POST_INFO_DEMO,
+    HOTEL_FIRE_POST_INFO_NORMAL, SMOKE_00_PARM_TABLE, SMOKE_00_UV_RECTS,
 };
 pub use forest_water::{
     ForestPondWaterSim, ForestWaveElement, FOREST_WATER_AMBIENT_ALPHA, FOREST_WATER_AMBIENT_RGB,
@@ -110,14 +110,17 @@ pub use lake_water::{
     LAKE_WATER_VERTEX_COUNT, LAKE_WATER_WAVE_INTERVAL_S, LAKE_WATER_WAVE_PRESETS,
 };
 pub use water_rain::{
-    compute_ps2_rain_alpha, RainDrop, RainDropSystem, RainSegment, WaterGrid2D, WaterPoolRipple,
-    WaterPoolSystem, WaterSplashDroplet, WaterSplashSystem, WaveElement, MAX_RAIN_DROPS,
-    RAIN_DESPAWN_BELOW_CAM_MM, RAIN_DROPS_PER_TASK, RAIN_FALL_SPEED_MM_S, RAIN_PS2_BOTTOM_RGB_U8,
+    compute_ps2_rain_alpha, water_footstep_dispatch_for_room, RainDrop, RainDropSystem,
+    RainSegment, WaterFootstepDispatch, WaterGrid2D, WaterPoolRipple, WaterPoolSystem,
+    WaterSplashDroplet, WaterSplashSystem, WaveElement, MAX_RAIN_DROPS, RAIN_DESPAWN_BELOW_CAM_MM,
+    RAIN_DROPS_PER_TASK, RAIN_FALL_SPEED_MM_S, RAIN_PS2_BOTTOM_RGB_U8,
     RAIN_PS2_SPOTLIGHT_BASE_BIAS, RAIN_PS2_SPOTLIGHT_MAX_ALPHA_U8, RAIN_PS2_TOP_RGB_U8,
     RAIN_SH2EE_FLASHLIGHT_COS_45, RAIN_SH2EE_HALF_HEIGHT_MM, RAIN_SH2EE_HALF_WIDTH_MM,
     RAIN_SPAWN_FORWARD_MM, RAIN_SPAWN_Y_OFFSET_MM, RAIN_SPRAY_XZ_SPREAD_MM, RAIN_SPRAY_Y_OFFSET_MM,
-    RAIN_STREAK_LEN_MM, RAIN_VOLUME_XZ_MM, RAIN_VOLUME_Y_MM, WATER_POOL_MOTION_INFO,
-    WATER_POOL_RGBA_END, WATER_POOL_RGBA_START, WATER_POOL_SCALE_END, WATER_POOL_UV_GRID,
+    RAIN_STREAK_LEN_MM, RAIN_VOLUME_XZ_MM, RAIN_VOLUME_Y_MM, WATER_20_GRAVITY_HALF_MM_S2,
+    WATER_20_MAX_LIFE_SEC, WATER_20_VEL_SCALE, WATER_FOOTSTEP_SPLASH_VEL_MM_S,
+    WATER_POOL_FOOTSTEP_COUNT, WATER_POOL_MOTION_INFO, WATER_POOL_RGBA_END, WATER_POOL_RGBA_START,
+    WATER_POOL_SCALE_END, WATER_POOL_UV_GRID,
 };
 
 /// Deterministic LCG PRNG matching Team Silent's `shRandI` / `shRandF` usage for particle spawning.

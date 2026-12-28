@@ -413,11 +413,16 @@ fn hotel_otherworld_twin_ph_eggs_corridor_headphones_dog_key_and_fire_wall() {
     assert!(sim.scenario.flags.get(FLAG_DOG_KEY_DOOR_UNLOCKED));
     assert!(!sim.scenario.inventory_mgr.has_item(ITEM_DOG_KEY));
 
-    // 8. Stage 47 #2 Angela Fire Staircase flame-wall emits exact retail -250.0 mm knockback (`0x008c6ed0`).
+    // 8. Stage 47 #2 Angela Fire Staircase flame-wall emits exact retail `FUN_00545330` payload
+    //    (`0x00575580`: `attack_kind = 0x3e`, `0.05 * max_hp`, knockback `[0.0, 0.0, -250.0]`).
     run_prog_ticks(&mut sim, 47, 2, 0, &[0]);
     assert_eq!(
-        sim.scenario.prog_runner.take_walkback_delta(),
-        Some([0.0, 0.0, -250.0])
+        sim.scenario.prog_runner.take_scripted_player_damage(),
+        Some(sh2_core::campaign::ScriptedPlayerDamage {
+            attack_kind: 0x3e,
+            hp_ratio: 0.05,
+            knockback_mm: [0.0, 0.0, -250.0],
+        })
     );
     assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
 }

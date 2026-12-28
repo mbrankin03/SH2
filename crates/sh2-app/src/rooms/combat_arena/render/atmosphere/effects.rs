@@ -213,8 +213,8 @@ pub(super) fn update_world_effects(
 }
 
 /// Uploads per-frame post-processing uniforms (DoF, `enSetBlur` boss motion blur, `Swap_GlowSoft`
-/// Room 312 bloom, `POST_FLAG_FIRE_HEAT_HAZE`, `POST_FLAG_FILTER_RETAIN`, film grain, brightness,
-/// and tonemapping) to GPU (`SH2-105`, `SH2-136`, `SH2-398`).
+/// Room 312 bloom, `POST_FLAG_FILTER_RETAIN`, film grain, brightness, and tonemapping) to GPU
+/// (`SH2-105`, `SH2-136`, `SH2-398`).
 pub(crate) fn update_post_process_uniforms(
     state: &mut AppState,
     grain_intensity: f32,
@@ -317,15 +317,6 @@ pub(crate) fn update_post_process_uniforms(
     let mut post_flags = sh2_renderer::post::POST_FLAG_PS2_LCG_NOISE;
     if video.aces_tonemapping {
         post_flags |= sh2_renderer::post::POST_FLAG_ACES_TONEMAP;
-    }
-    // `native-upgrade` refractive fire heat haze in Angela's burning staircase (`ru21`),
-    // strictly gated behind `video.enable_fire_heat_haze` (cleared in Vanilla PS2 mode).
-    if !is_viewer
-        && !is_grapple_room
-        && super::super::vfx::is_hotel_fire_room(current_room)
-        && video.enable_fire_heat_haze
-    {
-        post_flags |= sh2_renderer::post::POST_FLAG_FIRE_HEAT_HAZE;
     }
     // PS2 `sh2gfw_Set_PauseRetain` (`0x0017ae90`, `pause.c:108,213`) -> `sh2gfw_Filter_Retain`
     // (`0x00179b10`): freezes the displayed framebuffer while the in-game Pause menu is open

@@ -26,7 +26,6 @@ struct CameraUniforms {
 
 const POST_FLAG_ACES_TONEMAP: u32 = 1u;
 const POST_FLAG_PS2_LCG_NOISE: u32 = 2u;
-const POST_FLAG_FIRE_HEAT_HAZE: u32 = 4u;
 const POST_FLAG_SH2EE_NOISE: u32 = 8u;
 const POST_FLAG_FILTER_RETAIN: u32 = 16u;
 const POST_FLAG_VIRTUAL_PS2_GRAIN: u32 = 32u;
@@ -115,14 +114,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let pixel_coords = vec2<i32>(global_id.xy);
     let max_coord = vec2<i32>(dims) - vec2<i32>(1, 1);
     let res_scale = max(f32(dims.y) / PS2_VIRTUAL_HEIGHT_PX, 1.0);
-    var sample_coords = pixel_coords;
-    if ((post.flags & POST_FLAG_FIRE_HEAT_HAZE) != 0u) {
-        let uv_y = f32(pixel_coords.y) / max(f32(dims.y), 1.0);
-        let uv_x = f32(pixel_coords.x) / max(f32(dims.x), 1.0);
-        let wave_x = sin(uv_y * 42.0 + post.time * 7.5) * (1.8 * res_scale);
-        let wave_y = cos(uv_x * 31.0 + post.time * 5.2) * (1.2 * res_scale);
-        sample_coords = clamp(pixel_coords + vec2<i32>(round(vec2<f32>(wave_x, wave_y))), vec2<i32>(0), max_coord);
-    }
+    let sample_coords = pixel_coords;
     // 0. PS2 `sh2gfw_Filter_Retain` (`0x00179b10`, `ALPHA_1 = 0x8000000062`):
     //    Pause-freeze retain outputs the previous displayed framebuffer directly.
     if ((post.flags & POST_FLAG_FILTER_RETAIN) != 0u && post.frame_count > 0u) {

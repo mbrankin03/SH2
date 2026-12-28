@@ -7,8 +7,10 @@ mod quads;
 
 pub use quads::GpuFxQuad;
 
-/// Maximum simultaneous `SH2-100` FX quads (additive + alpha) in the reusable GPU buffer.
-pub const MAX_GPU_FX_QUADS: usize = 2048;
+/// Maximum simultaneous `SH2-100` FX quads (additive + alpha) in the reusable GPU buffer
+/// (`math-derived`: 2× headroom above `ru21`'s `1,546` total Effect2 flame+smoke quads plus active
+/// combat/water/rain/insect FX so no emitter is ever silently truncated).
+pub const MAX_GPU_FX_QUADS: usize = 4096;
 
 /// Number of per-sheet texture bind-group slots for [`BillboardFxPipeline`] (`math-derived`:
 /// cardinality of [`FxTextureSlot`], covering `SLUS_202.28` `_TextureInfomeation_Table`
@@ -28,7 +30,7 @@ pub enum FxTextureSlot {
     /// `data/pic/effect/fly1.tbn2` 2×2 sprite sheet (`enEfctDrawInsect` `SLUS 0x0014f440`, `SH2-102`).
     Insect = 6,
     /// Untextured 1×1 opaque white texture for flat-shaded brass shell casings (`ef_cartridge.c`
-    /// `PRIM = 0x24`) and native-upgrade fire embers (`SH2-283`).
+    /// `PRIM = 0x24`) and solid quads.
     SolidWhite = 7,
     /// `data/pic/effect/msi00.tbn2` squashed Creeper 2D floor decal (`enEfctSetTYU2DTex`
     /// `SLUS_202.28` `0x00150b10` index `0x13`, `SH2-398`).

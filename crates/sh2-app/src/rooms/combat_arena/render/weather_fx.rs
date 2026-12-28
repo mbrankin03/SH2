@@ -263,12 +263,6 @@ fn update_broken_glass(
             1.0,
         )
         .map_or(player_pos.y, |s| s.height_y);
-    let enable_fire_heat_haze = state
-        .menu_ctrl
-        .options_menu
-        .original_config
-        .video
-        .enable_fire_heat_haze;
     let stage_is_night = state.sim_core.scenario.has_flag(251);
     let (draw_env, is_night) = resolve_room_night_or_day(
         state.sim_core.scenario.current_stage,
@@ -301,7 +295,6 @@ fn update_broken_glass(
         state.sim_core.scenario.current_room.as_str(),
         floor_y,
         dt_secs,
-        enable_fire_heat_haze,
         &shell_lighting,
     );
 

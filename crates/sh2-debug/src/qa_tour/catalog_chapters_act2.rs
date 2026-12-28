@@ -1,8 +1,8 @@
 //! Act 2 Chapter QA Tour catalogs: Historical Society / Prison, Labyrinth, and Lakeview Hotel (`SH2-379`).
 
 use crate::dev_console::checkpoints::act_flags::{
-    FLAGS_NIGHT_TOWN, FLAGS_POST_ROOM312_TAPE, GEAR_HOSPITAL, GEAR_LATE_GAME, ITEM_HUNTING_RIFLE,
-    ITEM_SHOTGUN,
+    FLAGS_NIGHT_TOWN, FLAGS_POST_ROOM312_TAPE, FLAGS_RU21_POST_ANGELA, GEAR_HOSPITAL,
+    GEAR_LATE_GAME, ITEM_HUNTING_RIFLE, ITEM_SHOTGUN,
 };
 
 use super::catalog_campaign::gameplay_stop;
@@ -218,7 +218,7 @@ pub const STOPS_HOTEL: &[QaTourStop] = &[
         Some("ru21"),
         None,
         GEAR_LATE_GAME,
-        FLAGS_POST_ROOM312_TAPE,
+        FLAGS_RU21_POST_ANGELA,
         Some(true),
         Some(ITEM_HUNTING_RIFLE),
     ),

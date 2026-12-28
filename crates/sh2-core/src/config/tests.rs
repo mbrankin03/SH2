@@ -62,9 +62,18 @@ fn test_config_defaults_and_cycling() {
     assert_eq!(cfg.video.fmv_source, FmvCutsceneSource::Enhanced1080p60);
     assert!(!cfg.video.enable_water_reflections);
     assert!(!cfg.video.enable_oar_ripples);
-    assert!(!cfg.video.enable_fire_heat_haze);
     assert!(!cfg.video.enable_spark_flash_lights);
     assert!(!cfg.video.contact_gtao);
+
+    // Legacy config JSON containing removed `enable_fire_heat_haze` must deserialize cleanly.
+    let mut legacy_json = serde_json::to_value(&cfg).expect("serialize config");
+    legacy_json["video"]["enable_fire_heat_haze"] = serde_json::json!(true);
+    let parsed_legacy: AppConfig =
+        serde_json::from_value(legacy_json).expect("deserialize legacy config");
+    assert_eq!(
+        parsed_legacy.video.enable_oar_ripples,
+        cfg.video.enable_oar_ripples
+    );
 
     // Verify SH2-102 Contact GTAO, SH2-86 SMAA/Grain, & SH2-76 LoadingScreenStyle preset gating.
     let mut preset_cfg = AppConfig::default();

@@ -6,9 +6,9 @@ use sh2_core::ai::creatures::insects::{
     insect_uv_quadrant, AmbientFlyController, RoomInsectController, INSECT_BILLBOARD_SIZE_MM,
 };
 use sh2_core::effects::{
-    eval_glass_piece_rgba, BrokenGlassParticle, FireEmber, FlameParticle, GlassPieceShape,
-    GlassShard, ImpactSpark, RainDrop, SmokeParticle, WaterPoolRipple, FLAME_UV_QUADRANTS,
-    GLASS_PIECE_HALF_SIZE_MM, RAIN_STREAK_LEN_MM, WATER_POOL_UV_GRID,
+    eval_glass_piece_rgba, BrokenGlassParticle, FlameParticle, GlassPieceShape, GlassShard,
+    ImpactSpark, RainDrop, SmokeParticle, WaterPoolRipple, FLAME_UV_QUADRANTS,
+    GLASS_PIECE_HALF_SIZE_MM, RAIN_STREAK_LEN_MM, SMOKE_00_UV_RECTS, WATER_POOL_UV_GRID,
 };
 
 /// Instanced 3D billboard / oriented-quad record for [`super::BillboardFxPipeline`] (`80` bytes).
@@ -48,16 +48,23 @@ impl GpuFxQuad {
         }
     }
 
-    /// Converts a native-upgrade [`FireEmber`] into a glowing additive billboard quad.
+    /// Converts a `HH_Class_Smoke_00` (`SLUS_202.28` `0x00282a20`, `0x00282ca0`: `ALPHA_1 = 0x8000000044`,
+    /// `_square_00_vertex = (-1,-1)..(+1,+1)`, 19-tile `SMOKE_00_UV_RECTS` `0x00379790`) particle
+    /// into an alpha-blended `playable0.tbn2` billboard quad.
     #[must_use]
-    pub fn from_ember(e: &FireEmber) -> Self {
-        let alpha = (1.0 - e.age / e.life.max(1e-4)).clamp(0.0, 1.0);
+    pub fn from_smoke_00(origin: Vec3, p: &FlameParticle) -> Self {
+        let pos = origin + p.local_pos + p.world_offset;
         Self {
-            pos_mode: [e.pos.x, e.pos.y, e.pos.z, 0.0],
-            basis_x: [e.size_mm, e.size_mm, 0.0, 0.0],
+            pos_mode: [pos.x, pos.y, pos.z, 0.0],
+            basis_x: [p.scale, p.scale, 0.0, 0.0],
             basis_y: [0.0; 4],
-            uv_rect: [0.0, 0.0, 1.0, 1.0],
-            color_alpha: [1.0, 0.55, 0.12, alpha],
+            uv_rect: SMOKE_00_UV_RECTS[usize::from(p.quadrant) % SMOKE_00_UV_RECTS.len()],
+            color_alpha: [
+                (p.rgba[0] / 128.0).clamp(0.0, 1.0),
+                (p.rgba[1] / 128.0).clamp(0.0, 1.0),
+                (p.rgba[2] / 128.0).clamp(0.0, 1.0),
+                (p.rgba[3] / 128.0).clamp(0.0, 1.0),
+            ],
         }
     }
 

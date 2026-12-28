@@ -165,21 +165,53 @@ pub const FLAME_00_PARM_TABLE: [FlameInitParams; 8] = [
     },
 ];
 
-/// Exact 4-entry `_flame_init_parm_table` for `hh_class_flame_02.c` (`SLUS_202.28` `0x003797e0`).
-pub const FLAME_02_PARM_TABLE: [FlameInitParams; 4] = [
+/// Exact 19-tile `_square_stq_list` UV rects (`[u0, v0, u1, v1]`) for `HH_Class_Smoke_00`
+/// (`SLUS_202.28` `0x00379790`, `0x003792d0..0x00379750`; identical in retail PC `sh2pc.exe`
+/// `0x00895978`) targeting `playable0.tbn2`.
+/// Entries `4..8` flip V and `8..12` flip U+V to break visual repetition.
+pub const SMOKE_00_UV_RECTS: [[f32; 4]; 19] = [
+    [0.5, 0.5, 0.748_046_9, 0.748_046_9],
+    [0.5, 0.75, 0.748_046_9, 0.998_046_9],
+    [0.75, 0.5, 0.998_046_9, 0.748_046_9],
+    [0.75, 0.75, 0.998_046_9, 0.998_046_9],
+    [0.5, 0.748_046_9, 0.748_046_9, 0.5],
+    [0.5, 0.998_046_9, 0.748_046_9, 0.75],
+    [0.75, 0.748_046_9, 0.998_046_9, 0.5],
+    [0.75, 0.998_046_9, 0.998_046_9, 0.75],
+    [0.748_046_9, 0.748_046_9, 0.5, 0.5],
+    [0.748_046_9, 0.998_046_9, 0.5, 0.75],
+    [0.998_046_9, 0.748_046_9, 0.75, 0.5],
+    [0.998_046_9, 0.998_046_9, 0.75, 0.75],
+    [0.5, 0.5, 0.748_046_9, 0.748_046_9],
+    [0.5, 0.75, 0.748_046_9, 0.998_046_9],
+    [0.75, 0.5, 0.998_046_9, 0.748_046_9],
+    [0.75, 0.75, 0.998_046_9, 0.998_046_9],
+    [0.25, 0.875, 0.373_046_9, 0.998_046_9],
+    [0.375, 0.75, 0.498_046_9, 0.873_046_9],
+    [0.375, 0.875, 0.498_046_9, 0.998_046_9],
+];
+
+/// Exact 4-entry `_flame_init_parm_table` for `HH_Class_Smoke_00` (`Effect2` class `0x2f` in
+/// `SLUS_202.28` `0x00370854`, class `0x34` in retail PC `sh2pc.exe`).
+///
+/// Uses retail PC `sh2pc.exe` (`0x008959c8`, stride `0x5c`) values:
+/// - counts `[12, 12, 8, 12]`
+/// - `alpha_peak`: PC `[90, 95, 80, 80]` (prototype `SLUS_202.28` `0x003797e0` drift: `[50, 50, 40, 40]`)
+/// - `base_rgba` RGB: PC `[25, 20, 30, 30]` (prototype `SLUS_202.28` `0x003797e0` drift: `[30, 30, 40, 40]`)
+pub const SMOKE_00_PARM_TABLE: [FlameInitParams; 4] = [
     FlameInitParams {
         particle_count: 12,
         axis_flags: [0, 0, 1],
         spread_init: 1.0,
         spread_delta: -0.01,
         buoyancy_scale: 0.09,
-        alpha_peak: 50.0,
+        alpha_peak: 90.0,
         base_scale: 600.0,
         life_base: 1.5,
         life_center_bonus: 1.8,
         vel_span: [100, 100, 800],
         pos_span: [10, 250, 500],
-        base_rgba: [30.0, 30.0, 30.0, 0.0],
+        base_rgba: [25.0, 25.0, 25.0, 0.0],
     },
     FlameInitParams {
         particle_count: 12,
@@ -187,13 +219,13 @@ pub const FLAME_02_PARM_TABLE: [FlameInitParams; 4] = [
         spread_init: 1.0,
         spread_delta: -0.01,
         buoyancy_scale: 0.09,
-        alpha_peak: 50.0,
+        alpha_peak: 95.0,
         base_scale: 600.0,
         life_base: 1.5,
         life_center_bonus: 1.8,
         vel_span: [800, 100, 100],
         pos_span: [500, 250, 10],
-        base_rgba: [30.0, 30.0, 30.0, 0.0],
+        base_rgba: [20.0, 20.0, 20.0, 0.0],
     },
     FlameInitParams {
         particle_count: 8,
@@ -201,13 +233,13 @@ pub const FLAME_02_PARM_TABLE: [FlameInitParams; 4] = [
         spread_init: 1.0,
         spread_delta: -0.03,
         buoyancy_scale: 0.10,
-        alpha_peak: 40.0,
+        alpha_peak: 80.0,
         base_scale: 600.0,
         life_base: 0.4,
         life_center_bonus: 1.8,
         vel_span: [1000, 100, 1000],
         pos_span: [100, 150, 100],
-        base_rgba: [40.0, 40.0, 40.0, 0.0],
+        base_rgba: [30.0, 30.0, 30.0, 0.0],
     },
     FlameInitParams {
         particle_count: 12,
@@ -215,17 +247,23 @@ pub const FLAME_02_PARM_TABLE: [FlameInitParams; 4] = [
         spread_init: 1.2,
         spread_delta: -0.005,
         buoyancy_scale: 0.05,
-        alpha_peak: 40.0,
+        alpha_peak: 80.0,
         base_scale: 900.0,
         life_base: 2.5,
         life_center_bonus: 1.5,
         vel_span: [500, 100, 500],
         pos_span: [100, 250, 100],
-        base_rgba: [40.0, 40.0, 40.0, 0.0],
+        base_rgba: [30.0, 30.0, 30.0, 0.0],
     },
 ];
 
-/// Effect2 flame class IDs from `hh_class_fire_phenomenon_00.c` (`SLUS_202.28` `0x00280c80`).
+/// Effect2 class IDs from `SLUS_202.28` Effect2 dispatch table (`0x00370564`, stride `0x10`,
+/// entries `0x2b..=0x2f` at `0x00370814..=0x00370854`; `hh_class_flame_02.c` `0x0037b130` and
+/// `hh_class_flame_03.c` `0x0037cd10` share identical rows with `FLAME_00_PARM_TABLE`).
+///
+/// Prototype vs. retail PC class numbering drift: retail PC `sh2pc.exe` `_post_info_normal`
+/// stores `Flame00 = 0x2f`, `Smoke00 = 0x34`; `HOTEL_FIRE_POST_INFO_NORMAL` uses the prototype
+/// `0x2b..=0x2f` IDs verified verbatim from `SLUS_202.28` `0x00376510`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum FlameClassKind {
@@ -233,7 +271,9 @@ pub enum FlameClassKind {
     Flame00 = 0x2b,
     Flame01 = 0x2c,
     Flame02 = 0x2d,
-    Flame03 = 0x2f,
+    Flame03 = 0x2e,
+    /// `HH_Class_Smoke_00` (`SLUS_202.28` `0x00282d80`, table `0x003797e0`; retail PC `0x008959c8`).
+    Smoke00 = 0x2f,
 }
 
 impl FlameClassKind {
@@ -243,7 +283,8 @@ impl FlameClassKind {
             0x2b => Self::Flame00,
             0x2c => Self::Flame01,
             0x2d => Self::Flame02,
-            0x2f => Self::Flame03,
+            0x2e => Self::Flame03,
+            0x2f => Self::Smoke00,
             _ => Self::None,
         }
     }

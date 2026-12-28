@@ -297,6 +297,9 @@ impl CampaignRoomController {
         for despawn in &effects.scripted_enemy_despawns {
             state.combat_arena.ai.apply_scripted_enemy_despawn(despawn);
         }
+        if let Some(dmg) = effects.scripted_player_damage {
+            super::player_damage::apply_scripted_player_damage(state, dmg);
+        }
 
         // Apply scripted mid-room enemy spawns/replacements (e.g. Stage 5 `ev_prog[3]` `0x0059d4e3`
         // `FUN_0048f810(0x200, 0, 0x8e6bb0, &zero, 0x11)` and `ev_prog[5]` `0x0059d939`

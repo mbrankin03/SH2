@@ -12,6 +12,7 @@ pub(crate) mod loader;
 pub(crate) mod messages;
 pub(crate) mod npcs;
 pub(crate) mod pickups;
+mod player_damage;
 pub(crate) mod props;
 #[cfg(test)]
 mod props_visual_tests;

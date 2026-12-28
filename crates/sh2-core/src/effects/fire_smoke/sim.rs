@@ -16,8 +16,9 @@ pub struct FlameParticle {
 }
 
 impl FlameParticle {
-    /// Initializes a particle from `params` (`Particle_Initialize` `0x00281110`).
-    pub fn init(params: &FlameInitParams, rng: &mut FxRng) -> Self {
+    /// Initializes a particle from `params` (`Particle_Initialize` `SLUS_202.28` `0x00281110`
+    /// for flames; `0x00282610` / retail PC `0x004dadc0` for `Smoke_00`, where `tile = rand % 19`).
+    pub fn init(params: &FlameInitParams, is_smoke_00: bool, rng: &mut FxRng) -> Self {
         let mut radius_ref = (params.pos_span[0] + params.pos_span[2]) as f32 * 0.5;
         if params.axis_flags[0] != 0 {
             radius_ref = params.pos_span[0] as f32;
@@ -40,14 +41,18 @@ impl FlameParticle {
         );
         let norm_r2 = (local_pos.length_squared() / (radius_ref * radius_ref).max(1.0)).min(1.0);
         let life = params.life_base + params.life_center_bonus * (1.0 - norm_r2);
-        let quadrant = (rng.next_u32() & 3) as u8;
+        let quadrant = if is_smoke_00 {
+            (rng.next_u32() % (SMOKE_00_UV_RECTS.len() as u32)) as u8
+        } else {
+            (rng.next_u32() & 3) as u8
+        };
         Self {
             local_pos,
             vel,
             buoyancy_y: params.buoyancy_scale * FLAME_GRAVITY_ACCEL_MM_S2,
             rgba: params.base_rgba,
             age: 0.0,
-            scale: params.base_scale,
+            scale: if is_smoke_00 { 0.0 } else { params.base_scale },
             spread: params.spread_init,
             life,
             quadrant,
@@ -55,18 +60,16 @@ impl FlameParticle {
         }
     }
 
-    /// Evaluates `Particle_Motion` + `Particle_Calculator` (`0x002813b0`, `0x00281510`).
-    pub fn step(&mut self, params: &FlameInitParams, dt: f32, rng: &mut FxRng) {
+    /// Evaluates `Particle_Motion` + `Particle_Calculator`:
+    /// - Flames (`0x002813b0` / `0x00281510`): tent alpha envelope peaking at `0.25 * life`,
+    ///   linearly shrinking scale `base_scale * (1 - age / life)`.
+    /// - `Smoke_00` (`SLUS_202.28` `0x002828c0` / retail PC `sh2pc.exe` `0x004db0b0`):
+    ///   linearly growing `alpha = (age / life) * alpha_peak` and `scale = (age / life) * base_scale`.
+    pub fn step(&mut self, params: &FlameInitParams, is_smoke_00: bool, dt: f32, rng: &mut FxRng) {
         if self.age > self.life {
-            *self = Self::init(params, rng);
+            *self = Self::init(params, is_smoke_00, rng);
         }
-        let quarter_life = self.life * 0.25;
         let inv_life = 1.0 / self.life.max(1e-4);
-        let env = if self.age < quarter_life {
-            self.age / quarter_life.max(1e-4)
-        } else {
-            1.0 - inv_life * (self.age - quarter_life) * 1.333_333_4
-        };
         // `Particle_Calculator`: `x = vx * age * spread`, `y = vy * age + buoyancy * age^2`, `z = vz * age * spread`
         let t = self.age;
         self.world_offset = Vec3::new(
@@ -78,12 +81,28 @@ impl FlameParticle {
             self.spread += params.spread_delta * (dt / PS2_EFFECT_DT_SEC);
         }
         self.age += dt;
-        self.rgba[3] = (params.alpha_peak * env).max(0.0);
-        self.scale = params.base_scale * (1.0 - t * inv_life).max(0.0);
+        if is_smoke_00 {
+            let ratio = if self.life.abs() > 5e-6 {
+                t / self.life
+            } else {
+                1.0
+            };
+            self.rgba[3] = (ratio * params.alpha_peak).max(0.0);
+            self.scale = (ratio * params.base_scale).max(0.0);
+        } else {
+            let quarter_life = self.life * 0.25;
+            let env = if t < quarter_life {
+                t / quarter_life.max(1e-4)
+            } else {
+                1.0 - inv_life * (t - quarter_life) * 1.333_333_4
+            };
+            self.rgba[3] = (params.alpha_peak * env).max(0.0);
+            self.scale = params.base_scale * (1.0 - t * inv_life).max(0.0);
+        }
     }
 }
 
-/// Multi-layered flame emitter (`hh_class_flame_00..03.c`).
+/// Multi-layered flame / `Smoke_00` emitter (`hh_class_flame_00..03.c`, `hh_class_smoke_00.c`).
 #[derive(Debug, Clone)]
 pub struct FlameEmitter {
     pub class_kind: FlameClassKind,
@@ -94,7 +113,7 @@ pub struct FlameEmitter {
 }
 
 impl FlameEmitter {
-    /// Creates a new flame emitter at `origin` with randomized initial particle phases.
+    /// Creates a new flame or `Smoke_00` emitter at `origin` with randomized initial particle phases.
     #[must_use]
     pub fn new(
         class_kind: FlameClassKind,
@@ -102,9 +121,10 @@ impl FlameEmitter {
         params: FlameInitParams,
         rng: &mut FxRng,
     ) -> Self {
+        let is_smoke_00 = class_kind == FlameClassKind::Smoke00;
         let mut particles = Vec::with_capacity(params.particle_count as usize);
         for _ in 0..params.particle_count {
-            let mut p = FlameParticle::init(&params, rng);
+            let mut p = FlameParticle::init(&params, is_smoke_00, rng);
             p.age = p.life * ((rng.next_u32() % 100) as f32) * 0.01;
             particles.push(p);
         }
@@ -119,44 +139,25 @@ impl FlameEmitter {
 
     /// Advances all particles by `dt` seconds.
     pub fn step(&mut self, dt: f32, rng: &mut FxRng) {
+        let is_smoke_00 = self.class_kind == FlameClassKind::Smoke00;
         self.elapsed += dt;
         for p in &mut self.particles {
-            p.step(&self.params, dt, rng);
+            p.step(&self.params, is_smoke_00, dt, rng);
         }
     }
 }
 
-/// Native-upgrade glowing ember particle (`enable_fire_heat_haze = true`).
-#[derive(Debug, Clone, Copy)]
-pub struct FireEmber {
-    pub pos: Vec3,
-    pub vel: Vec3,
-    pub age: f32,
-    pub life: f32,
-    pub size_mm: f32,
-}
-
-/// Native-upgrade flickering orange point light bounce (`enable_fire_heat_haze = true`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FirePointLight {
-    pub position: [f32; 3],
-    pub color: [f32; 3],
-    pub near_mm: f32,
-    pub far_mm: f32,
-}
-
-/// Angela's staircase fire controller (`hh_class_fire_phenomenon_00.c` `0x00280c80`).
+/// Angela's staircase fire & smoke controller (`hh_class_fire_phenomenon_00.c` `0x00280c80`).
 #[derive(Debug, Clone)]
 pub struct FirePhenomenon {
     pub emitters: Vec<FlameEmitter>,
-    pub embers: Vec<FireEmber>,
     pub time: f32,
     rng: FxRng,
 }
 
 fn params_for_class(cls: FlameClassKind, idx: usize) -> FlameInitParams {
     match cls {
-        FlameClassKind::Flame02 => FLAME_02_PARM_TABLE[idx & 3],
+        FlameClassKind::Smoke00 => SMOKE_00_PARM_TABLE[idx & 3],
         _ => FLAME_00_PARM_TABLE[idx & 7],
     }
 }
@@ -191,64 +192,17 @@ impl FirePhenomenon {
         }
         Self {
             emitters,
-            embers: Vec::new(),
             time: 0.0,
             rng,
         }
     }
 
-    /// Steps all flame emitters and (when `native_upgrade` is true) glowing embers.
-    pub fn step(&mut self, dt: f32, native_upgrade: bool) {
+    /// Steps all flame and `Smoke_00` emitters by `dt` seconds.
+    pub fn step(&mut self, dt: f32) {
         self.time += dt;
         for emitter in &mut self.emitters {
             emitter.step(dt, &mut self.rng);
         }
-        if native_upgrade {
-            for e in &mut self.embers {
-                e.pos += e.vel * dt;
-                e.vel.x += (self.time * 5.0 + e.pos.y * 0.01).sin() * 120.0 * dt;
-                e.age += dt;
-            }
-            self.embers.retain(|e| e.age < e.life);
-            if self.embers.len() < 48 {
-                if let Some(em) = self.emitters.first() {
-                    self.embers.push(FireEmber {
-                        pos: em.origin
-                            + Vec3::new(
-                                self.rng.sway(-350.0, 350.0),
-                                self.rng.sway(-100.0, 50.0),
-                                self.rng.sway(-350.0, 350.0),
-                            ),
-                        vel: Vec3::new(
-                            self.rng.sway(-80.0, 80.0),
-                            -self.rng.sway(450.0, 950.0),
-                            self.rng.sway(-80.0, 80.0),
-                        ),
-                        age: 0.0,
-                        life: self.rng.sway(0.8, 1.8),
-                        size_mm: self.rng.sway(14.0, 28.0),
-                    });
-                }
-            }
-        } else {
-            self.embers.clear();
-        }
-    }
-
-    /// Returns the flickering orange dynamic point-light bounce when `native_upgrade` is enabled.
-    #[must_use]
-    pub fn flickering_point_light(&self, native_upgrade: bool) -> Option<FirePointLight> {
-        if !native_upgrade {
-            return None;
-        }
-        let origin = self.emitters.first()?.origin;
-        let flicker = 0.82 + 0.12 * (self.time * 13.7).sin() + 0.06 * (self.time * 29.3).cos();
-        Some(FirePointLight {
-            position: [origin.x, origin.y - 600.0, origin.z],
-            color: [1.0 * flicker, 0.42 * flicker, 0.08 * flicker],
-            near_mm: 1200.0,
-            far_mm: 6500.0,
-        })
     }
 }
 
@@ -350,24 +304,42 @@ mod tests {
     fn flame_particle_matches_slus_002813b0_envelope() {
         let mut rng = FxRng::new(42);
         let params = &FLAME_00_PARM_TABLE[0];
-        let mut p = FlameParticle::init(params, &mut rng);
+        let mut p = FlameParticle::init(params, false, &mut rng);
         p.life = 1.0;
         p.age = 0.25;
-        p.step(params, PS2_EFFECT_DT_SEC, &mut rng);
+        p.step(params, false, PS2_EFFECT_DT_SEC, &mut rng);
         assert!((p.rgba[3] - params.alpha_peak).abs() < 1e-3);
         assert!((p.scale - params.base_scale * 0.75).abs() < 1e-3);
     }
 
     #[test]
-    fn fire_phenomenon_gates_native_upgrade_embers_and_light() {
-        let mut fire = FirePhenomenon::new_hotel_staircase(1);
-        fire.step(PS2_EFFECT_DT_SEC, false);
-        assert!(fire.embers.is_empty());
-        assert!(fire.flickering_point_light(false).is_none());
+    fn smoke_00_particle_grows_linearly_and_hotel_staircase_matches_exact_counts() {
+        let mut rng = FxRng::new(42);
+        let params = &SMOKE_00_PARM_TABLE[0];
+        let mut p = FlameParticle::init(params, true, &mut rng);
+        assert!(p.quadrant < 19);
+        p.life = 2.0;
+        p.age = 1.0;
+        p.step(params, true, PS2_EFFECT_DT_SEC, &mut rng);
+        assert!((p.rgba[3] - 45.0).abs() < 1e-3);
+        assert!((p.scale - 300.0).abs() < 1e-3);
 
-        fire.step(PS2_EFFECT_DT_SEC, true);
-        assert!(!fire.embers.is_empty());
-        assert!(fire.flickering_point_light(true).is_some());
+        // `HOTEL_FIRE_POST_INFO_NORMAL` (`0x00376510`) totals exactly 1,390 flame + 156 smoke = 1,546.
+        let fire = FirePhenomenon::new_hotel_staircase(1);
+        let flame_count: usize = fire
+            .emitters
+            .iter()
+            .filter(|e| e.class_kind != FlameClassKind::Smoke00)
+            .map(|e| e.particles.len())
+            .sum();
+        let smoke_count: usize = fire
+            .emitters
+            .iter()
+            .filter(|e| e.class_kind == FlameClassKind::Smoke00)
+            .map(|e| e.particles.len())
+            .sum();
+        assert_eq!(flame_count, 1390);
+        assert_eq!(smoke_count, 156);
     }
 
     #[test]

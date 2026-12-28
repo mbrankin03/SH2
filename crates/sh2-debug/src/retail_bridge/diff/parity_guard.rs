@@ -102,11 +102,6 @@ pub fn validate_vanilla_parity_config(cfg: &AppConfig) -> Result<(), TraceDiffEr
         "video.enable_oar_ripples"
     );
     check_eq!(
-        cfg.video.enable_fire_heat_haze,
-        base.video.enable_fire_heat_haze,
-        "video.enable_fire_heat_haze"
-    );
-    check_eq!(
         cfg.video.enable_spark_flash_lights,
         base.video.enable_spark_flash_lights,
         "video.enable_spark_flash_lights"

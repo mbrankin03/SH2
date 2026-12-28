@@ -2,8 +2,8 @@
 //! Indoor/Boat Water Ripples & Splashes, and Toluca Lake Boatmask (`SH2-283`).
 //!
 //! Keeps `AppState` and `weather_fx.rs` lean (`AGENTS.md` §2) while ensuring strict Vanilla PS2
-//! parity: modern enhancements (`FireEmber`, `FirePointLight`, `SparkFlashLight`) are strictly
-//! gated behind `video.enable_fire_heat_haze` and `video.enable_spark_flash_lights`.
+//! parity: modern enhancements (`SparkFlashLight`) are strictly gated behind
+//! `video.enable_spark_flash_lights`. `ru21` fire & smoke match `SLUS_202.28` / `sh2pc.exe` 1:1.
 
 use glam::Vec3;
 use sh2_core::ai::creatures::insects::AmbientFlyController;
@@ -57,7 +57,6 @@ pub(crate) struct RuntimeVfxState {
 
     pub fire_additive_scratch: Vec<GpuFxQuad>,
     pub fire_dark_smoke_scratch: Vec<GpuFxQuad>,
-    pub ember_scratch: Vec<GpuFxQuad>,
     pub smoke_scratch: Vec<GpuFxQuad>,
     pub shell_scratch: Vec<GpuFxQuad>,
     pub spark_scratch: Vec<GpuFxQuad>,
@@ -207,22 +206,18 @@ pub(crate) fn step_and_build_vfx_quads(
     current_room: &str,
     floor_y_mm: f32,
     dt_secs: f32,
-    enable_fire_heat_haze: bool,
     shell_lighting: &ShellCasingLighting,
 ) {
     sync_hotel_fire_for_room(vfx, current_room);
 
     vfx.fire_additive_scratch.clear();
     vfx.fire_dark_smoke_scratch.clear();
-    vfx.ember_scratch.clear();
     if let Some(ref mut fire) = vfx.fire_phenomenon {
-        fire.step(dt_secs, enable_fire_heat_haze);
+        fire.step(dt_secs);
         append_fire_phenomenon_quads(
             fire,
-            enable_fire_heat_haze,
             &mut vfx.fire_additive_scratch,
             &mut vfx.fire_dark_smoke_scratch,
-            &mut vfx.ember_scratch,
         );
     }
 
@@ -250,13 +245,21 @@ pub(crate) fn step_and_build_vfx_quads(
     vfx.water_pool_scratch.clear();
     if !vfx.water_pools.ripples.is_empty() {
         vfx.water_pools.step(dt_secs);
-        append_water_pool_quads(&vfx.water_pools, &mut vfx.water_pool_scratch);
+        append_water_pool_quads(
+            &vfx.water_pools,
+            &shell_lighting.spotlight,
+            &mut vfx.water_pool_scratch,
+        );
     }
 
     vfx.water_splash_scratch.clear();
     if !vfx.water_splashes.droplets.is_empty() {
         vfx.water_splashes.step(dt_secs);
-        append_water_splash_quads(&vfx.water_splashes, &mut vfx.water_splash_scratch);
+        append_water_splash_quads(
+            &vfx.water_splashes,
+            &shell_lighting.spotlight,
+            &mut vfx.water_splash_scratch,
+        );
     }
 
     vfx.squashed_creeper_scratch.clear();
@@ -278,9 +281,6 @@ pub(crate) fn push_vfx_draw_batches<'a>(
     if !vfx.fire_additive_scratch.is_empty() {
         additive_batches.push((FxTextureSlot::Fire, &vfx.fire_additive_scratch));
     }
-    if !vfx.ember_scratch.is_empty() {
-        additive_batches.push((solid_white_fx_slot(), &vfx.ember_scratch));
-    }
     if !vfx.spark_scratch.is_empty() {
         additive_batches.push((FxTextureSlot::Spark, &vfx.spark_scratch));
     }
@@ -290,7 +290,8 @@ pub(crate) fn push_vfx_draw_batches<'a>(
     }
 
     if !vfx.fire_dark_smoke_scratch.is_empty() {
-        alpha_batches.push((FxTextureSlot::Fire, &vfx.fire_dark_smoke_scratch));
+        // `HH_Class_Prefix_Smoke_00` (`SLUS_202.28` `0x00282ca0`): `ALPHA_1 = 0x8000000044`, `playable0.tbn2`.
+        alpha_batches.push((FxTextureSlot::Smoke, &vfx.fire_dark_smoke_scratch));
     }
     if !vfx.smoke_scratch.is_empty() {
         alpha_batches.push((FxTextureSlot::Smoke, &vfx.smoke_scratch));
@@ -328,21 +329,17 @@ mod tests {
             "ru21",
             0.0,
             1.0 / 30.0,
-            false,
             &ShellCasingLighting::default(),
         );
         assert!(!vfx.fire_additive_scratch.is_empty());
-        assert!(vfx.ember_scratch.is_empty());
+        assert!(!vfx.fire_dark_smoke_scratch.is_empty());
+        assert!(vfx.fire_additive_scratch.len() <= 1390);
+        assert!(vfx.fire_dark_smoke_scratch.len() <= 156);
 
-        step_and_build_vfx_quads(
-            &mut vfx,
-            "ru21",
-            0.0,
-            1.0 / 30.0,
-            true,
-            &ShellCasingLighting::default(),
-        );
-        assert!(!vfx.ember_scratch.is_empty());
+        let (mut add_b, mut alpha_b) = (Vec::new(), Vec::new());
+        push_vfx_draw_batches(&vfx, &mut add_b, &mut alpha_b);
+        assert!(alpha_b.iter().any(|(slot, q)| *slot == FxTextureSlot::Smoke
+            && q.len() == vfx.fire_dark_smoke_scratch.len()));
 
         sync_hotel_fire_for_room(&mut vfx, "ru22");
         assert!(vfx.fire_phenomenon.is_none());

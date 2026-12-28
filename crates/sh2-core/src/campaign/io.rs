@@ -44,6 +44,19 @@ pub struct ScriptedEnemySpawn {
     pub sub_type: i16,
 }
 
+/// Scripted mid-room player damage & knockback emitted by a stage `ev_prog` (`shBattleSetDamage`
+/// / retail PC `sh2pc.exe` `FUN_00545330` `0x00545330`, e.g. Stage 47 `ev_prog[2]` `0x00575580`:
+/// `attack_kind = 0x3e`, `hp_ratio = 0.05f`, `knockback_mm = [0.0, 0.0, -250.0]`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScriptedPlayerDamage {
+    /// Retail attack kind ID (`*(u16*)(player + 0x114)`, e.g. `0x3e` for `ru21` fire wall).
+    pub attack_kind: u8,
+    /// Fraction of `player->max_hp` (`*(f32*)(player + 0x140)`) dealt as damage (`0.05` = 5%).
+    pub hp_ratio: f32,
+    /// World-space knockback offset `[x, y, z]` in PS2 millimeters (`*(vec4*)(player + 0x104)`).
+    pub knockback_mm: [f32; 3],
+}
+
 /// Scripted mid-room enemy despawn emitted by a stage `ev_prog` (`shCharacter_Manage_Delete`
 /// `SLUS_202.28` `Chacter/sh2_character_manage.c` `0x001c6610` / `sh2pc.exe` `FUN_0053a700`
 /// `0x0053a700`, e.g. Stage 5 `ev_prog[3]` step `0x0d` `0x0059d69b`:
@@ -229,6 +242,9 @@ pub struct CampaignEffects {
     /// (`shCharacter_Manage_Delete` `0x001c6610` / `sh2pc.exe` `FUN_0053a700`, e.g. Stage 5
     /// `ev_prog[3]` step `0x0d` `0x0059d69b`: `FUN_0053a700(0, 0x200, 0)`).
     pub scripted_enemy_despawns: Vec<ScriptedEnemyDespawn>,
+    /// Scripted player damage & knockback command (`FUN_00545330` `0x00545330`, e.g. Stage 47
+    /// `ru21` `ev_prog[2]` `0x00575580` flame-wall hit).
+    pub scripted_player_damage: Option<ScriptedPlayerDamage>,
     /// Unified per-frame `.map` sub-mesh visibility filter merged from `stageparts_tick`,
     /// Act 1 `door_overrides`, and `horror_triggers` `model_states` (`EvDispControlModelExec`
     /// `0x001ad5e0` / `sh2pc.exe` `0x004a2f60` / `SetDispOnOffMask` `0x005b4760`).

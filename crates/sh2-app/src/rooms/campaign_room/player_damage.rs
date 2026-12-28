@@ -1,0 +1,132 @@
+//! Thin `sh2-app` consumer for scripted mid-room player damage & knockback
+//! (`shBattleSetDamage` / retail PC `sh2pc.exe` `FUN_00545330` `0x00545330`, e.g. Stage 47
+//! `ru21` `ev_prog[2]` `0x00575580`: `attack_kind = 0x3e`, `hp_ratio = 0.05`,
+//! `knockback_mm = [0.0, 0.0, -250.0]`).
+
+use crate::state::AppState;
+use sh2_core::campaign::ScriptedPlayerDamage;
+use sh2_core::collision::{CollisionConfig, CollisionWorld};
+use sh2_core::combat::{CombatController, CombatMode};
+use sh2_core::endings::PlayingInfo;
+
+/// Applies a [`ScriptedPlayerDamage`] command cleanly without requiring a GPU `AppState`,
+/// syncing `scenario_hp`, `playing_info`, and collision-resolved knockback on recoil entry.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn apply_scripted_player_damage_core(
+    player: &mut CombatController,
+    scenario_hp: &mut f32,
+    scenario_pos: &mut glam::Vec3,
+    arena_pos: &mut glam::Vec3,
+    playing_info: &mut PlayingInfo,
+    collision: &CollisionWorld,
+    collision_cfg: &CollisionConfig,
+    rng_seed: u32,
+    dmg: ScriptedPlayerDamage,
+) {
+    let prev_hp = player.health;
+    let prev_mode = player.mode;
+    let damage_hp = player.max_health * dmg.hp_ratio;
+    player.apply_damage_with_attack_id(
+        damage_hp,
+        false,
+        Some(u32::from(dmg.attack_kind)),
+        rng_seed,
+    );
+    let new_hp = player.health;
+    if new_hp < prev_hp {
+        playing_info.record_james_damage(prev_hp - new_hp);
+    }
+    *scenario_hp = new_hp;
+    let entered_recoil = prev_mode != CombatMode::Hurt
+        && matches!(player.mode, CombatMode::Hurt | CombatMode::Dying);
+    if entered_recoil {
+        let curr = *scenario_pos;
+        let desired = curr + glam::Vec3::from_array(dmg.knockback_mm);
+        let pushed = collision.resolve_character_movement(curr, desired, collision_cfg);
+        *scenario_pos = pushed;
+        *arena_pos = pushed;
+    }
+}
+
+/// Applies a [`ScriptedPlayerDamage`] command to `state.combat_arena.player`, syncing
+/// `ScenarioState::health`, `PlayingInfo` damage telemetry, and collision-resolved knockback.
+pub(super) fn apply_scripted_player_damage(state: &mut AppState, dmg: ScriptedPlayerDamage) {
+    let seed = state.sim_core.tick_counter as u32;
+    apply_scripted_player_damage_core(
+        &mut state.combat_arena.player,
+        &mut state.sim_core.scenario.health,
+        &mut state.sim_core.scenario.player_position,
+        &mut state.combat_arena.player_position,
+        &mut state.sim_core.scenario.playing_info,
+        &state.sim_core.collision,
+        &state.sim_core.collision_config,
+        seed,
+        dmg,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ru21_fire_wall_damage_applies_5pct_recoil_sfx_and_knockback() {
+        let collision =
+            CollisionWorld::create_synthetic_room(10_000.0, 10_000.0, 3_000.0, 0.0, 0.0);
+        let cfg = CollisionConfig::default();
+        let mut player = CombatController::new(false, false);
+        player.max_health = 100.0;
+        player.health = 100.0;
+        let mut scenario_hp = 100.0;
+        let mut scenario_pos = glam::Vec3::ZERO;
+        let mut arena_pos = glam::Vec3::ZERO;
+        let mut playing_info = PlayingInfo::default();
+
+        apply_scripted_player_damage_core(
+            &mut player,
+            &mut scenario_hp,
+            &mut scenario_pos,
+            &mut arena_pos,
+            &mut playing_info,
+            &collision,
+            &cfg,
+            1,
+            ScriptedPlayerDamage {
+                attack_kind: 0x3e,
+                hp_ratio: 0.05,
+                knockback_mm: [0.0, 0.0, -250.0],
+            },
+        );
+        assert!((player.health - 95.0).abs() < 1e-4);
+        assert!((scenario_hp - 95.0).abs() < 1e-4);
+        assert_eq!(player.mode, CombatMode::Hurt);
+        assert!(matches!(player.pending_sfx, Some(0x2b0c..=0x2b0e)));
+        assert!((scenario_pos.z - (-250.0)).abs() < 1.0);
+        assert!((arena_pos.z - (-250.0)).abs() < 1.0);
+        assert!((playing_info.jms_damage_total - 5.0).abs() < 1e-4);
+
+        // Fatal blow emits `0x2b10` (`11024`) and enters `CombatMode::Dying`.
+        player.health = 3.0;
+        player.invulnerability_timer = 0.0;
+        player.mode = CombatMode::Free;
+        apply_scripted_player_damage_core(
+            &mut player,
+            &mut scenario_hp,
+            &mut scenario_pos,
+            &mut arena_pos,
+            &mut playing_info,
+            &collision,
+            &cfg,
+            2,
+            ScriptedPlayerDamage {
+                attack_kind: 0x3e,
+                hp_ratio: 0.05,
+                knockback_mm: [0.0, 0.0, -250.0],
+            },
+        );
+        assert_eq!(player.health, 0.0);
+        assert_eq!(scenario_hp, 0.0);
+        assert_eq!(player.mode, CombatMode::Dying);
+        assert_eq!(player.pending_sfx, Some(0x2b10));
+    }
+}

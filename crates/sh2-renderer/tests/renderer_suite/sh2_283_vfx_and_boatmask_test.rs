@@ -20,7 +20,7 @@ use sh2_core::boat::WaterGridSim;
 use sh2_core::effects::{
     boatmask_world_matrix_from_row_major, FirePhenomenon, FxRng, GunFxSystem, GunFxWeaponKind,
     ImpactSparkSystem, ShellCasingSystem, ShellWeaponKind, SmokeSystem, WaterPoolSystem,
-    WaterSplashSystem, BOATMASK_TEXTURE_PATH,
+    WaterSplashSystem, BOATMASK_TEXTURE_PATH, WATER_FOOTSTEP_SPLASH_VEL_MM_S,
 };
 use sh2_renderer::effects::{
     append_fire_phenomenon_quads, append_gun_fx_quads, append_impact_spark_quads,
@@ -29,7 +29,7 @@ use sh2_renderer::effects::{
     GUN_FX_ATLAS_PATH, GUN_FX_TEXTURE_SLOT, SPARK_FX_ATLAS_PATH, WATER_POOL_FX_ATLAS_PATH,
     WATER_SPLASH_FX_ATLAS_PATH,
 };
-use sh2_renderer::post::{PostUniforms, POST_FLAG_FIRE_HEAT_HAZE, POST_FLAG_PS2_LCG_NOISE};
+use sh2_renderer::post::{PostUniforms, POST_FLAG_PS2_LCG_NOISE};
 use sh2_renderer::water::{WaterRippleBuffer, WaterUniforms, DEFAULT_WATER_HEIGHT_MM};
 use sh2_renderer::{RenderContext, RendererConfig};
 
@@ -109,23 +109,20 @@ fn sh2_283_fire_smoke_ballistic_and_water_splash_gpu_proof() {
     let mut rng = FxRng::new(283);
     let mut smoke = SmokeSystem::new(origin + Vec3::new(0.0, -200.0, 0.0), &mut rng);
     for _ in 0..12 {
-        fire.step(1.0 / 30.0, false);
+        fire.step(1.0 / 30.0);
         smoke.step(1.0 / 30.0);
     }
 
-    let (mut fire_add, mut fire_dark, mut embers, mut smoke_q) =
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    append_fire_phenomenon_quads(&fire, false, &mut fire_add, &mut fire_dark, &mut embers);
+    let (mut fire_add, mut smoke_00, mut smoke_q) = (Vec::new(), Vec::new(), Vec::new());
+    append_fire_phenomenon_quads(&fire, &mut fire_add, &mut smoke_00);
     append_smoke_systems_quads(&[smoke.clone()], &mut smoke_q);
-    assert!(embers.is_empty(), "Vanilla PS2 mode must emit zero embers");
     assert!(!fire_add.is_empty());
+    assert!(!smoke_00.is_empty());
+    smoke_q.extend(smoke_00);
 
     ctx.update_billboard_fx_batches(
         &[(FxTextureSlot::Fire, &fire_add)],
-        &[
-            (FxTextureSlot::Fire, &fire_dark),
-            (FxTextureSlot::Smoke, &smoke_q),
-        ],
+        &[(FxTextureSlot::Smoke, &smoke_q)],
     );
     ctx.update_post(&PostUniforms {
         time: 0.4,
@@ -136,36 +133,6 @@ fn sh2_283_fire_smoke_ballistic_and_water_splash_gpu_proof() {
     let fire_vanilla = readback_ldr_rgba8(&ctx);
     assert!(count_non_dark_pixels(&fire_vanilla, 20) > 1000);
     maybe_save_proof_png("sh2_283_fire_smoke_vanilla.png", w, h, &fire_vanilla);
-
-    // Enhanced mode: embers + heat haze
-    for _ in 0..8 {
-        fire.step(1.0 / 30.0, true);
-    }
-    fire_add.clear();
-    fire_dark.clear();
-    embers.clear();
-    append_fire_phenomenon_quads(&fire, true, &mut fire_add, &mut fire_dark, &mut embers);
-    assert!(!embers.is_empty(), "Enhanced mode must emit glowing embers");
-    ctx.update_billboard_fx_batches(
-        &[
-            (FxTextureSlot::Fire, &fire_add),
-            (solid_white_fx_slot(), &embers),
-        ],
-        &[
-            (FxTextureSlot::Fire, &fire_dark),
-            (FxTextureSlot::Smoke, &smoke_q),
-        ],
-    );
-    ctx.update_post(&PostUniforms {
-        time: 0.6,
-        flags: POST_FLAG_PS2_LCG_NOISE | POST_FLAG_FIRE_HEAT_HAZE,
-        ..PostUniforms::default()
-    });
-    ctx.render_scene(None, None, &[]);
-    let fire_enhanced = readback_ldr_rgba8(&ctx);
-    assert!(count_non_dark_pixels(&fire_enhanced, 20) > 1000);
-    assert_ne!(fire_vanilla, fire_enhanced);
-    maybe_save_proof_png("sh2_283_fire_smoke_enhanced.png", w, h, &fire_enhanced);
 
     // 2. Combat Ballistic VFX: Shell Casings + Impact Sparks + GunFire/GunSmoke (no slot collision)
     let cam_c = Vec3::new(0.0, -300.0, 900.0);
@@ -234,15 +201,26 @@ fn sh2_283_fire_smoke_ballistic_and_water_splash_gpu_proof() {
         Vec3::new(140.0, 0.0, 60.0),
     ] {
         pools.spawn_ripple(offset, &mut rng);
-        splashes.spawn_footstep_splash(offset, Vec3::new(0.0, 950.0, 0.0), &mut rng);
+        splashes.spawn_footstep_splash(
+            offset,
+            Vec3::from_array(WATER_FOOTSTEP_SPLASH_VEL_MM_S),
+            &mut rng,
+        );
     }
     for _ in 0..6 {
         pools.step(1.0 / 30.0);
         splashes.step(1.0 / 30.0);
     }
     let (mut pool_q, mut splash_q) = (Vec::new(), Vec::new());
-    append_water_pool_quads(&pools, &mut pool_q);
-    append_water_splash_quads(&splashes, &mut splash_q);
+    let lit_spot = sh2_core::lighting::DustSpotlightParams {
+        enabled: true,
+        position_mm: Vec3::new(0.0, -500.0, 400.0),
+        direction: Vec3::new(0.0, 0.7, -0.7).normalize(),
+        outer_cos: 0.5,
+        range_mm: 5000.0,
+    };
+    append_water_pool_quads(&pools, &lit_spot, &mut pool_q);
+    append_water_splash_quads(&splashes, &lit_spot, &mut splash_q);
     assert!(!pool_q.is_empty());
     assert!(!splash_q.is_empty());
 

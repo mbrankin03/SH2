@@ -41,49 +41,64 @@ pub(in super::super) fn update_listener_acoustics_and_footsteps(state: &mut AppS
                 state.sim_core.last_locomotion.footstep_volume,
             );
         }
+        let room_id = sh2_core::campaign::room_name::room_name_for_stage_pos(
+            state.sim_core.scenario.current_stage,
+            p_pos.to_array(),
+        );
+        let room_0xb8_flag = state
+            .sim_core
+            .scenario
+            .has_flag(sh2_core::lighting::RAISE_DUST_ROOM_0XB8_FLAG);
         // Kick up `Effect2/hh_class_raise_dust_phenomenon_00.c` (`0x0025b2e0`) airborne dust motes
         // on running footsteps ONLY in retail-whitelisted rooms (`sh2pc.exe` `FUN_004c7c10`
         // `0x004c7c10` + `HH_Class_Plural_Phenomenon_01` `0x004ebe46..0x004ec0b2`; `SLUS_202.28`
         // `0x0025aa30` + `0x00286ea0`), using exact `y - 50.0` (`0x0025aa30:221`) and
         // `[0.0, -2500.0, 0.0]` (`0x0037b490` / `0x0089e790`).
-        if is_running {
-            let room_id = sh2_core::campaign::room_name::room_name_for_stage_pos(
-                state.sim_core.scenario.current_stage,
-                p_pos.to_array(),
-            );
-            let room_0xb8_flag = state
-                .sim_core
-                .scenario
-                .has_flag(sh2_core::lighting::RAISE_DUST_ROOM_0XB8_FLAG);
-            if sh2_core::lighting::should_emit_raise_dust(room_id, p_pos.y, room_0xb8_flag) {
-                let spawn_pos = p_pos
-                    + glam::Vec3::new(0.0, sh2_core::lighting::GROUND_IMPACT_FOOT_Y_OFFSET_MM, 0.0);
-                let impact_vel =
-                    glam::Vec3::from_array(sh2_core::lighting::PLURAL_PHENOMENON_RAISE_DUST_VEL);
-                state
-                    .dust_system
-                    .spawn_raise_dust(spawn_pos, impact_vel, p_pos.y);
-            }
+        if is_running
+            && sh2_core::lighting::should_emit_raise_dust(room_id, p_pos.y, room_0xb8_flag)
+        {
+            let spawn_pos = p_pos
+                + glam::Vec3::new(0.0, sh2_core::lighting::GROUND_IMPACT_FOOT_Y_OFFSET_MM, 0.0);
+            let impact_vel =
+                glam::Vec3::from_array(sh2_core::lighting::PLURAL_PHENOMENON_RAISE_DUST_VEL);
+            state
+                .dust_system
+                .spawn_raise_dust(spawn_pos, impact_vel, p_pos.y);
         }
         // Emit `hh_class_water_pool_00.c` concentric ripples & `hh_class_water_splash_phenomenon_00.c`
-        // 6-droplet radial splashes on flooded/wet footsteps (`SurfaceMaterial::Water`, `SH2-283`),
-        // using exact `HH_Effect_Object_WaterSplash_Impact_Post` (`SLUS_202.28` `0x0025adc0`:
-        // `y - 50.0`, `vel = 0x0036ed30 = (0.0, -2500.0, 0.0)` with `y -= 50.0`).
-        if state.sim_core.active_floor_material == sh2_core::SurfaceMaterial::Water {
+        // 6-droplet radial splashes strictly per retail PC `sh2pc.exe` `FUN_004c7c10` (`0x004c7c10`)
+        // + `HH_Class_Plural_Phenomenon_01` (`0x004ebc90..0x004ec120`; `SLUS_202.28` `0x00286ea0`).
+        let floor_is_water =
+            state.sim_core.active_floor_material == sh2_core::SurfaceMaterial::Water;
+        let water_dispatch = sh2_core::effects::water_footstep_dispatch_for_room(
+            room_id,
+            floor_is_water,
+            p_pos.y,
+            p_pos.y,
+            room_0xb8_flag,
+        );
+        if water_dispatch.pool_ripple_count > 0 || water_dispatch.emit_splash {
             let splash_pos = p_pos
                 + glam::Vec3::new(
                     0.0,
                     super::super::super::vfx::WATER_SPLASH_IMPACT_Y_OFFSET_MM,
                     0.0,
                 );
-            let impact_vel =
-                glam::Vec3::from_array(super::super::super::vfx::WATER_SPLASH_IMPACT_VEL_MM_S);
-            super::super::super::vfx::emit_water_step_or_oar_fx(
-                &mut state.vfx,
-                splash_pos,
-                impact_vel,
-                &mut state.fx_rng,
-            );
+            for _ in 0..water_dispatch.pool_ripple_count {
+                state
+                    .vfx
+                    .water_pools
+                    .spawn_ripple(splash_pos, &mut state.fx_rng);
+            }
+            if water_dispatch.emit_splash {
+                let impact_vel =
+                    glam::Vec3::from_array(sh2_core::effects::WATER_FOOTSTEP_SPLASH_VEL_MM_S);
+                state.vfx.water_splashes.spawn_footstep_splash(
+                    splash_pos,
+                    impact_vel,
+                    &mut state.fx_rng,
+                );
+            }
         }
     }
     if state.sim_core.tired_breath_triggered_since_last_poll {

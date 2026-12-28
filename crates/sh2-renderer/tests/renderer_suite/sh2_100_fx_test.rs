@@ -9,10 +9,10 @@ use sh2_core::config::{AppConfig, EnhancedPreset};
 use sh2_core::effects::{
     FirePhenomenon, FxRng, GlassBreakSystem, ImpactSparkSystem, RainDropSystem, ShellCasingSystem,
     ShellWeaponKind, SmokeSystem, WaterPoolSystem, WaterSplashSystem, HOTEL_FIRE_POST_INFO_DEMO,
-    HOTEL_FIRE_POST_INFO_NORMAL,
+    HOTEL_FIRE_POST_INFO_NORMAL, WATER_FOOTSTEP_SPLASH_VEL_MM_S,
 };
 use sh2_renderer::effects::{FxTextureSlot, GpuFxQuad};
-use sh2_renderer::post::{PostUniforms, POST_FLAG_FIRE_HEAT_HAZE, POST_FLAG_PS2_LCG_NOISE};
+use sh2_renderer::post::{PostUniforms, POST_FLAG_PS2_LCG_NOISE};
 use sh2_renderer::{RenderContext, RendererConfig};
 
 fn retail_effect_dir() -> PathBuf {
@@ -144,7 +144,11 @@ fn sh2_100_headless_fx_pipeline_vanilla_ps2_vs_native_heat_haze() {
     let mut pools = WaterPoolSystem::default();
     pools.spawn_ripple(target, &mut rng);
     let mut splashes = WaterSplashSystem::default();
-    splashes.spawn_footstep_splash(target, Vec3::new(0.0, 800.0, 0.0), &mut rng);
+    splashes.spawn_footstep_splash(
+        target,
+        Vec3::from_array(WATER_FOOTSTEP_SPLASH_VEL_MM_S),
+        &mut rng,
+    );
     let mut rain = RainDropSystem::default();
     rain.spawn_around(cam_pos, 15, &mut rng);
     let mut shells = ShellCasingSystem::default();
@@ -156,7 +160,7 @@ fn sh2_100_headless_fx_pipeline_vanilla_ps2_vs_native_heat_haze() {
 
     for _ in 0..5 {
         let dt = 1.0 / 30.0;
-        fire.step(dt, true);
+        fire.step(dt);
         smoke.step(dt);
         pools.step(dt);
         splashes.step(dt);
@@ -171,9 +175,6 @@ fn sh2_100_headless_fx_pipeline_vanilla_ps2_vs_native_heat_haze() {
         for p in &em.particles {
             fire_quads.push(GpuFxQuad::from_flame(em.origin, p));
         }
-    }
-    for e in &fire.embers {
-        fire_quads.push(GpuFxQuad::from_ember(e));
     }
     let spark_quads: Vec<GpuFxQuad> = sparks.sparks.iter().map(GpuFxQuad::from_spark).collect();
 
@@ -213,10 +214,9 @@ fn sh2_100_headless_fx_pipeline_vanilla_ps2_vs_native_heat_haze() {
         ],
     );
 
-    // 1. Strict Vanilla PS2 mode (`POST_FLAG_FIRE_HEAT_HAZE` cleared)
+    // 1. Strict Vanilla PS2 mode (heat mirage removed for 1:1 retail `ru21` parity)
     let mut cfg = AppConfig::default();
     cfg.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
-    assert!(!cfg.video.enable_fire_heat_haze);
     assert!(!cfg.video.enable_spark_flash_lights);
 
     ctx.update_post(&PostUniforms {
@@ -228,17 +228,7 @@ fn sh2_100_headless_fx_pipeline_vanilla_ps2_vs_native_heat_haze() {
     let vanilla_pixels = readback_ldr_rgba(&ctx, 320, 240);
     assert!(vanilla_pixels.iter().any(|&b| b > 0));
 
-    // 2. Native-Upgrade mode (`POST_FLAG_FIRE_HEAT_HAZE` set)
+    // 2. Native-Upgrade mode (spark flash lights enabled; no synthetic fire heat haze)
     cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
-    assert!(cfg.video.enable_fire_heat_haze);
-
-    ctx.update_post(&PostUniforms {
-        time: 0.5,
-        flags: POST_FLAG_PS2_LCG_NOISE | POST_FLAG_FIRE_HEAT_HAZE,
-        ..PostUniforms::default()
-    });
-    ctx.render_scene(None, None, &[]);
-    let native_pixels = readback_ldr_rgba(&ctx, 320, 240);
-    assert!(native_pixels.iter().any(|&b| b > 0));
-    assert_ne!(vanilla_pixels, native_pixels);
+    assert!(cfg.video.enable_spark_flash_lights);
 }

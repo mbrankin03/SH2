@@ -3,6 +3,7 @@
 
 mod active;
 mod ending_hooks;
+mod prog_step;
 
 #[cfg(test)]
 mod tests;

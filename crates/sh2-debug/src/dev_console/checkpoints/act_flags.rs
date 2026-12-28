@@ -45,6 +45,9 @@ pub(crate) const FLAG_NIGHT_TOWN_ACTIVE: usize = 251;
 pub(crate) const FLAG_NIGHT_ENVIRONMENT: usize = 168;
 /// Flag `475`: Lakeview Hotel Room 312 videotape watched (`sh2pc.exe` `stage_hotel_3f_f`).
 pub(crate) const FLAG_WATCHED_ROOM_312_TAPE: usize = 475;
+/// Flag `482` (`0x1e2`): Angela burning staircase cutscene (`demo_id == 0x53`) completed
+/// (`STAGE_HOTEL_FIRE_EV[1]` `sh2pc.exe` `0x008c6cc0`: `ev(0x81e20268, ...)`).
+pub(crate) const FLAG_RU21_ANGELA_DONE: usize = 482;
 
 /// Opening Restroom / Observation Deck / Forest Trail starter gear.
 pub(crate) const GEAR_OPENING: &[(u8, u16)] =
@@ -192,4 +195,20 @@ pub(crate) const FLAGS_POST_ROOM312_TAPE: &[usize] = &[
     FLAG_NIGHT_TOWN_ACTIVE,
     FLAG_NIGHT_ENVIRONMENT,
     FLAG_WATCHED_ROOM_312_TAPE,
+];
+
+/// Flags active in `ru21` Burning Staircase after Angela's cutscene (`flag 482`, `STAGE_HOTEL_FIRE_EV[1]`
+/// `sh2pc.exe` `0x008c6cc0`), arming the `ev_prog[2]` fire-wall damage/knockback trigger.
+pub(crate) const FLAGS_RU21_POST_ANGELA: &[usize] = &[
+    FLAG_INTRO_TOILET_DONE,
+    FLAG_INTRO_TENBOU_DONE,
+    FLAG_TENBOU_BGM_SWITCH,
+    FLAG_TENBOU_POST_A,
+    FLAG_TENBOU_POST_B,
+    FLAG_WOODSIDE_FLASHLIGHT_PICKUP,
+    FLAG_MET_MARIA_ROSEWATER,
+    FLAG_NIGHT_TOWN_ACTIVE,
+    FLAG_NIGHT_ENVIRONMENT,
+    FLAG_WATCHED_ROOM_312_TAPE,
+    FLAG_RU21_ANGELA_DONE,
 ];

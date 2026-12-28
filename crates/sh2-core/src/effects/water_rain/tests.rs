@@ -1,4 +1,6 @@
+use super::super::FxRng;
 use super::*;
+use glam::Vec3;
 
 #[test]
 fn water_pool_ripple_matches_motion_info_table() {
@@ -90,4 +92,108 @@ fn water_pool_and_splash_systems_enforce_ps2_pool_caps() {
         );
     }
     assert_eq!(splash.droplets.len(), MAX_WATER_SPLASH_DROPLETS);
+}
+
+#[test]
+fn water_20_parabola_matches_slus_00266400_peak_and_floor_kill() {
+    // Exact nominal 45-degree droplet from `[0, -2500, 0]` mm/s impact (`0x0037b430` / `0x0089e7d4`):
+    // `vy = -2500 * sin(45 deg) * 0.5494505 = -971.3005 mm/s`, `0.5*g = 4038.4612 mm/s^2`.
+    let vy = -2500.0 * std::f32::consts::FRAC_1_SQRT_2 * WATER_20_VEL_SCALE;
+    let spawn_pos = Vec3::new(0.0, -60.0, 0.0);
+    let mut splash = WaterSplashSystem {
+        droplets: vec![WaterSplashDroplet {
+            spawn_pos,
+            pos: spawn_pos,
+            vel: Vec3::new(0.0, vy, 0.0),
+            floor_y_mm: spawn_pos.y,
+            age: 0.0,
+            life: WATER_20_MAX_LIFE_SEC,
+        }],
+    };
+    // At t = 0.12026 s: peak is 58.40 mm above spawn_pos (-118.40 mm in PS2 Y-down).
+    splash.step(0.12026);
+    assert_eq!(splash.droplets.len(), 1);
+    let rise_mm = spawn_pos.y - splash.droplets[0].pos.y;
+    assert!((rise_mm - 58.4025).abs() < 0.05, "got rise_mm={rise_mm}");
+
+    // At t = 0.242 s (> 0.2405 s): droplet falls below floor_y_mm and is killed (`0x00266b20`).
+    splash.step(0.122);
+    assert!(
+        splash.droplets.is_empty(),
+        "expected floor-kill after 0.2405 s"
+    );
+}
+
+#[test]
+fn plural_phenomenon_01_room_dispatch_matches_sh2pc_004c7c10_and_004ebc90() {
+    // `ap92` (`0x26`) and `0x25`: 4 pool ripples always; splash only when `floor_mat == Water`.
+    assert_eq!(
+        water_footstep_dispatch_for_room(0x26, false, -10.0, -10.0, false),
+        WaterFootstepDispatch {
+            pool_ripple_count: 4,
+            emit_splash: false,
+        }
+    );
+    assert_eq!(
+        water_footstep_dispatch_for_room(0x26, true, -10.0, -10.0, false),
+        WaterFootstepDispatch {
+            pool_ripple_count: 4,
+            emit_splash: true,
+        }
+    );
+    assert_eq!(
+        water_footstep_dispatch_for_room(0x25, true, 0.0, 0.0, false).pool_ripple_count,
+        4
+    );
+    // Retail PC addition `0x6a`: splash only on Water, zero pool ripples.
+    assert_eq!(
+        water_footstep_dispatch_for_room(0x6a, true, 0.0, 0.0, false),
+        WaterFootstepDispatch {
+            pool_ripple_count: 0,
+            emit_splash: true,
+        }
+    );
+    assert!(!water_footstep_dispatch_for_room(0x6a, false, 0.0, 0.0, false).emit_splash);
+    // `0x62`: 4 pool ripples + unconditional splash.
+    assert_eq!(
+        water_footstep_dispatch_for_room(0x62, false, 0.0, 0.0, false),
+        WaterFootstepDispatch {
+            pool_ripple_count: 4,
+            emit_splash: true,
+        }
+    );
+    // `0x63`: splash only on Water, zero pool ripples.
+    assert!(!water_footstep_dispatch_for_room(0x63, false, 0.0, 0.0, false).emit_splash);
+    assert_eq!(
+        water_footstep_dispatch_for_room(0x63, true, 0.0, 0.0, false),
+        WaterFootstepDispatch {
+            pool_ripple_count: 0,
+            emit_splash: true,
+        }
+    );
+    // Dust+splash rooms: splash with 0 pool ripples.
+    for room in [0x7a, 0x7c, 0x7e, 0x80, 0x82, 0x85, 0xb6, 0xb7, 0xb9] {
+        assert_eq!(
+            water_footstep_dispatch_for_room(room, false, 0.0, 0.0, false),
+            WaterFootstepDispatch {
+                pool_ripple_count: 0,
+                emit_splash: true,
+            },
+            "room {room:#x}"
+        );
+    }
+    // `0xab`: suppressed only when both foot points <= -10.0 mm (`0x004c7c10:2565`).
+    assert!(!water_footstep_dispatch_for_room(0xab, false, -10.0, -10.0, false).emit_splash);
+    assert!(water_footstep_dispatch_for_room(0xab, false, -9.5, -10.0, false).emit_splash);
+    // `0xb8`: gated by flag 502 (`0x004c7c10:2570`).
+    assert!(!water_footstep_dispatch_for_room(0xb8, false, 0.0, 0.0, false).emit_splash);
+    assert!(water_footstep_dispatch_for_room(0xb8, false, 0.0, 0.0, true).emit_splash);
+    // `0x21`, removed prototype room `0xbb`, and unlisted rooms emit neither.
+    for room in [0x21, 0xbb, 0x00, 0x17] {
+        assert_eq!(
+            water_footstep_dispatch_for_room(room, true, 0.0, 0.0, true),
+            WaterFootstepDispatch::default(),
+            "room {room:#x}"
+        );
+    }
 }

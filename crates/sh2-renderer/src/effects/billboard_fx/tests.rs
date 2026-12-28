@@ -37,3 +37,26 @@ fn sh2_296_fx_draw_batches_reuses_scratch_buffers_in_place() {
     assert_eq!(batches.additive.as_ptr(), ranges_ptr);
     assert_eq!(batches.staged_scratch.as_ptr(), staged_ptr);
 }
+
+#[test]
+fn sh2_414_ru21_fire_and_smoke_pack_without_truncation() {
+    assert_eq!(MAX_GPU_FX_QUADS, 4096);
+    let q: GpuFxQuad = bytemuck::Zeroable::zeroed();
+    let fire = vec![q; 1390];
+    let smoke = vec![q; 156];
+    let mut batches = FxDrawBatches::default();
+
+    FxDrawBatches::pack_ranges_into(
+        &[(FxTextureSlot::Fire, &fire)],
+        &mut batches.additive,
+        &mut batches.staged_scratch,
+    );
+    assert_eq!(batches.additive[0].count, 1390);
+
+    FxDrawBatches::pack_ranges_into(
+        &[(FxTextureSlot::Smoke, &smoke)],
+        &mut batches.alpha,
+        &mut batches.staged_scratch,
+    );
+    assert_eq!(batches.alpha[0].count, 156);
+}

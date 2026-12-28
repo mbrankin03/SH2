@@ -225,6 +225,8 @@ pub(crate) struct ProgTickOut {
     pub enemy_wake_kind: Option<(u8, u8)>,
     /// Stage 21 `#3` (`EvProgTriheadOnRoof` `0x0058cad0`): apply 1:1 roof push HP drop (`0.7`/`0.05`).
     pub apply_roof_ph_push: bool,
+    /// Scripted player damage & knockback (`FUN_00545330` `0x00545330`, e.g. Stage 47 `ev_prog[2]`).
+    pub scripted_player_damage: Option<crate::campaign::ScriptedPlayerDamage>,
     /// Optional retail PC `DAT_0079b830` (`can_quicksave`) lock/unlock write.
     pub set_can_quicksave: Option<bool>,
 }

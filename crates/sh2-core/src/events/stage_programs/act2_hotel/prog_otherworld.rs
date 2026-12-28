@@ -15,7 +15,7 @@
 //! - Stage 47 `#2` (`0x00575580`): Angela Fire Staircase flame-wall hit (`0x008c6ed0` = `(0, 0, -250.0)` mm
 //!   knockback + `0x0069f3d4 = 0.05f * max_hp` fire damage, attack kind `0x3e` via `0x00545330`).
 
-use crate::campaign::ScriptedEnemyDespawn;
+use crate::campaign::{ScriptedEnemyDespawn, ScriptedPlayerDamage};
 use crate::cutaway::CutawayOverlayEngine;
 use crate::endings::{
     EndingEvalFlags, EndingPointTracker, MainEndingKind, PlayingInfo, FLAG_ENDING_IN_WATER,
@@ -221,10 +221,17 @@ pub(super) fn tick_otherworld(
             out.finished = true;
             true
         }
-        // Stage 47 #2 (`0x00575580`): Angela Fire Staircase flame-wall pushback.
+        // Stage 47 #2 (`sh2pc.exe` `0x00575580`): Angela Fire Staircase flame-wall hit —
+        // calls `FUN_00545330(0x3e, max_hp * 0.05, &[0.0, 0.0, -250.0, 0.0])` (`0x008c6ed0`,
+        // `0x0069f3d4`), triggering recoil (`0x4e41`/`0x4e42`) and hurt vocal `0x2b0c..=0x2b0e`
+        // (or fatal `0x2b10`).
         (47, 2) => {
             p.flag_set = false;
-            out.walkback_delta = Some([0.0, 0.0, -FIRE_WALL_PUSHBACK_MM]);
+            out.scripted_player_damage = Some(ScriptedPlayerDamage {
+                attack_kind: FIRE_WALL_ATTACK_KIND,
+                hp_ratio: FIRE_WALL_DAMAGE_HP_RATIO,
+                knockback_mm: [0.0, 0.0, -FIRE_WALL_PUSHBACK_MM],
+            });
             out.finished = true;
             true
         }

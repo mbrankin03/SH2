@@ -217,6 +217,8 @@ pub struct StageProgramRunner {
     ufo_slideshow: Option<crate::endings::UfoSlideShowPlayer>,
     /// Stage 21 `#3` (`EvProgTriheadOnRoof` `0x0058cad0`): pending roof push HP drop.
     pending_apply_roof_ph_push: bool,
+    /// Pending scripted player damage & knockback (`FUN_00545330` `0x00545330`).
+    pending_scripted_player_damage: Option<crate::campaign::ScriptedPlayerDamage>,
     /// Pending retail PC `DAT_0079b830` (`can_quicksave`) lock/unlock write.
     pending_set_can_quicksave: Option<bool>,
 }
@@ -274,6 +276,7 @@ impl StageProgramRunner {
         self.pending_deleted_item_model = None;
         self.pending_enemy_wake_kind = None;
         self.pending_apply_roof_ph_push = false;
+        self.pending_scripted_player_damage = None;
         self.pending_set_can_quicksave = None;
     }
 
@@ -302,6 +305,7 @@ impl StageProgramRunner {
         self.pending_deleted_item_model = None;
         self.pending_enemy_wake_kind = None;
         self.pending_apply_roof_ph_push = false;
+        self.pending_scripted_player_damage = None;
         self.pending_set_can_quicksave = None;
         overlay.set_picture(None, flags);
     }
@@ -483,6 +487,11 @@ impl StageProgramRunner {
     /// Consumes and returns whether Stage 21 `#3` (`EvProgTriheadOnRoof`) requested the roof push HP drop.
     pub fn take_apply_roof_ph_push(&mut self) -> bool {
         std::mem::take(&mut self.pending_apply_roof_ph_push)
+    }
+
+    /// Consumes and returns any pending scripted player damage & knockback (`FUN_00545330`).
+    pub fn take_scripted_player_damage(&mut self) -> Option<crate::campaign::ScriptedPlayerDamage> {
+        self.pending_scripted_player_damage.take()
     }
 
     /// Consumes and returns any pending retail PC `DAT_0079b830` (`can_quicksave`) lock/unlock write.

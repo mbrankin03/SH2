@@ -26,7 +26,7 @@ mod update;
 
 pub use active_enemy::{ActiveEnemy, EnemyUpdateContext};
 pub use boss_events::AiBossEvents;
-pub use enemy_actor::EnemyActor;
+pub use enemy_actor::{EnemyActor, MANDARIN_COL_Y_BOTTOM_OFFSET_MM, MANDARIN_COL_Y_TOP_OFFSET_MM};
 pub use spawn::EnemySpawnVariant;
 
 use crate::ai::creatures::creeper::TyuState;

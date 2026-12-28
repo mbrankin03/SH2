@@ -129,6 +129,33 @@ pub(super) fn build_cutscene_actors(
             // In `data/demo/sankaku1/mkn.anm` (5,152 frames = 2,576 * 2), `mkn_1_pos` uses
             // frames [0..2576) and `mkn_2_pos` uses frames [2576..5152).
             2576u16
+        } else if info.dds_path.contains("/red_taiketsu/")
+            && clean_actor.eq_ignore_ascii_case("oni_2_pos")
+        {
+            // Retail `sh2pc.exe` `*_anime_adr_list` (`0x008bb030 = 0x28458`), `red_taiketsu.dds`
+            // `n_frames = 2441`: `oni_1_pos` uses [0..2441), `oni_2_pos` uses [2441..4882).
+            2441u16
+        } else if info.dds_path.contains("/red_ceo/")
+            && clean_actor.eq_ignore_ascii_case("oni_2_pos")
+        {
+            // Retail `sh2pc.exe` `*_anime_adr_list` (`0x008bb038 = 0xbc24`), `red_ceo.dds`
+            // `n_frames = 170`: `oni_1_pos` uses [0..170), `oni_2_pos` uses [170..340).
+            170u16
+        } else if info.dds_path.contains("/lau_damasu2/")
+            && clean_actor.eq_ignore_ascii_case("ike_2_pos")
+        {
+            // Retail `sh2pc.exe` `*_anime_adr_list` (`0x008bb058 = 0xfcd4`), `lau_damasu_2.dds`
+            // `n_frames = 2207`: `ike_1_pos` uses [0..2207), `ike_2_pos` uses [2207..4414).
+            2207u16
+        } else if info.dds_path.contains("/mar_hagureru/")
+            && clean_actor.eq_ignore_ascii_case("i_mtablet_2_pos")
+        {
+            // Retail `sh2pc.exe` `*_anime_adr_list` (`0x008bad38 = 0x0`, `0x008bad3c = 0x1450`,
+            // `0x008bad40 = 0x1c88`, `0x008bad44 = 0x30e4`); `i_mtablet.anm` (`0x3924` bytes)
+            // repeats its header at file offset `0x1c8c` (after 4 pad bytes at `0x1c88`, before
+            // the 12-byte trailer), `hagureru.dds` `n_frames = 1423`: `i_mtablet_1_pos` uses
+            // [0..1423), `i_mtablet_2_pos` uses [1423..2846).
+            1423u16
         } else {
             0u16
         };

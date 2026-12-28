@@ -84,6 +84,25 @@ pub const ACT2B_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
+    // `sh2pc.exe` Stage 44 (`0x00576169`, `DramaDemoPlayInfo` `0x008c83c4`, `stream_no = 60113` / `0xead1`):
+    // Twin Pyramid Head suicide finale (`data/demo/red_ceo/red_ceo.dds`, `n_frames = 170`, `SH2-417`).
+    DramaDemoPlayInfo {
+        demo_no: 85,
+        id: "red_ceo",
+        title: "Hotel 1F Otherworld: Twin Pyramid Head Finale (red_ceo)",
+        dds_path: "data/demo/red_ceo/red_ceo.dds",
+        stage_map_path: "bg/ru/ru25.map",
+        stage_name: "ru25",
+        mes_path: "data/etc/message/stage_hotel_1f_b_msg_e.mes",
+        msg_start: 0,
+        subtitle_windows: &[],
+        stream_no: 60113,
+        stream_start: 0,
+        anm_frame_offset: 0,
+        offset_x: 0.0,
+        offset_z: 0.0,
+        sequence_chain: &[],
+    },
     DramaDemoPlayInfo {
         demo_no: 87,
         id: "mry_drop",

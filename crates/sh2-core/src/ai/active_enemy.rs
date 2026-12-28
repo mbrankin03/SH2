@@ -349,10 +349,13 @@ impl ActiveEnemy {
                 difficulty,
                 dt,
             ),
-            Self::Mandarin(e) => e.update(
+            Self::Mandarin(e) => e.update_with_wall_source(
                 target,
                 ctx.mandarin_over_grating,
                 ctx.mandarin_near_other_turn,
+                wall_source,
+                ctx.forbidden_areas,
+                ctx.path_sway_sample,
                 difficulty,
                 dt,
             ),

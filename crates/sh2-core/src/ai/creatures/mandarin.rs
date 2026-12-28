@@ -14,7 +14,10 @@
 //!   - Forward floor check distance (`0x004ace60`): `1000.0 -> 500.0` mm.
 
 use crate::ai::creatures::{xz_dist, CreatureStats};
-use crate::ai::sensory::{normalize_angle, DifficultyLevel, PerceivableTarget};
+use crate::ai::pathfinding::{
+    check_path_ray_with_source, EnemyPathState, PathEnemyType, RoomForbiddenAreas,
+};
+use crate::ai::sensory::{normalize_angle, AiWallSource, DifficultyLevel, PerceivableTarget};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::FRAC_PI_2;
@@ -27,6 +30,12 @@ pub const ARM_MOVE_SPEED_MULT: [f32; 5] = [0.7, 0.8, 1.0, 1.2, 1.5];
 /// Sight distance (`2500.0` mm) & half-angle (`120°` = `2.0943952` rad, `enARMCanSeePlayer` `0x0023a400`).
 pub const ARM_SIGHT_DIST_MM: f32 = 2500.0;
 pub const ARM_SIGHT_HALF_ANGLE_RAD: f32 = 2.094_395_2;
+/// Collision cylinder radius (`300.0` mm, `enSetSize(300, 500, 600, 600)` `SLUS 0x002396b0`).
+pub const ARM_COL_RADIUS_MM: f32 = 300.0;
+/// Forward wander wall-steer ray distance (`1000.0` mm, `0x447a0000`, `enARMCtrlWander` `0x00239a00`).
+pub const ARM_WANDER_PATH_LOOKAHEAD_MM: f32 = 1000.0;
+/// `enCheckPath` ray Y offset for `flag & 0x40` / `!(flag & 0x100)` (`SLUS 0x00145350`: `pos.y + 50.0`).
+pub const ARM_PATH_RAY_Y_OFFSET_MM: f32 = 50.0;
 /// Attack reach (`1000.0` mm, `enARMCanSeePlayer` `0x0023a400`).
 pub const ARM_ATTACK_DIST_MM: f32 = 1000.0;
 /// Retail PC forward grating check distance (`500.0` mm, `sh2pc 0x004ace60`; SLUS was `1000.0`).
@@ -74,6 +83,10 @@ pub struct MandarinController {
     pub active_hand: Option<u8>,
     /// Consecutive attack count (`work+0xc9`); >4 triggers 180-tick cooldown.
     pub attack_streak: u8,
+    /// True while `ArmState::Turn` plays an attack clip (`EnARMAnime[4/5]`, `enARMCtrlTurn` `0x00239d50`).
+    pub turn_attacking: bool,
+    /// `enInitPath`/`enSetPath` obstacle-avoidance steering state (`SLUS 0x00144aa0`/`0x00144ae0`).
+    pub path: EnemyPathState,
     /// Turn direction `+1.0` or `-1.0` (`work+0xcd`).
     pub turn_dir: f32,
     pub cooldown_ticks: f32,
@@ -99,6 +112,8 @@ impl MandarinController {
             root_motion_mm: 0.0,
             active_hand: None,
             attack_streak: 0,
+            turn_attacking: false,
+            path: EnemyPathState::new(yaw),
             turn_dir: 1.0,
             cooldown_ticks: 0.0,
             dead_timer_ticks: 0.0,
@@ -129,14 +144,16 @@ impl MandarinController {
         )
     }
 
-    /// Evaluate `enARMCheckNearOther` (`SLUS 0x0023a570`): returns `Some(+1.0 | -1.0)` turn direction
-    /// if another Mandarin is within `1000.0` mm 3D and within `±90°` ahead.
+    /// Evaluate `enARMCheckNearOther` (`SLUS 0x0023a570` / `sh2pc 0x004ac8f0`): returns
+    /// `Some(+1.0 | -1.0)` turn direction if another Mandarin is within `1000.0` mm 3D and within
+    /// `±90°` ahead. Uses `shAngleRegulate(self.yaw - enCalcDirection(other, self))` so the actor
+    /// turns away from the sibling instead of into it.
     pub fn check_near_other(&self, other_pos: Vec3) -> Option<f32> {
         if self.position.distance(other_pos) >= ARM_NEAR_OTHER_DIST_MM {
             return None;
         }
         let dir = (other_pos.x - self.position.x).atan2(other_pos.z - self.position.z);
-        let rel = normalize_angle(dir - self.yaw);
+        let rel = normalize_angle(self.yaw - dir);
         if rel.abs() < FRAC_PI_2 {
             Some(if rel >= 0.0 { 1.0 } else { -1.0 })
         } else {
@@ -161,10 +178,7 @@ impl MandarinController {
         }
     }
 
-    /// Advance Mandarin AI by `dt` seconds (`enARMCtrlAutomatic` `SLUS 0x00239820`).
-    ///
-    /// - `over_grating`: result of floor material checks at hands and [`Self::forward_grating_probe_pos`].
-    /// - `near_other_turn_dir`: result of [`Self::check_near_other`] against sibling Mandarins (`0x0023a570`).
+    /// Advance Mandarin AI by `dt` seconds with no `.cld` wall steering (`enARMCtrlAutomatic`).
     pub fn update(
         &mut self,
         target: &PerceivableTarget,
@@ -173,18 +187,52 @@ impl MandarinController {
         difficulty: DifficultyLevel,
         dt: f32,
     ) {
+        self.update_with_wall_source(
+            target,
+            over_grating,
+            near_other_turn_dir,
+            AiWallSource::Slice(&[]),
+            None,
+            0.0,
+            difficulty,
+            dt,
+        );
+    }
+
+    /// Advance Mandarin AI by `dt` seconds with `enSetPath` `.cld` wall steering
+    /// (`enARMCtrlAutomatic` `SLUS 0x00239820` / `sh2pc 0x004ad090..0x004ad477`).
+    ///
+    /// - `over_grating`: result of floor material checks at hands and [`Self::forward_grating_probe_pos`].
+    /// - `near_other_turn_dir`: result of [`Self::check_near_other`] against sibling Mandarins (`0x0023a570`).
+    /// - `wall_source` / `forbidden_areas`: `.cld` walls probed at `pos.y + 50.0` (`enCheckPath` `0x00145350`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_with_wall_source(
+        &mut self,
+        target: &PerceivableTarget,
+        over_grating: bool,
+        near_other_turn_dir: Option<f32>,
+        wall_source: AiWallSource<'_>,
+        forbidden_areas: Option<&RoomForbiddenAreas>,
+        path_sway_sample: f32,
+        difficulty: DifficultyLevel,
+        dt: f32,
+    ) {
         let ticks = dt * 60.0;
-        let dx = target.position.x - self.position.x;
-        let dz = target.position.z - self.position.z;
         let dist = xz_dist(self.position, target.position);
-        let player_dir = dx.atan2(dz);
 
         self.active_attack_id = None;
 
         match self.state {
             ArmState::Wander => {
+                self.turn_attacking = false;
                 if self.cooldown_ticks > 0.0 {
                     self.cooldown_ticks = (self.cooldown_ticks - ticks).max(0.0);
+                }
+
+                if self.sub_state == 0 {
+                    // `enARMCtrlWander` `0x00239a00` / `sh2pc 0x004ad0b9`: init path & clear end flag.
+                    self.path.init(self.yaw);
+                    self.anim_finished = false;
                 }
 
                 if self.sub_state == 0 || self.anim_finished {
@@ -241,37 +289,92 @@ impl MandarinController {
                         ARM_ATTACK_ID_RIGHT_PC
                     });
                 }
-                if self.sub_state >= 2 {
-                    self.turn_towards(player_dir, ARM_ROT_STEP_RAD * ticks);
-                }
+
+                let steer_goal = if self.sub_state == 1 {
+                    Vec3::new(
+                        self.position.x + self.yaw.sin() * ARM_WANDER_PATH_LOOKAHEAD_MM,
+                        self.position.y,
+                        self.position.z + self.yaw.cos() * ARM_WANDER_PATH_LOOKAHEAD_MM,
+                    )
+                } else {
+                    target.position
+                };
+                self.path.cur_angle = self.yaw;
+                let ray_y = self.position.y + ARM_PATH_RAY_Y_OFFSET_MM;
+                self.path.set_path(
+                    PathEnemyType::Mandarin,
+                    self.position,
+                    steer_goal,
+                    path_sway_sample,
+                    ticks.round().max(1.0) as i16,
+                    |from, to| {
+                        check_path_ray_with_source(
+                            Vec3::new(from.x, ray_y, from.z),
+                            Vec3::new(to.x, ray_y, to.z),
+                            ARM_COL_RADIUS_MM,
+                            wall_source,
+                            forbidden_areas,
+                        )
+                    },
+                );
+                self.turn_towards(self.path.target_angle, ARM_ROT_STEP_RAD * ticks);
+                self.path.cur_angle = self.yaw;
 
                 self.anim_speed_q12 = (self.move_speed_rate(difficulty, dist) * 4096.0) as i16;
                 self.apply_root_motion();
             }
 
             ArmState::Turn => {
-                let mut speed_q12 = (self.move_speed_rate(difficulty, dist) * 4096.0) as i16;
-                if dist > 5000.0 {
-                    // `enARMCtrlTurn` `0x00239d50`: divides anim speed by 4 when player > 5000 mm.
-                    speed_q12 >>= 2;
-                }
-                self.anim_speed_q12 = speed_q12;
-                self.yaw = normalize_angle(self.yaw + self.turn_dir * ARM_ROT_STEP_RAD * ticks);
-                self.apply_root_motion();
-
                 if self.sub_state == 0 {
+                    // `enARMCtrlTurn` `SLUS 0x00239d50` / `sh2pc 0x004ad2d0..0x004ad379`:
+                    // init path, clear clip-finished latch, flip hand, and check attack range.
+                    self.path.init(self.yaw);
+                    self.anim_finished = false;
+                    self.active_hand = Some(match self.active_hand {
+                        Some(0) => 1,
+                        _ => 0,
+                    });
+                    self.turn_attacking = self.can_see_player(target.position, over_grating) == 2;
                     self.sub_state = 1;
                 } else if self.anim_finished {
                     self.anim_finished = false;
                     self.sub_state = self.sub_state.saturating_add(1);
                     if self.sub_state >= 4 {
+                        self.turn_attacking = false;
                         self.state = ArmState::Wander;
                         self.sub_state = 0;
+                    } else {
+                        self.active_hand = Some(match self.active_hand {
+                            Some(0) => 1,
+                            _ => 0,
+                        });
+                        self.turn_attacking =
+                            self.can_see_player(target.position, over_grating) == 2;
                     }
+                }
+
+                if self.state == ArmState::Turn {
+                    if self.turn_attacking {
+                        self.active_attack_id = Some(if self.active_hand == Some(0) {
+                            ARM_ATTACK_ID_LEFT_PC
+                        } else {
+                            ARM_ATTACK_ID_RIGHT_PC
+                        });
+                    }
+                    let mut speed_q12 = (self.move_speed_rate(difficulty, dist) * 4096.0) as i16;
+                    if dist > 5000.0 {
+                        // `enARMCtrlTurn` `0x00239d50`: divides anim speed by 4 when player > 5000 mm.
+                        speed_q12 >>= 2;
+                    }
+                    self.anim_speed_q12 = speed_q12;
+                    self.yaw = normalize_angle(self.yaw + self.turn_dir * ARM_ROT_STEP_RAD * ticks);
+                    self.path.cur_angle = self.yaw;
+                    self.apply_root_motion();
                 }
             }
 
             ArmState::Damage => {
+                self.turn_attacking = false;
                 if self.anim_finished {
                     self.anim_finished = false;
                     if self.stats.health <= 0.0 {
@@ -288,6 +391,7 @@ impl MandarinController {
             }
 
             ArmState::Dead => {
+                self.turn_attacking = false;
                 self.dead_timer_ticks -= ticks;
                 if self.dead_timer_ticks <= 0.0 {
                     self.ready_to_delete = true;
@@ -303,6 +407,7 @@ impl MandarinController {
         }
         self.stats.reduce_hp(ap);
         self.active_attack_id = None;
+        self.turn_attacking = false;
         if self.state != ArmState::Damage {
             self.state = ArmState::Damage;
             self.sub_state = 1;
@@ -345,7 +450,11 @@ mod tests {
 
         // Sibling Mandarin within 1000 mm ahead triggers ArmState::Turn (`enARMCheckNearOther`).
         let turn_dir = arm.check_near_other(Vec3::new(100.0, 0.0, 500.0));
-        assert!(turn_dir.is_some());
+        assert_eq!(turn_dir, Some(-1.0));
+        assert_eq!(
+            arm.check_near_other(Vec3::new(-100.0, 0.0, 500.0)),
+            Some(1.0)
+        );
         arm.anim_finished = true;
         arm.update(&close, true, turn_dir, DifficultyLevel::Normal, 1.0 / 60.0);
         assert_eq!(arm.state, ArmState::Turn);

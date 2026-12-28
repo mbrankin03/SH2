@@ -15,6 +15,7 @@
 //! - Stage 47 `#2` (`0x00575580`): Angela Fire Staircase flame-wall hit (`0x008c6ed0` = `(0, 0, -250.0)` mm
 //!   knockback + `0x0069f3d4 = 0.05f * max_hp` fire damage, attack kind `0x3e` via `0x00545330`).
 
+use crate::campaign::ScriptedEnemyDespawn;
 use crate::cutaway::CutawayOverlayEngine;
 use crate::endings::{
     EndingEvalFlags, EndingPointTracker, MainEndingKind, PlayingInfo, FLAG_ENDING_IN_WATER,
@@ -30,6 +31,10 @@ use crate::inventory::InventoryManager;
 use crate::world::{ElevatorFloor, ElevatorKind, MultiFloorElevatorPanel};
 
 use super::super::{elevator, ProgTickOut};
+use super::hotel_otherworld::{
+    STG44_TWIN_PH_ID_LEFT, STG44_TWIN_PH_ID_RIGHT, STG44_TWIN_PH_KIND,
+    STG44_TWIN_PH_POST_INTRO_JAMES_POSE,
+};
 
 /// Dog Key door unlock SFX (`sh2pc.exe` `0x00575922`: `0x4270` = `17008`).
 const SE_DOG_KEY_DOOR: u32 = 0x4270;
@@ -81,6 +86,30 @@ pub(super) fn tick_otherworld(
                 flags.set(FLAG_HOTEL_BF_B_ELEVATOR_DONE, true);
             }
             handled
+        }
+        // Stage 44 #1 (`0x00575e80`): Twin Pyramid Head lobby intro (`demo_no = 84` `red_taiketsu.dds`,
+        // post-demo James pose `0x008c8370`; boss spawn & Mary's Letter removal run in
+        // `apply_post_demo_stage_effects`).
+        (44, 1) => {
+            out.requested_demo = Some(84);
+            out.requested_demo_post_pose = Some(STG44_TWIN_PH_POST_INTRO_JAMES_POSE);
+            out.finished = true;
+            true
+        }
+        // Stage 44 #2 (`0x00576030`): Despawn live Twin PH #15/#16 (`0x0057613f`/`0x0057614d`),
+        // play `demo_no = 85` (`red_ceo.dds`), then spawn dead corpses & set `flag(484)`.
+        (44, 2) => {
+            out.scripted_enemy_despawns.push(ScriptedEnemyDespawn {
+                kind: STG44_TWIN_PH_KIND,
+                id: STG44_TWIN_PH_ID_LEFT,
+            });
+            out.scripted_enemy_despawns.push(ScriptedEnemyDespawn {
+                kind: STG44_TWIN_PH_KIND,
+                id: STG44_TWIN_PH_ID_RIGHT,
+            });
+            out.requested_demo = Some(85);
+            out.finished = true;
+            true
         }
         // Stage 44 #3 (`0x005761a0`): Twin PH Rust-Colored Egg (`72`) pickup (`EvSubItemGet(0x48, 4)`).
         (44, 3) => {

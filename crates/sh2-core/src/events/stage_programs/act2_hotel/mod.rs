@@ -8,7 +8,12 @@ mod prog_normal;
 mod prog_otherworld;
 
 pub use hotel_normal::HOTEL_NORMAL_SPECS;
-pub use hotel_otherworld::HOTEL_OTHERWORLD_SPECS;
+pub use hotel_otherworld::{
+    HOTEL_OTHERWORLD_SPECS, STG44_FLAG_TWIN_PH_DEFEATED, STG44_FLAG_TWIN_PH_SUICIDE_READY,
+    STG44_ITEM_MARYS_LETTER, STG44_TWIN_PH_BOSS_SPAWNS, STG44_TWIN_PH_DEAD_SPAWNS,
+    STG44_TWIN_PH_ID_LEFT, STG44_TWIN_PH_ID_RIGHT, STG44_TWIN_PH_KIND,
+    STG44_TWIN_PH_POST_INTRO_JAMES_POSE,
+};
 pub use prog_otherworld::{FIRE_WALL_ATTACK_KIND, FIRE_WALL_DAMAGE_HP_RATIO};
 
 use crate::config::RiddleDifficulty;

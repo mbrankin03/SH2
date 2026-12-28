@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn test_spotlight_uniforms_layout() {
-    assert_eq!(std::mem::size_of::<SpotlightUniforms>(), 432);
+    assert_eq!(std::mem::size_of::<SpotlightUniforms>(), 512);
     assert_eq!(std::mem::align_of::<SpotlightUniforms>(), 4);
 }
 

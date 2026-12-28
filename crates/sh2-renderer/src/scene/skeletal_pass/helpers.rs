@@ -475,6 +475,11 @@ pub(crate) fn apply_character_light_pool_for_actor(
             u.parallel_colors[0] = [gun_rgb.x, gun_rgb.y, gun_rgb.z, 0.0];
         }
     }
+    // Forward Matrix 1 (`SLUS_202.28` `UpdateParallels` `0x00126d30`, `MakeLambertShadingPacket`
+    // `0x00129a50`: up to 4 additional parallel lights, overall indices `3..7`) into dedicated
+    // `parallel_matrix1[0..4]` + `char_light_flags[0]` (`SH2-443`), completely decoupled from
+    // `SH2-439`'s 6-extra-lights packing below.
+    super::matrix1::pack_parallel_matrix1(pool, &mut u);
 
     // Forward up to 5 secondary `UpdateExtras` (`0x00127360`) Point/Spot lights (+ Slot 0 = 6 total):
     // slots 0..3 -> `point_positions`/`point_colors`, slots 3..5 -> unused `.map` `map_ambient_c19..c22`

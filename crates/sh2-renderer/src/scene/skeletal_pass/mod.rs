@@ -1,6 +1,7 @@
 //! Main-pass skeletal mesh draw helper for [`RenderContext`].
 
 mod helpers;
+mod matrix1;
 
 pub(crate) use helpers::{
     apply_character_light_pool_for_actor, classify_character_light_actor,

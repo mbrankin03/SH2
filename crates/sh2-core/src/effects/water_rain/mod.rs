@@ -1,9 +1,9 @@
 //! Flooded Corridors, Rain & Footstep Water Ripples/Splashes (`SH2-100`).
 //!
 //! Split into cohesive submodules per `AGENTS.md` §2:
-//! - [`pool_splash`]: `hh_class_water_pool_00.c`, `hh_class_water_splash_phenomenon_00.c`,
+//! - `pool_splash`: `hh_class_water_pool_00.c`, `hh_class_water_splash_phenomenon_00.c`,
 //!   `hh_class_water_20.c`, and `hh_class_plural_phenomenon_01.c` room-gated dispatch.
-//! - [`rain_grid`]: `hh_class_water_common.c`, `hh_class_water_00.c`, and `ef_rain.c`.
+//! - `rain_grid`: `hh_class_water_common.c`, `hh_class_water_00.c`, and `ef_rain.c`.
 
 mod pool_splash;
 mod rain_grid;

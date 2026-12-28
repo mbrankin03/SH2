@@ -164,11 +164,14 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
 
     let mat_type = u32(round(material.diffuse_mtype.w));
 
-    // Orient normals toward the viewer on double-sided hair/fringe cards (`cull == 0`) while keeping
-    // smooth interpolated normals intact on curved single-sided limbs (`cull == 1`).
+    // Do NOT flip vertex normals toward the viewer on double-sided cards (`cull == 0`).
+    // Neither `SLUS_202.28` (`MakeCalcPartPacket` `0x0012a130`, `MakeLambertShadingPacket`
+    // `0x00129a50`) nor `sh2pc.exe` (`FUN_00501540` `0x00501540`, `D3DRS_CULLMODE = D3DCULL_NONE`)
+    // performs a view-dependent normal flip; flipping caused razor-sharp horizontal lighting cutoffs
+    // across James/Angela/Laura/Eddie hair cards (`SH2-424`).
     // Bypass PBR normal perturbation on `mat_type == 4u` specular eye submeshes (`SH2-257`) so
     // smooth corneal curvature is preserved for `MakeSpecularPacket` (`0x0012d090`) catchlights.
-    let geom_norm = select(raw_norm, -raw_norm, material.specular_cull.w < 0.5 && dot(raw_norm, view_dir) < 0.0);
+    let geom_norm = raw_norm;
     let has_pbr_normal = mat_type != 4u
         && (abs(n_sample.r - 0.5) + abs(n_sample.g - 0.5) + abs(n_sample.a - 1.0)) > 0.015;
     let norm = select(

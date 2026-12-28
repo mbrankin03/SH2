@@ -143,6 +143,10 @@ pub(crate) fn apply_character_light_pool_to_uniforms_with_scratch(
     let mut u = base_uniforms;
     // Reset all parallel slots so stale auxiliary slots never leak when `p_count` shrinks,
     // and keep `parallel_dirs[0][3] == 0.0` so slot 0 is never double-counted with `color_outer`.
+    // Matches `SLUS_202.28` `sh2gfw_set_CommonCharacterLight` (`0x00130d20:1012-1075`) and
+    // `sh2pc.exe` `FUN_00508e40` (`0x00508e40:5920-5995`): `LightSetParallel(1, dir[0], col[0])`
+    // is applied only when Day && `BgIsOut() != 0` (where `u.position.w == 0.0` places `dir[0]` in
+    // `u.color_outer`); in Night and indoor rooms `dir[0]` is intentionally omitted on characters.
     u.parallel_dirs = [[0.0, 0.0, 1.0, 0.0]; 3];
     u.parallel_colors = [[0.0; 4]; 3];
     if let (Some(nlm), Some(lcm)) = (pool.nth_parallel_nlm(0), pool.nth_parallel_lcm(0)) {
@@ -195,9 +199,14 @@ pub(crate) fn apply_character_light_pool_to_uniforms_with_scratch(
 }
 
 /// Applies James-only gun muzzle flash intensity (`sh2gfw_Get_JmsGunLight` `0x0028e240`,
-/// `gun_light + 0.075` base floor) to a per-character [`SpotlightUniforms`] when `is_james` is
-/// `true` and `jms_gun_light > 0.0`, keeping world `.map` and all non-James characters on
-/// `sh2gfw_Get_GunLight` (`0x0028e290`).
+/// `gun_light + 0.075` base floor) minus [`crate::light::GUN_LIGHT_JMS_BASE_OFFSET`] (`0.075`) to
+/// a per-character [`SpotlightUniforms`] when `is_james` is `true` (`SH2-424`).
+///
+/// Verified in both `SLUS_202.28` (`sh2gfw_set_JmsLIGHT` `0x00130050:646`,
+/// `sh2gfw_set_OtherOtherLIGHT` `0x001303b0:756`, `sh2gfw_set_OtherLIGHT` `0x00130710:822`) and
+/// `sh2pc.exe` (`FUN_00508410:5522-5565`, `FUN_005087a0:5690-5696`, `FUN_00508a40:5823-5829`):
+/// every caller immediately subtracts `0.075`; it is never added to James's idle ambient floor.
+/// World `.map` and all non-James characters remain on `sh2gfw_Get_GunLight` (`0x0028e290`).
 #[must_use]
 #[inline]
 pub(crate) fn apply_jms_gun_light_override(
@@ -205,9 +214,10 @@ pub(crate) fn apply_jms_gun_light_override(
     is_james: bool,
     jms_gun_light: f32,
 ) -> SpotlightUniforms {
-    if is_james && jms_gun_light > 0.0 {
+    let real_gun_light = (jms_gun_light - crate::light::GUN_LIGHT_JMS_BASE_OFFSET).max(0.0);
+    if is_james && real_gun_light > 0.0 {
         u.gun_and_dark_trim[0] =
-            jms_gun_light * crate::light::GUN_LIGHT_NORMALIZED_AMBIENT_MULTIPLIER;
+            real_gun_light * crate::light::GUN_LIGHT_NORMALIZED_AMBIENT_MULTIPLIER;
     }
     u
 }

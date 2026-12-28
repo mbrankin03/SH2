@@ -54,7 +54,7 @@ impl RenderContext {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         maps: &[MapDrawItem<'_>],
-        skeletal_meshes: &[SkeletalDrawItem<'_>],
+        _skeletal_meshes: &[SkeletalDrawItem<'_>],
         vis_filter: Option<&MapPartVisibilityFilter>,
         main_frustum: Option<&Frustum>,
         active_mirror: Option<PlanarMirrorSpec>,
@@ -121,15 +121,14 @@ impl RenderContext {
             // - `Effect2/hh_class_blood_*.c` blood pools/footprints/sprays (`SH2-243`)
             // - [If water active: end pass -> `encode_water_surface_pass` (refraction copy +
             //   read-only depth) -> reopen depth-attached pass]
-            // - 4096-bucket back-to-front sorted skeletal transparent hair/eyelashes (`SH2-206`)
             // - Hyper Spray / Lying Figure acid-spit mist billboards (`SH2-228`)
+            // (Skeletal transparent hair/eyelash cards now render together with opaque character
+            // geometry in Pass 1b before additive fire, stencil shadows, and Contact GTAO; `SH2-424`.)
             let has_maps = !maps.is_empty();
             let has_blood = self
                 .blood_quad_count
                 .load(std::sync::atomic::Ordering::Relaxed)
                 > 0;
-            let has_skel_transparent = !skeletal_meshes.is_empty()
-                && self.has_transparent_skeletal_primitives(skeletal_meshes);
             let has_spray = self
                 .spray_mist_particle_count
                 .load(std::sync::atomic::Ordering::Relaxed)
@@ -147,7 +146,7 @@ impl RenderContext {
             };
 
             if !water_active {
-                if has_maps || has_blood || has_skel_transparent || has_spray || has_post_fog_fx {
+                if has_maps || has_blood || has_spray || has_post_fog_fx {
                     let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("Post-Depth-Fog Depth-Tested Merged Pass (SH2-296)"),
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -184,9 +183,6 @@ impl RenderContext {
                     }
                     if has_blood {
                         self.draw_blood_in_pass(&mut rpass);
-                    }
-                    if has_skel_transparent {
-                        self.draw_skeletal_transparent_post_fog(&mut rpass, skeletal_meshes);
                     }
                     if has_spray {
                         self.draw_spray_mist_in_pass(&mut rpass);
@@ -241,7 +237,7 @@ impl RenderContext {
                     &self.fog_color_view,
                 );
 
-                if has_skel_transparent || has_spray {
+                if has_spray {
                     let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("Post-Depth-Fog Post-Water Pass (SH2-296)"),
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -263,12 +259,7 @@ impl RenderContext {
                         timestamp_writes: None,
                         occlusion_query_set: None,
                     });
-                    if has_skel_transparent {
-                        self.draw_skeletal_transparent_post_fog(&mut rpass, skeletal_meshes);
-                    }
-                    if has_spray {
-                        self.draw_spray_mist_in_pass(&mut rpass);
-                    }
+                    self.draw_spray_mist_in_pass(&mut rpass);
                 }
             }
 

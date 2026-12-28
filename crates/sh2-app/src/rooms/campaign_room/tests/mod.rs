@@ -37,6 +37,7 @@ mod sh2_409_ps193_hanging_meat_visual_proof;
 mod sh2_412_lighting_visual_proof;
 mod sh2_413_visual_proof;
 mod sh2_414_vfx_and_water_visual_proof;
+mod sh2_424_lighting_visual_proof;
 mod sh2_428_boat_and_lighthouse_visual_proof;
 mod sh2_434_boat_oar_alignment_visual_proof;
 mod stage4_visuals;

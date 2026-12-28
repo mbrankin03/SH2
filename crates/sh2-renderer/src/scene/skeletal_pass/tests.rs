@@ -328,3 +328,31 @@ fn sh2_407_fake_point_lights_are_character_only_and_preserved_when_dir0_is_zero(
     assert!((u_ps_char.parallel_colors[1][1] - 2.0).abs() < 1e-4);
     assert!((u_ps_char.parallel_colors[1][2] - 1.6).abs() < 1e-4);
 }
+
+#[test]
+fn sh2_424_jms_gun_light_override_subtracts_base_offset() {
+    let base = SpotlightUniforms {
+        gun_and_dark_trim: [0.0, 0.25, 0.0, 1.0],
+        ..Default::default()
+    };
+    // Idle `sh2gfw_Get_JmsGunLight` returns `0.075`; callers subtract `0.075` so James matches
+    // all other characters at idle (`0.0`).
+    let idle =
+        super::apply_jms_gun_light_override(base, true, crate::light::GUN_LIGHT_JMS_BASE_OFFSET);
+    assert_eq!(idle.gun_and_dark_trim[0], 0.0);
+
+    // Firing (`0.75 + 0.075`) subtracts `0.075` and scales by `0.5` -> `0.375` for James only.
+    let firing = super::apply_jms_gun_light_override(
+        base,
+        true,
+        0.75 + crate::light::GUN_LIGHT_JMS_BASE_OFFSET,
+    );
+    assert!((firing.gun_and_dark_trim[0] - 0.375).abs() < 1e-6);
+
+    let non_james = super::apply_jms_gun_light_override(
+        base,
+        false,
+        0.75 + crate::light::GUN_LIGHT_JMS_BASE_OFFSET,
+    );
+    assert_eq!(non_james.gun_and_dark_trim[0], 0.0);
+}

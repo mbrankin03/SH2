@@ -214,12 +214,14 @@ impl RenderContext {
         }
 
         // Pass 1B: 1x post-resolve overlay pass (skipped completely when no overlays are active).
-        let needs_fog_disabled_skel_trans = !self.config.enable_fog
-            && !shadow_before_character
+        // Transparent skeletal hair/eyelash cards render here regardless of `enable_fog` so they
+        // precede additive fire (`1d-6`), stencil shadows (`1.5`), and Contact GTAO (`2a`),
+        // matching `Draw_Character_And_Shadow` (`0x001a0500`, `SH2-424`).
+        let needs_msaa_skel_trans = !shadow_before_character
             && !skeletal_meshes.is_empty()
             && self.has_transparent_skeletal_primitives(skeletal_meshes);
         let needs_overlays = !self.config.enable_fog && !maps.is_empty()
-            || needs_fog_disabled_skel_trans
+            || needs_msaa_skel_trans
             || (active_mirror.is_some()
                 && self.mirror_glass_overlay_enabled.load(Ordering::Relaxed))
             || self.drop_shadow_vertex_count.load(Ordering::Relaxed) > 0
@@ -254,7 +256,7 @@ impl RenderContext {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            if needs_fog_disabled_skel_trans {
+            if needs_msaa_skel_trans {
                 self.draw_skeletal_meshes_transparent_only(&mut rpass, skeletal_meshes);
             }
             self.draw_main_pass_overlays(

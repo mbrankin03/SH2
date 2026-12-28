@@ -29,8 +29,8 @@ impl RenderContext {
             self.jms_gun_light
                 .load(std::sync::atomic::Ordering::Relaxed),
         );
-        let has_james_override =
-            jms_gun_light > 0.0 && skeletal_meshes.iter().any(|(mesh, _, _)| mesh.is_james);
+        let has_james_override = jms_gun_light > crate::light::GUN_LIGHT_JMS_BASE_OFFSET
+            && skeletal_meshes.iter().any(|(mesh, _, _)| mesh.is_james);
         if pool_snapshot.is_none() && !has_james_override {
             self.skeletal_light_active_slots
                 .store(0, std::sync::atomic::Ordering::Relaxed);
@@ -216,16 +216,13 @@ impl RenderContext {
         rpass: &mut wgpu::RenderPass<'a>,
         skeletal_meshes: &'a [SkeletalDrawItem<'a>],
     ) {
-        // When screen-space `FogComputePipeline` is enabled, Pass 1 draws `Opaque` skeletal
-        // submeshes only; transparent `tprim` hair/eyelash triangles render in the post-depth-fog
-        // 4096-bucket back-to-front sorted pass (`TransparentSortedFogged` single-pass in Vanilla
-        // PS2, plus `TransparentSortedFoggedFringe` in Enhanced/4K) immediately after
-        // `FogComputePipeline` and BEFORE `FogParticlePipeline` + `ScreenFogPipeline`
-        // (`SLUS_202.28` `0x0012bd50` / `0x002a9580`, `sh2pc.exe` `0x00503800` / `0x005041c0` /
-        // `0x00504310`, `SH2-192`, `SH2-206`, `SH2-348`).
-        let stages: &[SkeletalPassStage] = if self.config.enable_fog {
-            &[SkeletalPassStage::Opaque]
-        } else if self.is_vanilla_ps2_lighting() {
+        // Render opaque AND 4096-bucket sorted transparent character parts together in Pass 1b
+        // (and deferred Pass 1.6) BEFORE additive fire (`Pass 1d-6`), stencil shadows (`Pass 1.5`),
+        // and Contact GTAO (`Pass 2a`), matching `SLUS_202.28` `Draw_Character_And_Shadow`
+        // (`0x001a0500`) and `Model3Draw_n` (`0x001285e0`) (`SH2-424`). Previously splitting
+        // transparent hair cards into Pass 2b post-fog caused two-tone hair lighting/shadow
+        // cutoffs between the opaque hair cap and transparent hair cards (`ru25`, `ru21`, `bw01`).
+        let stages: &[SkeletalPassStage] = if self.is_vanilla_ps2_lighting() {
             &[
                 SkeletalPassStage::Opaque,
                 SkeletalPassStage::TransparentSorted,
@@ -278,8 +275,8 @@ impl RenderContext {
         self.draw_skeletal_meshes_stages(rpass, skeletal_meshes, &geo_bg, false, true, stages, 1);
     }
 
-    /// Returns `true` when at least one active skeletal primitive requires the post-depth-fog
-    /// [`SkeletalPassStage::TransparentSortedFogged`] pass (`SH2-192`, `SH2-206`).
+    /// Returns `true` when at least one active skeletal primitive requires the 1x post-MSAA-resolve
+    /// transparent draw pass (`SH2-433`, `SH2-424`).
     pub(super) fn has_transparent_skeletal_primitives(
         &self,
         skeletal_meshes: &[SkeletalDrawItem<'_>],
@@ -290,28 +287,6 @@ impl RenderContext {
                 p.is_transparent && p.draw_range(mesh.player_visibility, is_reflected).is_some()
             })
         })
-    }
-
-    /// Draws all 4096-bucket back-to-front sorted skeletal transparent hair/eyelash triangles
-    /// into `fog_color_view` immediately after `FogComputePipeline` and BEFORE `FogParticlePipeline`,
-    /// evaluating depth fog in-shader at each fragment's own `view_z` (single-pass
-    /// `TransparentSortedFogged` in Vanilla PS2, plus `TransparentSortedFoggedFringe` in Enhanced/4K;
-    /// `SH2-192`, `SH2-206`, `SH2-348`).
-    pub(super) fn draw_skeletal_transparent_post_fog<'a>(
-        &'a self,
-        rpass: &mut wgpu::RenderPass<'a>,
-        skeletal_meshes: &'a [SkeletalDrawItem<'a>],
-    ) {
-        let geo_bg = self.geometry_bind_group();
-        let stages: &[SkeletalPassStage] = if self.is_vanilla_ps2_lighting() {
-            &[SkeletalPassStage::TransparentSortedFogged]
-        } else {
-            &[
-                SkeletalPassStage::TransparentSortedFogged,
-                SkeletalPassStage::TransparentSortedFoggedFringe,
-            ]
-        };
-        self.draw_skeletal_meshes_stages(rpass, skeletal_meshes, &geo_bg, false, true, stages, 1);
     }
 
     /// Draws skeletal meshes into a `Depth32Float` render pass using `common_bind_group` at

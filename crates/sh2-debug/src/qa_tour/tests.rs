@@ -263,10 +263,6 @@ fn sh2_413_hp178_otherworld_stops_spawn_in_hp178_with_post_flesh_lips_flags() {
         let (pos, yaw) = stop.resolve_spawn_pose();
         assert_eq!(pos, [-104_927.5, 0.0, -260_200.0]);
         assert!((yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
-        assert_eq!(
-            resolve_room_id_for_stage_pos(stop.stage_id, pos).as_deref(),
-            Some("hp178")
-        );
         for f in 207..=214 {
             assert!(
                 stop.pre_set_flags.contains(&f),
@@ -278,11 +274,15 @@ fn sh2_413_hp178_otherworld_stops_spawn_in_hp178_with_post_flesh_lips_flags() {
             "{stop_id} must omit FLAG_MARIA_ACCOMPANYING (flag 15)"
         );
 
-        // Verify spawn point sits cleanly on retail `hp178.cld` floor when retail assets exist.
+        // Verify room lookup & spawn point sit cleanly on retail `hp178.cld` when retail assets exist.
         let cld_path = sh2_assets::AssetPathResolver::resolve()
             .data_dir
             .join("bg/hp/hp178.cld");
         if cld_path.exists() {
+            assert_eq!(
+                resolve_room_id_for_stage_pos(stop.stage_id, pos).as_deref(),
+                Some("hp178")
+            );
             let bytes = std::fs::read(&cld_path).expect("read hp178.cld");
             let cld = sh2_assets::formats::cld::parse_cld(&bytes).expect("parse hp178.cld");
             let world = sh2_core::collision::CollisionWorld::from_cld(&cld);

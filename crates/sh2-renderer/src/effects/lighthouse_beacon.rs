@@ -81,7 +81,7 @@ impl RenderContext {
             });
     }
 
-    /// Returns the most recently uploaded `view_proj` matrix from [`Self::last_camera_uniforms`].
+    /// Returns the most recently uploaded `view_proj` matrix from `last_camera_uniforms`.
     #[must_use]
     pub fn last_camera_view_proj(&self) -> glam::Mat4 {
         self.last_camera_uniforms

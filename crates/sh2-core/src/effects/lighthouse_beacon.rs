@@ -95,7 +95,9 @@ pub struct LighthouseBeaconState {
 /// Evaluates `sh2pc.exe` Effect2 Class `56` (`0x004dc160`) beacon fade & scale at `player_pos_mm`.
 ///
 /// Returns `None` when `player_pos_mm` lies outside the active fade segment (`u > 1.0`),
-/// matching `alpha = 0.0` (hidden state).
+/// matching `alpha = 0.0` (hidden state `5`). Note: in retail `sh2pc.exe` `0x004dc2e7..0x004dc30a`,
+/// `u > 1.0` falls through to the previous sub-state (`5` on every frame after the first) which
+/// explicitly writes `alpha = 0.0`; returning `None` expresses the same hidden state directly.
 #[must_use]
 pub fn evaluate_lighthouse_beacon(player_pos_mm: [f32; 3]) -> Option<LighthouseBeaconState> {
     let p0 = Vec3::from_array(LIGHTHOUSE_BEACON_P0_MM);

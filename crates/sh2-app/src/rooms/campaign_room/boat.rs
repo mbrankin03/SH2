@@ -132,6 +132,7 @@ pub(crate) fn step_campaign_boat(state: &mut AppState, dt: Duration, is_in_game:
         state.sim_core.input.state.right_stick_x = rx;
         state.sim_core.input.state.right_stick_y = ry;
     } else {
+        state.sim_core.input.state.search_view_active = false;
         state.sim_core.input.state.right_stick_x =
             (state.key_look_right as i8 - state.key_look_left as i8) as f32;
         state.sim_core.input.state.right_stick_y =

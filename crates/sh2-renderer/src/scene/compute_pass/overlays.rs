@@ -129,7 +129,7 @@ impl RenderContext {
     }
 
     /// Draws additive Toluca Lake lighthouse beacon (`sh2pc.exe` Effect2 Class `56` `0x004dbb60`,
-    /// `flear.tbn2`) reusing [`LensFlarePipeline`] (`SH2-428`).
+    /// `flear.tbn2`) reusing [`crate::effects::LensFlarePipeline`] (`SH2-428`).
     pub(super) fn draw_lighthouse_beacon_in_pass<'a>(&'a self, rpass: &mut wgpu::RenderPass<'a>) {
         let byte_len =
             std::mem::size_of::<crate::effects::GpuLensFlareQuad>() as wgpu::BufferAddress;

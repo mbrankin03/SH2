@@ -72,6 +72,7 @@ mod renderer_suite {
     mod sh2_397_shadows_and_mirror_visual_proof;
     mod sh2_398_vfx_and_post_visual_proof;
     mod sh2_406_shadows_visual_proof;
+    mod sh2_424_billboard_fx_fog_test;
     mod sh2_78_world_streaming_test;
     mod sh2_79_blood_effects_test;
     mod sh2_80_lake_water_test;

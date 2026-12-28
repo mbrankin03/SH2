@@ -224,11 +224,16 @@ impl RenderContext {
                 && self.mirror_glass_overlay_enabled.load(Ordering::Relaxed))
             || self.drop_shadow_vertex_count.load(Ordering::Relaxed) > 0
             || self.dust_particle_count.load(Ordering::Relaxed) > 0
-            || (!self.config.enable_fog
-                && self
-                    .billboard_fx_batches
-                    .lock()
-                    .is_ok_and(|g| !g.alpha.is_empty() || !g.additive.is_empty()))
+            || self.billboard_fx_batches.lock().is_ok_and(|g| {
+                !g.alpha.is_empty()
+                    || if self.config.enable_fog {
+                        g.additive
+                            .iter()
+                            .any(|b| b.slot != crate::effects::FxTextureSlot::Fire)
+                    } else {
+                        !g.additive.is_empty()
+                    }
+            })
             || self.rain_segment_count.load(Ordering::Relaxed) > 0
             || self.boatmask_enabled.load(Ordering::Relaxed)
             || !debug_lines.is_empty();

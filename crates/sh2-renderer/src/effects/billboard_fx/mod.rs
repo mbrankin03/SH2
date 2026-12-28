@@ -103,6 +103,11 @@ impl FxDrawBatches {
 /// (`er01`, `ap84`, `th09`).
 pub struct BillboardFxPipeline {
     pub pipeline_additive: wgpu::RenderPipeline,
+    /// Post-depth-fog additive fire pipeline (`D3DRS_FOGENABLE = 1` fade-to-black attenuation),
+    /// drawn in Pass 2b after `draw_skeletal_transparent_post_fog` so `ru21` flames never split
+    /// between opaque hair caps and transparent hair cards without leaking through dense fog
+    /// (`SH2-424`).
+    pub pipeline_additive_fire_fogged: wgpu::RenderPipeline,
     pub pipeline_alpha: wgpu::RenderPipeline,
     pub mirror_pipeline_additive: wgpu::RenderPipeline,
     pub mirror_pipeline_alpha: wgpu::RenderPipeline,
@@ -118,9 +123,31 @@ struct CameraUniforms {
     inv_view_proj: mat4x4<f32>,
 };
 
+struct FogUniforms {
+    fog_color: vec4<f32>,
+    fog_near: f32,
+    fog_far: f32,
+    density: f32,
+    time: f32,
+    step_count: u32,
+    curve_type: u32,
+    speed_mult: f32,
+    ambient_fog_coupling: f32,
+    layer1_uv_scale: vec4<f32>,
+    layer2_params: vec4<f32>,
+    layer_transparencies: vec4<f32>,
+    shadow_view_proj: mat4x4<f32>,
+    depth_fog_params: vec4<f32>,
+    screen_fog_uv: vec4<f32>,
+    wind_vec: vec4<f32>,
+    particle_color: vec4<f32>,
+    modern_fog_params: vec4<f32>,
+};
+
 @group(0) @binding(0) var<uniform> camera: CameraUniforms;
 @group(0) @binding(1) var fx_tex: texture_2d<f32>;
 @group(0) @binding(2) var fx_sampler: sampler;
+@group(0) @binding(3) var<uniform> fog: FogUniforms;
 
 struct InstanceInput {
     @location(0) pos_mode: vec4<f32>,
@@ -134,6 +161,8 @@ struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) color_alpha: vec4<f32>,
+    @location(2) world_pos: vec3<f32>,
+    @location(3) view_z: f32,
 };
 
 @vertex
@@ -171,6 +200,8 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
     out.clip_position = camera.view_proj * vec4<f32>(world_pos, 1.0);
     out.uv = vec2<f32>(u, v);
     out.color_alpha = inst.color_alpha;
+    out.world_pos = world_pos;
+    out.view_z = abs(out.clip_position.w);
     return out;
 }
 
@@ -182,6 +213,49 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         discard;
     }
     return vec4<f32>(tex.rgb * in.color_alpha.rgb, alpha);
+}
+
+// Evaluates the same PS2/PC depth-fog factor as `FogComputePipeline` / `skinning_helpers.wgsl`
+// and attenuates post-fog additive fire RGB by `(1.0 - fog_factor)` (fading to black so distant
+// additive flames never glow unfogged through dense outdoor fog; `SH2-424`).
+fn eval_fx_fog_factor(in: VertexOutput) -> f32 {
+    let effective_density = clamp(fog.density * fog.fog_color.a, 0.0, 2.0);
+    if (effective_density <= 1e-4) {
+        return 0.0;
+    }
+    let fog_dist = select(in.view_z, length(in.world_pos - camera.cam_pos.xyz), (fog.curve_type & 0x100u) != 0u);
+    let fog_min = min(fog.depth_fog_params.z, fog.depth_fog_params.w);
+    let fog_max = max(fog.depth_fog_params.z, fog.depth_fog_params.w);
+    let span = max(1e-4, fog.fog_far - fog.fog_near);
+    let curve_kind = fog.curve_type & 0xFFu;
+    let shifted_z = fog_dist + max(0.0, fog.modern_fog_params.x);
+    var base_curve: f32;
+    if (curve_kind == 0u && fog.fog_near > 1e-4 && fog.fog_far > fog.fog_near + 1e-4) {
+        let persp_fa = (fog.fog_far * fog.fog_near * (fog_min - fog_max)) / span;
+        let persp_fb = (fog.fog_far * fog_max - fog.fog_near * fog_min) / span;
+        base_curve = clamp(persp_fa / max(shifted_z, 1e-4) + persp_fb, 0.0, 1.0);
+    } else {
+        let linear_t = clamp((shifted_z - fog.fog_near) / span, 0.0, 1.0);
+        if (curve_kind == 1u) {
+            base_curve = clamp(mix(fog_min, fog_max, 1.0 - exp(-3.0 * linear_t)), 0.0, 1.0);
+        } else if (curve_kind == 2u) {
+            base_curve = clamp(mix(fog_min, fog_max, 1.0 - exp(-4.0 * linear_t * linear_t)), 0.0, 1.0);
+        } else {
+            base_curve = clamp(mix(fog_min, fog_max, linear_t), 0.0, 1.0);
+        }
+    }
+    return clamp(base_curve * effective_density, 0.0, 1.0);
+}
+
+@fragment
+fn fs_additive_fogged(in: VertexOutput) -> @location(0) vec4<f32> {
+    let tex = textureSample(fx_tex, fx_sampler, in.uv);
+    let alpha = tex.a * in.color_alpha.a;
+    if (alpha < 0.004) {
+        discard;
+    }
+    let atten = 1.0 - eval_fx_fog_factor(in);
+    return vec4<f32>(tex.rgb * in.color_alpha.rgb * atten, alpha);
 }
 "#;
 
@@ -201,7 +275,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
+                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -225,6 +299,16 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
 
@@ -235,6 +319,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         });
 
         let make_pipeline = |label: &str,
+                             fs_entry: &str,
                              blend: wgpu::BlendState,
                              target_depth_format: wgpu::TextureFormat,
                              stencil: wgpu::StencilState| {
@@ -279,7 +364,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some("fs_main"),
+                    entry_point: Some(fs_entry),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: hdr_format,
                         blend: Some(blend),
@@ -334,24 +419,35 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         Self {
             pipeline_additive: make_pipeline(
                 "Billboard FX Additive Pipeline",
+                "fs_main",
+                additive_blend,
+                depth_format,
+                wgpu::StencilState::default(),
+            ),
+            pipeline_additive_fire_fogged: make_pipeline(
+                "Billboard FX Additive Fire Fogged Pipeline (SH2-424)",
+                "fs_additive_fogged",
                 additive_blend,
                 depth_format,
                 wgpu::StencilState::default(),
             ),
             pipeline_alpha: make_pipeline(
                 "Billboard FX Alpha Pipeline",
+                "fs_main",
                 wgpu::BlendState::ALPHA_BLENDING,
                 depth_format,
                 wgpu::StencilState::default(),
             ),
             mirror_pipeline_additive: make_pipeline(
                 "Billboard FX Mirror Additive Pipeline",
+                "fs_main",
                 additive_blend,
                 wgpu::TextureFormat::Depth24PlusStencil8,
                 mirror_stencil.clone(),
             ),
             mirror_pipeline_alpha: make_pipeline(
                 "Billboard FX Mirror Alpha Pipeline",
+                "fs_main",
                 wgpu::BlendState::ALPHA_BLENDING,
                 wgpu::TextureFormat::Depth24PlusStencil8,
                 mirror_stencil,

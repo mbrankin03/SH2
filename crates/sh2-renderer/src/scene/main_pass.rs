@@ -264,14 +264,18 @@ impl RenderContext {
             rpass.draw(0..6, 0..dust_count);
         }
 
-        // 1d-6. Render `SH2-100` alpha-blended & additive 3D FX batches in Pass 1 ONLY when depth
-        // fog is disabled; when `enable_fog` is active, `draw_billboard_fx_in_pass` runs in Pass 2b
-        // immediately after `draw_skeletal_transparent_post_fog` so additive fire never splits
-        // between opaque hair caps and transparent hair cards (`Draw_Character_And_Shadow`
-        // `0x001a0500` precedes `EFCTKickPacket`, `SH2-424`).
-        if !self.config.enable_fog {
-            self.draw_billboard_fx_in_pass(rpass);
-        }
+        // 1d-6. Render `SH2-100` alpha-blended & non-`Fire` additive 3D FX batches here (before
+        // `FogComputePipeline` and `encode_water_surface_pass`) so submerged decals/casings
+        // capture into `water_refraction_target` and distant FX receive full depth fog. Only
+        // additive `FxTextureSlot::Fire` defers to Pass 2b (with in-shader fog fade-to-black) when
+        // `enable_fog` is active so flames never split between opaque hair caps and transparent
+        // hair cards (`Draw_Character_And_Shadow` `0x001a0500` precedes `EFCTKickPacket`, `SH2-424`).
+        let fx_filter = if self.config.enable_fog {
+            crate::scene::compute_pass::BillboardFxPassFilter::PreFog
+        } else {
+            crate::scene::compute_pass::BillboardFxPassFilter::All
+        };
+        self.draw_billboard_fx_in_pass(rpass, fx_filter);
 
         // 1d-6b. Render `Effect/ef_rain.c` PS2 rain streaks / SH2:EE 4-triangle teardrops (`SH2-119`)
         let rain_count = self

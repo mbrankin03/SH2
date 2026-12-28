@@ -2,6 +2,7 @@
 //! particles, ACES/PS2 Post-Processing, and `prev_frame_texture` feedback copy.
 
 mod overlays;
+pub(crate) use overlays::BillboardFxPassFilter;
 
 use sh2_assets::formats::map::BatchGroup;
 use sh2_core::events::stageparts::MapPartVisibilityFilter;
@@ -122,8 +123,8 @@ impl RenderContext {
             // - [If water active: end pass -> `encode_water_surface_pass` (refraction copy +
             //   read-only depth) -> reopen depth-attached pass]
             // - 4096-bucket back-to-front sorted skeletal transparent hair/eyelashes (`SH2-206`)
-            // - Alpha/additive `billboard_fx` (`ru21` fire, smoke, insects; after hair cards per
-            //   `Draw_Character_And_Shadow` `0x001a0500`, `SH2-424`)
+            // - Additive `FxTextureSlot::Fire` (`ru21` flames, fog-faded via `fs_additive_fogged`;
+            //   after hair cards per `Draw_Character_And_Shadow` `0x001a0500`, `SH2-424`)
             // - Hyper Spray / Lying Figure acid-spit mist billboards (`SH2-228`)
             let has_maps = !maps.is_empty();
             let has_blood = self
@@ -132,10 +133,11 @@ impl RenderContext {
                 > 0;
             let has_skel_transparent = !skeletal_meshes.is_empty()
                 && self.has_transparent_skeletal_primitives(skeletal_meshes);
-            let has_billboard_fx = self
-                .billboard_fx_batches
-                .lock()
-                .is_ok_and(|g| !g.alpha.is_empty() || !g.additive.is_empty());
+            let has_post_fog_fire = self.billboard_fx_batches.lock().is_ok_and(|g| {
+                g.additive
+                    .iter()
+                    .any(|b| b.slot == crate::effects::FxTextureSlot::Fire)
+            });
             let has_spray = self
                 .spray_mist_particle_count
                 .load(std::sync::atomic::Ordering::Relaxed)
@@ -156,7 +158,7 @@ impl RenderContext {
                 if has_maps
                     || has_blood
                     || has_skel_transparent
-                    || has_billboard_fx
+                    || has_post_fog_fire
                     || has_spray
                     || has_post_fog_fx
                 {
@@ -200,8 +202,11 @@ impl RenderContext {
                     if has_skel_transparent {
                         self.draw_skeletal_transparent_post_fog(&mut rpass, skeletal_meshes);
                     }
-                    if has_billboard_fx {
-                        self.draw_billboard_fx_in_pass(&mut rpass);
+                    if has_post_fog_fire {
+                        self.draw_billboard_fx_in_pass(
+                            &mut rpass,
+                            BillboardFxPassFilter::PostFogFire,
+                        );
                     }
                     if has_spray {
                         self.draw_spray_mist_in_pass(&mut rpass);
@@ -256,7 +261,7 @@ impl RenderContext {
                     &self.fog_color_view,
                 );
 
-                if has_skel_transparent || has_billboard_fx || has_spray {
+                if has_skel_transparent || has_post_fog_fire || has_spray {
                     let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("Post-Depth-Fog Post-Water Pass (SH2-296)"),
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -281,8 +286,11 @@ impl RenderContext {
                     if has_skel_transparent {
                         self.draw_skeletal_transparent_post_fog(&mut rpass, skeletal_meshes);
                     }
-                    if has_billboard_fx {
-                        self.draw_billboard_fx_in_pass(&mut rpass);
+                    if has_post_fog_fire {
+                        self.draw_billboard_fx_in_pass(
+                            &mut rpass,
+                            BillboardFxPassFilter::PostFogFire,
+                        );
                     }
                     if has_spray {
                         self.draw_spray_mist_in_pass(&mut rpass);

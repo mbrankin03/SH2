@@ -171,7 +171,9 @@ pub fn apply_post_demo_stage_effects(
     } else if demo_no == 76 && sim.scenario.current_stage == super::super::boat_state::STAGE_LAKE_ID
     {
         // Stage 38 `ev_prog[1]` (`sh2pc.exe` `0x0057db50` step `0xd`): after boarding demo `76`,
-        // set `flag(379)` + `flag(654)` and snap James & rowboat onto Toluca Lake (`0x008cc9b8`).
+        // clear `DAT_0079b830 = 0` (`0x0057dbff`), set `flag(379)` + `flag(654)`, and snap James &
+        // rowboat onto Toluca Lake (`0x008cc9b8`).
+        sim.scenario.can_quicksave = false;
         sim.scenario
             .flags
             .set(super::super::boat_state::FLAG_LAKE_BOARDED_BOAT, true);
@@ -185,7 +187,9 @@ pub fn apply_post_demo_stage_effects(
     } else if demo_no == 77 && sim.scenario.current_stage == super::super::boat_state::STAGE_LAKE_ID
     {
         // Stage 38 `ev_prog[2]` (`sh2pc.exe` `0x0057dc70` step `0xd`): after hotel dock demo `77`,
-        // set `flag(381)`, disembark James onto Hotel dock (`0x008cca1c`), park boat (`0x008cca0c`).
+        // restore `DAT_0079b830 = 1` (`0x0057dd27`), set `flag(381)`, disembark James onto Hotel
+        // dock (`0x008cca1c`), park boat (`0x008cca0c`).
+        sim.scenario.can_quicksave = true;
         sim.scenario
             .flags
             .set(super::super::boat_state::FLAG_LAKE_ARRIVED_HOTEL, true);
@@ -200,20 +204,24 @@ pub fn apply_post_demo_stage_effects(
         );
     } else if demo_no == 84 {
         // `sh2pc.exe` Stage 44 `ev_prog[1]` (`0x00575e80`): spawn Twin PH bosses #15/#16
-        // (`sub_type = 6`, `0x008c8380..0x008c83b0`) and remove Mary's Letter (`0x15`, `0x00575f5c`).
+        // (`sub_type = 6`, `0x008c8380..0x008c83b0`), remove Mary's Letter (`0x15`, `0x00575f5c`),
+        // and lock `DAT_0079b830 = 0` (`can_quicksave`, `0x00575f7b`).
         effects
             .scripted_enemy_spawns
             .extend(STG44_TWIN_PH_BOSS_SPAWNS);
         sim.scenario
             .inventory_mgr
             .item_lose(STG44_ITEM_MARYS_LETTER);
+        sim.scenario.can_quicksave = false;
         sim.scenario.sync_legacy_views();
     } else if demo_no == 85 {
         // `sh2pc.exe` Stage 44 `ev_prog[2]` (`0x00576030`): replace with dead Twin PH corpses
-        // #15/#16 (`sub_type = 13`, `0x008c83ec`/`0x008c83fc`, zero rot).
+        // #15/#16 (`sub_type = 13`, `0x008c83ec`/`0x008c83fc`, zero rot) and restore
+        // `DAT_0079b830 = 1` (`can_quicksave`, `0x005760e6`).
         effects
             .scripted_enemy_spawns
             .extend(STG44_TWIN_PH_DEAD_SPAWNS);
+        sim.scenario.can_quicksave = true;
     }
 }
 

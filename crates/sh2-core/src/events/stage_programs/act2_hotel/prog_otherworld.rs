@@ -88,11 +88,12 @@ pub(super) fn tick_otherworld(
             handled
         }
         // Stage 44 #1 (`0x00575e80`): Twin Pyramid Head lobby intro (`demo_no = 84` `red_taiketsu.dds`,
-        // post-demo James pose `0x008c8370`; boss spawn & Mary's Letter removal run in
-        // `apply_post_demo_stage_effects`).
+        // post-demo James pose `0x008c8370`; clears `DAT_0079b830 = 0` at `0x00575f7b`; boss spawn
+        // & Mary's Letter removal run in `apply_post_demo_stage_effects`).
         (44, 1) => {
             out.requested_demo = Some(84);
             out.requested_demo_post_pose = Some(STG44_TWIN_PH_POST_INTRO_JAMES_POSE);
+            out.set_can_quicksave = Some(false);
             out.finished = true;
             true
         }

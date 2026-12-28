@@ -203,4 +203,7 @@ pub struct StageModelTickOutput {
     /// Global `EventFlags` bits raised by stage model state machines this frame (e.g. `flag(313)`,
     /// `flag(315)` from `FUN_00582d60`).
     pub set_flags: Vec<usize>,
+    /// Optional retail PC `DAT_0079b830` (`can_quicksave`) lock/unlock write (e.g. `FUN_00582d60`
+    /// `0x00583159` -> `Some(false)` while descending, `0x005831ba` -> `Some(true)` on arrival).
+    pub set_can_quicksave: Option<bool>,
 }

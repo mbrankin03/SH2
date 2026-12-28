@@ -146,6 +146,8 @@ fn apply_loaded_snapshot(
     snapshot: &sh2_core::campaign::CampaignSaveSnapshot,
 ) {
     state.sim_core.scenario.current_stage = snapshot.stage_id;
+    // Retail PC `FUN_00408260` (`sh2pc.exe` `0x00408315`): restore `DAT_0079b830 = 1` on load.
+    state.sim_core.scenario.can_quicksave = true;
     state.sim_core.scenario.current_room = snapshot.room_id.clone();
     state.sim_core.scenario.player_position = glam::Vec3::from_array(snapshot.player_position);
     state.sim_core.scenario.player_yaw = snapshot.player_yaw;

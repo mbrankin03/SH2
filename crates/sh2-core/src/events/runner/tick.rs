@@ -177,6 +177,9 @@ impl StageProgramRunner {
         if out.apply_roof_ph_push {
             self.pending_apply_roof_ph_push = true;
         }
+        if let Some(allow) = out.set_can_quicksave {
+            self.pending_set_can_quicksave = Some(allow);
+        }
 
         if out.finished {
             if p.flag_set && p.completion_flag != 0 {

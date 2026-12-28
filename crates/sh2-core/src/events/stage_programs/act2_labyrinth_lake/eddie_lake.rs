@@ -66,13 +66,15 @@ pub const EDDIE_LAKE_SPECS: &[StaticProgSpec] = &[
         flags_set: &[626],
         ..StaticProgSpec::BASE
     },
-    // Stage 38 (`stg_lake` `0x008cc948`): `#1` (`0x0057db50`, `demo 76` `boat1.dds`, `flag 654`)
+    // Stage 38 (`stg_lake` `0x008cc948`): `#1` (`0x0057db50`, `demo 76` `boat1.dds`, `flag 654`,
+    // clears `DAT_0079b830 = 0` at `0x0057dbff`).
     StaticProgSpec {
         stage: 38,
         prog_no: 1,
         va: 0x0057db50,
         demo_no: Some(76),
         flags_set: &[654],
+        set_can_quicksave: Some(false),
         ..StaticProgSpec::BASE
     },
     // Stage 38 `#2` (`0x0057dc70`, `demo 77` `boat2.dds`): Arrive at Lakeview Hotel dock

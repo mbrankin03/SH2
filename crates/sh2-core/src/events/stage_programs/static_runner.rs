@@ -86,6 +86,9 @@ fn apply_completion_side_effects(
     if let Some(ending_bit) = spec.ending_bit {
         out.triggered_ending = Some(ending_bit);
     }
+    if let Some(allow) = spec.set_can_quicksave {
+        out.set_can_quicksave = Some(allow);
+    }
 }
 
 /// Forwards low-level [`EventEngineEffects`] from `events/sub` coroutines into [`ProgTickOut`].

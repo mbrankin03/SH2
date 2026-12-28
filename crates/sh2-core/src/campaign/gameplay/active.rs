@@ -209,6 +209,10 @@ pub(crate) fn run_active_gameplay(
                     &mut scen.flags,
                 );
             }
+            if let Some(allow) = scen.prog_runner.take_set_can_quicksave() {
+                // Retail PC `DAT_0079b830` (`can_quicksave`) lock/unlock write.
+                scen.can_quicksave = allow;
+            }
             scen.sync_legacy_views();
             let player_pickup_anim = scen.prog_runner.take_player_pickup_anim();
             let player_anim_signal = scen.prog_runner.take_player_anim_signal();

@@ -11,6 +11,8 @@ pub const HOSPITAL_OTHERWORLD_SPECS: &[StaticProgSpec] = &[
         prog_no: 1,
         va: 0x0058b4a0,
         demo_no: Some(40),
+        // `sh2pc.exe` `0x0058b505`: `DAT_0079b830 = 0` when Laura locks James in Exam Room 3.
+        set_can_quicksave: Some(false),
         ..StaticProgSpec::BASE
     },
     StaticProgSpec {
@@ -35,6 +37,8 @@ pub const HOSPITAL_OTHERWORLD_SPECS: &[StaticProgSpec] = &[
         va: 0x0058b8b0,
         demo_no: Some(43),
         flags_set: &[214],
+        // `sh2pc.exe` `0x0058b922`: `DAT_0079b830 = 1` after Otherworld transition Part 2 (`demo 43`).
+        set_can_quicksave: Some(true),
         ..StaticProgSpec::BASE
     },
     StaticProgSpec {

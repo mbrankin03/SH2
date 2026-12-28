@@ -147,6 +147,10 @@ pub struct StaticProgSpec {
     /// Event flags raised on completion when every flag in `cond_flags_all` is set (e.g., `&[68]`
     /// in Stage 7 #14 `0x0059b31c`).
     pub cond_flags_set: &'static [u16],
+    /// Optional retail PC `DAT_0079b830` (`can_quicksave`) write applied on completion
+    /// (e.g., `Some(false)` in Stage 21 `#6` `0x0058d0eb`, Stage 22 `#1` `0x0058b505`,
+    /// Stage 38 `#1` `0x0057dbff`; `Some(true)` in Stage 22 `#4` `0x0058b922`).
+    pub set_can_quicksave: Option<bool>,
 }
 
 impl StaticProgSpec {
@@ -171,6 +175,7 @@ impl StaticProgSpec {
         enemy_wake_kind: None,
         cond_flags_all: &[],
         cond_flags_set: &[],
+        set_can_quicksave: None,
     };
 }
 
@@ -220,6 +225,8 @@ pub(crate) struct ProgTickOut {
     pub enemy_wake_kind: Option<(u8, u8)>,
     /// Stage 21 `#3` (`EvProgTriheadOnRoof` `0x0058cad0`): apply 1:1 roof push HP drop (`0.7`/`0.05`).
     pub apply_roof_ph_push: bool,
+    /// Optional retail PC `DAT_0079b830` (`can_quicksave`) lock/unlock write.
+    pub set_can_quicksave: Option<bool>,
 }
 
 /// Looks up the binary-verified [`StaticProgSpec`] for `(stage, prog_no)` across all 58 stages.

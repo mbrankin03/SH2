@@ -196,3 +196,60 @@ fn test_pause_menu_mouse_move_click_and_letterbox_parity() {
     );
     assert!(!pause.is_open);
 }
+
+#[test]
+fn sh2_421_pause_menu_save_gated_by_stage_44_can_quicksave() {
+    use sh2_core::campaign::cutscene_handoff::apply_post_demo_stage_effects;
+    use sh2_core::campaign::{evaluate_pause_quicksave, CampaignEffects};
+    use sh2_core::scenario::ScenarioKind;
+    use sh2_core::simulation::SimulationCore;
+
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim.scenario.current_stage = 44;
+    let mut pause = PauseMenu::new();
+
+    // 1. Default (`DAT_0079b830 == 1`): Pause Menu enables Save (`can_save == true`).
+    let can_save_before = evaluate_pause_quicksave(
+        &mut sim.scenario.can_quicksave,
+        sim.scenario.current_stage,
+        false,
+        true,
+    );
+    pause.open(can_save_before, "Lakeview Hotel 1F (Otherworld)", 600.0);
+    assert!(pause.can_save);
+    pause.handle_nav(MenuNavAction::Down);
+    assert_eq!(pause.selected_index, PauseMenuOption::Save as usize);
+    assert_eq!(
+        pause.handle_nav(MenuNavAction::Confirm),
+        (MenuSoundCue::Confirm, PauseAction::Save)
+    );
+
+    // 2. Stage 44 `demo 84` (`ev_prog[1]`, `0x00575f7b`): locks `can_quicksave = false` ->
+    //    Pause Menu disables & skips `Save` (`sh2pc_00400000.c:1140, 1623`).
+    let mut fx = CampaignEffects::default();
+    apply_post_demo_stage_effects(84, &mut sim, &mut fx);
+    let can_save_locked = evaluate_pause_quicksave(
+        &mut sim.scenario.can_quicksave,
+        sim.scenario.current_stage,
+        false,
+        true,
+    );
+    pause.open(can_save_locked, "Lakeview Hotel 1F (Otherworld)", 610.0);
+    assert!(!pause.can_save);
+    pause.handle_nav(MenuNavAction::Down);
+    assert_eq!(pause.selected_index, PauseMenuOption::Load as usize);
+
+    // 3. Stage 44 `demo 85` (`ev_prog[2]`, `0x005760e6`): restores `can_quicksave = true` ->
+    //    Pause Menu re-enables `Save`.
+    apply_post_demo_stage_effects(85, &mut sim, &mut fx);
+    let can_save_restored = evaluate_pause_quicksave(
+        &mut sim.scenario.can_quicksave,
+        sim.scenario.current_stage,
+        false,
+        true,
+    );
+    pause.open(can_save_restored, "Lakeview Hotel 1F (Otherworld)", 720.0);
+    assert!(pause.can_save);
+    pause.handle_nav(MenuNavAction::Down);
+    assert_eq!(pause.selected_index, PauseMenuOption::Save as usize);
+}

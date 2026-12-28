@@ -262,11 +262,13 @@ pub(super) fn tick_blue_creek_bespoke(
             puzzles_act1::tick_safe_dial(p, down, flags, puzzle, inventory, overlay, out);
             true
         }
-        // Stage 12 #5 (`0x00596050`): Blue Creek Stairwell PH Boss intro (`demo 19` `ap_boss`).
+        // Stage 12 #5 (`0x00596050`): Blue Creek Stairwell PH Boss intro (`demo 19` `ap_boss`,
+        // clears `DAT_0079b830 = 0` at `0x00596076`).
         (12, 5) => {
             out.requested_demo = Some(19);
             out.sound_effects.push(0x03f4);
             out.sound_effects.push(0xeae3);
+            out.set_can_quicksave = Some(false);
             out.scripted_enemy_spawns.push(ScriptedEnemySpawn {
                 kind: 0x0208,
                 id: 8,
@@ -290,7 +292,8 @@ pub(super) fn tick_blue_creek_bespoke(
             out.finished = true;
             true
         }
-        // Stage 12 #7 (`0x00596310`): Blue Creek Stairwell post-boss PH retreat & water drain.
+        // Stage 12 #7 (`0x00596310`): Blue Creek Stairwell post-boss PH retreat & water drain
+        // (restores `DAT_0079b830 = 1` at `0x00596365`).
         // Retail `0x005963d5` sets `flag(147)` (`0x1f7a9f0 |= 0x80000`), triggering `HH_Class_Water_30`
         // (`SLUS_202.28` `0x00267940:534`, `sh2pc.exe` `0x004e317f`) to drain the flooded stairwell
         // at `150.0` mm/s down to `1700.0` mm before raising `flag(148)` (`0x1f7a9f0 |= 0x100000`).
@@ -304,6 +307,7 @@ pub(super) fn tick_blue_creek_bespoke(
             out.sound_effects.push(0x4a4f);
             out.sound_effects.push(0x3e95);
             flags.set(147, true);
+            out.set_can_quicksave = Some(true);
             out.finished = true;
             true
         }

@@ -216,6 +216,10 @@ pub fn tick_stage_runtime(
     for flag_bit in mdl_out.set_flags {
         sim.scenario.flags.set(flag_bit, true);
     }
+    if let Some(allow) = mdl_out.set_can_quicksave {
+        // Retail PC `DAT_0079b830` (`can_quicksave`), e.g. `FUN_00582d60` (`0x00583159`/`0x005831ba`).
+        sim.scenario.can_quicksave = allow;
+    }
     for cue in mdl_out.audio_cues {
         // Managed 2D flag (`SE_FLAG_MANAGED_2D = 8`) keeps looping `0x4654` addressable by
         // `effects.looping_se_volumes` (`audio_dispatch.rs:303-309`).

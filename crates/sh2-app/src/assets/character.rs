@@ -1,11 +1,11 @@
 //! Character, enemy, weapon, and Model Viewer `.mdl`/`.anm`/`.cls` asset loading (`SH2-181`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use sh2_assets::formats::anm::{compute_bind_locals, parse_anm, AnimationFile, AnimationFrame};
 use sh2_assets::formats::cls::{parse_cls, ClsFile};
-use sh2_assets::formats::kg::{parse_kg1, KgFile};
+use sh2_assets::formats::kg::{companion_shadow_kg1_path, parse_kg1, KgFile};
 use sh2_assets::formats::mdls::{companion_texture_mdl_path, parse_mdl, ModelFile};
 use sh2_core::config::WorldTextureQuality;
 use sh2_core::{FootIkSolver, SecondaryBonePhysics};
@@ -343,16 +343,8 @@ pub(crate) fn prepare_character_asset_cpu_with_anm_offset(
         .filter(|c| !c.blocks.is_empty());
 
     let kg1 = loaded_mdl_rel
-        .zip(loaded_base_root.as_ref())
-        .and_then(|(mdl_rel, base)| {
-            let kg_rel = mdl_rel.strip_suffix(".mdl").map(|s| format!("{s}.kg1"))?;
-            let direct = base.join(&kg_rel);
-            let bytes = std::fs::read(&direct).ok().or_else(|| {
-                let stripped = kg_rel.strip_prefix("sh2e/")?;
-                std::fs::read(base.join("data").join(stripped)).ok()
-            })?;
-            parse_kg1(&bytes).ok().filter(|k| !k.parts.is_empty())
-        });
+        .zip(loaded_base_root.as_deref())
+        .and_then(|(mdl_rel, base)| load_character_kg1(base, mdl_rel));
 
     let bind_locals = compute_bind_locals(&model.parents, &model.initial_matrices);
 
@@ -459,6 +451,38 @@ pub(crate) fn select_foot_ik(name: &str, model_name: &str) -> FootIkSolver {
     } else {
         FootIkSolver::new()
     }
+}
+
+#[cfg(test)]
+#[path = "character_kg1_tests.rs"]
+mod character_kg1_tests;
+
+/// Loads a character's `.kg1` stencil/drop-shadow model from disk (`sh2shd_shadow_model.c`,
+/// `SH2-268`, `SH2-438`).
+///
+/// Tries the direct `<stem>.kg1` sibling first (with `sh2e/` -> `data/` fallback), and when that
+/// file is missing or a 0-byte retail placeholder (e.g. `hhl_jms.kg1`, `hll_jms.kg1`,
+/// `lll_jms.kg1`, `lll_mar.kg1`), falls back to [`companion_shadow_kg1_path`] matching
+/// `SLUS_202.28` `CharaDataLoadStage` (`0x00235fe0`) and `CharaDataLoadRoom` (`0x00236170`).
+/// Intentionally shadowless 0-byte assets (`boat.kg1`, `bos.kg1`, `tyu.kg1`, `item/*.kg1`) and
+/// mirror reflection models (`r*.mdl`) return `None`.
+pub(crate) fn load_character_kg1(base: &Path, mdl_rel: &str) -> Option<KgFile> {
+    let read_non_empty_kg1 = |rel: &str| -> Option<KgFile> {
+        let bytes = std::fs::read(base.join(rel)).ok().or_else(|| {
+            let stripped = rel.strip_prefix("sh2e/")?;
+            std::fs::read(base.join("data").join(stripped)).ok()
+        })?;
+        parse_kg1(&bytes).ok().filter(|k| !k.parts.is_empty())
+    };
+
+    if let Some(kg_rel) = mdl_rel.strip_suffix(".mdl").map(|s| format!("{s}.kg1")) {
+        if let Some(kg) = read_non_empty_kg1(&kg_rel) {
+            return Some(kg);
+        }
+    }
+
+    let companion_rel = companion_shadow_kg1_path(mdl_rel)?;
+    read_non_empty_kg1(companion_rel)
 }
 
 /// Locate authentic character, enemy, boss, or weapon model and animation on disk for the single

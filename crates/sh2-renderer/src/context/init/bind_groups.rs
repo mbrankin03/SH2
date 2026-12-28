@@ -301,6 +301,10 @@ pub(super) fn create_initial_bind_groups(
                         binding: 2,
                         resource: wgpu::BindingResource::Sampler(&textures.fog_noise_sampler),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: buffers.fog_buffer.as_entire_binding(),
+                    },
                 ],
             })
         })

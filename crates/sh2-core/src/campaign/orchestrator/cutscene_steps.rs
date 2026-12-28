@@ -122,6 +122,16 @@ impl CampaignOrchestrator {
                     }
                 }
                 Some(CutsceneSequenceStep::InEngineDemo { demo_no: next_demo }) => {
+                    // Run the completed segment's post-demo flags & effects before chaining into
+                    // the next in-engine segment (e.g. `go_to_ura_a` `42` -> `go_to_ura_b` `43`:
+                    // despawns Flesh Lips `0x0a..=0x0c`, sets `213`/`215`, clears `521`;
+                    // `sh2pc.exe` Stage 22 `ev_prog[3]` `0x0058b75a..0x0058b868`, `SH2-427`).
+                    apply_post_demo_stage_flags_with_rng(
+                        demo_no,
+                        &mut sim.scenario.flags,
+                        &mut self.rng,
+                    );
+                    apply_post_demo_stage_effects(demo_no, sim, effects);
                     self.start_drama_demo_at_cursor(
                         DramaDemoTrigger {
                             demo_no: u32::from(next_demo),

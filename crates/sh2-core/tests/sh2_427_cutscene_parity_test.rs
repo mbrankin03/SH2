@@ -189,12 +189,26 @@ fn sh2_427_go_to_ura_chain_transitions_to_hp170_with_retail_flags_and_pose() {
             &mut effects,
         );
 
-        // Finishing `go_to_ura_a` (42) must chain into `go_to_ura_b` (43).
+        // Finishing `go_to_ura_a` (42) must run Stage 22 #3's post-demo cleanup (despawn Flesh
+        // Lips `0x0a..=0x0c`, set flags `213`/`215`, clear `521`) AND chain into `go_to_ura_b` (43).
         let input = CampaignTickInput {
             drama_demo_finished: true,
             ..CampaignTickInput::default()
         };
         orch.step_into(&mut sim, &input, 1.0 / 60.0, &mut effects);
+        assert!(sim.scenario.flags.get(STG22_FLAG_GO_TO_URA_A_DONE));
+        assert!(sim.scenario.flags.get(STG22_FLAG_FLESH_LIPS_DESPAWNED));
+        assert!(!sim.scenario.flags.get(521));
+        assert_eq!(effects.scripted_enemy_despawns.len(), 3);
+        let despawned_ids: Vec<i16> = effects
+            .scripted_enemy_despawns
+            .iter()
+            .map(|d| {
+                assert_eq!(d.kind, 0x0203);
+                d.id
+            })
+            .collect();
+        assert_eq!(despawned_ids, vec![0x0a, 0x0b, 0x0c]);
         assert!(matches!(
             orch.phase,
             CampaignPhase::DramaDemo {

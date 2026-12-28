@@ -233,6 +233,25 @@ pub(crate) fn trigger_pending_cutscene_fade_in(
     }
 }
 
+/// Clears `qa_tour_pending_cutscene_fade_in` and releases `orch.fade` when `DevCommand::SkipCutscene`
+/// (`F9`) cancels an in-flight async cutscene/FMV load (`SH2-427`).
+pub(crate) fn release_cutscene_fade_in_on_skip(
+    orch: Option<&mut CampaignOrchestrator>,
+    pending_fade_in: &mut bool,
+) {
+    if let Some(orch) = orch {
+        trigger_pending_cutscene_fade_in(orch, pending_fade_in);
+    } else {
+        *pending_fade_in = false;
+    }
+}
+
+/// Clears a stale `qa_tour_pending_cutscene_fade_in` latch when exiting back to the Title Screen
+/// or Test Rooms menu (`exit_room_to_menu_with_sfx`, `SH2-427`).
+pub(crate) fn reset_pending_cutscene_fade_in(pending_fade_in: &mut bool) {
+    *pending_fade_in = false;
+}
+
 /// Initiates a QA tour `DramaDemo` cutscene after `RoomLoading` completes while holding `orch.fade`
 /// at black until the async cutscene (or pre-demo FMV) finishes loading and attaches (`SH2-427`).
 fn start_cutscene_with_held_fade_in(
@@ -403,6 +422,7 @@ mod tests {
     use sh2_core::event_camera::PostSequenceRestorePolicy;
 
     use super::{
+        release_cutscene_fade_in_on_skip, reset_pending_cutscene_fade_in,
         resolve_qa_tour_room_override, should_accept_qa_tour_input,
         start_cutscene_with_held_fade_in, trigger_pending_cutscene_fade_in,
     };
@@ -501,5 +521,49 @@ mod tests {
         assert_ne!(orch.fade, ScreenFadeState::new_black());
         orch.fade.tick(1.0);
         assert_eq!(orch.fade.black_alpha(), 0.0);
+    }
+
+    #[test]
+    fn qa_tour_skip_cutscene_and_room_exit_clear_pending_fade_in() {
+        let mut orch = CampaignOrchestrator::from_saved_stage(
+            35,
+            Some("ps97".to_string()),
+            [0.0, 0.0, 0.0],
+            0.0,
+            OutdoorStreamingMode::default(),
+            false,
+        );
+        let mut effects = CampaignEffects::default();
+        let mut pending_fade_in = false;
+        start_cutscene_with_held_fade_in(
+            &mut orch,
+            DramaDemoTrigger {
+                demo_no: 67,
+                demo_id: Some("papa_agl_a"),
+                post_pos: None,
+                post_yaw: None,
+                restore_policy: PostSequenceRestorePolicy::ReevaluateAtPlayerPose,
+            },
+            &mut effects,
+            &mut pending_fade_in,
+        );
+        assert!(pending_fade_in);
+        assert_eq!(orch.fade.black_alpha(), 1.0);
+
+        // `DevCommand::SkipCutscene` (`F9`) must clear the latch and release black fade.
+        release_cutscene_fade_in_on_skip(Some(&mut orch), &mut pending_fade_in);
+        assert!(!pending_fade_in);
+        orch.fade.tick(1.0);
+        assert_eq!(orch.fade.black_alpha(), 0.0);
+
+        // Skipping without an active orchestrator still clears the latch safely.
+        pending_fade_in = true;
+        release_cutscene_fade_in_on_skip(None, &mut pending_fade_in);
+        assert!(!pending_fade_in);
+
+        // Returning to menu (`exit_room_to_menu_with_sfx`) clears any stale pending latch.
+        pending_fade_in = true;
+        reset_pending_cutscene_fade_in(&mut pending_fade_in);
+        assert!(!pending_fade_in);
     }
 }

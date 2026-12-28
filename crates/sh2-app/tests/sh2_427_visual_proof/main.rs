@@ -86,7 +86,7 @@ fn sh2_427_generate_visual_proof() {
         (&ps189.0, &ps189.1),
         &mut killer,
         &edi_rigs,
-        158.0,
+        170.0,
         true,
         0.0,
     );
@@ -95,13 +95,13 @@ fn sh2_427_generate_visual_proof() {
         (&ps189.0, &ps189.1),
         &mut killer,
         &edi_rigs,
-        158.0,
+        170.0,
         false,
         0.0,
     );
     save_png(
         &out_dir,
-        "killer_edi_f158_before_vs_after.png",
+        "killer_edi_f170_before_vs_after.png",
         W * 2,
         H,
         &stitch_h(&[&edi_b, &edi_a]),
@@ -224,6 +224,10 @@ fn sh2_427_generate_visual_proof() {
         "pap_pos",
         load_rig(&ctx, &data, "chr/pap/pap.mdl", "demo/papa_agl/pap.anm"),
     );
+    papa_rigs.insert(
+        "b_d00_pos",
+        load_rig(&ctx, &data, "chr/item/b_d00.mdl", "demo/papa_agl/b_d00.anm"),
+    );
     let mut papa = load_demo(&data, "papa_agl_a");
     let papa_fade_12 = (1.0 - (12.0 / 30.0) * PS2_DEFAULT_FADE_SPEED).clamp(0.0, 1.0);
     let p_12_u = render_demo(
@@ -275,6 +279,31 @@ fn sh2_427_generate_visual_proof() {
         W * 2,
         H,
         &stitch_h(&[&p_120_b, &p_120_a]),
+    );
+    let p_306_b = render_demo(
+        &ctx,
+        (&ps97.0, &ps97.1),
+        &mut papa,
+        &papa_rigs,
+        306.0,
+        true,
+        0.0,
+    );
+    let p_306_a = render_demo(
+        &ctx,
+        (&ps97.0, &ps97.1),
+        &mut papa,
+        &papa_rigs,
+        306.0,
+        false,
+        0.0,
+    );
+    save_png(
+        &out_dir,
+        "papa_agl_a_f306_before_vs_after.png",
+        W * 2,
+        H,
+        &stitch_h(&[&p_306_b, &p_306_a]),
     );
     let papa_frames_dir = out_dir.join("papa_agl_a_fadein_frames");
     for f in 0..32u32 {

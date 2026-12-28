@@ -20,16 +20,18 @@ use std::f32::consts::TAU;
 use super::types::*;
 use super::StageModelManager;
 
-/// Deterministic ANSI-LCG step (`sh2pc.exe` `FUN_00448670` `shRandI` / `FUN_00448690` `shRandF`).
+/// Deterministic 31-bit LCG matching retail `sh2pc.exe` `FUN_00448670` (`0x00448670`):
+/// `imul ecx, ecx, 0x3e39b193; mov eax, 0x3039; sub eax, ecx; and eax, 0x7fffffff`
+/// (`state * 0xc1c64e6d + 0x3039 & 0x7fffffff`, raw 31-bit value) and `FUN_00448690` (`0x00448690`).
 #[inline]
 fn next_rand_i(state: &mut u32) -> u32 {
-    *state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-    (*state >> 16) & 0x7fff
+    *state = state.wrapping_mul(0xc1c6_4e6d).wrapping_add(0x3039) & 0x7fff_ffff;
+    *state
 }
 
 #[inline]
 fn next_rand_f(state: &mut u32) -> f32 {
-    (next_rand_i(state) as f32) / 32_768.0
+    (next_rand_i(state) as f32) * (1.0 / 2_147_483_648.0)
 }
 
 /// Advances Stage 34 (`labyrinth_w`) animated stage models: Elevator Gate (`0x0530`),

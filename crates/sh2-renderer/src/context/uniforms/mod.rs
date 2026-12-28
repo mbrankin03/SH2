@@ -1,7 +1,9 @@
 //! Runtime uniform updates, render-state setters, fog noise upload, and skeletal mesh compilation.
 
 mod fx_and_water;
-mod room_translations;
+pub(crate) mod room_translations;
+
+pub(crate) use room_translations::select_map_bind_group_and_frustum;
 
 use crate::{effects, fog, light, pipeline, post, shadow};
 

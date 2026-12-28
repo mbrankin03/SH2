@@ -358,21 +358,22 @@ fn sh2_430_ap92_creeper_live_pipeline_wall_avoidance_and_turnaround() {
     let Some(ap92) = load_cld_world("bg/ap/ap92.cld") else {
         return;
     };
-    let mut ai = AiSubsystem::default();
-    // Place Creeper in `ap92` corridor between `wld[8]` (`X = 99650.0`) and `wld[2]` (`X = 100750.0`),
-    // facing directly into `wld[2]` (`yaw = +PI/2`).
-    let mut creeper = CreeperController::new(1, Vec3::new(100_450.0, -10.0, -64_800.0), FRAC_PI_2);
-    creeper.sub_state = 1;
-    ai.enemies
-        .push(EnemyActor::new(ActiveEnemy::Creeper(creeper)));
 
-    // Keep player far away so Creeper stays in `TyuState::Straight` and hits `wld[2]`.
+    // 1. Direct `enTYUCheckWall` (`0x001675f0`) head-on hit at `wld[2]` (`X = 100750.0`) +
+    //    real post-turnaround departure (verifies strictly one-sided `clCheckSubLineToPlane`
+    //    `0x001315e0` never re-pins the Creeper via the rear tail of its `±500 mm` ray).
+    let mut ai = AiSubsystem::default();
+    let mut head_on = CreeperController::new(1, Vec3::new(100_680.0, -10.0, -64_800.0), FRAC_PI_2);
+    head_on.sub_state = 1;
+    ai.enemies
+        .push(EnemyActor::new(ActiveEnemy::Creeper(head_on)));
+
     let far_player = Vec3::new(100_200.0, -10.0, -72_000.0);
     let mut saw_turnaround = false;
-    let mut max_x = f32::MIN;
-    let mut min_x = f32::MAX;
+    let mut turnaround_tick: Option<usize> = None;
+    let mut post_turn_min_x = f32::MAX;
 
-    for _tick in 0..180 {
+    for tick in 0..180 {
         ai.update_filtered_with_collision(
             far_player,
             0.0,
@@ -387,10 +388,14 @@ fn sh2_430_ap92_creeper_live_pipeline_wall_avoidance_and_turnaround() {
             panic!("expected Creeper controller");
         };
         assert_eq!(c.state, TyuState::Straight);
-        max_x = max_x.max(c.position.x);
-        min_x = min_x.min(c.position.x);
         if c.yaw < -0.5 {
             saw_turnaround = true;
+            if turnaround_tick.is_none() {
+                turnaround_tick = Some(tick);
+            }
+        }
+        if turnaround_tick.is_some() {
+            post_turn_min_x = post_turn_min_x.min(c.position.x);
         }
         assert!(
             c.position.x <= 100_660.0 && c.position.x >= 99_740.0,
@@ -398,9 +403,100 @@ fn sh2_430_ap92_creeper_live_pipeline_wall_avoidance_and_turnaround() {
             c.position.x
         );
     }
-
     assert!(
         saw_turnaround,
-        "enTYUCheckWall must turn Creeper away from ap92 wld[2] (max_x={max_x}, min_x={min_x})"
+        "enTYUCheckWall must turn Creeper away from ap92 wld[2]"
     );
+    assert!(
+        post_turn_min_x < 100_100.0,
+        "Creeper must actually depart away from wld[2] after turnaround instead of re-pinning at 100650.0 (post_turn_min_x={post_turn_min_x}, turn_tick={turnaround_tick:?})"
+    );
+
+    // 2. Verify mid-corridor `enSetPath` approach (`X = 100450.0`, `yaw = +PI/2`) smoothly steers
+    //    parallel down the corridor without penetrating `wld[2]` or stalling.
+    let mut ai_mid = AiSubsystem::default();
+    let mut mid = CreeperController::new(2, Vec3::new(100_450.0, -10.0, -64_800.0), FRAC_PI_2);
+    mid.sub_state = 1;
+    ai_mid
+        .enemies
+        .push(EnemyActor::new(ActiveEnemy::Creeper(mid)));
+    let start_z = -64_800.0_f32;
+    for _ in 0..180 {
+        ai_mid.update_filtered_with_collision(
+            far_player,
+            0.0,
+            false,
+            false,
+            false,
+            None,
+            Some(&ap92),
+            1.0 / 60.0,
+        );
+        let ActiveEnemy::Creeper(ref c) = ai_mid.enemies[0].controller else {
+            panic!("expected Creeper controller");
+        };
+        assert!(c.position.x <= 100_660.0 && c.position.x >= 99_740.0);
+    }
+    let ActiveEnemy::Creeper(ref c_end) = ai_mid.enemies[0].controller else {
+        unreachable!()
+    };
+    assert!(
+        (c_end.position.z - start_z).abs() > 1_000.0,
+        "mid-corridor Creeper must continue travelling along corridor (end_z={})",
+        c_end.position.z
+    );
+
+    // 3. Direct back-face rejection proof on `ap92.cld` `wld[2]` (`X = 100750.0`).
+    assert!(
+        ap92.check_hit_eyes_only_wall(
+            Vec3::new(100_150.0, -60.0, -64_800.0),
+            Vec3::new(101_150.0, -60.0, -64_800.0),
+        )
+        .is_some(),
+        "front-face (+X) ray into wld[2] must hit"
+    );
+    assert!(
+        ap92.check_hit_eyes_only_wall(
+            Vec3::new(101_150.0, -60.0, -64_800.0),
+            Vec3::new(100_150.0, -60.0, -64_800.0),
+        )
+        .is_none(),
+        "back-face (-X) ray leaving wld[2] must be rejected (SLUS 0x001315e0)"
+    );
+}
+
+#[test]
+fn sh2_430_hurt_recoil_lifecycle_resets_on_grab_struggle_and_session_resets() {
+    use sh2_core::combat::attack_list::WeaponGrip;
+    use sh2_core::combat::{CombatController, CombatMode};
+
+    // 1. `apply_grab` clears stale `hurt_recoil`.
+    let mut player = CombatController::new(false, false);
+    player.arm_hurt_recoil(Vec3::new(0.0, 0.0, -250.0), 0x3e);
+    assert!(player.hurt_recoil.is_some());
+    player.apply_grab(1.0);
+    assert_eq!(player.mode, CombatMode::Held);
+    assert!(player.hurt_recoil.is_none());
+
+    // 2. `process_struggle_inputs` (`Held -> Hurt`) clears stale `hurt_recoil`.
+    player.arm_hurt_recoil(Vec3::new(0.0, 0.0, -250.0), 0x3e);
+    player.process_struggle_inputs(10, 0.2, false);
+    assert_eq!(player.mode, CombatMode::Hurt);
+    assert!(player.hurt_recoil.is_none());
+
+    // 3. `CombatArena::reset_for_session` clears stale `player.hurt_recoil`.
+    let mut arena = CombatArena::new();
+    arena
+        .player
+        .arm_hurt_recoil(Vec3::new(0.0, 0.0, -250.0), 0x3e);
+    arena.reset_for_session(100.0, 100.0, WeaponGrip::None);
+    assert!(arena.player.hurt_recoil.is_none());
+
+    // 4. `SimulationCore::reset_for_title_menu` clears `hurt_movement_locked` & `hurt_recoil`.
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim.hurt_movement_locked = true;
+    sim.hurt_recoil = HurtRecoilState::from_attack_vector(Vec3::new(0.0, 0.0, -250.0), 0x3e);
+    sim.reset_for_title_menu();
+    assert!(!sim.hurt_movement_locked);
+    assert!(sim.hurt_recoil.is_none());
 }

@@ -12,6 +12,8 @@ pub(super) struct InitialBuffers {
     pub mirror_camera_buffer: wgpu::Buffer,
     pub mirror_decal_camera_buffer: wgpu::Buffer,
     pub shifted_map_camera_buffer: wgpu::Buffer,
+    pub shifted_map_spotlight_buffer: wgpu::Buffer,
+    pub shifted_map_pcss_shadow_buffer: wgpu::Buffer,
     pub spotlight_buffer: wgpu::Buffer,
     pub spotlight_shadow_buffer: wgpu::Buffer,
     pub pcss_shadow_buffer: wgpu::Buffer,
@@ -72,6 +74,12 @@ pub(super) fn create_initial_buffers(device: &wgpu::Device) -> InitialBuffers {
     });
 
     let spotlight_uniforms = light::SpotlightUniforms::default();
+    let shifted_map_spotlight_buffer =
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Shifted Companion Map Spotlight Uniform Buffer"),
+            contents: bytemuck::bytes_of(&spotlight_uniforms),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
     let spotlight_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("Spotlight Uniform Buffer"),
         contents: bytemuck::bytes_of(&spotlight_uniforms),
@@ -100,6 +108,12 @@ pub(super) fn create_initial_buffers(device: &wgpu::Device) -> InitialBuffers {
         contents: bytemuck::bytes_of(&initial_pcss_uniforms),
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
     });
+    let shifted_map_pcss_shadow_buffer =
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Shifted Companion Map PCSS Shadow Uniform Buffer"),
+            contents: bytemuck::bytes_of(&initial_pcss_uniforms),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
 
     let shadow_atlas_uniforms = shadow::ShadowAtlasUniforms::default();
     let shadow_atlas_uniform_buffer =
@@ -285,6 +299,8 @@ pub(super) fn create_initial_buffers(device: &wgpu::Device) -> InitialBuffers {
         mirror_camera_buffer,
         mirror_decal_camera_buffer,
         shifted_map_camera_buffer,
+        shifted_map_spotlight_buffer,
+        shifted_map_pcss_shadow_buffer,
         spotlight_buffer,
         spotlight_shadow_buffer,
         pcss_shadow_buffer,

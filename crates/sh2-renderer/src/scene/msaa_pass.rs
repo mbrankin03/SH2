@@ -168,16 +168,14 @@ impl RenderContext {
                 }
 
                 // 1a. Static level Opaque + Alpha-Cutout batches with Nx MSAA + Alpha-to-Coverage.
-                let shifted_bg = self.shifted_map_geometry_bind_group();
+                let shifted_bgs = self.active_shifted_map_bgs();
                 for item in maps {
-                    let (item_bg, item_frustum) = if self
-                        .room_translation_for(item.gpu_map.base_room_id)
-                        .is_some()
-                    {
-                        (&*shifted_bg, None)
-                    } else {
-                        (&*geo_bg, main_frustum)
-                    };
+                    let (item_bg, item_frustum) = crate::context::select_map_bind_group_and_frustum(
+                        item.gpu_map.base_room_id,
+                        &shifted_bgs,
+                        &geo_bg,
+                        main_frustum,
+                    );
                     self.draw_map_batches_for_group_with_camera(
                         &mut rpass,
                         item.gpu_map,

@@ -361,11 +361,30 @@ impl RenderContext {
             );
         }
         if let Ok(mut g) = self.shifted_map_geometry_bind_group.write() {
-            *g = make_bg(
+            *g = Arc::new(Self::create_geometry_bind_group_with_views(
+                &self.device,
+                &self.geometry_pipeline,
                 "Shifted Companion Map Geometry Bind Group",
                 &self.shifted_map_camera_buffer,
-                &self.spotlight_buffer,
-            );
+                &self.shifted_map_spotlight_buffer,
+                &self.shifted_map_pcss_shadow_buffer,
+                &self.shadow_depth_view,
+                &self.specular_sphere_view,
+                &self.specular_sphere_sampler,
+                &self.fog_buffer,
+                &self.cluster_uniform_buffer,
+                &self.cluster_lights_buffer,
+                &self.cluster_grid_buffer,
+                &self.shadow_atlas_uniform_buffer,
+                atlas_view,
+                &self.cluster_light_indices_buffer,
+            ));
+        }
+        if let Ok(mut extra) = self.shifted_map_extra_slots.write() {
+            extra.clear();
+        }
+        if let Ok(mut active) = self.active_shifted_map_bgs.write() {
+            active.clear();
         }
         if let Ok(mut skel) = self.skeletal_light_bind_groups.write() {
             skel.clear();

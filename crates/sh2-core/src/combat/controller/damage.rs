@@ -325,6 +325,7 @@ impl CombatController {
             return;
         }
         self.clear_active_combat_action();
+        self.hurt_recoil = None;
         self.mode = CombatMode::Held;
         self.struggle_meter = meter;
         self.anim_frame = 0.0;
@@ -350,6 +351,7 @@ impl CombatController {
         }
 
         if self.struggle_meter <= 0.0 {
+            self.hurt_recoil = None;
             self.mode = CombatMode::Hurt;
             self.invulnerability_timer = PLAYER_POST_HURT_INVULN_SECS;
             self.anim_frame = 0.0;

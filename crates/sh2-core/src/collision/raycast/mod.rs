@@ -161,7 +161,7 @@ pub fn cl_check_sub_line_to_plane(
         return None;
     }
 
-    // Plane normal `n = (v2 - v0) × (v1 - v0)` (`clCalcPlaneEquation`)
+    // Plane normal `n = (v2 - v0) × (v1 - v0)` (`clCalcPlaneEquation`).
     let e01 = v1 - v0;
     let e02 = v2 - v0;
     let normal = e02.cross(e01);
@@ -170,9 +170,13 @@ pub fn cl_check_sub_line_to_plane(
         return None;
     }
 
+    // Strictly front-face / one-sided ray-plane test matching `SLUS_202.28` `clCheckSubLineToPlane`
+    // (`0x001315e0`, `0x00131680..0x001316e4`, `Collision/cl_calc2.c:122-146`): rays travelling
+    // along `+normal` (from back face toward front face) fail the `<= 0` edge cross checks and
+    // must be rejected so probes such as `enTYUCheckWall` (`0x001675f0`) never re-pin on departure.
     let dir = target - origin;
     let denom = normal.dot(dir);
-    if denom.abs() < 1e-8 {
+    if denom >= -1e-8 {
         return None;
     }
 

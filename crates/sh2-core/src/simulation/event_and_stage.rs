@@ -235,6 +235,8 @@ impl SimulationCore {
         self.animation_locked = false;
         self.demo_event_active = false;
         self.cam_event_road_locked = false;
+        self.hurt_movement_locked = false;
+        self.hurt_recoil = None;
         self.event_move = crate::locomotion::PlayerEventMoveController::default();
         self.clear_event_anim();
         self.reset_locomotion_to_idle();

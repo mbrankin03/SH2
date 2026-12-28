@@ -28,6 +28,7 @@ pub use textures::{
     TextureCompressionLayout, RGBA8_FALLBACK_MAX_DIM,
 };
 pub use uniforms::perspective_rh_reverse_z;
+pub(crate) use uniforms::select_map_bind_group_and_frustum;
 
 #[derive(Debug, Clone, Copy)]
 pub struct RendererConfig {
@@ -153,6 +154,11 @@ pub struct RenderContext {
     /// Dedicated main-camera uniform buffer shifted by `-offset` for translated companion indoor
     /// rooms (`FUN_0047d260`, e.g. `ps67..=ps69` Labyrinth elevator shaft in `sh2pc.exe` `0x0058341e`).
     pub shifted_map_camera_buffer: wgpu::Buffer,
+    /// Shifted spotlight uniform buffer paired with [`Self::shifted_map_camera_buffer`] so dynamic
+    /// beam attenuation tracks translated companion geometry instead of dimming past beam range.
+    pub shifted_map_spotlight_buffer: wgpu::Buffer,
+    /// Shifted PCSS shadow uniform buffer paired with [`Self::shifted_map_camera_buffer`].
+    pub shifted_map_pcss_shadow_buffer: wgpu::Buffer,
     pub spotlight_buffer: wgpu::Buffer,
     pub spotlight_shadow_buffer: wgpu::Buffer,
     pub pcss_shadow_buffer: wgpu::Buffer,
@@ -355,6 +361,10 @@ pub struct RenderContext {
     /// Per-room world-space translation overrides (`FUN_0047d260`, e.g. `ps67..=ps69` elevator shaft).
     pub(crate) room_translations:
         std::sync::Mutex<Vec<sh2_core::events::stagemdl::RoomTranslationOverride>>,
+    /// Lazy extra uniform/bind-group slots when multiple rooms carry distinct offsets in one frame.
+    pub(crate) shifted_map_extra_slots: RwLock<Vec<uniforms::room_translations::ShiftedMapSlot>>,
+    /// Per-frame mapping of `base_room_id -> shifted bind group` prepared by `prepare_shifted_map_camera`.
+    pub(crate) active_shifted_map_bgs: RwLock<Vec<(u16, Arc<wgpu::BindGroup>)>>,
     pub mirror_glass_overlay_enabled: std::sync::atomic::AtomicBool,
     pub(crate) water_plane_height_mm: std::sync::atomic::AtomicU32,
 

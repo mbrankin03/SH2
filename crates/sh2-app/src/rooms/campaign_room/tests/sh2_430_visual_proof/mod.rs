@@ -117,6 +117,7 @@ fn sh2_430_layer4_visual_and_motion_proof() {
     let mut cache = CampaignStageModelCache::new();
     let mut ps_frame_0 = Vec::new();
     let mut ps_frame_mid = Vec::new();
+    let mut ps_frame_end = Vec::new();
 
     for _ in 0..300 {
         effects.room_translations.clear();
@@ -203,6 +204,7 @@ fn sh2_430_layer4_visual_and_motion_proof() {
                 640,
                 360,
             );
+            ps_frame_end = rgba.clone();
         }
         if dump_frames {
             save_preview_png_in_env_dir(
@@ -220,8 +222,23 @@ fn sh2_430_layer4_visual_and_motion_proof() {
         ps_diff > 200,
         "ps67 companion shaft scroll must visibly change rendered pixels (diff={ps_diff})"
     );
+    let mean_rgb = |rgba: &[u8]| -> f32 {
+        let sum: u64 = rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2]))
+            .sum();
+        sum as f32 / ((rgba.len() / 4) as f32 * 3.0)
+    };
+    let ps_start_luma = mean_rgb(&ps_frame_0);
+    let ps_mid_luma = mean_rgb(&ps_frame_mid);
+    let ps_end_luma = mean_rgb(&ps_frame_end);
+    eprintln!(
+        "[SH2-430] ps66+ps67 mean_rgb: start={ps_start_luma:.2}, mid={ps_mid_luma:.2}, end={ps_end_luma:.2}, diff_px={ps_diff}"
+    );
 
-    // 2. `ap92` Creeper `enTYUCheckWall` turnaround against `wld[2]` (`X = 100750.0`).
+    // 2. `ap92` Creeper `enTYUCheckWall` bounce & departure from `wld[2]` (`X = 100750.0`).
     let ap92_map = MapTierAssets::from_map(
         &ctx,
         load_map_for_quality_from_roots("bg/ap/ap92.map", "ap92", WorldTextureQuality::OriginalPs2)
@@ -231,7 +248,7 @@ fn sh2_430_layer4_visual_and_motion_proof() {
     let mut ai = sh2_core::ai::AiSubsystem::default();
     let mut c = sh2_core::ai::creatures::creeper::CreeperController::new(
         1,
-        Vec3::new(100_350.0, -10.0, -64_800.0),
+        Vec3::new(100_680.0, -10.0, -64_800.0),
         FRAC_PI_2,
     );
     c.sub_state = 1;
@@ -240,14 +257,15 @@ fn sh2_430_layer4_visual_and_motion_proof() {
     ));
     set_proof_lit_cam(
         &ctx,
-        Vec3::new(100_050.0, -900.0, -64_000.0),
-        Vec3::new(100_580.0, -60.0, -64_800.0),
+        Vec3::new(99_780.0, -1_050.0, -63_900.0),
+        Vec3::new(100_320.0, -40.0, -64_800.0),
         "AP",
         92,
         "ap92",
     );
     let ap_frames = if dump_frames { 60 } else { 2 };
     let far_player = Vec3::new(100_200.0, -10.0, -72_000.0);
+    let mut ap_xs = Vec::with_capacity(ap_frames);
     for frame in 0..ap_frames {
         for _ in 0..2 {
             ai.update_filtered_with_collision(
@@ -264,6 +282,7 @@ fn sh2_430_layer4_visual_and_motion_proof() {
         let sh2_core::ai::ActiveEnemy::Creeper(ref ctrl) = ai.enemies[0].controller else {
             unreachable!()
         };
+        ap_xs.push((frame, ctrl.position.x, ctrl.yaw));
         let skin = creeper_mesh.skin_at(
             frame % creeper_mesh.anm.frames.len(),
             ctrl.position,
@@ -302,6 +321,15 @@ fn sh2_430_layer4_visual_and_motion_proof() {
         }
     }
 
+    if dump_frames {
+        if let (Some(f0), Some(f18), Some(f45)) = (ap_xs.first(), ap_xs.get(18), ap_xs.get(45)) {
+            eprintln!(
+                "[SH2-430] ap92 Creeper x/yaw: f00=({:.1}, {:.2}), f18=({:.1}, {:.2}), f45=({:.1}, {:.2})",
+                f0.1, f0.2, f18.1, f18.2, f45.1, f45.2
+            );
+        }
+    }
+
     // 3. `ru21` smooth `0x3e` recoil driven by live `sim_core.tick()` with forward stick held.
     let ru21_map = MapTierAssets::from_map(
         &ctx,
@@ -316,7 +344,6 @@ fn sh2_430_layer4_visual_and_motion_proof() {
     ru_player.max_health = 100.0;
     ru_player.health = 100.0;
     let mut ru_info = PlayingInfo::default();
-    let mut ru_arena_pos = ru_sim.scenario.player_position;
     set_proof_lit_cam(
         &ctx,
         Vec3::new(-100_750.0, -1_550.0, -79_250.0),
@@ -331,11 +358,7 @@ fn sh2_430_layer4_visual_and_motion_proof() {
             apply_scripted_player_damage_core(
                 &mut ru_player,
                 &mut ru_sim.scenario.health,
-                &mut ru_sim.scenario.player_position,
-                &mut ru_arena_pos,
                 &mut ru_info,
-                &ru_sim.collision,
-                &ru_sim.collision_config,
                 1,
                 ScriptedPlayerDamage {
                     attack_kind: 0x3e,

@@ -96,10 +96,25 @@ pub(super) fn create_initial_bind_groups(
         "Planar Mirror Decal Clip Geometry Bind Group",
         &buffers.mirror_decal_camera_buffer,
     );
-    let shifted_map_geometry_bind_group = create_geometry_bind_group(
-        "Shifted Companion Map Geometry Bind Group",
-        &buffers.shifted_map_camera_buffer,
-    );
+    let shifted_map_geometry_bind_group =
+        Arc::new(RenderContext::create_geometry_bind_group_with_views(
+            device,
+            geometry_pipeline,
+            "Shifted Companion Map Geometry Bind Group",
+            &buffers.shifted_map_camera_buffer,
+            &buffers.shifted_map_spotlight_buffer,
+            &buffers.shifted_map_pcss_shadow_buffer,
+            &textures.dummy_depth_view,
+            &textures.specular_sphere_view,
+            &textures.specular_sphere_sampler,
+            &buffers.fog_buffer,
+            &buffers.cluster_uniform_buffer,
+            &buffers.cluster_lights_buffer,
+            &buffers.cluster_grid_buffer,
+            &buffers.shadow_atlas_uniform_buffer,
+            &textures.dummy_depth_view,
+            &buffers.cluster_light_indices_buffer,
+        ));
 
     let spotlight_shadow_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("Spotlight Shadow Bind Group"),

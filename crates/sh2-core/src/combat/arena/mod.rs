@@ -260,6 +260,7 @@ impl CombatArena {
         self.player.muzzle_flash_timer = 0.0;
         self.player.pending_sfx = None;
         self.player.pending_impact_sfx = None;
+        self.player.hurt_recoil = None;
         self.player.rebound_clip = None;
         self.player.rebound_source_attack_id = None;
         self.prev_blade_tip = None;

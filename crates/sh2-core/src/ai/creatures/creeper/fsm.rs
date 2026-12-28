@@ -70,15 +70,18 @@ impl CreeperController {
                     self.state = TyuState::Gathering;
                     self.sub_state = 0;
                 } else {
+                    // `enTYUCtrlStraight` (`0x001653f0`, `en_tyu.c:289-303`): update desired path
+                    // heading (`work + 0x20` = `path.target_angle`) and steer smoothly via
+                    // `enMoveAngle(0.08726646)` rather than snapping `self.yaw`.
                     if self.next_rand_f() < 0.003 {
                         let delta = (self.next_rand_f() * PI) / 3.0;
-                        self.yaw = normalize_angle(self.yaw + delta);
-                        self.path.cur_angle = self.yaw;
+                        self.path.target_angle = normalize_angle(self.path.target_angle + delta);
                     }
+                    let probe_ang = self.path.target_angle;
                     let probe_to = Vec3::new(
-                        self.position.x + self.yaw.sin() * TYU_WALL_PROBE_HALF_LEN_MM,
+                        self.position.x + probe_ang.sin() * TYU_WALL_PROBE_HALF_LEN_MM,
                         self.position.y,
-                        self.position.z + self.yaw.cos() * TYU_WALL_PROBE_HALF_LEN_MM,
+                        self.position.z + probe_ang.cos() * TYU_WALL_PROBE_HALF_LEN_MM,
                     );
                     self.steer_with_path(
                         probe_to,
@@ -226,15 +229,17 @@ impl CreeperController {
                     self.path.init(self.yaw);
                     self.sub_state = 1;
                 }
+                // `enTYUCtrlOnCeiling` (`0x00166050`, `en_tyu.c:694-705`): update desired path
+                // heading (`work + 0x20`) and turn smoothly via `enMoveAngle(0.08726646)`.
                 if self.next_rand_f() < 0.01 {
                     let delta = (self.next_rand_f() * PI) / 3.0;
-                    self.yaw = normalize_angle(self.yaw + delta);
-                    self.path.cur_angle = self.yaw;
+                    self.path.target_angle = normalize_angle(self.path.target_angle + delta);
                 }
+                let probe_ang = self.path.target_angle;
                 let probe_to = Vec3::new(
-                    self.position.x + self.yaw.sin() * TYU_WALL_PROBE_HALF_LEN_MM,
+                    self.position.x + probe_ang.sin() * TYU_WALL_PROBE_HALF_LEN_MM,
                     self.position.y,
-                    self.position.z + self.yaw.cos() * TYU_WALL_PROBE_HALF_LEN_MM,
+                    self.position.z + probe_ang.cos() * TYU_WALL_PROBE_HALF_LEN_MM,
                 );
                 self.steer_with_path(
                     probe_to,

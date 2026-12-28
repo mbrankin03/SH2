@@ -112,12 +112,33 @@ fn build_rowboat_input(state: &AppState) -> RowboatInput {
     }
 }
 
-/// Steps `SimulationCore::rowboat` at 60 Hz during Stage 38 rowing (`flag(379)/flag(654) && !flag(381)`),
-/// syncing James's seated pose and dispatching `SFX_BOAT_OAR_LEFT` (`0x3cf1`) / `SFX_BOAT_OAR_RIGHT` (`0x3cf2`).
+/// Steps `SimulationCore::rowboat` and advances `SimulationCore::clock` / camera (`on_boat = true`)
+/// at 60 Hz during Stage 38 rowing (`flag(379)/flag(654) && !flag(381)`), syncing James's seated
+/// pose and dispatching `SFX_BOAT_OAR_LEFT` (`0x3cf1`) / `SFX_BOAT_OAR_RIGHT` (`0x3cf2`).
 pub(crate) fn step_campaign_boat(state: &mut AppState, dt: Duration, is_in_game: bool) {
-    const FIXED_DT: f32 = 1.0 / 60.0;
-    state.campaign_boat_accum_secs = (state.campaign_boat_accum_secs + dt.as_secs_f32()).min(0.1);
     let input = build_rowboat_input(state);
+    // Keep Search View (`L2` + right stick) live while rowing without consuming
+    // `frame_gamepad_snapshot` before `build_rowboat_input` reads it (`SH2-428`).
+    if let Some(ref gp) = state.frame_gamepad_snapshot {
+        let dz = state
+            .menu_ctrl
+            .committed_config()
+            .controls
+            .stick_deadzone
+            .clamp(0.0, 0.5);
+        let (rx, ry) =
+            sh2_core::input::filter_radial_deadzone(gp.raw_right_stick_x, gp.raw_right_stick_y, dz);
+        state.sim_core.input.state.search_view_active = gp.search_view_pressed;
+        state.sim_core.input.state.right_stick_x = rx;
+        state.sim_core.input.state.right_stick_y = ry;
+    } else {
+        state.sim_core.input.state.search_view_active = false;
+        state.sim_core.input.state.right_stick_x =
+            (state.key_look_right as i8 - state.key_look_left as i8) as f32;
+        state.sim_core.input.state.right_stick_y =
+            (state.key_look_up as i8 - state.key_look_down as i8) as f32;
+    }
+
     let enable_sh2ee_anim_fix = state
         .menu_ctrl
         .options_menu
@@ -125,17 +146,18 @@ pub(crate) fn step_campaign_boat(state: &mut AppState, dt: Duration, is_in_game:
         .game
         .enable_sh2ee_world_fixes;
 
-    while state.campaign_boat_accum_secs >= FIXED_DT {
-        state.campaign_boat_accum_secs -= FIXED_DT;
+    state.sim_core.clock.advance(dt);
+    while state.sim_core.clock.step() {
         let tick_out = state.sim_core.rowboat.tick_full(
             &input,
             Some(&mut state.sim_core.scenario.playing_info),
             enable_sh2ee_anim_fix,
         );
-        // Sync James seated world pose to the rowboat (`m3_boat_jms.c` `BoatPlayerCheckControl`).
+        // Advance `tick_counter`, seated James pose (`m3_boat_jms.c` `BoatPlayerCheckControl`),
+        // PS2 `.cam` rail camera (`camera.on_boat = true`), and modern camera rig in lockstep.
         state
             .sim_core
-            .snap_player_transform(tick_out.james_sync.position, tick_out.james_sync.yaw);
+            .tick_boat_camera_and_clock(tick_out.james_sync.position, tick_out.james_sync.yaw);
 
         // Dispatch oar splash SFX (`0x3cf1` left / `0x3cf2` right) and water ripple/splash VFX (`SH2-283`).
         // Exact oar blade bone indices & splash velocity verified from `Chacter/m3_boat.c`
@@ -228,8 +250,10 @@ pub(crate) fn evaluate_campaign_boat_skinning(
         }
         CampaignBoatPhase::ParkedAtPier | CampaignBoatPhase::ParkedAtHotelDock => {
             if !is_paused {
-                // `boat_anim[4]` (`0x0039a640`, `id = 54`): speed `32` (`32/2048 * 30 = 0.46875 fps`).
-                state.campaign_boat_parked_clock += dt_sec * (30.0 * 32.0 / 2048.0);
+                // Retail PC `boat_anim[4]` (`sh2pc.exe` `0x006e20d4`, `id = 54`): speed `1024`
+                // (`1024 / 2048 * 30 = 15.0 fps`; `SLUS_202.28` `0x0039a640` had `32`).
+                state.campaign_boat_parked_clock +=
+                    dt_sec * (30.0 * sh2_core::campaign::BOAT_ANIM_IDLE_SPEED_PC / 2048.0);
             }
             let (start, end) = boat_anim_frame_range(None);
             let span = (end - start + 1) as f32;

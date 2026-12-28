@@ -4,9 +4,9 @@ use crate::simulation::SimulationCore;
 use crate::world::resolve_active_room_pickups_into;
 
 use super::super::super::boat_state::{
-    CampaignBoatPhase, CampaignBoatRenderState, CampaignBoatTracker, LAKE_BOAT_HOTEL_PARKED_POS_MM,
-    LAKE_BOAT_HOTEL_PARKED_YAW_RAD, LAKE_BOAT_PIER_PARKED_POS_MM, LAKE_BOAT_PIER_PARKED_YAW_RAD,
-    LAKE_BOAT_ROW_START_POS_MM, LAKE_BOAT_ROW_START_YAW_RAD,
+    apply_boat_water_height, CampaignBoatPhase, CampaignBoatRenderState, CampaignBoatTracker,
+    LAKE_BOAT_HOTEL_PARKED_POS_MM, LAKE_BOAT_HOTEL_PARKED_YAW_RAD, LAKE_BOAT_PIER_PARKED_POS_MM,
+    LAKE_BOAT_PIER_PARKED_YAW_RAD, LAKE_BOAT_ROW_START_POS_MM, LAKE_BOAT_ROW_START_YAW_RAD,
 };
 use super::super::super::io::CampaignEffects;
 use super::super::super::npc_spawns::evaluate_stage_room_npcs_into;
@@ -105,7 +105,10 @@ impl CampaignOrchestrator {
                 self.boat_tracker.rowing_initialized = false;
                 effects.boat_state = Some(CampaignBoatRenderState {
                     phase: boat_phase,
-                    position_mm: LAKE_BOAT_PIER_PARKED_POS_MM,
+                    position_mm: apply_boat_water_height(
+                        LAKE_BOAT_PIER_PARKED_POS_MM,
+                        crate::boat::BOAT_WATER_BASE_OFFSET_PC,
+                    ),
                     yaw_rad: LAKE_BOAT_PIER_PARKED_YAW_RAD,
                     pitch_rad: 0.0,
                     roll_rad: 0.0,
@@ -134,7 +137,10 @@ impl CampaignOrchestrator {
                 self.boat_tracker.rowing_initialized = false;
                 effects.boat_state = Some(CampaignBoatRenderState {
                     phase: boat_phase,
-                    position_mm: LAKE_BOAT_HOTEL_PARKED_POS_MM,
+                    position_mm: apply_boat_water_height(
+                        LAKE_BOAT_HOTEL_PARKED_POS_MM,
+                        crate::boat::BOAT_WATER_BASE_OFFSET_PC,
+                    ),
                     yaw_rad: LAKE_BOAT_HOTEL_PARKED_YAW_RAD,
                     pitch_rad: 0.0,
                     roll_rad: 0.0,

@@ -275,3 +275,31 @@ pub(super) fn update_indoor_room_water(
 
     state.render_ctx.update_indoor_water(uniforms);
 }
+
+/// Evaluates and uploads the Stage 38 Toluca Lake lighthouse beacon (`sh2pc.exe` Effect2 Class `56`
+/// / `0x38`, `0x004dc160` + `0x004dbb60`, `flear.tbn2`, Room `0x0E`, `SH2-428`).
+pub(super) fn update_lighthouse_beacon(
+    state: &mut AppState,
+    water_room_id: u32,
+    player_pos: glam::Vec3,
+    view_mat: glam::Mat4,
+) {
+    if water_room_id != ROOM_TOWN_LAKE {
+        state.render_ctx.disable_lighthouse_beacon();
+        return;
+    }
+    let Some(beacon) = sh2_core::effects::evaluate_lighthouse_beacon(player_pos.to_array()) else {
+        state.render_ctx.disable_lighthouse_beacon();
+        return;
+    };
+    let view_proj = state.render_ctx.last_camera_view_proj();
+    let row2 = view_mat.row(2);
+    let cam_yaw_rad = (-row2.x).atan2(-row2.z);
+    if let Some((top, bot, rgba)) =
+        sh2_core::effects::project_lighthouse_beacon_quad_ndc(&beacon, view_proj, cam_yaw_rad)
+    {
+        state.render_ctx.update_lighthouse_beacon(top, bot, rgba);
+    } else {
+        state.render_ctx.disable_lighthouse_beacon();
+    }
+}

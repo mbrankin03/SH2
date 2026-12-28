@@ -264,7 +264,6 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         campaign_boat_asset: None,
         campaign_boat_render: None,
         campaign_boat_parked_clock: 0.0,
-        campaign_boat_accum_secs: 0.0,
         james_anm_cache,
         weapon_assets: std::collections::HashMap::new(),
         last_combat_anim_key: None,

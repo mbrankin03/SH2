@@ -80,8 +80,9 @@ impl SimulationCore {
         }
 
         let mode = self.modern_camera.active_mode;
-        let external_or_event_locked =
-            self.modern_camera.handoff.locks_camera_controls() || self.event_move.is_active();
+        let external_or_event_locked = self.modern_camera.handoff.locks_camera_controls()
+            || self.event_move.is_active()
+            || self.camera.on_boat;
         let body_locked_strafe = !external_or_event_locked
             && (mode == GameplayCameraMode::FirstPerson
                 || (mode == GameplayCameraMode::OverTheShoulder
@@ -275,8 +276,9 @@ impl SimulationCore {
             &self.collision,
             &self.timing,
         );
-        let external_or_event_locked =
-            self.modern_camera.handoff.locks_camera_controls() || self.event_move.is_active();
+        let external_or_event_locked = self.modern_camera.handoff.locks_camera_controls()
+            || self.event_move.is_active()
+            || self.camera.on_boat;
         if mode == GameplayCameraMode::FirstPerson && !external_or_event_locked {
             // The FP body always faces the view (including mid quick-turn and after diagonal strafe
             // pre-alignment), matching the camera rig's model-space anchor placement. Never overwrite

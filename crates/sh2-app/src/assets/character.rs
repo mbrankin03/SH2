@@ -213,6 +213,27 @@ pub(crate) fn prepare_character_asset_cpu(
     quality: WorldTextureQuality,
     supports_bc: bool,
 ) -> Option<PreparedCharacterAsset> {
+    prepare_character_asset_cpu_with_anm_offset(
+        character_name,
+        mdl_rel_paths,
+        anm_rel_paths,
+        0,
+        quality,
+        supports_bc,
+    )
+}
+
+/// Pure-CPU character asset preparation with an explicit starting byte offset inside the `.anm`
+/// file (e.g. `0x819c` for `data/demo/boat1/boat.anm`, `sh2pc.exe` `0x00540480` +
+/// `DAT_008bb790[1]`, `SH2-428`).
+pub(crate) fn prepare_character_asset_cpu_with_anm_offset(
+    character_name: &'static str,
+    mdl_rel_paths: &[&str],
+    anm_rel_paths: &[&str],
+    anm_byte_offset: usize,
+    quality: WorldTextureQuality,
+    supports_bc: bool,
+) -> Option<PreparedCharacterAsset> {
     let resolver = sh2_assets::AssetPathResolver::resolve();
     let base_roots = [
         resolver.game_root.to_string_lossy().to_string(),
@@ -300,9 +321,12 @@ pub(crate) fn prepare_character_asset_cpu(
         }
     }
 
-    // Parse animation if available and compatible, otherwise synthesize a 1-frame bind-pose track
+    // Parse animation if available and compatible, otherwise synthesize a 1-frame bind-pose track.
+    // Slice at `anm_byte_offset` for retail cutscene `.anm` files that prepend a different-format
+    // gameplay `.anm` header (e.g. `data/demo/boat1/boat.anm` at `0x819c`, `SH2-428`).
     let anm = anm_bytes
         .as_deref()
+        .and_then(|bytes| bytes.get(anm_byte_offset..))
         .and_then(|bytes| parse_anm(bytes, model.bone_count, &model.parents).ok())
         .filter(|a| !a.frames.is_empty())
         .unwrap_or_else(|| AnimationFile {
@@ -450,10 +474,31 @@ pub(crate) fn load_character_asset(
     anm_rel_paths: &[&str],
     quality: WorldTextureQuality,
 ) -> Option<CharacterAsset> {
-    prepare_character_asset_cpu(
+    load_character_asset_with_anm_offset(
+        ctx,
         character_name,
         mdl_rel_paths,
         anm_rel_paths,
+        0,
+        quality,
+    )
+}
+
+/// Variant of [`load_character_asset`] taking an explicit starting byte offset inside the `.anm`
+/// file (`0x819c` for `data/demo/boat1/boat.anm`, `sh2pc.exe` `DAT_008bb790[1]`, `SH2-428`).
+pub(crate) fn load_character_asset_with_anm_offset(
+    ctx: &RenderContext,
+    character_name: &'static str,
+    mdl_rel_paths: &[&str],
+    anm_rel_paths: &[&str],
+    anm_byte_offset: usize,
+    quality: WorldTextureQuality,
+) -> Option<CharacterAsset> {
+    prepare_character_asset_cpu_with_anm_offset(
+        character_name,
+        mdl_rel_paths,
+        anm_rel_paths,
+        anm_byte_offset,
         quality,
         ctx.supports_bc_compression(),
     )

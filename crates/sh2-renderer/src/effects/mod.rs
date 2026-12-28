@@ -8,6 +8,7 @@ pub mod cartridge;
 pub mod dust;
 pub mod gun_fx;
 pub mod lens_flare;
+pub mod lighthouse_beacon;
 pub mod rain;
 pub mod spray_mist;
 pub mod vfx_batches;

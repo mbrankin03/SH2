@@ -230,11 +230,19 @@ fn sh2_255_stage38_toluca_lake_boat_lifecycle_and_stage39_arrival() {
     let _ = drive_connect_to_gameplay(&mut orch, &mut sim);
     assert_eq!(sim.scenario.current_stage, STAGE_LAKE_ID);
 
-    // 1. Before boarding (`!flag(379)`): boat is parked at starting pier (`0x008ccb44`).
+    // 1. Before boarding (`!flag(379)`): boat is parked at starting pier with `BoatSetHeight`
+    //    (`sh2pc.exe` `FUN_0053efa0`: `7.38 * 500.0 = 3690.0` mm, `SH2-428`).
     let eff_pier = orch.step(&mut sim, &CampaignTickInput::default(), 1.0 / 60.0);
     let boat_pier = eff_pier.boat_state.expect("Stage 38 parked boat state");
     assert_eq!(boat_pier.phase, CampaignBoatPhase::ParkedAtPier);
-    assert_eq!(boat_pier.position_mm, LAKE_BOAT_PIER_PARKED_POS_MM);
+    assert_eq!(
+        boat_pier.position_mm,
+        [
+            LAKE_BOAT_PIER_PARKED_POS_MM[0],
+            3_690.0,
+            LAKE_BOAT_PIER_PARKED_POS_MM[2],
+        ]
+    );
     assert_eq!(boat_pier.yaw_rad, LAKE_BOAT_PIER_PARKED_YAW_RAD);
 
     // 2. Trigger boarding cutscene `demo 76` (`ev_prog[1]` `0x0057db50`) and complete it.
@@ -349,7 +357,14 @@ fn sh2_255_stage38_toluca_lake_boat_lifecycle_and_stage39_arrival() {
     let eff_dock = orch.step(&mut sim, &CampaignTickInput::default(), 1.0 / 60.0);
     let boat_dock = eff_dock.boat_state.expect("Hotel dock parked boat");
     assert_eq!(boat_dock.phase, CampaignBoatPhase::ParkedAtHotelDock);
-    assert_eq!(boat_dock.position_mm, LAKE_BOAT_HOTEL_PARKED_POS_MM);
+    assert_eq!(
+        boat_dock.position_mm,
+        [
+            LAKE_BOAT_HOTEL_PARKED_POS_MM[0],
+            3_690.0,
+            LAKE_BOAT_HOTEL_PARKED_POS_MM[2],
+        ]
+    );
     assert_eq!(boat_dock.yaw_rad, LAKE_BOAT_HOTEL_PARKED_YAW_RAD);
 
     // 5. Transition from Stage 38 (`cd01`) -> Stage 39 (`rr01` Lakeview Hotel Garden).

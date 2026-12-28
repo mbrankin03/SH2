@@ -20,6 +20,7 @@ pub mod forest_water;
 pub mod gun_fx;
 pub mod indoor_water;
 pub mod lake_water;
+pub mod lighthouse_beacon;
 pub mod water_rain;
 
 pub use blood::{
@@ -108,6 +109,15 @@ pub use lake_water::{
     LAKE_WATER_GRID_SPACING_MM, LAKE_WATER_HALF_EXTENT_MM, LAKE_WATER_LIGHT_ALPHA,
     LAKE_WATER_LIGHT_BASE_RGB, LAKE_WATER_LIGHT_DIR, LAKE_WATER_VANILLA_CULL_Z_MM,
     LAKE_WATER_VERTEX_COUNT, LAKE_WATER_WAVE_INTERVAL_S, LAKE_WATER_WAVE_PRESETS,
+};
+pub use lighthouse_beacon::{
+    evaluate_lighthouse_beacon, project_lighthouse_beacon_quad_ndc, LighthouseBeaconState,
+    LIGHTHOUSE_BEACON_ALPHA_BIAS, LIGHTHOUSE_BEACON_BASE_HALF_PX, LIGHTHOUSE_BEACON_BASE_RGB,
+    LIGHTHOUSE_BEACON_COLOR_MODULATE2X, LIGHTHOUSE_BEACON_INIT_SCALE, LIGHTHOUSE_BEACON_INNER_FRAC,
+    LIGHTHOUSE_BEACON_LEN_EPS, LIGHTHOUSE_BEACON_MAX_ALPHA, LIGHTHOUSE_BEACON_MID_SPAN,
+    LIGHTHOUSE_BEACON_OUTER_FRAC, LIGHTHOUSE_BEACON_P0_MM, LIGHTHOUSE_BEACON_P1_MM,
+    LIGHTHOUSE_BEACON_ROT_MUL, LIGHTHOUSE_BEACON_SCALE_MUL,
+    LIGHTHOUSE_BEACON_TEXTURE_FALLBACK_PATH, LIGHTHOUSE_BEACON_TEXTURE_PATH,
 };
 pub use water_rain::{
     compute_ps2_rain_alpha, water_footstep_dispatch_for_room, RainDrop, RainDropSystem,

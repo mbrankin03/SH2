@@ -25,6 +25,8 @@ pub(super) struct InitialTextures {
     pub fog_noise_sampler: wgpu::Sampler,
     pub lens_flare_texture: wgpu::Texture,
     pub lens_flare_view: wgpu::TextureView,
+    pub lighthouse_beacon_texture: wgpu::Texture,
+    pub lighthouse_beacon_view: wgpu::TextureView,
     pub spray_mist_texture: wgpu::Texture,
     pub spray_mist_view: wgpu::TextureView,
     pub dust_texture: wgpu::Texture,
@@ -228,6 +230,42 @@ pub(super) fn create_initial_textures(
     );
     let lens_flare_view = lens_flare_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
+    let lighthouse_beacon_texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Toluca Lake Lighthouse Beacon Placeholder Texture"),
+        size: wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        wgpu::ImageCopyTexture {
+            texture: &lighthouse_beacon_texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &[0u8, 0, 0, 0],
+        wgpu::ImageDataLayout {
+            offset: 0,
+            bytes_per_row: Some(4),
+            rows_per_image: Some(1),
+        },
+        wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+    );
+    let lighthouse_beacon_view =
+        lighthouse_beacon_texture.create_view(&wgpu::TextureViewDescriptor::default());
+
     let spray_mist_texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("Hyper Spray Mist Texture"),
         size: wgpu::Extent3d {
@@ -399,6 +437,8 @@ pub(super) fn create_initial_textures(
         fog_noise_sampler,
         lens_flare_texture,
         lens_flare_view,
+        lighthouse_beacon_texture,
+        lighthouse_beacon_view,
         spray_mist_texture,
         spray_mist_view,
         dust_texture,

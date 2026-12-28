@@ -372,8 +372,14 @@ pub fn apply_post_cutscene_handoff(
 
     // 2. Exit cutscene handoff cleanly and assert `VC_ALL_WARP_FLAGS` (`VC_RD_WARP_IN_F` semantics)
     //    so both PS2 `.cam` rail camera and modern OTS/FPS cameras snap with `prev == curr`.
+    //    Update `camera.on_boat` first so post-`boat1` handoff resets using Toluca Lake boat
+    //    camera parameters (`sh2pc.exe` `0x006c8300` / `0x006c8340`, `SH2-428`).
     event_camera.script_camera.vc_flags |= VC_ALL_WARP_FLAGS;
     let _ = restore_policy;
+    sim.camera.on_boat = super::boat_state::CampaignBoatTracker::is_rowing_active(
+        sim.scenario.current_stage,
+        &sim.scenario.flags,
+    );
     sim.camera.reset_to_player(target_pos, target_yaw);
     sim.camera.prev_snapshot = sim.camera.curr_snapshot;
     sim.modern_camera.reset_to_player(

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::assets::{
-    load_character_asset, load_indoor_companion_maps_for_quality_with_fixes,
+    load_character_asset_with_anm_offset, load_indoor_companion_maps_for_quality_with_fixes,
     load_map_for_quality_from_roots_with_fixes, CharacterAsset, MapTierAssets,
 };
 use sh2_core::config::WorldTextureQuality;
@@ -179,11 +179,12 @@ pub(crate) fn open_drama_demo_session(
                 vec![anim_info.mdl_path]
             };
             let anm_candidates = [actor.anm_path.as_str()];
-            load_character_asset(
+            load_character_asset_with_anm_offset(
                 render_ctx,
                 anim_info.actor_name,
                 &mdl_candidates,
                 &anm_candidates,
+                actor.anm_byte_offset,
                 quality,
             )
         } else {

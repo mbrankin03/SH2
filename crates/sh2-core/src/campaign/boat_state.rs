@@ -92,11 +92,35 @@ pub const BOAT_ANM_REL_PATH: &str = "data/chr/boat/boat.anm";
 /// Retail relative `.anm` path for seated rowing James (`data/chr/jms/jms_boat.anm`).
 pub const JAMES_BOAT_ANM_REL_PATH: &str = "data/chr/jms/jms_boat.anm";
 
+/// Applies `BoatSetHeight` (`SLUS_202.28` `0x0026ccc0`: `(0.0 + 7.18) * 500.0 = 3590.0` mm;
+/// retail PC `sh2pc.exe` `FUN_0053efa0`: `(0.0 + 7.38) * 500.0 = 3690.0` mm) to a raw parked
+/// boat spawn position from `stg_lake.c` (`0x008ccb44` pier / `0x008cca0c` hotel dock).
+///
+/// `HumanBOTFunction` state `0` (`SLUS_202.28` `0x0026e970` / `sh2pc.exe` `FUN_005401f0`)
+/// immediately overrides the raw table `Y` (`174.62` pier / `3499.1` hotel) on spawn.
+#[must_use]
+pub const fn apply_boat_water_height(pos_mm: [f32; 3], water_base_offset: f32) -> [f32; 3] {
+    [
+        pos_mm[0],
+        water_base_offset * crate::boat::BOAT_WORLD_SCALE_MM,
+        pos_mm[2],
+    ]
+}
+
+/// Retail PC `boat_anim[4]` parked idle bobbing animation speed (`sh2pc.exe` `0x006e20d4`:
+/// `speed = 1024`, i.e., `1024 / 2048 * 30 = 15.0` fps).
+///
+/// Prototype drift: `SLUS_202.28` `boat_anim[4]` (`0x0039a640`) used `speed = 32` (`0.46875` fps).
+pub const BOAT_ANIM_IDLE_SPEED_PC: f32 = 1024.0;
+
+/// PS2 prototype `boat_anim[4]` parked idle bobbing animation speed (`SLUS_202.28` `0x0039a640`).
+pub const BOAT_ANIM_IDLE_SPEED_PS2: f32 = 32.0;
+
 /// `SLUS_202.28` `boat_anim` (`0x0039a610`) frame ranges in `boat.anm` (474 frames):
 /// - `[1]` `0x0039a61c` (`id = 51`): Both oars (`0..=149`)
 /// - `[2]` `0x0039a628` (`id = 52`): Right oar (`150..=299`)
 /// - `[3]` `0x0039a634` (`id = 53`): Left oar (`300..=449`)
-/// - `[4]` `0x0039a640` (`id = 54`, `0x36`): Parked idle bob (`450..=473`, `speed = 32`, loop)
+/// - `[4]` `0x0039a640` (`id = 54`, `0x36`): Parked idle bob (`450..=473`, `speed = 32` SLUS / `1024` PC, loop)
 pub const fn boat_anim_frame_range(mode: Option<BoatRowMode>) -> (u32, u32) {
     match mode {
         Some(BoatRowMode::Both) => (0, 149),
@@ -313,5 +337,26 @@ mod tests {
         assert_eq!(boat_anim_frame_range(Some(BoatRowMode::Right)), (150, 299));
         assert_eq!(boat_anim_frame_range(Some(BoatRowMode::Left)), (300, 449));
         assert_eq!(boat_anim_frame_range(None), (450, 473));
+    }
+
+    #[test]
+    fn boat_set_height_overrides_raw_spawn_y_for_pc_and_ps2() {
+        let pier_pc = apply_boat_water_height(
+            LAKE_BOAT_PIER_PARKED_POS_MM,
+            crate::boat::BOAT_WATER_BASE_OFFSET_PC,
+        );
+        assert_eq!(pier_pc, [-5_768.15, 3_690.0, -99_725.3]);
+
+        let pier_ps2 = apply_boat_water_height(
+            LAKE_BOAT_PIER_PARKED_POS_MM,
+            crate::boat::BOAT_WATER_BASE_OFFSET_PS2,
+        );
+        assert_eq!(pier_ps2, [-5_768.15, 3_590.0, -99_725.3]);
+
+        let hotel_pc = apply_boat_water_height(
+            LAKE_BOAT_HOTEL_PARKED_POS_MM,
+            crate::boat::BOAT_WATER_BASE_OFFSET_PC,
+        );
+        assert_eq!(hotel_pc, [-8_915.9, 3_690.0, -19_412.7]);
     }
 }

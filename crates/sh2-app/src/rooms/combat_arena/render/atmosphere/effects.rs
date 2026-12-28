@@ -191,6 +191,7 @@ pub(super) fn update_world_effects(
         effective_fog,
     );
     super::water::update_indoor_room_water(state, water_room_id, player_pos, fog_dt, effective_fog);
+    super::water::update_lighthouse_beacon(state, water_room_id, player_pos, view_mat);
 
     let camera_far_clip_mm =
         crate::rooms::combat_arena::camera_wiring::resolve_active_camera_far_clip_mm(state);

@@ -89,8 +89,15 @@ pub const BOAT_MDL_REL_PATH: &str = "data/chr/boat/boat.mdl";
 /// Retail relative `.anm` path for the Toluca Lake rowboat (`data/chr/boat/boat.anm`, 474 frames).
 pub const BOAT_ANM_REL_PATH: &str = "data/chr/boat/boat.anm";
 
-/// Retail relative `.anm` path for seated rowing James (`data/chr/jms/jms_boat.anm`).
-pub const JAMES_BOAT_ANM_REL_PATH: &str = "data/chr/jms/jms_boat.anm";
+/// Retail relative `.anm` path for Stage 38 Toluca Lake seated rowing James
+/// (`sh2pc.exe` `0x00665f30` `"data/chr/jms/jms_stg_lake.anm"`, 470 frames =
+/// 20 base stage frames `0x4e21` at `1024..=1043` + 3 × 150 rowing frames
+/// `0x4e24`/`0x4e25`/`0x4e26` at `1044..=1493`, `0x008cc708..0x008cc738`).
+pub const JAMES_BOAT_ANM_REL_PATH: &str = "data/chr/jms/jms_stg_lake.anm";
+
+/// Starting frame offset of the three 150-frame rowing clips (`0x4e24`/`0x4e25`/`0x4e26`)
+/// inside `data/chr/jms/jms_stg_lake.anm` (`1044 - 1024 = 20` at `sh2pc.exe` `0x008cc708`/`0x008cc714`).
+pub const JAMES_STG_LAKE_ROWING_FRAME_OFFSET: u32 = 20;
 
 /// Applies `BoatSetHeight` (`SLUS_202.28` `0x0026ccc0`: `(0.0 + 7.18) * 500.0 = 3590.0` mm;
 /// retail PC `sh2pc.exe` `FUN_0053efa0`: `(0.0 + 7.38) * 500.0 = 3690.0` mm) to a raw parked
@@ -128,6 +135,42 @@ pub const fn boat_anim_frame_range(mode: Option<BoatRowMode>) -> (u32, u32) {
         Some(BoatRowMode::Left) => (300, 449),
         None => (450, 473),
     }
+}
+
+/// `sh2pc.exe` `0x008cc714..0x008cc738` (`SLUS_202.28` `BoatPlayerCheckAnime` `0x0010ec40`,
+/// `PlayerGetStageAnime(0x4e24/0x4e25/0x4e26)`) frame ranges inside `data/chr/jms/jms_stg_lake.anm`
+/// (470 frames = 20 base stage frames `0x4e21` + 3 × 150 rowing frames):
+/// - `BoatRowMode::Both` (`0x4e24`, `1044..=1193`): relative `20..=169`
+/// - `BoatRowMode::Right` (`0x4e25`, `1194..=1343`): relative `170..=319`
+/// - `BoatRowMode::Left` (`0x4e26`, `1344..=1493`): relative `320..=469`
+#[must_use]
+pub const fn james_boat_anim_frame_range(mode: BoatRowMode) -> (u32, u32) {
+    let (start, end) = boat_anim_frame_range(Some(mode));
+    (
+        start + JAMES_STG_LAKE_ROWING_FRAME_OFFSET,
+        end + JAMES_STG_LAKE_ROWING_FRAME_OFFSET,
+    )
+}
+
+/// Samples `(f0, f1, frac)` for a looping animation clip `[start..=end]` at `local_frame`,
+/// wrapping `f1` back to `start` at the clip boundary so adjacent clips never bleed across seams.
+#[must_use]
+pub fn sample_clip_loop_frames(
+    start: u32,
+    end: u32,
+    local_frame: f32,
+    total_frames: usize,
+) -> (usize, usize, f32) {
+    if total_frames == 0 {
+        return (0, 0, 0.0);
+    }
+    let span = (end.saturating_sub(start) + 1) as usize;
+    let wrapped = local_frame.rem_euclid(span as f32);
+    let i0 = (wrapped.floor() as usize) % span;
+    let i1 = (i0 + 1) % span;
+    let f0 = (start as usize + i0).min(total_frames - 1);
+    let f1 = (start as usize + i1).min(total_frames - 1);
+    (f0, f1, wrapped.fract())
 }
 
 /// Active Toluca Lake Stage 38 rowboat lifecycle phase (`sh2pc.exe` `0x0057e5d0`, `0x0057db50`, `0x0057dc70`).
@@ -337,6 +380,22 @@ mod tests {
         assert_eq!(boat_anim_frame_range(Some(BoatRowMode::Right)), (150, 299));
         assert_eq!(boat_anim_frame_range(Some(BoatRowMode::Left)), (300, 449));
         assert_eq!(boat_anim_frame_range(None), (450, 473));
+
+        // `sh2pc.exe` `0x008cc708..0x008cc738` (`jms_stg_lake.anm` 470 frames = 20 + 3×150)
+        assert_eq!(james_boat_anim_frame_range(BoatRowMode::Both), (20, 169));
+        assert_eq!(james_boat_anim_frame_range(BoatRowMode::Right), (170, 319));
+        assert_eq!(james_boat_anim_frame_range(BoatRowMode::Left), (320, 469));
+
+        // Looping clip seam wraps cleanly back to `start` instead of bleeding into next clip
+        assert_eq!(sample_clip_loop_frames(0, 149, 149.75, 474), (149, 0, 0.75));
+        assert_eq!(
+            sample_clip_loop_frames(20, 169, 149.25, 470),
+            (169, 20, 0.25)
+        );
+        assert_eq!(
+            sample_clip_loop_frames(450, 473, 23.5, 474),
+            (473, 450, 0.5)
+        );
     }
 
     #[test]

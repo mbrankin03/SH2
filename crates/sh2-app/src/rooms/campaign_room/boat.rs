@@ -1,5 +1,5 @@
 //! Thin `sh2-app` Stage 38 Toluca Lake rowboat integration (`boat.mdl` + `boat.anm` +
-//! `jms_boat.anm` loading, `RowboatInput` forwarding, oar splash SFX dispatch, and skinning).
+//! `jms_stg_lake.anm` loading, `RowboatInput` forwarding, oar splash SFX dispatch, and skinning).
 //!
 //! Zero rowing physics live here (`AGENTS.md` §1); all simulation delegates to
 //! `sh2_core::boat::RowboatController::tick_full`.
@@ -13,11 +13,11 @@ use sh2_assets::formats::anm::{
 };
 use sh2_core::boat::{sync_james_to_boat_pose, RowboatControlMode, RowboatInput};
 use sh2_core::campaign::{
-    boat_anim_frame_range, CampaignBoatPhase, BOAT_ANM_REL_PATH, BOAT_MDL_REL_PATH,
-    JAMES_BOAT_ANM_REL_PATH,
+    boat_anim_frame_range, james_boat_anim_frame_range, sample_clip_loop_frames, CampaignBoatPhase,
+    BOAT_ANM_REL_PATH, BOAT_MDL_REL_PATH, JAMES_BOAT_ANM_REL_PATH,
 };
 
-/// Lazily loads `data/chr/boat/boat.mdl` + `boat.anm` and `data/chr/jms/jms_boat.anm` when
+/// Lazily loads `data/chr/boat/boat.mdl` + `boat.anm` and `data/chr/jms/jms_stg_lake.anm` when
 /// entering Stage 38 (`cd01`). Returns `true` if a synchronous disk load occurred.
 pub(crate) fn ensure_campaign_boat_assets_loaded(state: &mut AppState) -> bool {
     let mut loaded = false;
@@ -165,11 +165,13 @@ pub(crate) fn step_campaign_boat(state: &mut AppState, dt: Duration, is_in_game:
         // bone `4` = `_oar_pos_right`) and `BoatCheckEffect` (`0x0026e040`) ->
         // `HH_Effect_Object_WaterSplash_Impact_Post` (`0x0025adc0`: `y - 50.0`, `0x0036ed30`).
         if is_in_game {
+            // `SCRotZYXSwitch(_sh2bot, 1)` -> `UpdateMatrix` (`SLUS_202.28` `0x0011d200`):
+            // `sceVu0RotMatrix(pitch, 0, roll)` then `sceVu0RotMatrixY(yaw)` => `R_y(yaw) * R_z(roll) * R_x(pitch)`.
             let boat_rot = glam::Mat3::from_euler(
-                glam::EulerRot::YXZ,
+                glam::EulerRot::YZX,
                 state.sim_core.rowboat.yaw,
-                state.sim_core.rowboat.pitch,
                 state.sim_core.rowboat.roll,
+                state.sim_core.rowboat.pitch,
             );
             let boat_pos = state.sim_core.rowboat.position;
             let splash_vel = glam::Vec3::from_array(
@@ -229,7 +231,7 @@ pub(crate) fn evaluate_campaign_boat_skinning(
         return;
     }
 
-    let (pos, yaw, pitch, roll, anim_frame) = match boat_render.phase {
+    let (pos, yaw, pitch, roll, (f0, f1, frac)) = match boat_render.phase {
         CampaignBoatPhase::Inactive => {
             boat_asset.skin_scratch.clear();
             state.render_ctx.disable_boatmask();
@@ -238,14 +240,12 @@ pub(crate) fn evaluate_campaign_boat_skinning(
         CampaignBoatPhase::Rowing => {
             let (p, y, oar) = state.sim_core.rowboat.interpolated_pose(alpha);
             let (start, end) = boat_anim_frame_range(Some(state.sim_core.rowboat.row_mode));
-            let span = (end - start + 1) as f32;
-            let frame = start as f32 + oar.rem_euclid(span);
             (
                 p,
                 y,
                 state.sim_core.rowboat.pitch,
                 state.sim_core.rowboat.roll,
-                frame,
+                sample_clip_loop_frames(start, end, oar, frame_count),
             )
         }
         CampaignBoatPhase::ParkedAtPier | CampaignBoatPhase::ParkedAtHotelDock => {
@@ -256,21 +256,16 @@ pub(crate) fn evaluate_campaign_boat_skinning(
                     dt_sec * (30.0 * sh2_core::campaign::BOAT_ANIM_IDLE_SPEED_PC / 2048.0);
             }
             let (start, end) = boat_anim_frame_range(None);
-            let span = (end - start + 1) as f32;
-            let frame = start as f32 + state.campaign_boat_parked_clock.rem_euclid(span);
             (
                 glam::Vec3::from_array(boat_render.position_mm),
                 boat_render.yaw_rad,
                 0.0,
                 0.0,
-                frame,
+                sample_clip_loop_frames(start, end, state.campaign_boat_parked_clock, frame_count),
             )
         }
     };
 
-    let f0 = (anim_frame.floor() as usize) % frame_count;
-    let f1 = (f0 + 1) % frame_count;
-    let frac = anim_frame.fract();
     interpolate_frames_into(
         &boat_asset.anm.frames[f0],
         &boat_asset.anm.frames[f1],
@@ -289,7 +284,9 @@ pub(crate) fn evaluate_campaign_boat_skinning(
         &mut boat_asset.skin_scratch,
     );
 
-    let rot = glam::Mat3::from_euler(glam::EulerRot::YXZ, yaw, pitch, roll);
+    // `SCRotZYXSwitch(_sh2bot, 1)` -> `UpdateMatrix` (`SLUS_202.28` `0x0011d200`):
+    // `R_y(yaw) * R_z(roll) * R_x(pitch)`.
+    let rot = glam::Mat3::from_euler(glam::EulerRot::YZX, yaw, roll, pitch);
     let cols = rot.to_cols_array_2d();
     let world_mat = [
         [cols[0][0], cols[1][0], cols[2][0], pos.x],
@@ -320,8 +317,9 @@ pub(crate) fn evaluate_campaign_boat_skinning(
     }
 }
 
-/// Evaluates seated rowing James skeletal skinning (`data/chr/jms/jms_boat.anm`, 450 frames =
-/// 3 × 150 matching `BoatPlayerCheckAnime` `SLUS_202.28` `0x0010ec40` `0x4e24`/`0x4e25`/`0x4e26`)
+/// Evaluates seated rowing James skeletal skinning (`data/chr/jms/jms_stg_lake.anm`, 470 frames =
+/// 20 base stage frames `0x4e21` + 3 × 150 rowing frames `0x4e24`/`0x4e25`/`0x4e26` matching
+/// `BoatPlayerCheckAnime` `SLUS_202.28` `0x0010ec40` & `sh2pc.exe` `0x008cc708..0x008cc738`)
 /// synchronized to `sim_core.rowboat` (`BoatPlayerCheckControl` `0x0026be30` +
 /// `shUpdateBoatJamesPosAfterAnime` `0x0026ee10`), applying `(position, yaw, pitch, roll)` from
 /// [`sh2_core::boat::BoatJamesSyncPose`].
@@ -361,12 +359,8 @@ pub(crate) fn evaluate_seated_james_boat_skinning(state: &mut AppState, alpha: f
         oar_frame,
         state.sim_core.rowboat.anim_speed_q12,
     );
-    let (start, end) = boat_anim_frame_range(Some(state.sim_core.rowboat.row_mode));
-    let span = (end - start + 1) as f32;
-    let anim_frame = start as f32 + james_sync.anim_frame.rem_euclid(span);
-    let f0 = (anim_frame.floor() as usize) % frame_count;
-    let f1 = (f0 + 1) % frame_count;
-    let frac = anim_frame.fract();
+    let (start, end) = james_boat_anim_frame_range(state.sim_core.rowboat.row_mode);
+    let (f0, f1, frac) = sample_clip_loop_frames(start, end, james_sync.anim_frame, frame_count);
 
     interpolate_frames_into(
         &jms_boat_anm.frames[f0],
@@ -386,13 +380,13 @@ pub(crate) fn evaluate_seated_james_boat_skinning(state: &mut AppState, alpha: f
         &mut c.skin_scratch,
     );
 
-    // `BoatPlayerCheckControl` (`SLUS_202.28` `0x0026be30:96-105`): apply boat pitch, roll, yaw,
-    // and world translation onto seated James.
+    // `BoatPlayerCheckControl` (`SLUS_202.28` `0x0026be30`) + `SCRotZYXSwitch(_sh2jms, 1)`
+    // (`UpdateMatrix` `0x0011d200`): `R_y(yaw) * R_z(roll) * R_x(pitch)` identical to `_sh2bot`.
     let rot = glam::Mat3::from_euler(
-        glam::EulerRot::YXZ,
+        glam::EulerRot::YZX,
         james_sync.yaw,
-        james_sync.pitch,
         james_sync.roll,
+        james_sync.pitch,
     );
     let cols = rot.to_cols_array_2d();
     let world_mat = [

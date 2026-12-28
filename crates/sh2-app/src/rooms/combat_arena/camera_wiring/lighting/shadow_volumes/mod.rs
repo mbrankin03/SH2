@@ -311,8 +311,10 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
 
     let player_yaw = state.sim_core.scenario.player_yaw;
     // `CollisionWorld::sample_floor_surface` (`SLUS_202.28` `clCollectCharaHeightNormal`
-    // `0x00138f10`): PS2 `+Y` points downward, so `up = 300.0` searches above `player_pos.y`
-    // (`y >= player_pos.y - 300.0`) and `down = 2000.0` searches below (`y <= player_pos.y + 2000.0`).
+    // `0x00135090`, `Collision/cl_main.c:1179`, window `y - 500.0 .. y + 1500.0`; delegates to
+    // `clCheckHitEyesOnlyFloor` `0x00138f10`): PS2 `+Y` points downward, so `up = 300.0` searches
+    // above `player_pos.y` (`y >= player_pos.y - 300.0`) and `down = 2000.0` searches below
+    // (`y <= player_pos.y + 2000.0`).
     let ground_y_mm = state
         .sim_core
         .collision

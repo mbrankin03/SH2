@@ -51,10 +51,7 @@ pub(super) fn render_ap30_case(ctx: &RenderContext, tag: &str, enhanced: bool) {
         ctx,
         "James Sunderland",
         &["data/chr/jms/hhh_jms.mdl"],
-        &[
-            "data/demo/tenbou/hhh_jms.anm",
-            "data/chr/jms/jms_basic1.anm",
-        ],
+        &["data/chr/jms/jms_basic1.anm"],
         quality,
     )
     .expect("load hhh_jms");

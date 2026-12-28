@@ -266,13 +266,22 @@ fn append_character_caster_with_parent(
 #[inline]
 fn sample_ground_y(state: &AppState, pos: Vec3) -> f32 {
     // `CollisionWorld::sample_floor_surface` (`SLUS_202.28` `clCollectCharaHeightNormal`
-    // `0x00138f10`): PS2 `+Y` points downward, so `up = 300.0` searches above `pos.y`
-    // (`y >= pos.y - 300.0`) and `down = 2000.0` searches below (`y <= pos.y + 2000.0`).
+    // `0x00135090`, `Collision/cl_main.c:1179`, window `y - 500.0 .. y + 1500.0`; delegates to
+    // `clCheckHitEyesOnlyFloor` `0x00138f10`): PS2 `+Y` points downward, so `up = 300.0` searches
+    // above `pos.y` (`y >= pos.y - 300.0`) and `down = 2000.0` searches below (`y <= pos.y + 2000.0`).
     state
         .sim_core
         .collision
         .sample_floor_surface(pos.x, pos.z, pos.y, 300.0, 2000.0)
         .map_or(pos.y, |s| s.height_y)
+}
+
+/// Returns `true` when a secondary caster may emit shadows under retail PC `sh2pc.exe`
+/// `FUN_005a7ac0` (`0x005a7ac0`, `sh2pc_005a0000.c:2365-2392`) drop-shadow rules.
+#[inline]
+pub(super) const fn is_secondary_caster_allowed(params: &CasterFrameParams, chara_id: u16) -> bool {
+    params.use_stencil_shadow
+        || is_drop_shadow_caster_allowed(params.demo_id, params.stage_id, params.room_id, chara_id)
 }
 
 /// Appends `.kg1` stencil & drop shadows for all secondary characters in the active scene:
@@ -336,14 +345,7 @@ pub(super) fn append_secondary_character_shadows(
                     ) {
                         continue;
                     }
-                    if !params.use_stencil_shadow
-                        && !is_drop_shadow_caster_allowed(
-                            params.demo_id,
-                            params.stage_id,
-                            params.room_id,
-                            chara_id,
-                        )
-                    {
+                    if !is_secondary_caster_allowed(params, chara_id) {
                         continue;
                     }
                     if is_weapon && parent_jms.is_none() {
@@ -402,6 +404,7 @@ pub(super) fn append_secondary_character_shadows(
     if casters < MAX_PS2_SHADOW_CHAR_CASTERS
         && !state.active_maria
         && state.combat_arena.ai.maria.is_present
+        && is_secondary_caster_allowed(params, 0x0105)
     {
         if let Some(ref mar) = state.companion_maria {
             if let Some(ref kg1) = mar.kg1 {
@@ -440,7 +443,9 @@ pub(super) fn append_secondary_character_shadows(
         if casters >= MAX_PS2_SHADOW_CHAR_CASTERS {
             break;
         }
-        if skinned.world_bone_matrices.is_empty() {
+        if skinned.world_bone_matrices.is_empty()
+            || !is_secondary_caster_allowed(params, skinned.species as u16)
+        {
             continue;
         }
         let Some(ea) = state
@@ -476,6 +481,9 @@ pub(super) fn append_secondary_character_shadows(
         {
             if casters >= MAX_PS2_SHADOW_CHAR_CASTERS {
                 break;
+            }
+            if !is_secondary_caster_allowed(params, chara_id) {
+                continue;
             }
             let ground_y = sample_ground_y(state, npc_pos);
             build_world_bone_matrices_col_major(npc_pos, npc_yaw, pose_scratch, &mut bone_buf);

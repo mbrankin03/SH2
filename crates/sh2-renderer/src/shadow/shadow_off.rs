@@ -403,9 +403,15 @@ pub fn is_pc_demo_char_shadow_suppressed(demo_id: u32, chara_id: u16, demo_frame
         0x21 | 0x27 => (0x100..=0x103).contains(&chara_id),
         0x22 => demo_frame < 902.0 && (0x100..=0x103).contains(&chara_id),
         0x30 => {
-            (demo_frame >= 71.0 && (0x100..=0x103).contains(&chara_id))
-                || (demo_frame < 71.0 && chara_id == 0x420)
-                || (demo_frame >= 567.0 && chara_id == 0x106)
+            // `sh2pc.exe` `0x005aea66..0x005aea8c` (`fcomp [0x75a150]` `71.0`; `fnstsw ax`;
+            // `test ah, 0x41`; `jp 0x5aea8d`): `PF=1` (even parity: `>` => `0x00`, `NaN` => `0x41`)
+            // gates `0x100..=0x103`, while `PF=0` (odd parity: `<` => `0x01`, `==` => `0x40`) gates
+            // `0x420`. In Rust `NaN <= 71.0` is `false`, matching both branches identically.
+            (if demo_frame <= 71.0 {
+                chara_id == 0x420
+            } else {
+                (0x100..=0x103).contains(&chara_id)
+            }) || (demo_frame >= 567.0 && chara_id == 0x106)
         }
         0x32 => chara_id == 0x420,
         0x44 => (670.0..798.0).contains(&demo_frame) && chara_id == 0x204,
@@ -505,5 +511,26 @@ mod tests {
         assert!(!is_drop_shadow_caster_allowed(0, 0xb, 0xbd, 0x042a));
         assert!(is_drop_shadow_caster_allowed(0, 0xb, 0xbd, 0x101));
         assert!(is_drop_shadow_caster_allowed(0x12, 9, 0x54, 0x107));
+    }
+
+    #[test]
+    fn retail_pc_demo_0x30_boundary_matches_x87_parity_check() {
+        // `sh2pc.exe` `FUN_005ae9c0` (`0x005aea66..0x005aea8c`): `<= 71.0` => `0x420`,
+        // `> 71.0` or `NaN` => `0x100..=0x103`.
+        assert!(is_pc_demo_char_shadow_suppressed(0x30, 0x420, 70.9));
+        assert!(!is_pc_demo_char_shadow_suppressed(0x30, 0x100, 70.9));
+        assert!(is_pc_demo_char_shadow_suppressed(0x30, 0x420, 71.0));
+        assert!(!is_pc_demo_char_shadow_suppressed(0x30, 0x100, 71.0));
+        assert!(!is_pc_demo_char_shadow_suppressed(0x30, 0x103, 71.0));
+        assert!(!is_pc_demo_char_shadow_suppressed(0x30, 0x420, 71.1));
+        assert!(is_pc_demo_char_shadow_suppressed(0x30, 0x100, 71.1));
+        assert!(is_pc_demo_char_shadow_suppressed(0x30, 0x103, 71.1));
+        assert!(!is_pc_demo_char_shadow_suppressed(0x30, 0x420, f32::NAN));
+        assert!(is_pc_demo_char_shadow_suppressed(0x30, 0x100, f32::NAN));
+        assert!(is_pc_demo_char_shadow_suppressed(0x30, 0x103, f32::NAN));
+        // Secondary `0x106` gate at `567.0`.
+        assert!(!is_pc_demo_char_shadow_suppressed(0x30, 0x106, 566.9));
+        assert!(is_pc_demo_char_shadow_suppressed(0x30, 0x106, 567.0));
+        assert!(!is_pc_demo_char_shadow_suppressed(0x30, 0x106, f32::NAN));
     }
 }

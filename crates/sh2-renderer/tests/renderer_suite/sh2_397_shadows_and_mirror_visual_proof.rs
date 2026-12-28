@@ -245,8 +245,10 @@ fn test_sh2_397_kg2_and_enemy_npc_kg1_shadows_visual_proof() {
     // footprint in `ap06` shifts global mean luma by ~0.08 instead of >0.10 while still clearly
     // darkening hundreds of pixels locally.
     let darkened_px = baseline
-        .chunks_exact(4)
-        .zip(vanilla.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(vanilla.as_chunks::<4>().0.iter())
         .filter(|(b, s)| b[0] > s[0].saturating_add(10))
         .count();
     assert!(

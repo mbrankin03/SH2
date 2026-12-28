@@ -105,8 +105,12 @@ pub struct BgShadowBuildInput<'a> {
     /// `true` for spotlight mode (`mode == 0`, `make_bg_reftag_pool_and_kick_packet_for_spot`);
     /// `false` for parallel directional light (`mode == 4`, `make_bg_reftag_pool_and_kick_packet_for_parallel`).
     pub is_spotlight: bool,
-    /// Player Z coordinate in PS2 mm (for `sh2shd_get_shadow_env_bg` room `0x96`).
+    /// Player X coordinate in PS2 mm (for `FUN_005abed0` stage `3` room `0x35` & stage `0xc` room `0x11`).
+    pub jms_x_mm: f32,
+    /// Player Z coordinate in PS2 mm (for `sh2shd_get_shadow_env_bg` room `0x96` & stage `0xc` room `0x11`).
     pub jms_z_mm: f32,
+    /// Player Y-rotation yaw in radians (for `FUN_005abed0:5471-5480` stage `0xc` room `0x11`).
+    pub jms_yaw: f32,
     /// Camera eye position in PS2 mm (`vwGetViewPosition`).
     pub view_pos_mm: Vec3,
     /// Active spotlight world position in PS2 mm (used when `is_spotlight == true`).
@@ -148,8 +152,9 @@ pub fn build_bg_kg2_shadow_volumes(
             input.room_id,
             input.event_progress,
             input.jms_spot_on,
-            0.0,
+            input.jms_x_mm,
             input.jms_z_mm,
+            input.jms_yaw,
             input.view_pos_mm.y,
         )
     };
@@ -346,7 +351,9 @@ mod tests {
                 event_progress: 0,
                 jms_spot_on: true,
                 is_spotlight: true,
+                jms_x_mm: 0.0,
                 jms_z_mm: -230_000.0,
+                jms_yaw: 0.0,
                 view_pos_mm: Vec3::new(0.0, -1500.0, 1000.0),
                 light_pos_mm: Vec3::new(0.0, -2000.0, 0.0),
                 light_dir: Vec3::new(0.0, 0.0, 1.0),
@@ -375,7 +382,9 @@ mod tests {
                 event_progress: 0,
                 jms_spot_on: true,
                 is_spotlight: true,
+                jms_x_mm: 0.0,
                 jms_z_mm: -220_000.0,
+                jms_yaw: 0.0,
                 view_pos_mm: Vec3::new(0.0, -1500.0, 1000.0),
                 light_pos_mm: Vec3::new(0.0, -2000.0, 0.0),
                 light_dir: Vec3::new(0.0, 0.0, 1.0),
@@ -412,5 +421,70 @@ mod tests {
         assert_eq!(bg_kg2_part_extrude_dist_mm(p4, 6000.0), 10000.0);
         assert_eq!(bg_kg2_part_extrude_dist_mm(p5, 6000.0), 6000.0);
         assert_eq!(bg_kg2_part_extrude_dist_mm(p3, 12000.0), 12000.0);
+    }
+
+    #[test]
+    fn bg_kg2_suppresses_stage3_room35_and_stage0c_room11_via_jms_pos_and_yaw() {
+        let kg2 = synthetic_kg2(0x35, 3, 0);
+        let maps = [&kg2];
+        let shadow_off = ShadowOffWork::default();
+        let mut scratch = ShadowVolumeScratch::default();
+        let mut out = Vec::new();
+
+        // Retail `FUN_005abed0:5338`: Stage 3 Room 0x35 suppresses BG shadows when
+        // `jms_pos_x_mm < -84_320.0`.
+        let res_suppressed = build_bg_kg2_shadow_volumes(
+            &BgShadowBuildInput {
+                kg2_maps: &maps,
+                stage_id: 3,
+                room_id: 0x35,
+                drama_demo_number: 0,
+                demo_frame: 0.0,
+                event_progress: 0,
+                jms_spot_on: true,
+                is_spotlight: true,
+                jms_x_mm: -85_000.0,
+                jms_z_mm: 0.0,
+                jms_yaw: 0.0,
+                view_pos_mm: Vec3::new(0.0, -1500.0, 1000.0),
+                light_pos_mm: Vec3::new(0.0, -2000.0, 0.0),
+                light_dir: Vec3::new(0.0, 0.0, 1.0),
+                spot_outer_cos: 0.707,
+            },
+            &shadow_off,
+            &mut scratch,
+            &mut out,
+        );
+        assert_eq!(res_suppressed.bg_env.flag, SHADOW_ENV_FLAG_SUPPRESS);
+        assert_eq!(res_suppressed.parts_extruded, 0);
+        assert!(out.is_empty());
+
+        // Retail `FUN_005abed0:5471-5480`: Stage 0xc Room 0x11 suppresses BG shadows inside
+        // the doorway box when `jms_yaw < 0.0`.
+        let res_yaw = build_bg_kg2_shadow_volumes(
+            &BgShadowBuildInput {
+                kg2_maps: &maps,
+                stage_id: 0x0c,
+                room_id: 0x11,
+                drama_demo_number: 0,
+                demo_frame: 0.0,
+                event_progress: 0,
+                jms_spot_on: true,
+                is_spotlight: true,
+                jms_x_mm: -62_000.0,
+                jms_z_mm: -64_000.0,
+                jms_yaw: -0.5,
+                view_pos_mm: Vec3::new(0.0, -1500.0, 1000.0),
+                light_pos_mm: Vec3::new(0.0, -2000.0, 0.0),
+                light_dir: Vec3::new(0.0, 0.0, 1.0),
+                spot_outer_cos: 0.707,
+            },
+            &shadow_off,
+            &mut scratch,
+            &mut out,
+        );
+        assert_eq!(res_yaw.bg_env.flag, SHADOW_ENV_FLAG_SUPPRESS);
+        assert_eq!(res_yaw.parts_extruded, 0);
+        assert!(out.is_empty());
     }
 }

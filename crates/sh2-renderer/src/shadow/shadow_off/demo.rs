@@ -77,6 +77,10 @@ impl ShadowOffWork {
                 self.add_map(0x96);
                 self.off_obj(0x96, 8);
             }
+            // Retail PC `FUN_005acd60:5931` (`case 0x3f: FUN_005a5690();`): `ikiteruka_1` disables BG shadows.
+            0x3f => {
+                self.bg_shadow_off();
+            }
             0x44 => {
                 if (135.0..=192.0).contains(&demo_frame) {
                     self.add_char(0x204, 0);

@@ -481,7 +481,9 @@ pub(super) fn render_cutscene_case(
                     event_progress: 0,
                     jms_spot_on: has_active_spotlight_cone,
                     is_spotlight: has_active_spotlight_cone,
+                    jms_x_mm: actor_pos.x,
                     jms_z_mm: actor_pos.z,
+                    jms_yaw: 0.0,
                     view_pos_mm: cam.eye,
                     light_pos_mm,
                     light_dir: Vec3::new(

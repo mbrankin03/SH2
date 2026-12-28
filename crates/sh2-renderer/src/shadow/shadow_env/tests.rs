@@ -14,13 +14,26 @@ fn shadow_env_bg_tables_and_dynamic_rules_match_retail_sh2pc() {
         ShadowEnvEntry::new(0x2f, 999, 6000.0)
     );
     assert_eq!(
-        sh2shd_get_shadow_env_bg_full(3, 0x35, 0, false, -85_000.0, 0.0, 0.0)
+        sh2shd_get_shadow_env_bg_full(3, 0x35, 0, false, -85_000.0, 0.0, 0.0, 0.0)
             .0
             .flag,
         0x29a
     );
+    // Stage 0xc room 0x11 doorway yaw gate (`FUN_005abed0:5471-5480`)
+    assert_eq!(
+        sh2shd_get_shadow_env_bg_full(0xc, 0x11, 0, false, -62_000.0, -64_000.0, -0.5, 0.0)
+            .0
+            .flag,
+        0x29a
+    );
+    assert_eq!(
+        sh2shd_get_shadow_env_bg_full(0xc, 0x11, 0, false, -62_000.0, -64_000.0, 0.5, 0.0)
+            .0
+            .flag,
+        0
+    );
     // Stage 7 room 1 & Stage 0xc room 0x19 BG light overrides
-    let (s7, ov7) = sh2shd_get_shadow_env_bg_full(7, 1, 0, false, 0.0, 0.0, 0.0);
+    let (s7, ov7) = sh2shd_get_shadow_env_bg_full(7, 1, 0, false, 0.0, 0.0, 0.0, 0.0);
     assert_eq!(s7.dist_mm, 3000.0);
     assert!(matches!(
         ov7,

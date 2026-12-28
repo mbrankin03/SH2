@@ -24,6 +24,10 @@ fn within_tol(v: f32, center: f32, tol: f32) -> bool {
 
 /// Evaluates `sh2shd_get_shadow_env_bg` (`SLUS_202.28` `0x0027e310` / retail PC `sh2pc.exe`
 /// `FUN_005abed0` `0x005abed0:5292-5515`), returning `(entry, optional_bg_light_override)`.
+///
+/// Note on Born From a Wish Stage `0x10` Room `0x45` (`FUN_005abed0:5503-5507`): retail PC gates
+/// `flag` between `999` and `0x29a` on `DAT_01f7aa38 & 0x40` (event flag bit 6); that event bit
+/// is not yet plumbed into `BgShadowBuildInput` and defaults to `DEFAULT_ENV_BG` (`flag = 0`).
 #[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn sh2shd_get_shadow_env_bg_full(
@@ -33,6 +37,7 @@ pub fn sh2shd_get_shadow_env_bg_full(
     jms_spot_on: bool,
     jms_pos_x_mm: f32,
     jms_pos_z_mm: f32,
+    jms_yaw: f32,
     view_pos_y_mm: f32,
 ) -> (ShadowEnvEntry, Option<BgShadowLightOverride>) {
     let mut env = DEFAULT_ENV_BG;
@@ -111,7 +116,16 @@ pub fn sh2shd_get_shadow_env_bg_full(
             if let Some(found) = lookup_table(&RR_ENV, room_id) {
                 env = found;
             }
-            if room_id == 0x19 && !jms_spot_on {
+            if room_id == 0x11
+                && jms_pos_x_mm > -64_500.0
+                && jms_pos_x_mm < -59_800.0
+                && jms_pos_z_mm > -64_600.0
+                && jms_pos_z_mm < -63_500.0
+                && jms_yaw < 0.0
+            {
+                // Retail PC `FUN_005abed0:5471-5480`: Hotel room `0x11` doorway yaw gate.
+                env.flag = 0x29a;
+            } else if room_id == 0x19 && !jms_spot_on {
                 env.flag = 0;
                 light_override = Some(BgShadowLightOverride::SpotOverride {
                     position_mm: Vec3::new(
@@ -148,6 +162,7 @@ pub fn sh2shd_get_shadow_env_bg(
         jms_spot_on,
         0.0,
         jms_pos_z_mm,
+        0.0,
         view_pos_y_mm,
     )
     .0

@@ -46,6 +46,11 @@ fn demo_shadow_off_matches_retail_fun_005ade90() {
     work.reset();
     work.apply_demo_rules(0x1a, 1700.0, 0.0);
     assert!(work.is_char_all_parts_off(0x108, 0));
+
+    // Retail `FUN_005acd60:5931`: `demo_id == 0x3f` (`ikiteruka_1`) disables BG shadows.
+    work.reset();
+    work.apply_demo_rules(0x3f, 328.4, 0.0);
+    assert!(!work.bg_shadow_enabled);
 }
 
 #[test]

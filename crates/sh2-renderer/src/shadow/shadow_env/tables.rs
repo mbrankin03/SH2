@@ -50,7 +50,7 @@ pub enum BgShadowLightOverride {
 pub enum CharShadowLightOverride {
     /// Replaces character light position and direction (e.g. `10:0xe6`, demo `0x1a`, demo `0x4e`).
     PosAndDir { position_mm: Vec3, direction: Vec3 },
-    /// Replaces only the character light Y coordinate (e.g. `0xb:0x61` -> `-1072.0` mm).
+    /// Replaces only the character light Y coordinate (e.g. `0xb:0x61` -> `-1000.0` mm, `0xc47a0000`).
     SetLightY(f32),
     /// Offsets the character light X/Y coordinates (e.g. demo `0x4e` `781 <= f < 1421`: `(-50, -100)`).
     OffsetLightXy(f32, f32),

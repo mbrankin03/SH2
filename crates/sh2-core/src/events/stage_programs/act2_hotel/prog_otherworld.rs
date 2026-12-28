@@ -223,8 +223,9 @@ pub(super) fn tick_otherworld(
         }
         // Stage 47 #2 (`sh2pc.exe` `0x00575580`): Angela Fire Staircase flame-wall hit —
         // calls `FUN_00545330(0x3e, max_hp * 0.05, &[0.0, 0.0, -250.0, 0.0])` (`0x008c6ed0`,
-        // `0x0069f3d4`), triggering recoil (`0x4e41`/`0x4e42`) and hurt vocal `0x2b0c..=0x2b0e`
-        // (or fatal `0x2b10`).
+        // `0x0069f3d4`), triggering retail PC recoil `0x4e41`/`0x4e42` (`CombatController::apply_damage_with_attack_id`
+        // currently plays `CombatMode::Hurt` without distinct `0x4e41`/`0x4e42` clip dispatch)
+        // and hurt vocal `0x2b0c..=0x2b0e` (or fatal `0x2b10`).
         (47, 2) => {
             p.flag_set = false;
             out.scripted_player_damage = Some(ScriptedPlayerDamage {

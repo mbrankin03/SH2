@@ -126,7 +126,8 @@ fn water_20_parabola_matches_slus_00266400_peak_and_floor_kill() {
 
 #[test]
 fn plural_phenomenon_01_room_dispatch_matches_sh2pc_004c7c10_and_004ebc90() {
-    // `ap92` (`0x26`) and `0x25`: 4 pool ripples always; splash only when `floor_mat == Water`.
+    // `ap92` (`0x25`, `align_2x2(0x2ac) = 0x28c`, verified live) and adjacent `0x26`:
+    // 4 pool ripples always; splash only when `floor_mat == Water`.
     assert_eq!(
         water_footstep_dispatch_for_room(0x26, false, -10.0, -10.0, false),
         WaterFootstepDispatch {

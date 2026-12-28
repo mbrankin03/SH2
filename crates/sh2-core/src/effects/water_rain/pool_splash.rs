@@ -189,7 +189,17 @@ pub struct WaterSplashDroplet {
     pub pos: Vec3,
     /// Scaled initial velocity in PS2 mm/s (`impact_vel * 0.5494505`, `0x00266400` / `0x004cd4a6`).
     pub vel: Vec3,
-    /// Floor cutoff Y in PS2 mm (Y-down): killed when `pos.y > floor_y_mm` (`0x00266b20`).
+    /// Floor cutoff Y in PS2 mm (Y-down): killed when `pos.y > floor_y_mm`.
+    ///
+    /// Prototype vs. retail PC drift:
+    /// - `SLUS_202.28` `HH_Class_Water_20` (`0x00266b20:301`) compares `offset_y + spawn_y > param_2[0x30]`,
+    ///   where `0x00286ea0:97` passes `0.0`.
+    /// - Retail PC `sh2pc.exe` (`0x004cdbc4..0x004cdbd8`) hardcodes `0.0f` (`ds:0x62eddc`) instead of
+    ///   `param_2 + 0x30`.
+    /// - For ground-level puddles (`y = 0`), `spawn_pos.y` matches identically; on `ap92` (`p_pos.y = -10`,
+    ///   `spawn_y = -60`) and upper floors (`y = -2000`), using `spawn_pos.y` prevents an extra `60 mm`
+    ///   fall-through below the splash origin (or instant kill on upper floors), keeping the exact
+    ///   `0.2405 s` parabola flight duration for `WATER_FOOTSTEP_SPLASH_VEL_MM_S`.
     pub floor_y_mm: f32,
     pub age: f32,
     pub life: f32,
@@ -269,7 +279,8 @@ pub struct WaterFootstepDispatch {
 /// Evaluates `HH_Class_Plural_Phenomenon_01` water ripple/splash gating for `room_id`
 /// (`sh2pc.exe` `0x004c7c10` + `0x004ebc90..0x004ec120`; `SLUS_202.28` `0x00286ea0`).
 ///
-/// - `0x25 | 0x26` (e.g. Blue Creek Apartments 1F `ap92`): `4×` pool ripples, plus `0x12` splash
+/// - `0x25 | 0x26` (e.g. Blue Creek Apartments 1F `ap92` = `0x25`, `align_2x2(0x2ac) = 0x28c`,
+///   verified live via `sh2-retail-bridge`): `4×` pool ripples, plus `0x12` splash
 ///   only when standing on `SurfaceMaterial::Water` (`mat == 6`).
 /// - `0x6a` (retail PC addition): `0x12` splash only when standing on `SurfaceMaterial::Water`.
 /// - `0x62`: `4×` pool ripples + `0x12` splash unconditionally.

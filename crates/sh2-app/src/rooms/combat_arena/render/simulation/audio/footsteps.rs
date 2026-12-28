@@ -70,6 +70,10 @@ pub(in super::super) fn update_listener_acoustics_and_footsteps(state: &mut AppS
         // + `HH_Class_Plural_Phenomenon_01` (`0x004ebc90..0x004ec120`; `SLUS_202.28` `0x00286ea0`).
         let floor_is_water =
             state.sim_core.active_floor_material == sh2_core::SurfaceMaterial::Water;
+        // Retail PC `FUN_004c7c10` callers (`sh2pc_00540000.c:5791, 7240`) pass the two skeletal
+        // foot-bone world positions (`0x18/0x14`, `0x1d/0x19`); individual L/R foot bone Y heights
+        // are not plumbed into this path yet, so both args receive `p_pos.y` (affects room `0xab`'s
+        // `<= -10.0 mm` gate only).
         let water_dispatch = sh2_core::effects::water_footstep_dispatch_for_room(
             room_id,
             floor_is_water,

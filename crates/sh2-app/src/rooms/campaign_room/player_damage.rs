@@ -37,7 +37,7 @@ pub(super) fn apply_scripted_player_damage_core(
         playing_info.record_james_damage(prev_hp - new_hp);
     }
     *scenario_hp = new_hp;
-    let entered_recoil = prev_mode != CombatMode::Hurt
+    let entered_recoil = !matches!(prev_mode, CombatMode::Hurt | CombatMode::Dying)
         && matches!(player.mode, CombatMode::Hurt | CombatMode::Dying);
     if entered_recoil {
         let curr = *scenario_pos;
@@ -128,5 +128,84 @@ mod tests {
         assert_eq!(scenario_hp, 0.0);
         assert_eq!(player.mode, CombatMode::Dying);
         assert_eq!(player.pending_sfx, Some(0x2b10));
+
+        // Repeated hit while already `Dying` must NOT apply spurious knockback.
+        let pos_when_dying = scenario_pos;
+        apply_scripted_player_damage_core(
+            &mut player,
+            &mut scenario_hp,
+            &mut scenario_pos,
+            &mut arena_pos,
+            &mut playing_info,
+            &collision,
+            &cfg,
+            3,
+            ScriptedPlayerDamage {
+                attack_kind: 0x3e,
+                hp_ratio: 0.05,
+                knockback_mm: [0.0, 0.0, -250.0],
+            },
+        );
+        assert_eq!(scenario_pos, pos_when_dying);
+        assert_eq!(arena_pos, pos_when_dying);
+    }
+
+    #[test]
+    fn ru21_stage47_ev_prog_2_flows_through_prog_step_to_player_damage() {
+        use sh2_core::campaign::{CampaignOrchestrator, CampaignPhase, CampaignTickInput};
+        use sh2_core::config::OutdoorStreamingMode;
+        use sh2_core::scenario::ScenarioKind;
+        use sh2_core::simulation::SimulationCore;
+
+        let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+        sim.collision =
+            CollisionWorld::create_synthetic_room(10_000.0, 10_000.0, 3_000.0, 0.0, 0.0);
+        let mut orch = CampaignOrchestrator::from_saved_stage(
+            47,
+            Some("ru21".to_string()),
+            [0.0, 0.0, 0.0],
+            0.0,
+            OutdoorStreamingMode::ClassicPs2LoadBg2x2,
+            false,
+        );
+        for _ in 0..8 {
+            if matches!(orch.phase, CampaignPhase::RoomLoading { .. }) {
+                orch.notify_room_assets_loaded();
+                let _ = orch.step(&mut sim, &CampaignTickInput::default(), 1.0 / 60.0);
+            } else {
+                break;
+            }
+        }
+        assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
+        sim.scenario.flags.set(482, true);
+        sim.scenario.prog_runner.start(47, 2, 0);
+
+        let effects = orch.step(&mut sim, &CampaignTickInput::default(), 1.0 / 60.0);
+        let dmg = effects
+            .scripted_player_damage
+            .expect("prog_step must forward Stage (47, 2) ScriptedPlayerDamage");
+        assert_eq!(dmg.attack_kind, 0x3e);
+
+        let mut player = CombatController::new(false, false);
+        player.max_health = 100.0;
+        player.health = 100.0;
+        let mut arena_pos = sim.scenario.player_position;
+        apply_scripted_player_damage_core(
+            &mut player,
+            &mut sim.scenario.health,
+            &mut sim.scenario.player_position,
+            &mut arena_pos,
+            &mut sim.scenario.playing_info,
+            &sim.collision,
+            &sim.collision_config,
+            1,
+            dmg,
+        );
+        assert!((player.health - 95.0).abs() < 1e-4);
+        assert!((sim.scenario.health - 95.0).abs() < 1e-4);
+        assert_eq!(player.mode, CombatMode::Hurt);
+        assert!(matches!(player.pending_sfx, Some(0x2b0c..=0x2b0e)));
+        assert!((sim.scenario.player_position.z - (-250.0)).abs() < 1.0);
+        assert!((arena_pos.z - (-250.0)).abs() < 1.0);
     }
 }

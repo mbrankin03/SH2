@@ -59,6 +59,9 @@ fn test_post_wgsl_has_no_uncited_filter_constants() {
     assert!(src.contains("PS2_VIRTUAL_HEIGHT_PX"));
     assert!(src.contains("PS2_SWAP_SUBPIXEL_BIAS_PX"));
     assert!(src.contains("mix(ldr, cs_srgb, grain_weight)"));
+    assert!(src.contains("srgb_to_linear_channel"));
+    assert!(src.contains("linear_to_srgb_channel"));
+    assert!(src.contains("base_cs_srgb * post.exposure"));
     assert!(!src.contains("POST_FLAG_FIRE_HEAT_HAZE"));
     assert!(!src.contains("0.05 * post.grain_intensity"));
     assert!(!src.contains("1.0 / 9.0"));
@@ -80,4 +83,47 @@ fn ps2_noise_clut_into_matches_allocating_path_bit_for_bit() {
         assert_eq!(gen_ref.seed, gen_fast.seed);
         assert_eq!(expected.as_slice(), scratch.as_slice());
     }
+}
+
+#[test]
+fn sh2_431_linear_aces_preserves_blacks_and_prevents_midtone_fog_boost() {
+    // True black & negative subtractive shadow values must never invert or lift.
+    assert_eq!(evaluate_aces_tonemap_srgb([0.0, 0.0, 0.0]), [0.0, 0.0, 0.0]);
+    assert_eq!(
+        evaluate_aces_tonemap_srgb([-0.5, -0.1, -0.001]),
+        [0.0, 0.0, 0.0]
+    );
+
+    // Day clear/fog `0x46` (70/255) and `cc75` clear/fog `0x7d` (125/255) must NOT inflate
+    // above their input display sRGB value (previous sRGB-space ACES inflated 70->104, 125->156).
+    let day_fog = 70.0 / 255.0;
+    let cc75_fog = 125.0 / 255.0;
+    let out_day = evaluate_aces_tonemap_srgb([day_fog; 3])[0];
+    let out_cc75 = evaluate_aces_tonemap_srgb([cc75_fog; 3])[0];
+    assert!(
+        out_day <= day_fog && (out_day * 255.0 - 45.9).abs() < 0.5,
+        "day fog 70/255 linear ACES expected ~45.9/255, got {:.2}/255",
+        out_day * 255.0
+    );
+    assert!(
+        out_cc75 <= cc75_fog && (out_cc75 * 255.0 - 113.7).abs() < 0.5,
+        "cc75 fog 125/255 linear ACES expected ~113.7/255, got {:.2}/255",
+        out_cc75 * 255.0
+    );
+
+    // Strictly monotonic across SDR + HDR highlight headroom.
+    let samples = [0.0, 0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 4.0];
+    let mut prev = -1.0_f32;
+    for s in samples {
+        let y = evaluate_aces_tonemap_srgb([s; 3])[0];
+        assert!(
+            y >= prev && y <= 1.0,
+            "non-monotonic at s={s}: {y} < {prev}"
+        );
+        prev = y;
+    }
+    assert!(
+        evaluate_aces_tonemap_srgb([2.0; 3])[0] > evaluate_aces_tonemap_srgb([1.0; 3])[0],
+        "HDR headroom above 1.0 must smoothly roll off above SDR white"
+    );
 }

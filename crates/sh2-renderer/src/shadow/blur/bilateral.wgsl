@@ -124,8 +124,9 @@ fn fs_composite_bilateral(in: VsOut) -> CompositeOut {
     }
 
     let a = clamp(mask * u_blur.params.z, 0.0, 1.0);
+    let is_sub = select(0.0, u_blur.composite_flags.x, a > 0.001);
     var out: CompositeOut;
     out.hdr = vec4<f32>(a, a, a, a);
-    out.screen_shadow = vec4<f32>(a, u_blur.composite_flags.x, u_blur.composite_flags.y, 1.0);
+    out.screen_shadow = vec4<f32>(a, is_sub, u_blur.composite_flags.y, 1.0);
     return out;
 }

@@ -33,8 +33,16 @@ impl AiSubsystem {
             }
         }
         if insects_despawn_all {
+            let had_insects = self
+                .enemies
+                .iter()
+                .any(|e| matches!(e.controller, ActiveEnemy::RoomInsect(_)));
             self.enemies
                 .retain(|e| !matches!(e.controller, ActiveEnemy::RoomInsect(_)));
+            if had_insects {
+                self.pending_sfx_events
+                    .push(crate::ai::sfx::EnemySfxEvent::stop(0x49b2));
+            }
             for e in &mut self.enemies {
                 if let ActiveEnemy::MaryBoss(m) = &mut e.controller {
                     m.moth_swarm_active = false;

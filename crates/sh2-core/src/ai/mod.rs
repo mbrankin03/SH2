@@ -18,6 +18,7 @@ pub mod npcs;
 pub mod pathfinding;
 pub mod radio;
 pub mod sensory;
+pub mod sfx;
 pub mod spawn;
 pub mod sway;
 #[cfg(test)]
@@ -27,6 +28,10 @@ mod update;
 pub use active_enemy::{ActiveEnemy, EnemyUpdateContext};
 pub use boss_events::AiBossEvents;
 pub use enemy_actor::{EnemyActor, MANDARIN_COL_Y_BOTTOM_OFFSET_MM, MANDARIN_COL_Y_TOP_OFFSET_MM};
+pub use sfx::{
+    assign_3d_sound_priority, en_check_water, en_water_threshold_y_mm, EnemySfxEvent, EnemySfxKind,
+    EnemySoundState, EN_MAX_3D_SOUND_PRIORITY, SE_ENEMY_WATER_STEP,
+};
 pub use spawn::EnemySpawnVariant;
 
 use crate::ai::creatures::creeper::TyuState;
@@ -69,6 +74,12 @@ pub struct AiSubsystem {
     pub stage_place: StagePlace,
     /// True when the active stage is outdoor (`BgIsOut()`, controls sleep culling & acid fog reach).
     pub is_outdoor: bool,
+    /// Active numeric stage ID (used by `enCheckWater` `0x00141ed0` and Mannequin landing SFX
+    /// `0x9d23` / `0x9d2e`).
+    pub stage_id: u16,
+    /// Spatialized enemy SFX events emitted during the current simulation tick (`enSoundCall` /
+    /// `enSoundCall3D` / `SeCallPosChange` / `enSoundStop`).
+    pub pending_sfx_events: Vec<EnemySfxEvent>,
     /// 8-slot tribe alert communication bus (`enSetCommunication` / `enCommunicateTribe`).
     pub tribe_bus: TribeCommunicationBus,
     /// Active room forbidden areas & flags (`enRoomForbiddenArea` `0x00147000` / `sh2pc 0x004a84a0`).
@@ -126,6 +137,8 @@ impl Default for AiSubsystem {
             difficulty: DifficultyLevel::Normal,
             stage_place: StagePlace::Default,
             is_outdoor: false,
+            stage_id: 0,
+            pending_sfx_events: Vec::with_capacity(64),
             tribe_bus: TribeCommunicationBus::default(),
             forbidden_areas: RoomForbiddenAreas::default(),
             spray_emitter: crate::lighting::HyperSprayEmitter::new(),

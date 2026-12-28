@@ -239,6 +239,9 @@ fn sh2_364_mannequin_event_wake_plays_standup_clip_and_wake_sfx() {
     arena.tick_with_collision_input(CombatInputSnapshot::default(), None, 1.0 / 60.0);
     let wake_sfx = arena
         .pending_enemy_sfx
+        .iter()
+        .find(|ev| (0x30d9..=0x30dc).contains(&ev.se_id))
+        .map(|ev| ev.se_id)
         .expect("Mannequin wake must emit enSoundCall 0x30d9..=0x30dc");
     assert!(
         (0x30d9..=0x30dc).contains(&wake_sfx),

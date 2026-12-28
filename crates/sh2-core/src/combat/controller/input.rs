@@ -461,6 +461,7 @@ impl CombatController {
             }
             CombatMode::Stomp => {
                 self.handgun_rapid_chained = false;
+                self.step_stomp_sfx();
                 if self.anim_ended {
                     self.active_attack = None;
                     self.mode = if ready_held && self.weapon != WeaponGrip::None {

@@ -46,6 +46,9 @@ pub const SH2EE_DELAYED_FADE_IN_START: f32 = -0.133_334;
 /// Game Over sound effect ID dispatched by `EventMain` (`SLUS_202.28` `0x001a7b20`:
 /// `shSdCall(0x3f4)` = `1012`) when `PlayerEventDeadAnimeFinish` completes.
 pub const SE_GAME_OVER: u32 = 0x03f4;
+/// Sound-driver voice-stream stop opcode (`sh2pc.exe` `FUN_00515110` `0x00515110` ->
+/// `FUN_00514b70` `0x00514b70` -> `ADXT_Stop` `0x0055c6a0`); stops active `voice.afs` playback.
+pub const SD_VOICE_STOP: u32 = 0x03f4;
 
 /// Retail starting stage ID for *Letter from Silent Heaven* (`titleFadeOutNewGame` `0x001c2ec0`,
 /// `stg_toilet.c` = Stage `2`, `er01.map`, `R_BEGIN_BATHROOM = 0x01`).

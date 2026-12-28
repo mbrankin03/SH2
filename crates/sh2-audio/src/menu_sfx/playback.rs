@@ -30,7 +30,7 @@ impl MenuAudioBank {
         }
     }
 
-    /// Plays a game sound effect by its `se_id` (`0x5147E0` / `0x5148B0`, e.g., `11048` Handgun, `11051` Shotgun, `11032` Plank, `11040` Pipe/Kick).
+    /// Plays a game sound effect by its `se_id` (`0x5147E0` / `0x5148B0`, e.g., `11048` Handgun, `11051` Shotgun, `11032` Plank, `11040` Pipe wall hit, `11021` Kick/Stomp grunt).
     pub fn play_se_id(
         &self,
         engine: &mut AudioEngine,

@@ -114,6 +114,7 @@ fn test_zero_allocation_simulation_tick() {
         let ticks = sim.update(Duration::from_nanos(4_166_667));
         for _ in 0..ticks {
             arena.tick(false, false, false, 1.0 / 60.0);
+            arena.pending_enemy_sfx.clear();
             arena.tick_isolated(
                 true,
                 i % 20 == 0,
@@ -121,6 +122,7 @@ fn test_zero_allocation_simulation_tick() {
                 1.0 / 60.0,
                 i % arena.ai.enemies.len(),
             );
+            arena.pending_enemy_sfx.clear();
             secondary.step(
                 1.0 / 60.0,
                 sim.scenario.player_position,

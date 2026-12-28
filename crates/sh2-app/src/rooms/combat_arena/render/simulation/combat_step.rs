@@ -23,26 +23,45 @@ pub(super) fn resolve_guard_inputs(
     )
 }
 
-/// Drains both player (vocal + strike impact) and enemy pending combat SFX emitted on a single
+/// Drains both player (vocal + strike impact) and spatialized enemy SFX emitted on a single
 /// 60 Hz combat tick so multi-tick catch-up frames (`ticks_processed >= 2`) never overwrite
-/// earlier SFX IDs (`PlayerCheckSoundUpper` `0x00284fd0` / `sh2pc.exe` `FUN_0054a1d0`).
-pub(super) fn drain_tick_combat_sfx(arena: &mut sh2_core::combat::CombatArena, out: &mut Vec<u32>) {
+/// earlier SFX events (`PlayerCheckSoundUpper` `0x00284fd0` / `sh2pc.exe` `FUN_0054a1d0`).
+pub(super) fn drain_tick_combat_sfx(
+    arena: &mut sh2_core::combat::CombatArena,
+    out_player_sfx: &mut Vec<u32>,
+    out_player_vol_sfx: &mut Vec<(u32, f32)>,
+    out_enemy_sfx: &mut Vec<sh2_core::ai::EnemySfxEvent>,
+) {
+    let pending_vol = arena.player.pending_sfx_volume.take();
     if let Some(sfx_id) = arena.player.pending_sfx.take() {
-        out.push(sfx_id);
+        if let Some(vol) = pending_vol {
+            out_player_vol_sfx.push((sfx_id, vol));
+        } else {
+            out_player_sfx.push(sfx_id);
+        }
     }
     if let Some(impact_sfx_id) = arena.player.pending_impact_sfx.take() {
-        out.push(impact_sfx_id);
+        out_player_sfx.push(impact_sfx_id);
     }
-    if let Some(enemy_sfx_id) = arena.pending_enemy_sfx.take() {
-        out.push(enemy_sfx_id);
+    if !arena.pending_enemy_sfx.is_empty() {
+        out_enemy_sfx.append(&mut arena.pending_enemy_sfx);
     }
+}
+
+/// SFX and chainsaw edge outputs drained from a batch of 60 Hz combat arena ticks.
+pub(super) struct CombatTickOutput {
+    pub triggered_sfx: Vec<u32>,
+    pub triggered_vol_sfx: Vec<(u32, f32)>,
+    pub triggered_enemy_sfx: Vec<sh2_core::ai::EnemySfxEvent>,
+    pub chainsaw_attack_started: bool,
+    pub chainsaw_hit: bool,
 }
 
 pub(super) fn step_combat_arena_ticks(
     state: &mut AppState,
     ticks_processed: u32,
     pad_edges: sh2_core::input::CombatEdgeTriggers,
-) -> (Vec<u32>, Vec<(u32, f32)>, bool, bool) {
+) -> CombatTickOutput {
     let tick_dt = 1.0 / 60.0;
     let ready_held = state.key_ready_held || state.sim_core.input.state.ready_weapon_pressed;
     let atk_held = state.key_attack_held || state.sim_core.input.state.action_pressed;
@@ -65,6 +84,8 @@ pub(super) fn step_combat_arena_ticks(
     state.struggle_button_press_count = 0;
     let mut triggered_sfx = Vec::with_capacity((ticks_processed as usize) * 2);
     let mut triggered_vol_sfx: Vec<(u32, f32)> = Vec::with_capacity((ticks_processed as usize) * 2);
+    let mut triggered_enemy_sfx: Vec<sh2_core::ai::EnemySfxEvent> =
+        Vec::with_capacity((ticks_processed as usize) * 4);
     let mut chainsaw_attack_started = false;
     let mut chainsaw_hit = false;
 
@@ -82,6 +103,7 @@ pub(super) fn step_combat_arena_ticks(
             state.combat_arena.player_position = state.sim_core.scenario.player_position;
         }
         state.combat_arena.flashlight_on = state.sim_core.scenario.flashlight_on;
+        state.combat_arena.ai.stage_id = state.sim_core.scenario.current_stage;
         state.combat_arena.player.is_maria = state.active_maria;
         state.combat_arena.has_flashlight_item = state.sim_core.scenario.has_flashlight();
         if state.combat_arena.active_room_code != state.sim_core.scenario.current_room {
@@ -240,7 +262,12 @@ pub(super) fn step_combat_arena_ticks(
                 .combat_arena
                 .tick_isolated_input(combat_input, tick_dt, state.combat_enemy_idx);
         }
-        drain_tick_combat_sfx(&mut state.combat_arena, &mut triggered_sfx);
+        drain_tick_combat_sfx(
+            &mut state.combat_arena,
+            &mut triggered_sfx,
+            &mut triggered_vol_sfx,
+            &mut triggered_enemy_sfx,
+        );
         // Advance the 1:1 PS2/PC 8-slot `0.1 s` delayed firearm hit SFX queue
         // (`enSoundSetQueue` `0x00146d30` / `enExecTask` `0x001413f0:283-315`).
         state
@@ -422,12 +449,13 @@ pub(super) fn step_combat_arena_ticks(
             state.sim_core.scenario.player_yaw = state.combat_arena.player_yaw;
         }
     }
-    (
+    CombatTickOutput {
         triggered_sfx,
         triggered_vol_sfx,
+        triggered_enemy_sfx,
         chainsaw_attack_started,
         chainsaw_hit,
-    )
+    }
 }
 
 /// Converts `r2_analog_pressure` into a PS2 `0..=255` melee attack pressure sample **only** when

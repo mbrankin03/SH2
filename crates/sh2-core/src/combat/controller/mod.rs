@@ -23,9 +23,10 @@ use super::attack_list::{
     ATK_HYPER_SPRAY_1, ATK_HYPER_SPRAY_2, ATK_KICKS, ATK_MARIA_CLEAVER_COMBO,
     ATK_MARIA_CLEAVER_HEAVY, ATK_MARIA_CLEAVER_LIGHT, ATK_MARIA_REVOLVER_1, ATK_MARIA_REVOLVER_2,
     ATK_PIPE_COMBO, ATK_PIPE_LUNGE, ATK_PIPE_OVERHEAD, ATK_PIPE_SWING, ATK_PLANK_COMBO,
-    ATK_PLANK_HEAVY, ATK_PLANK_LIGHT, ATK_SHOTGUN, ATK_STOMPS, SE_CHAINSAW_ATTACK_REV,
-    SE_FIREARM_RELOAD, SE_HANDGUN_SHOT, SE_HYPER_SPRAY_SHOT, SE_MELEE_SWISH, SE_PIPE_OR_FINISH,
-    SE_RIFLE_SHOT, SE_SHOTGUN_SHOT,
+    ATK_PLANK_HEAVY, ATK_PLANK_LIGHT, ATK_SHOTGUN, ATK_STOMPS, QUICK_KICK_SFX_FRAME,
+    SE_CHAINSAW_ATTACK_REV, SE_FIREARM_RELOAD, SE_HANDGUN_SHOT, SE_HYPER_SPRAY_SHOT,
+    SE_KICK_STOMP_GRUNT, SE_KICK_STOMP_GRUNT_VOLUME, SE_MELEE_SWISH, SE_RIFLE_SHOT,
+    SE_SHOTGUN_SHOT, TWO_FOOTED_STOMP_SFX_FRAME,
 };
 use super::combo_gate::{request_next_attack_is_ok, resolve_combat_clip_timing};
 use super::hitboxes::{
@@ -218,8 +219,12 @@ pub struct CombatController {
     pub combat_input_mode: CombatInputMode,
     /// Normalized `R2` trigger threshold (`0.0..=1.0`, default `193.0 / 255.0`) (`SH2-83`).
     pub r2_heavy_pressure_threshold: f32,
+    /// True once [`SE_KICK_STOMP_GRUNT`] (`0x2b0d`) has fired during the active `CombatMode::Stomp`.
+    pub stomp_sfx_fired: bool,
     /// Last vocal/action audio cue emitted by combat state machine (`uVar6` in `PlayerCheckSoundUpper`).
     pub pending_sfx: Option<u32>,
+    /// Optional explicit playback volume accompanying [`Self::pending_sfx`] (e.g. `0.9` for `0x2b0d`).
+    pub pending_sfx_volume: Option<f32>,
     /// Secondary strike impact audio cue emitted simultaneously with [`Self::pending_sfx`] on
     /// enemy-on-James damage or Guard recoil (`uVar2` in `SLUS_202.28` `PlayerCheckSoundUpper`
     /// `0x00284fd0:575-626` / `sh2pc.exe` `FUN_0054a1d0` `0x0054a1d0:6378-6427`).
@@ -300,7 +305,9 @@ impl CombatController {
             enable_swap_light_heavy: true,
             combat_input_mode: CombatInputMode::Sh2eeTapHold,
             r2_heavy_pressure_threshold: PS2_HEAVY_PRESSURE_THRESHOLD_NORM,
+            stomp_sfx_fired: false,
             pending_sfx: None,
+            pending_sfx_volume: None,
             pending_impact_sfx: None,
             shotgun_pellets: SHOTGUN_PELLET_COUNT as u32,
         }

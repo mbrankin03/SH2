@@ -124,6 +124,7 @@ impl CombatController {
         self.hyper_spray_sfx_played = false;
         self.rebound_clip = None;
         self.rebound_source_attack_id = None;
+        self.stomp_sfx_fired = false;
     }
 
     /// Returns `true` when the player's current combat posture/action locks lower-body locomotion

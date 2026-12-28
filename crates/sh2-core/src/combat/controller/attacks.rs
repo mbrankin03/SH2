@@ -15,7 +15,27 @@ impl CombatController {
         self.is_heavy_attack = false;
         self.active_attack = Some(ATK_PIPE_LUNGE);
         self.apply_clip_timing();
-        self.pending_sfx = Some(SE_PIPE_OR_FINISH);
+        self.pending_sfx = Some(SE_MELEE_SWISH);
+    }
+
+    /// Fires James's kick/stomp exertion grunt (`0x2b0d` @ `0.9`) once per `CombatMode::Stomp`
+    /// at clip-local frame `8` (Quick Kick) or frame `4` (Two-Footed Stomp)
+    /// (`SLUS_202.28` `PlayerCheckSoundUpper` `0x00284fd0:654-658,812-823` / `sh2pc.exe`
+    /// `FUN_0054a1d0` `0x0054a1d0:6461-6465,6635-6644`). Zero metallic clank SFX.
+    pub(super) fn step_stomp_sfx(&mut self) {
+        if self.stomp_sfx_fired {
+            return;
+        }
+        let trigger_frame = if self.is_heavy_attack {
+            TWO_FOOTED_STOMP_SFX_FRAME
+        } else {
+            QUICK_KICK_SFX_FRAME
+        };
+        if self.anim_frame >= trigger_frame {
+            self.stomp_sfx_fired = true;
+            self.pending_sfx = Some(SE_KICK_STOMP_GRUNT);
+            self.pending_sfx_volume = Some(SE_KICK_STOMP_GRUNT_VOLUME);
+        }
     }
 
     pub(super) fn start_stomp(&mut self, is_stomp: bool) {
@@ -27,6 +47,7 @@ impl CombatController {
         self.combo_requested = false;
         self.handgun_rapid_chained = false;
         self.is_heavy_attack = is_stomp;
+        self.stomp_sfx_fired = false;
 
         if is_stomp {
             self.active_attack = Some(ATK_STOMPS[kick_idx]);
@@ -34,7 +55,8 @@ impl CombatController {
             self.active_attack = Some(ATK_KICKS[kick_idx]);
         }
         self.apply_clip_timing();
-        self.pending_sfx = Some(SE_PIPE_OR_FINISH);
+        self.pending_sfx = None;
+        self.pending_sfx_volume = None;
     }
 
     pub(super) fn start_melee_attack(

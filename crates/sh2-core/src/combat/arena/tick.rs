@@ -78,12 +78,13 @@ impl CombatArena {
         );
 
         for idx in 0..self.ai.enemies.len() {
-            self.drain_enemy_wake_sfx(idx);
             if !is_in_grapple {
                 self.check_enemy_grapple_initiation(idx);
             }
-            self.step_enemy_attack_dispatch(idx);
+            self.step_enemy_attack_dispatch(idx, collision);
         }
+        self.pending_enemy_sfx
+            .append(&mut self.ai.pending_sfx_events);
 
         self.process_grapple_lifecycle(collision, dt);
         self.resolve_character_separations_with_collision(collision);
@@ -165,29 +166,20 @@ impl CombatArena {
             dt,
         );
 
-        self.drain_enemy_wake_sfx(isolated_idx);
         if !is_in_grapple {
             self.check_enemy_grapple_initiation(isolated_idx);
         }
-        self.step_enemy_attack_dispatch(isolated_idx);
+        self.step_enemy_attack_dispatch(isolated_idx, None);
+        self.pending_enemy_sfx
+            .append(&mut self.ai.pending_sfx_events);
 
         self.process_grapple_lifecycle(None, dt);
         self.resolve_single_enemy_player_separation(isolated_idx, None);
     }
 
-    /// Drains any one-shot wake SFX (`enMKNCtrlMannequin2` `0x00153e40`, `0x30d9..=0x30dc`)
-    /// queued by `self.ai.enemies[idx]` into [`Self::pending_enemy_sfx`].
-    fn drain_enemy_wake_sfx(&mut self, idx: usize) {
-        if let crate::ai::ActiveEnemy::Mannequin(mkn) = &mut self.ai.enemies[idx].controller {
-            if let Some(sfx) = mkn.pending_wake_sfx.take() {
-                self.pending_enemy_sfx = Some(sfx);
-            }
-        }
-    }
-
     /// Dispatch an active enemy attack against James via `shBattleAttackByEnemy{Slash,Strike,Fog,Hug,Needle,Shot}`
     /// (`SLUS_202.28` `0x00122310..0x00122eb0`).
-    fn step_enemy_attack_dispatch(&mut self, enemy_idx: usize) {
+    fn step_enemy_attack_dispatch(&mut self, enemy_idx: usize, collision: Option<&CollisionWorld>) {
         if self.player.god_mode
             || self.player.mode == CombatMode::Held
             || self.player.mode == CombatMode::Dying
@@ -270,7 +262,60 @@ impl CombatArena {
         );
 
         if let Some(sfx) = outcome.sfx_id {
-            self.pending_enemy_sfx = Some(sfx);
+            self.pending_enemy_sfx.push(crate::ai::EnemySfxEvent::call(
+                sfx,
+                e_pos.to_array(),
+                1.0,
+                false,
+            ));
+        }
+
+        // Pyramid Head Great Knife solid-wall clang (`enREDAnimeExec` `SLUS 0x0015fcf0:1320-1325`
+        // / `sh2pc 0x004bee60:5345-5353`): slots `3 | 4` (`atk.id 50 | 51`) emit `0x3eeb` @ `1.0`
+        // once per swing when the active blade ray hits a solid wall (`chara+0x140 == 2`).
+        if species == EnemySpecies::PyramidHead
+            && matches!(atk.id, 50 | 51)
+            && !enemy.sound.red_clang_fired
+            && anim_frame >= atk.first_hit_frame
+            && anim_frame <= atk.last_hit_frame
+        {
+            if let Some(world) = collision {
+                // Match `dispatch_enemy_attack_with_radius` (`shGetEnemyREDAttackPos` `0x0011ccd0`):
+                // use bone `0x24` world ray when present; otherwise extend by the `+500.0 mm` blade-bone tip.
+                let (clang_origin, clang_dir, reach) = bone_mats
+                    .and_then(|mats| {
+                        crate::combat::enemy_attack_origin::compute_enemy_attack_start_pos(
+                            species,
+                            atk.id,
+                            0,
+                            e_pos,
+                            e_yaw,
+                            self.player_position,
+                            |idx| mats.get(idx).copied(),
+                        )
+                    })
+                    .map_or((e_origin, e_fwd, atk.max_range + 500.0), |r| {
+                        (r.origin, r.dir, atk.max_range)
+                    });
+                if world
+                    .check_hit_eyes(
+                        clang_origin,
+                        clang_origin + clang_dir * reach,
+                        EyeRayMode::NoThru,
+                        None,
+                        &[],
+                    )
+                    .is_some()
+                {
+                    enemy.sound.red_clang_fired = true;
+                    self.pending_enemy_sfx.push(crate::ai::EnemySfxEvent::call(
+                        crate::ai::sfx::SE_RED_KNIFE_CLANG,
+                        e_pos.to_array(),
+                        1.0,
+                        false,
+                    ));
+                }
+            }
         }
 
         if outcome.hit_player {

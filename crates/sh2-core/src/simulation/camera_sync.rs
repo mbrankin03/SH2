@@ -157,4 +157,37 @@ impl SimulationCore {
             self.search_neck_look.yaw_rad,
         );
     }
+
+    /// Advances the 60 Hz simulation clock, seated James pose, PS2 `.cam` rail camera
+    /// (`camera.on_boat = true`), and modern camera rig during Stage 38 Toluca Lake rowing
+    /// (`SH2-428`).
+    ///
+    /// While `RowboatController::tick_full` owns boat/James physics in `sh2-app` (bypassing
+    /// walking locomotion), keeping `tick_counter` and the cameras ticking here prevents the
+    /// pier `.cam #0` freeze (Note 24) and keeps `TolucaLakeWaterSim` advancing in 60 Hz lockstep.
+    ///
+    /// Ground truth:
+    /// - `watch_mv_prm_on_boat` (`sh2pc.exe` `0x006c8300` / `SLUS_202.28` `0x00390540`)
+    /// - `cam_mv_prm_on_boat` (`sh2pc.exe` `0x006c8340` / `SLUS_202.28` `0x00390590`)
+    /// - `vc_ret_max_tgt_mv_xz_len` (`sh2pc.exe` `0x006c86e8` = `2244.0` mm/s)
+    /// - `vc_make_normal_watch_tgt_pos` (`cir_r = 2550.0`, `min_dist = 5610.0`)
+    pub fn tick_boat_camera_and_clock(&mut self, james_pos: glam::Vec3, james_yaw: f32) {
+        const FIXED_DT: f32 = 1.0 / 60.0;
+        self.tick_counter += 1;
+        self.prev_player_position = self.scenario.player_position;
+        self.prev_player_yaw = self.scenario.player_yaw;
+        self.scenario.player_position = james_pos;
+        self.scenario.player_yaw = james_yaw;
+        self.camera.on_boat = true;
+        self.input.update();
+        self.sync_search_view_and_tick_ps2_camera(FIXED_DT);
+        self.step_modern_camera_after_ps2_rail(&crate::locomotion::LocomotionOutput {
+            delta_position: james_pos - self.prev_player_position,
+            turn_speed_rad_per_sec: (james_yaw - self.prev_player_yaw) / FIXED_DT,
+            state: crate::locomotion::LocomotionState::Stand,
+            linear_speed: (james_pos - self.prev_player_position).length() / FIXED_DT,
+            footstep_triggered: false,
+            footstep_volume: 0.0,
+        });
+    }
 }

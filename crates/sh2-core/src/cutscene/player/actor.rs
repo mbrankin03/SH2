@@ -51,6 +51,13 @@ pub struct CutsceneActorRuntime {
     /// Unlike `.anm` files (which prepend NPC gameplay clips), `.cls` files only contain facial
     /// cutscene sub-clips (`clani_adr_list`).
     pub cls_frame_offset: u16,
+    /// Starting byte offset inside the actor's `.anm` file when a retail demo `.anm` prepends a
+    /// different-format gameplay `.anm` block before the cutscene sub-clip header (e.g.
+    /// `data/demo/boat1/boat.anm` prepends `data/chr/boat/boat.anm` `0x2222 0x0002` at
+    /// `0..0x819c`, so the `boat1` `0xaaaa 0x000a` clip begins at byte `0x819c` = `33_180`;
+    /// `SLUS_202.28` `shCharacterHumanBOTAnimeSet` `0x0026ed40`, `sh2pc.exe` `0x00540480` +
+    /// `DAT_008bb790[1]`).
+    pub anm_byte_offset: usize,
 }
 
 impl CutsceneActorRuntime {
@@ -230,6 +237,19 @@ pub(super) fn build_cutscene_actors(
             0u16
         };
 
+        // 3. Byte offset where the cutscene `.anm` sub-clip header starts when the retail file
+        // prepends a gameplay `.anm` using a DIFFERENT bone/compression format header (`0x2222`
+        // vs `0xaaaa`): `data/demo/boat1/boat.anm` embeds `data/chr/boat/boat.anm` at `0..0x819c`
+        // (`33,180` B, 474 frames), whereas `boat2/boat.anm` and `fukatsu_d/boat.anm` start
+        // directly at byte `0` (`SLUS_202.28` `shCharacterHumanBOTAnimeSet` `0x0026ed40`,
+        // `sh2pc.exe` `0x00540480`, `DAT_008bb790[1] = 0x819c`).
+        let anm_byte_offset =
+            if clean_actor.eq_ignore_ascii_case("boat_pos") && info.dds_path.contains("/boat1/") {
+                0x819c
+            } else {
+                0
+            };
+
         let cls_frame_offset = info.anm_frame_offset.saturating_add(extra_subclip_offset);
         let anm_frame_offset = cls_frame_offset.saturating_add(anm_gameplay_prefix);
         let bounding_sphere = ActorBoundingSphere::for_actor(name, anim_info);
@@ -251,6 +271,7 @@ pub(super) fn build_cutscene_actors(
             anm_frame_override: None,
             anm_frame_offset,
             cls_frame_offset,
+            anm_byte_offset,
         });
     }
     actors

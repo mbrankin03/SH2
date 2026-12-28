@@ -157,8 +157,6 @@ pub(crate) struct AppState {
     pub campaign_boat_render: Option<sh2_core::campaign::CampaignBoatRenderState>,
     /// Parked idle animation clock for `boat_anim[4]` (`450..=473`).
     pub campaign_boat_parked_clock: f32,
-    /// Fixed 60 Hz accumulator for Stage 38 `RowboatController::tick_full`.
-    pub campaign_boat_accum_secs: f32,
     /// On-demand cache of James stage & weapon `.anm` files (`None` = attempted and missing on disk, `SH2-181`, `SH2-216`).
     pub james_anm_cache: HashMap<&'static str, Option<AnimationFile>>,
     /// On-demand cache of James's equipped external weapon `.mdl` meshes (`data/chr/wp/wp_*.mdl`, `SH2-216`).

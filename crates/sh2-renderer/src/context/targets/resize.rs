@@ -231,6 +231,7 @@ impl RenderContext {
         // resized `self.depth_view` for 1:1 `shLensFlareLightCenterIsVisible` (`SLUS_202.28`
         // `0x00187090`, `Lens/lens_flare.c:63`) GPU Z-buffer occlusion (`SH2-376`).
         self.rebuild_lens_flare_bind_group();
+        self.rebuild_lighthouse_beacon_bind_group();
 
         if let Ok(mut g) = self.fog_bind_group.write() {
             *g = Arc::new(fog_bind_group);

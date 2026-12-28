@@ -25,6 +25,7 @@ pub(super) struct InitialBuffers {
     pub shadow_volume_buffer: wgpu::Buffer,
     pub drop_shadow_buffer: wgpu::Buffer,
     pub lens_flare_buffer: wgpu::Buffer,
+    pub lighthouse_beacon_buffer: wgpu::Buffer,
     pub spray_mist_buffer: wgpu::Buffer,
     pub dust_buffer: wgpu::Buffer,
     pub billboard_fx_additive_buffer: wgpu::Buffer,
@@ -176,6 +177,13 @@ pub(super) fn create_initial_buffers(device: &wgpu::Device) -> InitialBuffers {
         mapped_at_creation: false,
     });
 
+    let lighthouse_beacon_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("Toluca Lake Lighthouse Beacon Quad Buffer (SH2-428)"),
+        size: std::mem::size_of::<effects::GpuLensFlareQuad>() as wgpu::BufferAddress,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+
     let spray_mist_buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("Hyper Spray Mist Instance Buffer"),
         size: (effects::MAX_GPU_SPRAY_PARTICLES * std::mem::size_of::<effects::GpuSprayParticle>())
@@ -284,6 +292,7 @@ pub(super) fn create_initial_buffers(device: &wgpu::Device) -> InitialBuffers {
         shadow_volume_buffer,
         drop_shadow_buffer,
         lens_flare_buffer,
+        lighthouse_beacon_buffer,
         spray_mist_buffer,
         dust_buffer,
         billboard_fx_additive_buffer,

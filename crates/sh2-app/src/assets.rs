@@ -8,7 +8,8 @@ mod enemies;
 mod indoor_companions;
 
 pub(crate) use character::{
-    load_character_asset, prepare_character_asset_cpu, prepare_character_texture_reload_cpu,
+    load_character_asset, load_character_asset_with_anm_offset, prepare_character_asset_cpu,
+    prepare_character_asset_cpu_with_anm_offset, prepare_character_texture_reload_cpu,
     CharacterAsset, CharacterTextureSource, PreparedCharacterAsset,
 };
 pub(crate) use character_loaders::load_anm_file;

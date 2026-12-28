@@ -10,7 +10,7 @@ use sh2_renderer::{GpuMap, RenderContext};
 
 use crate::assets::{
     load_cutscene_voice_wav_for_source, load_indoor_companion_maps_for_quality_with_fixes,
-    load_map_for_quality_from_roots_with_fixes, prepare_character_asset_cpu,
+    load_map_for_quality_from_roots_with_fixes, prepare_character_asset_cpu_with_anm_offset,
     ActiveDramaDemoSession, PreparedCharacterAsset, PreparedMapAssets,
 };
 use crate::state::AppState;
@@ -265,10 +265,11 @@ fn prepare_drama_demo_cpu(
                         vec![anim_info.mdl_path]
                     };
                     let anm_candidates = [actor.anm_path.as_str()];
-                    prepare_character_asset_cpu(
+                    prepare_character_asset_cpu_with_anm_offset(
                         anim_info.actor_name,
                         &mdl_candidates,
                         &anm_candidates,
+                        actor.anm_byte_offset,
                         quality,
                         supports_bc,
                     )

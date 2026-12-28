@@ -507,6 +507,7 @@ pub(super) fn tick_and_render_3d(
                 state.sim_core.scenario.current_stage,
                 &state.sim_core.scenario.flags,
             );
+        state.sim_core.camera.on_boat = is_rowing_boat;
         let (render_dt, render_dt_sec) = if performed_sync_load || is_paused {
             (Duration::ZERO, 0.0)
         } else {

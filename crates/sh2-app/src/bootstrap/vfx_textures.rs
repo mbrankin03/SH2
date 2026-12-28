@@ -16,8 +16,8 @@
 
 use sh2_assets::formats::TextureLoader;
 use sh2_core::effects::{
-    BOATMASK_TEXTURE_FALLBACK_PATH, BOATMASK_TEXTURE_PATH, SQUASHED_CREEPER_TEX_FALLBACK_PATH,
-    SQUASHED_CREEPER_TEX_PATH,
+    BOATMASK_TEXTURE_FALLBACK_PATH, BOATMASK_TEXTURE_PATH, LIGHTHOUSE_BEACON_TEXTURE_FALLBACK_PATH,
+    LIGHTHOUSE_BEACON_TEXTURE_PATH, SQUASHED_CREEPER_TEX_FALLBACK_PATH, SQUASHED_CREEPER_TEX_PATH,
 };
 use sh2_renderer::effects::{
     FxTextureSlot, FIRE_FX_ATLAS_FALLBACK_PATH, FIRE_FX_ATLAS_PATH, SPARK_FX_ATLAS_PATH,
@@ -118,6 +118,27 @@ pub(super) fn upload_vfx_sheets_and_boatmask(
             "Uploaded boatmask.tbn2 ({}x{}) to BoatMaskPipeline.",
             mask.width,
             mask.height
+        );
+    }
+
+    if let Some(flare) = load_first_available(
+        tex_loader,
+        &[
+            LIGHTHOUSE_BEACON_TEXTURE_PATH,
+            LIGHTHOUSE_BEACON_TEXTURE_FALLBACK_PATH,
+        ],
+        prefer_sh2ee,
+        apply_4k,
+    ) {
+        render_ctx.upload_lighthouse_beacon_texture(
+            &flare.rgba,
+            flare.width as u32,
+            flare.height as u32,
+        );
+        tracing::info!(
+            "Uploaded flear.tbn2 ({}x{}) to Toluca Lake Lighthouse Beacon.",
+            flare.width,
+            flare.height
         );
     }
 }

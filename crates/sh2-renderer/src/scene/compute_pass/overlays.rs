@@ -128,9 +128,20 @@ impl RenderContext {
         rpass.draw(0..6, 0..flare_count);
     }
 
+    /// Draws additive Toluca Lake lighthouse beacon (`sh2pc.exe` Effect2 Class `56` `0x004dbb60`,
+    /// `flear.tbn2`) reusing [`LensFlarePipeline`] (`SH2-428`).
+    pub(super) fn draw_lighthouse_beacon_in_pass<'a>(&'a self, rpass: &mut wgpu::RenderPass<'a>) {
+        let byte_len =
+            std::mem::size_of::<crate::effects::GpuLensFlareQuad>() as wgpu::BufferAddress;
+        rpass.set_pipeline(&self.lens_flare_pipeline.pipeline);
+        rpass.set_bind_group(0, &self.lighthouse_beacon_bind_group, &[]);
+        rpass.set_vertex_buffer(0, self.lighthouse_beacon_buffer.slice(0..byte_len));
+        rpass.draw(0..6, 0..1);
+    }
+
     /// Encodes the merged depthless post-fog overlay pass (`fog_color_view`, `depth_stencil: None`,
     /// `SH2-296`): 3D Fog Particles -> Screen Fog (`fog_view_screen_fog`, `SH2-197`) -> Additive
-    /// 7-Sprite Lens Flares (`SH2-81`, `SH2-275`).
+    /// 7-Sprite Lens Flares (`SH2-81`, `SH2-275`) -> Lighthouse Beacon (`SH2-428`).
     pub(super) fn encode_post_fog_depthless_overlays(&self, encoder: &mut wgpu::CommandEncoder) {
         let particle_count = self
             .fog_particle_count
@@ -141,7 +152,10 @@ impl RenderContext {
         let flare_count = self
             .lens_flare_quad_count
             .load(std::sync::atomic::Ordering::Relaxed);
-        if particle_count == 0 && !screen_fog_active && flare_count == 0 {
+        let beacon_active = self
+            .lighthouse_beacon_active
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if particle_count == 0 && !screen_fog_active && flare_count == 0 && !beacon_active {
             return;
         }
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -167,9 +181,13 @@ impl RenderContext {
         if flare_count > 0 {
             self.draw_lens_flare_in_pass(&mut rpass, flare_count);
         }
+        if beacon_active {
+            self.draw_lighthouse_beacon_in_pass(&mut rpass);
+        }
     }
 
-    /// Encodes a standalone depthless lens flare pass into `color_view` (used by the fog-disabled branch).
+    /// Encodes a standalone depthless lens flare / lighthouse beacon pass into `color_view`
+    /// (used by the fog-disabled branch).
     pub(super) fn encode_lens_flare_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -178,7 +196,10 @@ impl RenderContext {
         let flare_count = self
             .lens_flare_quad_count
             .load(std::sync::atomic::Ordering::Relaxed);
-        if flare_count == 0 {
+        let beacon_active = self
+            .lighthouse_beacon_active
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if flare_count == 0 && !beacon_active {
             return;
         }
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -195,6 +216,11 @@ impl RenderContext {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        self.draw_lens_flare_in_pass(&mut rpass, flare_count);
+        if flare_count > 0 {
+            self.draw_lens_flare_in_pass(&mut rpass, flare_count);
+        }
+        if beacon_active {
+            self.draw_lighthouse_beacon_in_pass(&mut rpass);
+        }
     }
 }

@@ -19,6 +19,7 @@ pub(super) struct InitialBindGroups {
     pub(super) clustered_compute_bind_group: wgpu::BindGroup,
     pub(super) shadow_darken_bind_group: wgpu::BindGroup,
     pub(super) lens_flare_bind_group: wgpu::BindGroup,
+    pub(super) lighthouse_beacon_bind_group: wgpu::BindGroup,
     pub(super) spray_mist_bind_group: wgpu::BindGroup,
     pub(super) dust_bind_group: wgpu::BindGroup,
     pub(super) mirror_dust_bind_group: wgpu::BindGroup,
@@ -171,6 +172,25 @@ pub(super) fn create_initial_bind_groups(
             wgpu::BindGroupEntry {
                 binding: 0,
                 resource: wgpu::BindingResource::TextureView(&textures.lens_flare_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(&textures.fog_noise_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(depth_view),
+            },
+        ],
+    });
+
+    let lighthouse_beacon_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("Lighthouse Beacon Texture Bind Group (flear.tbn2)"),
+        layout: &lens_flare_pipeline.texture_bind_group_layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&textures.lighthouse_beacon_view),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
@@ -438,6 +458,7 @@ pub(super) fn create_initial_bind_groups(
         clustered_compute_bind_group,
         shadow_darken_bind_group,
         lens_flare_bind_group,
+        lighthouse_beacon_bind_group,
         spray_mist_bind_group,
         dust_bind_group,
         mirror_dust_bind_group,

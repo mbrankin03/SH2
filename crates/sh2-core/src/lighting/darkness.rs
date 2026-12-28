@@ -62,6 +62,37 @@ pub const CAMERA_FILL_BASE: f32 = 0.3;
 /// Camera fill light normalization factor (`1.0 / 4.0 = 0.25`, `sh2pc.exe` `0x6318d4 = 4.0f`).
 pub const CAMERA_FILL_NORM: f32 = 0.25;
 
+/// Retail PC `sh2pc.exe` `FUN_0050ab80` (`0x0050b054..0x0050b0b0`, `0x006a7910 = 0x3c23d70a` =
+/// `0.01f`) camera directional fill attenuation factor in Labyrinth rooms `ru41` (`0xd0029`),
+/// `ru45` (`0xd002d`), `ru49` (`0xd0031`), and `ru57` (`0xd0039`) when James's flashlight is OFF.
+///
+/// Reduces `cam_fill_rgb` (`0x00942d70`) from `0.3 * local_34` to `0.3 * 0.01 = 0.003`
+/// (`camera_fill_k = 0.00075`), suppressing directional camera fill while [`RU_FL_OFF_FLASH_LEVEL_SCALE`]
+/// boosts ambient `c19` / `c21`.
+pub const RU_FL_OFF_CAMERA_FILL_SCALE: f32 = 0.01;
+
+/// Retail PC `sh2pc.exe` `FUN_0050ab80` (`0x0050b0b4`, `DAT_008a0038 = 0x41000000` = `8.0f`)
+/// `s_flash_level` (`0x0089ffc0`) multiplier in Labyrinth rooms `ru41` (`0xd0029`), `ru45`
+/// (`0xd002d`), `ru49` (`0xd0031`), and `ru57` (`0xd0039`) when James's flashlight is OFF.
+///
+/// Confirmed live in `ru49` (`0x000d0031`): lifts `s_flash_level` from `1.0` to `8.0`,
+/// `c19` from `0.15 * 0.75 = 0.1125` to `0.15 * 2.5 = 0.375`, and `c21` to `0.0478125`, while
+/// `FUN_0050dd00` (`0x0050dd00:8929-8931`) clamps `min(s_flash_level, 1.0)` so character global
+/// ambient stays at `0.15 * 2.0 * 1.05 + 0.3 = 0.615`.
+pub const RU_FL_OFF_FLASH_LEVEL_SCALE: f32 = 8.0;
+
+/// Returns `true` if `packed_map_id` is one of the 4 Labyrinth (`ru`) rooms subject to retail PC
+/// `sh2pc.exe` `FUN_0050ab80` (`0x0050b054..0x0050b0c0`) FL-OFF scaling (`0xd0029` `ru41`,
+/// `0xd002d` `ru45`, `0xd0031` `ru49`, `0xd0039` `ru57`).
+#[inline]
+#[must_use]
+pub const fn is_ru_fl_off_boost_map(packed_map_id: Option<u32>) -> bool {
+    matches!(
+        packed_map_id,
+        Some(0x000d_0029 | 0x000d_002d | 0x000d_0031 | 0x000d_0039)
+    )
+}
+
 /// Authentic PS2 flashlight color scale ratio (`1.2 / 4.0 = 0.3`, `EnhancedFlashlight.cpp:49,64`,
 /// `sh2pc.exe` `0x47a535`), preventing washed-out PC walls.
 pub const PS2_FLASHLIGHT_COLOR_SCALE: f32 =
@@ -150,15 +181,17 @@ pub struct RoomDarknessInput {
     pub lighting_profile: LightingProfile,
 }
 
-/// Evaluated room darkness modulation and flashlight calibration parameters (`SH2-33`).
+/// Evaluated room darkness modulation and flashlight calibration parameters (`SH2-33`, `SH2-436`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RoomDarknessModulation {
-    /// Computed `s_flash_level` (`sh2pc.exe` `0x89ffc0` / `0x8a2ba8`), in `0.0..=1.0`.
+    /// Computed `s_flash_level` (`sh2pc.exe` `0x89ffc0` / `0x8a2ba8`), in `0.0..=1.0`
+    /// (or `8.0` in `ru41`/`ru45`/`ru49`/`ru57` FL-OFF under retail PC `FUN_0050ab80` `0x0050b0b4`).
     pub flash_level: f32,
     /// Ambient scaling multiplier `0.5 + 0.25 * flash_level` (`sh2pc.exe` `0x47a090..0x47a18b`).
     pub ambient_scale: f32,
     /// Camera view-space directional fill intensity `0.3 * flash_level * 0.25`
-    /// (`sh2pc.exe` `0x50b036`, `0x89ffd8`).
+    /// (`sh2pc.exe` `0x50b036`, `0x89ffd8`), or `0.3 * 0.01 * 0.25 = 0.00075` in
+    /// `ru41`/`ru45`/`ru49`/`ru57` FL-OFF (`sh2pc.exe` `FUN_0050ab80` `0x0050b054..0x0050b0b0`).
     pub camera_fill_k: f32,
     /// PS2-calibrated flashlight color scale (`1.2 / 4.0 = 0.3`, `EnhancedFlashlight.cpp:49,64`).
     pub flashlight_color_scale: f32,
@@ -276,10 +309,10 @@ pub fn darkness_room_id_from_code(room_code: &str) -> Option<u32> {
 }
 
 /// Evaluates authentic 1:1 room darkness modulation, ambient scaling (`c19`), camera fill
-/// intensity (`k`), and PS2/SH2:EE flashlight calibration (`SH2-33`).
+/// intensity (`k`), and PS2/SH2:EE flashlight calibration (`SH2-33`, `SH2-436`).
 #[must_use]
 pub const fn evaluate_room_darkness(input: &RoomDarknessInput) -> RoomDarknessModulation {
-    let flash_level = if input.flashlight_on {
+    let base_flash_level = if input.flashlight_on {
         // Flashlight ON (`sh2pc.exe` `0x50af9f`): s_flash_level = 0.0f
         FLASH_LEVEL_ON
     } else {
@@ -307,8 +340,29 @@ pub const fn evaluate_room_darkness(input: &RoomDarknessInput) -> RoomDarknessMo
         }
     };
 
+    // Retail PC `sh2pc.exe` `FUN_0050ab80` (`0x0050b054..0x0050b0c0`) Labyrinth FL-OFF override
+    // (absent in `SLUS_202.28` `Programed_Light_Set` `0x0028eaf0`, so strictly omitted in
+    // `LightingProfile::Ps2Authentic`): suppresses camera fill by `0.01f` (`0x006a7910`) and
+    // scales `s_flash_level` by `8.0f` (`DAT_008a0038`) in `ru41`/`ru45`/`ru49`/`ru57`.
+    let ru_fl_off_override = !input.flashlight_on
+        && input.is_dark_room
+        && base_flash_level > 0.0
+        && !matches!(input.lighting_profile, LightingProfile::Ps2Authentic)
+        && is_ru_fl_off_boost_map(input.packed_map_id);
+
+    let (flash_level, camera_fill_k) = if ru_fl_off_override {
+        (
+            base_flash_level * RU_FL_OFF_FLASH_LEVEL_SCALE,
+            CAMERA_FILL_BASE * RU_FL_OFF_CAMERA_FILL_SCALE * CAMERA_FILL_NORM,
+        )
+    } else {
+        (
+            base_flash_level,
+            CAMERA_FILL_BASE * base_flash_level * CAMERA_FILL_NORM,
+        )
+    };
+
     let ambient_scale = AMBIENT_SCALE_BASE + AMBIENT_SCALE_FLASH_COEFF * flash_level;
-    let camera_fill_k = CAMERA_FILL_BASE * flash_level * CAMERA_FILL_NORM;
     let flashlight_reach_mm = match input.lighting_profile {
         LightingProfile::Ps2Authentic => PS2_FLASHLIGHT_RANGE_MM,
         LightingProfile::EnhancedEdition | LightingProfile::NativeEnhanced => {

@@ -73,6 +73,31 @@ pub(super) fn build_gameplay_spotlight_uniforms(
         ctx.base_amb_scale
     };
 
+    // In dark rooms with flashlight OFF, retail PC `sh2pc.exe` `FUN_0050ab80` (`0x0050b054..0x0050b0c0`)
+    // drives `s_flash_level` (`0x0089ffc0`) from `FUN_0050a3c0` (`0.0`/`0.3`/`0.75`/`1.0`) and
+    // scales it by `8.0f` (`DAT_008a0038`) in `ru41`/`ru45`/`ru49`/`ru57`, ramping linearly over
+    // 450 ticks (`DAT_0089ff90 = 0x1c2`) after turning the flashlight off (`SH2-436`).
+    // Under `LightingProfile::Ps2Authentic`, preserve `SLUS_202.28` `JmsSpotManager::dark_trim_factor`
+    // verbatim (`0x0028eaf0`).
+    let effective_dark_trim = if !pool.spot_active
+        && ctx.is_dark_room
+        && !matches!(
+            video.lighting_profile,
+            sh2_core::config::LightingProfile::Ps2Authentic
+        ) {
+        let ramp_ratio = if state.jms_spot_man.dark_ramp_step == 0
+            || state.jms_spot_man.dark_ramp_count > state.jms_spot_man.dark_ramp_max
+        {
+            1.0
+        } else {
+            f32::from(state.jms_spot_man.dark_ramp_count)
+                / f32::from(state.jms_spot_man.dark_ramp_max.max(1))
+        };
+        darkness.flash_level * ramp_ratio
+    } else {
+        pool.dark_trim
+    };
+
     let mut u = if pool.spot_active {
         // Flashlight ON (including 30-frame turn-on ramp, 6-frame turn-off ramp, and LCG flicker):
         // 1-spot + 2-parallel (`sh2gfw_setsp1para2LGT_blk` @ 0x0017ddd0, `Calculate_Jms_Spot` @ 0x0028e940,
@@ -193,7 +218,7 @@ pub(super) fn build_gameplay_spotlight_uniforms(
         };
         u.set_parallel_lights(&pool.aux_parallels);
         u.set_ps2_falloff(bg.near_dist, bg.far_dist, false);
-        u.set_gun_and_dark_trim(pool.gun_light, pool.dark_trim, true);
+        u.set_gun_and_dark_trim(pool.gun_light, effective_dark_trim, true);
         u.set_reflection(
             pool.refl_dir.to_array(),
             state.char_light_pool.reflection_brightness(),
@@ -228,7 +253,7 @@ pub(super) fn build_gameplay_spotlight_uniforms(
             ..Default::default()
         };
         u.set_parallel_lights(&pool.aux_parallels);
-        u.set_gun_and_dark_trim(pool.gun_light, pool.dark_trim, true);
+        u.set_gun_and_dark_trim(pool.gun_light, effective_dark_trim, true);
         u.set_reflection(
             pool.refl_dir.to_array(),
             state.char_light_pool.reflection_brightness(),
@@ -242,7 +267,7 @@ pub(super) fn build_gameplay_spotlight_uniforms(
         u.set_draw_env_constants(
             env,
             pool.gun_light,
-            pool.dark_trim,
+            effective_dark_trim,
             ctx.is_dark_room,
             video.lighting_profile,
         );

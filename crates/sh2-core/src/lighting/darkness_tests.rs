@@ -185,3 +185,83 @@ fn sh2_412_ru25_dark_room_cutscene_without_jms_flashlight_uses_0_75_flash_level(
     assert!((m.ambient_scale - (0.5 + 0.25 * 0.75)).abs() < 1e-6);
     assert!((m.camera_fill_k - (0.3 * 0.75 * 0.25)).abs() < 1e-6);
 }
+
+#[test]
+fn sh2_436_ru41_ru45_ru49_ru57_fl_off_scaling_parity() {
+    // Retail PC `sh2pc.exe` `FUN_0050ab80` (`0x0050b054..0x0050b0c0`), confirmed live in `ru49`:
+    // - `0xd0029` (`ru41`), `0xd002d` (`ru45`), `0xd0031` (`ru49`), `0xd0039` (`ru57`)
+    // - FL-OFF in `EnhancedEdition` / `NativeEnhanced`: `s_flash_level = 1.0 * 8.0 = 8.0`,
+    //   `ambient_scale = 0.5 + 0.25 * 8.0 = 2.5`, `camera_fill_k = 0.3 * 0.01 * 0.25 = 0.00075`.
+    // - FL-OFF in `Ps2Authentic` (`SLUS_202.28` `Programed_Light_Set` `0x0028eaf0`): no 8.0/0.01
+    //   branch (`flash_level = 1.0`, `ambient_scale = 0.75`, `camera_fill_k = 0.075`).
+    // - FL-ON in all profiles: `flash_level = 0.0`, `ambient_scale = 0.5`, `camera_fill_k = 0.0`.
+    for &map_id in &[0x000d_0029_u32, 0x000d_002d, 0x000d_0031, 0x000d_0039] {
+        assert!(is_ru_fl_off_boost_map(Some(map_id)));
+        assert!((env_flash_off_level_for_map(Some(map_id), true, true) - 1.0).abs() < 1e-6);
+
+        for profile in [
+            LightingProfile::EnhancedEdition,
+            LightingProfile::NativeEnhanced,
+        ] {
+            let fl_off = evaluate_room_darkness(&RoomDarknessInput {
+                packed_map_id: Some(map_id),
+                room_id: None,
+                chapter: ShadowChapter::MainScenario,
+                is_dark_room: true,
+                has_flashlight: true,
+                flashlight_on: false,
+                flag_625_set: true,
+                world_color_rgb: None,
+                lighting_profile: profile,
+            });
+            assert!(
+                (fl_off.flash_level - 8.0).abs() < 1e-6,
+                "map 0x{map_id:x} {profile:?} FL-OFF flash_level={}",
+                fl_off.flash_level
+            );
+            assert!(
+                (fl_off.ambient_scale - 2.5).abs() < 1e-6,
+                "map 0x{map_id:x} {profile:?} FL-OFF ambient_scale={}",
+                fl_off.ambient_scale
+            );
+            assert!(
+                (fl_off.camera_fill_k - 0.000_75).abs() < 1e-7,
+                "map 0x{map_id:x} {profile:?} FL-OFF camera_fill_k={}",
+                fl_off.camera_fill_k
+            );
+
+            let fl_on = evaluate_room_darkness(&RoomDarknessInput {
+                packed_map_id: Some(map_id),
+                room_id: None,
+                chapter: ShadowChapter::MainScenario,
+                is_dark_room: true,
+                has_flashlight: true,
+                flashlight_on: true,
+                flag_625_set: true,
+                world_color_rgb: None,
+                lighting_profile: profile,
+            });
+            assert!(fl_on.flash_level.abs() < 1e-6);
+            assert!((fl_on.ambient_scale - 0.5).abs() < 1e-6);
+            assert!(fl_on.camera_fill_k.abs() < 1e-6);
+        }
+
+        let ps2 = evaluate_room_darkness(&RoomDarknessInput {
+            packed_map_id: Some(map_id),
+            room_id: None,
+            chapter: ShadowChapter::MainScenario,
+            is_dark_room: true,
+            has_flashlight: true,
+            flashlight_on: false,
+            flag_625_set: true,
+            world_color_rgb: None,
+            lighting_profile: LightingProfile::Ps2Authentic,
+        });
+        assert!((ps2.flash_level - 1.0).abs() < 1e-6);
+        assert!((ps2.ambient_scale - 0.75).abs() < 1e-6);
+        assert!((ps2.camera_fill_k - 0.075).abs() < 1e-6);
+    }
+
+    assert!(!is_ru_fl_off_boost_map(Some(0x000d_0019)));
+    assert!(!is_ru_fl_off_boost_map(None));
+}

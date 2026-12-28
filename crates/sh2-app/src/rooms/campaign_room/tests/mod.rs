@@ -39,6 +39,7 @@ mod sh2_413_visual_proof;
 mod sh2_414_vfx_and_water_visual_proof;
 mod sh2_423_shadows_visual_proof;
 mod sh2_424_lighting_visual_proof;
+mod sh2_425_flashlight_visual_proof;
 mod sh2_428_boat_and_lighthouse_visual_proof;
 mod sh2_430_visual_proof;
 mod sh2_434_boat_oar_alignment_visual_proof;

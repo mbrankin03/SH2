@@ -8,6 +8,7 @@ use sh2_assets::formats::demo::{
 
 use super::super::atmosphere::AtmosphereGradingEvaluation;
 use super::super::catalog::DramaDemoPlayInfo;
+use super::super::culling::ShotActorVisibility;
 use super::super::piston_kinematics::{ClosetDoorReplacementState, PistonArrayRuntime};
 use super::super::special_fx::{SpecialFxEvaluation, SPECIAL_FX_REFERENCE_HEIGHT};
 use super::super::stage_fixes::{
@@ -77,6 +78,7 @@ impl DramaDemoPlayer {
     ) -> Self {
         let reduce_widescreen_fov = widescreen_mode == CutsceneWidescreenMode::Sh2eeZoom16x9;
         let actors = build_cutscene_actors(&info, &script.header.character_names);
+        let shot_visibility = ShotActorVisibility::compute(&script, &info, &actors);
 
         let mut evaluator = DemoDdsEvaluator::new(script);
         let (init_state, _) = evaluator.sample_at(0.0, info.offset_x, info.offset_z);
@@ -127,6 +129,7 @@ impl DramaDemoPlayer {
             closet_door: ClosetDoorReplacementState::default(),
             camera,
             current_state: init_state,
+            shot_visibility,
             actors,
         };
         player.sync_camera_and_actors();

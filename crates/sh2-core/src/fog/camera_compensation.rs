@@ -15,6 +15,8 @@
 
 use glam::{Vec2, Vec3};
 
+use super::constants::PS2_DAYTIME_DEFAULT_FOG_COLOR_F32;
+
 /// Vertical offset from James's feet to his shoulder/head pivot in SH2 world mm (`+Y` downward),
 /// matching [`crate::modern_camera::OtsCameraConfig::default`] (`-745.0` = `1.49 m` up).
 pub const MODERN_CAMERA_HEAD_ANCHOR_Y_MM: f32 = -745.0;
@@ -80,6 +82,44 @@ impl Default for ModernCameraFogCompensation {
     fn default() -> Self {
         Self::NONE
     }
+}
+
+/// Returns `true` when modern-camera depth-fog compensation must be bypassed because the room uses
+/// pure-black or near-black darkness culling rather than daytime/misty atmospheric fog (`SH2-425`,
+/// `SH2-437`).
+///
+/// # Ground Truth (`SLUS_202.28` & retail `sh2pc.exe`)
+/// - In `SLUS_202.28` `SetupDrawEnvData` (`0x00251370`, `GFW/sh2_DrawEnvData.c:358-360, 386-390`)
+///   and retail `sh2pc.exe` `FUN_0047b990` (`0x0047c080..0x0047c0a0` daytime default
+///   `FOGCOL = (0x46, 0x46, 0x46)` = `70/255`, `0x0047bef7..0x0047bf05` nighttime default
+///   `FOGCOL = (0, 0, 0)`), `0x46` (`70/255`, [`PS2_DAYTIME_DEFAULT_FOG_COLOR_F32`]) is Team
+///   Silent's exact daytime mist floor.
+/// - Auditing all 127 retail `DrawEnvData` records in `sh2pc.exe` (`0x007f41d0..0x008037e0`,
+///   pointer table `0x008037e0`) reveals a clean 30-level empty gap between darkness-culling rooms
+///   and misty rooms:
+///   - **Darkness-culling (`max(R, G, B) <= 40 < 70`):** all pure-black rooms `(0, 0, 0)`
+///     including `FOG_ROOM`s with `outdoor_layers_enabled == true` (`ps185`, `ps189`, `ps193`,
+///     lower `ru73` below `cam_y = -16000.0` via `FUN_0050e530:9170-9175`, `qp05`, `ma29`), plus
+///     near-black indoor rooms `AP[10]` `ap84` `(1, 1, 1)`, `MA[16]` `ma69` `(8, 8, 8)`,
+///     `MA[10]`/`MA[13]` `(10, 10, 10)`, indoor `MA[*]` `(15, 15, 15)` (including `FOG_ROOM`s
+///     `ma13`/`ma21`/`ma49`/`ma53`/`ma61`), `RU[6]`/`RU[14]` `(30, 30, 30)`, and `RU[7]`
+///     `(40, 40, 40)`. (Prototype `SLUS_202.28` had only `AP[10]` and prototype `RU[10]` `(1,1,1)`
+///     in `1..=69`; retail `sh2pc.exe` added `MA_DrawEnvData` and `RU[6,7,14]`.)
+///   - **Daytime / misty (`max(R, G, B) >= 70 = 0x46`):** `CA[1]`/`CB[0]`/`CC[3]`/`CD[0]`/`OB[0]`/
+///     `MA[19..=20]` `(70, 70, 70)`, `AP[9]` `ap72` `(80, 80, 80)`, sunset `CC[1..=2]` `(89, 76, 64)`,
+///     `RU[12]` `ru53` & upper `RU[15]` `ru73` `(100, 100, 100)`, `CC[0]` `(125, 125, 125)`,
+///     `CA[0]` `ca14` `(164, 164, 164)`, `RR[9]` `rr41` `(170, 170, 170)`, `RR[16]` `rr71`
+///     `(200, 200, 200)`, plus all `PreDraw` dynamic fog overrides (`>= 89`).
+///
+/// Checking `max(r, g, b) < PS2_DAYTIME_DEFAULT_FOG_COLOR_F32` (independent of
+/// `outdoor_layers_enabled`) restores exact retail `SelfView` unshifted darkness bounds across all
+/// black-fog `FOG_ROOM`s and near-black indoor `MA`/`RU` rooms so FPS/OTS camera shift never
+/// collapses flashlight visibility, while leaving every misty outdoor and foggy room unchanged.
+#[inline]
+#[must_use]
+pub fn should_bypass_fog_compensation_for_dark_fog(fog_color_rgb: [f32; 3]) -> bool {
+    let peak = fog_color_rgb[0].max(fog_color_rgb[1]).max(fog_color_rgb[2]);
+    peak < PS2_DAYTIME_DEFAULT_FOG_COLOR_F32
 }
 
 /// Computes the horizontal (XZ-plane) distance in SH2 world mm between a camera eye and the

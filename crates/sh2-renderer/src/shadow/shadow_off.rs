@@ -390,6 +390,62 @@ impl ShadowOffWork {
     }
 }
 
+/// Evaluates retail PC `sh2pc.exe` `FUN_005ae9c0` (`0x005ae9c0`, `sh2pc_005a0000.c:6707-6795`)
+/// per-character cutscene shadow suppression.
+///
+/// Prototype-vs-retail note: retail `sh2pc.exe` demo IDs differ from `SLUS_202.28` (`0x0027fd60`):
+/// `knife_agl` is `0x12` (`18`), `killer_edi`..`killer_edi_4` are `0x48..=0x4b`, and `0x52` is a
+/// separate cutscene (NOT `knife_agl`; `0x104` is Laura, `0x107` is Angela, `0x108` is Eddie).
+#[must_use]
+pub fn is_pc_demo_char_shadow_suppressed(demo_id: u32, chara_id: u16, demo_frame: f32) -> bool {
+    match demo_id {
+        0x0f => true,
+        0x21 | 0x27 => (0x100..=0x103).contains(&chara_id),
+        0x22 => demo_frame < 902.0 && (0x100..=0x103).contains(&chara_id),
+        0x30 => {
+            // `sh2pc.exe` `0x005aea66..0x005aea8c` (`fcomp [0x75a150]` `71.0`; `fnstsw ax`;
+            // `test ah, 0x41`; `jp 0x5aea8d`): `PF=1` (even parity: `>` => `0x00`, `NaN` => `0x41`)
+            // gates `0x100..=0x103`, while `PF=0` (odd parity: `<` => `0x01`, `==` => `0x40`) gates
+            // `0x420`. In Rust `NaN <= 71.0` is `false`, matching both branches identically.
+            (if demo_frame <= 71.0 {
+                chara_id == 0x420
+            } else {
+                (0x100..=0x103).contains(&chara_id)
+            }) || (demo_frame >= 567.0 && chara_id == 0x106)
+        }
+        0x32 => chara_id == 0x420,
+        0x44 => (670.0..798.0).contains(&demo_frame) && chara_id == 0x204,
+        0x48..=0x4b => matches!(chara_id, 0x438 | 0x421 | 0x100 | 0x101 | 0x205),
+        0x4c => demo_frame >= 60.0,
+        0x4d => demo_frame < 1160.0,
+        0x51 | 0x52 => chara_id == 0x412,
+        0x5b => demo_frame > 2500.0,
+        _ => false,
+    }
+}
+
+/// Evaluates the explicit actor allowlist used by retail PC `sh2pc.exe` `FUN_005a7ac0`
+/// (`0x005a7ac0`, `sh2pc_005a0000.c:2365-2392`) for drop-shadow-only Meat Locker / `killer_edi`
+/// scenes so props such as `i_colt` (`0x042a`) and `b_d06` (`0x0429`) never emit bogus drop
+/// shadows around Eddie's gun or doorway.
+#[must_use]
+pub const fn is_drop_shadow_caster_allowed(
+    demo_id: u32,
+    stage_id: i16,
+    room_id: i16,
+    chara_id: u16,
+) -> bool {
+    let is_weapon = chara_id >= 0x800 && chara_id <= 0x80a;
+    match demo_id {
+        0x48 | 0x49 => matches!(chara_id, 0x103 | 0x205 | 0x108) || is_weapon,
+        0x4a | 0x4b => matches!(chara_id, 0x102 | 0x205 | 0x108) || is_weapon,
+        _ if stage_id == 0xb && (room_id == 0xbd || room_id == 0xc1) => {
+            matches!(chara_id, 0x101 | 0x205) || is_weapon
+        }
+        _ => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -430,5 +486,51 @@ mod tests {
         work.apply_demo_rules(0x0e, 1000.0, 0.0);
         assert!(work.is_char_all_parts_off(0x103, 0));
         assert!(work.is_char_all_parts_off(0x208, 0));
+    }
+
+    #[test]
+    fn retail_pc_demo_suppression_and_drop_caster_allowlist_match_sh2pc() {
+        // `FUN_005ae9c0` (`0x005ae9c0`)
+        assert!(is_pc_demo_char_shadow_suppressed(0x48, 0x438, 100.0));
+        assert!(is_pc_demo_char_shadow_suppressed(0x48, 0x421, 100.0));
+        assert!(is_pc_demo_char_shadow_suppressed(0x48, 0x100, 100.0));
+        assert!(is_pc_demo_char_shadow_suppressed(0x48, 0x101, 100.0));
+        assert!(is_pc_demo_char_shadow_suppressed(0x48, 0x205, 100.0));
+        assert!(!is_pc_demo_char_shadow_suppressed(0x48, 0x108, 100.0));
+        assert!(is_pc_demo_char_shadow_suppressed(0x52, 0x412, 100.0));
+        assert!(!is_pc_demo_char_shadow_suppressed(0x12, 0x107, 100.0)); // knife_agl = 0x12
+
+        // `FUN_005a7ac0` (`0x005a7ac0:2365-2392`): killer_edi excludes props 0x042a/0x0429
+        assert!(is_drop_shadow_caster_allowed(0x48, 0xb, 0xbd, 0x103));
+        assert!(is_drop_shadow_caster_allowed(0x48, 0xb, 0xbd, 0x108));
+        assert!(is_drop_shadow_caster_allowed(0x48, 0xb, 0xbd, 0x802));
+        assert!(!is_drop_shadow_caster_allowed(0x48, 0xb, 0xbd, 0x042a)); // i_colt
+        assert!(!is_drop_shadow_caster_allowed(0x48, 0xb, 0xbd, 0x0429)); // b_d06
+        assert!(!is_drop_shadow_caster_allowed(0x48, 0xb, 0xbd, 0x102));
+        assert!(is_drop_shadow_caster_allowed(0x4a, 0xb, 0xc1, 0x102));
+        assert!(!is_drop_shadow_caster_allowed(0, 0xb, 0xbd, 0x042a));
+        assert!(is_drop_shadow_caster_allowed(0, 0xb, 0xbd, 0x101));
+        assert!(is_drop_shadow_caster_allowed(0x12, 9, 0x54, 0x107));
+    }
+
+    #[test]
+    fn retail_pc_demo_0x30_boundary_matches_x87_parity_check() {
+        // `sh2pc.exe` `FUN_005ae9c0` (`0x005aea66..0x005aea8c`): `<= 71.0` => `0x420`,
+        // `> 71.0` or `NaN` => `0x100..=0x103`.
+        assert!(is_pc_demo_char_shadow_suppressed(0x30, 0x420, 70.9));
+        assert!(!is_pc_demo_char_shadow_suppressed(0x30, 0x100, 70.9));
+        assert!(is_pc_demo_char_shadow_suppressed(0x30, 0x420, 71.0));
+        assert!(!is_pc_demo_char_shadow_suppressed(0x30, 0x100, 71.0));
+        assert!(!is_pc_demo_char_shadow_suppressed(0x30, 0x103, 71.0));
+        assert!(!is_pc_demo_char_shadow_suppressed(0x30, 0x420, 71.1));
+        assert!(is_pc_demo_char_shadow_suppressed(0x30, 0x100, 71.1));
+        assert!(is_pc_demo_char_shadow_suppressed(0x30, 0x103, 71.1));
+        assert!(!is_pc_demo_char_shadow_suppressed(0x30, 0x420, f32::NAN));
+        assert!(is_pc_demo_char_shadow_suppressed(0x30, 0x100, f32::NAN));
+        assert!(is_pc_demo_char_shadow_suppressed(0x30, 0x103, f32::NAN));
+        // Secondary `0x106` gate at `567.0`.
+        assert!(!is_pc_demo_char_shadow_suppressed(0x30, 0x106, 566.9));
+        assert!(is_pc_demo_char_shadow_suppressed(0x30, 0x106, 567.0));
+        assert!(!is_pc_demo_char_shadow_suppressed(0x30, 0x106, f32::NAN));
     }
 }

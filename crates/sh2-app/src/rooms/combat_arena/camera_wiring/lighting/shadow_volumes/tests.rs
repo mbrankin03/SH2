@@ -5,7 +5,8 @@ use sh2_assets::formats::kg::{
 use sh2_renderer::shadow::{build_bg_kg2_shadow_volumes, BgShadowBuildInput};
 
 use super::casters::{
-    append_character_caster, build_world_bone_matrices_col_major, CasterFrameParams,
+    append_character_caster, build_world_bone_matrices_col_major, is_secondary_caster_allowed,
+    CasterFrameParams,
 };
 use super::kg2_cache::{resolve_kg2_rel_path, Kg2RoomCache};
 use super::*;
@@ -458,4 +459,52 @@ fn sh2_406_ps193_drop_only_hp37_flashlight_off_and_ru73_mry_yarinaoshi_a_wiring(
             v.position[1]
         );
     }
+}
+
+#[test]
+fn gameplay_secondary_caster_allowlist_obeys_fun_005a7ac0() {
+    let base = CasterFrameParams {
+        stage_id: 0xb,
+        room_id: 0xbd,
+        demo_id: 0,
+        demo_frame: 0.0,
+        angela_z_mm: 0.0,
+        event_progress: 0,
+        use_stencil_shadow: false,
+        draw_env: None,
+        jms_spot_on: false,
+        has_active_spotlight_cone: false,
+        bg_spot_active: false,
+        view_pos_mm: Vec3::ZERO,
+        light_pos_mm: Vec3::ZERO,
+        drop_light_dir: sh2shd_drop_shadow_light_dir(0),
+    };
+    // Drop-shadow gameplay Meat Locker `(0xb, 0xbd)` and `(0xb, 0xc1)`:
+    // allow only `0x101`, `0x205`, and `0x800..=0x80a` (`FUN_005a7ac0:2365-2392`).
+    for room_id in [0xbd, 0xc1] {
+        let p = CasterFrameParams { room_id, ..base };
+        assert!(is_secondary_caster_allowed(&p, 0x0101));
+        assert!(is_secondary_caster_allowed(&p, 0x0205));
+        assert!(is_secondary_caster_allowed(&p, 0x0802));
+        assert!(!is_secondary_caster_allowed(&p, 0x0105)); // companion Maria
+        assert!(!is_secondary_caster_allowed(&p, 0x0200)); // Lying Figure
+        assert!(!is_secondary_caster_allowed(&p, 0x042a)); // i_colt
+        assert!(!is_secondary_caster_allowed(&p, 0x0429)); // b_d06
+    }
+    // Stencil mode bypasses the drop-shadow-only allowlist.
+    let stencil = CasterFrameParams {
+        use_stencil_shadow: true,
+        ..base
+    };
+    assert!(is_secondary_caster_allowed(&stencil, 0x0105));
+    assert!(is_secondary_caster_allowed(&stencil, 0x0200));
+    assert!(is_secondary_caster_allowed(&stencil, 0x042a));
+    // Other gameplay rooms allow secondary casters in drop mode.
+    let other_room = CasterFrameParams {
+        stage_id: 9,
+        room_id: 0x54,
+        ..base
+    };
+    assert!(is_secondary_caster_allowed(&other_room, 0x0107));
+    assert!(is_secondary_caster_allowed(&other_room, 0x0105));
 }

@@ -69,16 +69,18 @@ pub use pcss::{
     WGSL_PCSS_FUNCTIONS,
 };
 pub use self_shadow::{
-    build_character_shadow_volumes, build_character_shadow_volumes_with_demo_env, check_self_para,
-    check_self_spot, sh2gfw_use_stencil_shadow, sh2shd_calc_light_position_for_self,
+    build_character_shadow_volumes, build_character_shadow_volumes_with_demo_env,
+    build_character_shadow_volumes_with_options, check_self_para, check_self_spot,
+    sh2gfw_use_stencil_shadow, sh2shd_calc_light_position_for_self,
     sh2shd_calc_light_position_for_self_spot, sh2shd_drop_shadow_light_dir,
     should_del_jms_upper_body_for_point_light, CharacterShadowBuildInput,
-    CharacterShadowBuildResult, SELF_SHADOW_CAMERA_DIST_THRESHOLD_MM,
+    CharacterShadowBuildResult, DropShadowBuildOptions, SELF_SHADOW_CAMERA_DIST_THRESHOLD_MM,
     SELF_SHADOW_CAMERA_DOT_THRESHOLD, SELF_SHADOW_EQUAL_HEIGHT_Y_FALLBACK, SELF_SHADOW_FORWARD_VEC,
     SELF_SHADOW_PELVIS_HEIGHT_OFFSET_MM,
 };
 pub use shadow_env::{
-    check_bg_light_exist, sh2shd_get_demo_drop_shadow_env, sh2shd_get_demo_jms_shadow_env,
+    check_bg_light_exist, sh2shd_get_demo_drop_shadow_env,
+    sh2shd_get_demo_drop_shadow_env_at_frame, sh2shd_get_demo_jms_shadow_env,
     sh2shd_get_demo_shadow_env_for_bg, sh2shd_get_demo_shadow_env_for_char,
     sh2shd_get_drop_shadow_env, sh2shd_get_jms_shadow_env, sh2shd_get_shadow_env_bg,
     sh2shd_get_shadow_env_chr, DropShadowEnv, JmsShadowEnv, JmsShadowEnvAction, ShadowEnvEntry,
@@ -87,9 +89,9 @@ pub use shadow_env::{
     JMS_SHADOW_ENV_DEFAULT, JMS_SHADOW_ENV_DEMO_DEFAULT, PS_ENV, RR_ENV, RU_ENV,
 };
 pub use shadow_off::{
-    ShadowOffWork, DEMO_4E_ALL_PARTS_CUTOFF_FRAME, SHADOW_OFF_ALL_PARTS_SENTINEL,
-    SHADOW_OFF_MAX_BG_OBJS, SHADOW_OFF_MAX_BG_SLOTS, SHADOW_OFF_MAX_CHAR_PARTS,
-    SHADOW_OFF_MAX_CHAR_SLOTS,
+    is_drop_shadow_caster_allowed, is_pc_demo_char_shadow_suppressed, ShadowOffWork,
+    DEMO_4E_ALL_PARTS_CUTOFF_FRAME, SHADOW_OFF_ALL_PARTS_SENTINEL, SHADOW_OFF_MAX_BG_OBJS,
+    SHADOW_OFF_MAX_BG_SLOTS, SHADOW_OFF_MAX_CHAR_PARTS, SHADOW_OFF_MAX_CHAR_SLOTS,
 };
 pub use shape_selector::{
     sh2shd_get_shape_no, sh2shd_get_shape_no_edb, sh2shd_get_shape_no_jms, sh2shd_get_shape_no_mar,
@@ -100,13 +102,14 @@ pub use shape_selector::{
 };
 pub use stencil::{ShadowDarkenUniforms, StencilShadowPipeline, MAX_SHADOW_VOLUME_VERTICES};
 pub use volume::{
-    extrude_kg1_stencil_volume, extrude_kg1_stencil_volume_filtered,
-    extrude_kg1_stencil_volume_filtered_into, extrude_kg2_stencil_volume,
-    extrude_kg2_stencil_volume_filtered_into, extrude_kg2_stencil_volume_into,
-    flatten_kg1_drop_shadow, flatten_kg1_drop_shadow_with_bias,
-    flatten_kg1_drop_shadow_with_height_alpha, ShadowVolumeScratch, ShadowVolumeVertex,
-    DEFAULT_BG_SHADOW_EXTRUDE_DIST_MM, DEFAULT_CHR_SHADOW_EXTRUDE_DIST_MM,
-    DEFAULT_SHADOW_EXTRUDE_DIST_MM, DROP_SHADOW_FLOOR_BIAS_MM, FRONT_CAP_MAX_BIAS_FRACTION,
-    FRONT_CAP_RAY_BIAS_MM, MAX_KG1_SHADOW_CASTERS, PC_DROP_SHADOW_FLOOR_BIAS_MM,
-    PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR,
+    evaluate_drop_shadow_distance_fade, extrude_kg1_stencil_volume,
+    extrude_kg1_stencil_volume_filtered, extrude_kg1_stencil_volume_filtered_into,
+    extrude_kg2_stencil_volume, extrude_kg2_stencil_volume_filtered_into,
+    extrude_kg2_stencil_volume_into, flatten_kg1_drop_shadow, flatten_kg1_drop_shadow_with_bias,
+    flatten_kg1_drop_shadow_with_height_alpha, flatten_kg1_drop_shadow_with_options,
+    ShadowVolumeScratch, ShadowVolumeVertex, DEFAULT_BG_SHADOW_EXTRUDE_DIST_MM,
+    DEFAULT_CHR_SHADOW_EXTRUDE_DIST_MM, DEFAULT_SHADOW_EXTRUDE_DIST_MM, DROP_SHADOW_FADE_FAR_MM,
+    DROP_SHADOW_FADE_MIN, DROP_SHADOW_FADE_NEAR_MM, DROP_SHADOW_FLOOR_BIAS_MM,
+    FRONT_CAP_MAX_BIAS_FRACTION, FRONT_CAP_RAY_BIAS_MM, MAX_KG1_SHADOW_CASTERS,
+    PC_DROP_SHADOW_FLOOR_BIAS_MM, PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR,
 };

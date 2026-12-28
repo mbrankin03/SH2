@@ -17,10 +17,10 @@ use sh2_core::lighting::DrawEnvData;
 use sh2_renderer::light::SpotlightUniforms;
 use sh2_renderer::shadow::{
     build_bg_kg2_shadow_volumes, check_bg_light_exist, sh2gfw_use_stencil_shadow,
-    sh2shd_drop_shadow_light_dir, sh2shd_get_demo_drop_shadow_env, sh2shd_get_drop_shadow_env,
-    sh2shd_get_shadow_env_bg, BgShadowBuildInput, BgShadowBuildResult, CharacterShadowBuildResult,
-    ShadowEnvEntry, ShadowOffWork, ShadowVolumeScratch, ShadowVolumeVertex, DEFAULT_ENV_BG,
-    MAX_BG_KG2_MAPS,
+    sh2shd_drop_shadow_light_dir, sh2shd_get_demo_drop_shadow_env_at_frame,
+    sh2shd_get_drop_shadow_env, sh2shd_get_shadow_env_bg, BgShadowBuildInput, BgShadowBuildResult,
+    CharacterShadowBuildResult, ShadowEnvEntry, ShadowOffWork, ShadowVolumeScratch,
+    ShadowVolumeVertex, DEFAULT_ENV_BG, MAX_BG_KG2_MAPS,
 };
 
 use smallvec::SmallVec;
@@ -165,7 +165,7 @@ fn evaluate_runtime_shadow_pass(
     shadow_pass.last_bg_env = bg_env;
 
     let drop_env = if params.demo_id > 0 {
-        sh2shd_get_demo_drop_shadow_env(params.demo_id as i32)
+        sh2shd_get_demo_drop_shadow_env_at_frame(params.demo_id as i32, params.demo_frame)
     } else {
         sh2shd_get_drop_shadow_env(
             params.stage_id,
@@ -310,16 +310,15 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
     }
 
     let player_yaw = state.sim_core.scenario.player_yaw;
+    // `CollisionWorld::sample_floor_surface` (`SLUS_202.28` `clCollectCharaHeightNormal`
+    // `0x00135090`, `Collision/cl_main.c:1179`, window `y - 500.0 .. y + 1500.0`; delegates to
+    // `clCheckHitEyesOnlyFloor` `0x00138f10`): PS2 `+Y` points downward, so `up = 300.0` searches
+    // above `player_pos.y` (`y >= player_pos.y - 300.0`) and `down = 2000.0` searches below
+    // (`y <= player_pos.y + 2000.0`).
     let ground_y_mm = state
         .sim_core
         .collision
-        .sample_floor_surface(
-            player_pos.x,
-            player_pos.z,
-            player_pos.y - 300.0,
-            2000.0,
-            1.0,
-        )
+        .sample_floor_surface(player_pos.x, player_pos.z, player_pos.y, 300.0, 2000.0)
         .map_or(player_pos.y, |s| s.height_y);
 
     // During cutscenes (`demo_id > 0`), drama actors (including cutscene James) are extruded by

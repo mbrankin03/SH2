@@ -38,6 +38,9 @@ impl AppState {
         self.loading_screen = None;
         #[cfg(feature = "dev-tools")]
         {
+            crate::qa_tour_hud::reset_pending_cutscene_fade_in(
+                &mut self.qa_tour_pending_cutscene_fade_in,
+            );
             self.photo_mode.exit();
             self.photo_mode_hud.clear_held_keys();
             self.photo_mode_hud.release_surface();

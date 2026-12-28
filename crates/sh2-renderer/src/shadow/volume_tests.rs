@@ -194,3 +194,52 @@ fn front_cap_ray_bias_clamps_to_quarter_extrude_dist_and_matches_side_near_edges
         "expected clamped ray bias ~-2.0 mm for 8 mm extrusion, got {short_front_max_z}"
     );
 }
+
+#[test]
+fn drop_shadow_distance_fade_and_weapon_inheritance_match_sh2pc() {
+    // `SLUS_202.28` `0x001a4eb0:1553-1571` / `sh2pc.exe` `FUN_005a7560:2202-2220`
+    assert_eq!(evaluate_drop_shadow_distance_fade(0.0), 1.0);
+    assert_eq!(evaluate_drop_shadow_distance_fade(4000.0), 1.0);
+    assert!((evaluate_drop_shadow_distance_fade(4500.0) - 0.5).abs() < 1e-5);
+    assert!((evaluate_drop_shadow_distance_fade(4700.0) - 0.3).abs() < 1e-5);
+    assert!((evaluate_drop_shadow_distance_fade(6000.0) - 0.3).abs() < 1e-5);
+    assert!((evaluate_drop_shadow_distance_fade(12000.0) - 0.3).abs() < 1e-5);
+    assert!((evaluate_drop_shadow_distance_fade(f32::NAN) - 0.3).abs() < 1e-5);
+
+    // Unlisted `chara_id` (`0x0108` Eddie) falls back to `FUN_005a9740:3594` `(-700, 0)`.
+    let kg = single_quad_kg(); // vertices at y = -100..+100
+    let mats = [Mat4::from_translation(Vec3::new(0.0, -350.0, 0.0)).to_cols_array_2d()];
+    let unlisted = flatten_kg1_drop_shadow_with_options(
+        &kg,
+        &mats,
+        0.0,
+        Vec3::Y,
+        Some(0x0108),
+        0x48,
+        &[],
+        PC_DROP_SHADOW_FLOOR_BIAS_MM,
+        0.5,
+        None,
+    );
+    assert_eq!(unlisted.len(), 6);
+    // Vertex at y=-450 -> height_alpha = (-450 - (-700)) / 700 = 250/700, * fade 0.5
+    let expected_top = (250.0 / 700.0) * 0.5;
+    assert!((unlisted[0].alpha - expected_top).abs() < 1e-4);
+
+    // Inherited `height_range_override` for weapon (`0x800..=0x80a`, `FUN_005aa620:4195-4203`)
+    let weapon = flatten_kg1_drop_shadow_with_options(
+        &kg,
+        &mats,
+        0.0,
+        Vec3::Y,
+        Some(0x0802),
+        0x48,
+        &[],
+        PC_DROP_SHADOW_FLOOR_BIAS_MM,
+        0.8,
+        Some((-1000.0, -300.0)),
+    );
+    // Vertex at y=-250 >= -300 -> height_alpha = 1.0, * 0.8 = 0.8
+    let max_alpha = weapon.iter().map(|v| v.alpha).fold(0.0f32, f32::max);
+    assert!((max_alpha - 0.8).abs() < 1e-5);
+}

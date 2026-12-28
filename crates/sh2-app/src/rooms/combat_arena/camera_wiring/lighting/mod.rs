@@ -298,14 +298,16 @@ fn sync_shadows_dust_and_clustered(
     };
     let sh2ee_shadow_fixes_enabled = enable_sh2ee_world_fixes
         && video.lighting_profile != sh2_core::config::LightingProfile::Ps2Authentic;
-    let opacity_u8 = if video.lighting_profile != sh2_core::config::LightingProfile::Ps2Authentic
-        && effective_shadow_mode != sh2_core::config::ShadowQualityMode::ClassicPs2Stencil
-    {
-        sh2_core::lighting::sh2ee_room_shadow_opacity_u8(chapter, sh2ee_room_id)
-    } else {
-        sh2_core::lighting::SH2EE_DEFAULT_SHADOW_OPACITY_U8
-    };
-    let opacity = f32::from(opacity_u8) / 255.0;
+    let is_bfw =
+        state.sim_core.scenario.scenario == sh2_core::scenario::ScenarioKind::BornFromAWish;
+    let opacity = sh2_core::lighting::resolve_room_shadow_opacity(
+        draw_env,
+        is_bfw,
+        chapter,
+        sh2ee_room_id,
+        video.lighting_profile,
+        effective_shadow_mode,
+    );
     let is_james_chest_flashlight = !is_demo_active && state.jms_spot_man.spot_on;
     state
         .render_ctx

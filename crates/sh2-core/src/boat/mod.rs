@@ -27,10 +27,10 @@ pub use physics::{
     BOAT_ANIME_DECEL_STEP, BOAT_IDLE_ANIME_SPEED_Q12, BOAT_IDLE_ANIM_EXCLUDE_MAX,
     BOAT_IDLE_ANIM_EXCLUDE_MIN, BOAT_LINEAR_ACCEL_SCALE, BOAT_LINEAR_DAMPING, BOAT_LINEAR_DEADBAND,
     BOAT_MAX_ANGULAR_SPEED, BOAT_MAX_ANIME_SPEED_Q12, BOAT_MAX_FORWARD_SPEED_PC,
-    BOAT_MIN_FORWARD_SPEED, BOAT_OAR_WATER_THRESHOLD_MM, BOAT_WATER_BASE_OFFSET_PC,
-    BOAT_WATER_BASE_OFFSET_PS2, BOAT_WORLD_SCALE_MM, FLAG_ENTERED_ROWBOAT,
-    ROWBOAT_ANIM_FIX_MAX_FRAME, ROWBOAT_HOTEL_DOCK_POS_MM, ROWBOAT_HOTEL_DOCK_YAW_RAD,
-    SFX_BOAT_OAR_LEFT, SFX_BOAT_OAR_RIGHT,
+    BOAT_MIN_FORWARD_SPEED, BOAT_OAR_STROKE_FRAME_COUNT, BOAT_OAR_WATER_THRESHOLD_MM,
+    BOAT_WATER_BASE_OFFSET_PC, BOAT_WATER_BASE_OFFSET_PS2, BOAT_WORLD_SCALE_MM,
+    FLAG_ENTERED_ROWBOAT, ROWBOAT_ANIM_FIX_MAX_FRAME, ROWBOAT_HOTEL_DOCK_POS_MM,
+    ROWBOAT_HOTEL_DOCK_YAW_RAD, SFX_BOAT_OAR_LEFT, SFX_BOAT_OAR_RIGHT,
 };
 pub use wave::{
     ps2_water_specular, LakeWaveRing, LakeWaveSample, LakeWaveSystem, WaterGridSim,
@@ -74,7 +74,8 @@ pub struct RowboatController {
     pub angular_velocity: f32,
     /// Previous tick oar animation frame (for sub-frame interpolation).
     pub prev_oar_anim_frame: f32,
-    /// Current oar animation frame (`0.0..=76.0`, capped at `0x4C` per `RowboatAnimation.cpp`).
+    /// Current oar animation frame within the 150-frame rowing stroke (`0.0..150.0`,
+    /// `SLUS_202.28` `boat_anim[1..=3]` `0x0039a61c..0x0039a634` / `sh2pc.exe` `0x006e20b0`).
     pub oar_anim_frame: f32,
     /// Active rowing mode (`DAT_01202554` / `DAT_01f96804`).
     pub row_mode: BoatRowMode,
@@ -107,8 +108,8 @@ impl Default for RowboatController {
 }
 
 impl RowboatController {
-    /// Maximum oar stroke frame before wrap (`0x4C` = `76` in `RowboatAnimation.cpp`).
-    pub const MAX_OAR_STROKE_FRAME: f32 = ROWBOAT_ANIM_FIX_MAX_FRAME;
+    /// Full rowing stroke cycle frame count (`150.0` in `SLUS_202.28` `0x0039a61c` & `sh2pc.exe` `0x006e20b0`).
+    pub const MAX_OAR_STROKE_FRAME: f32 = BOAT_OAR_STROKE_FRAME_COUNT;
     /// Maximum forward speed in retail PC (`3.5` at `0x0053f1d0`).
     pub const MAX_FORWARD_SPEED: f32 = BOAT_MAX_FORWARD_SPEED_PC;
     /// Maximum turn rate (`1.5` rad/s at `0x0053f1d0`).
@@ -282,18 +283,13 @@ impl RowboatController {
             };
         }
 
-        // Advance oar stroke frame from Q12 speed & enforce SH2:EE RowboatAnimationFix at frame 0x4C (76.0).
+        // Advance oar stroke frame from Q12 speed and loop across the full 150-frame PS2/PC stroke
+        // (`SLUS_202.28` `boat_anim[1..=3]` `0x0039a61c..0x0039a634`, `len = 150`, `flag = -255`).
+        let _ = enable_sh2ee_anim_fix;
         if self.anim_speed_q12 != 0 {
             let frame_delta = self.anim_speed_q12 as f32 / Self::Q12_TO_60HZ_FRAME_DIVISOR;
-            self.oar_anim_frame += frame_delta;
-            if enable_sh2ee_anim_fix {
-                while self.oar_anim_frame > Self::MAX_OAR_STROKE_FRAME {
-                    self.oar_anim_frame -= Self::MAX_OAR_STROKE_FRAME;
-                }
-                while self.oar_anim_frame < 0.0 {
-                    self.oar_anim_frame += Self::MAX_OAR_STROKE_FRAME;
-                }
-            }
+            self.oar_anim_frame =
+                (self.oar_anim_frame + frame_delta).rem_euclid(Self::MAX_OAR_STROKE_FRAME);
         }
 
         // 6. BoatCheckOarStatus (`0x0026def0` / `0x0053fa60`) & BoatCheckEffect (`0x0026e040` / `0x0053fb40`)
@@ -377,15 +373,14 @@ impl RowboatController {
         let t = alpha.clamp(0.0, 1.0);
         let pos = self.prev_position.lerp(self.position, t);
         let yaw = lerp_angle_shortest(self.prev_yaw, self.yaw, t);
-        let oar = if (self.oar_anim_frame - self.prev_oar_anim_frame).abs()
-            > Self::MAX_OAR_STROKE_FRAME * 0.5
-        {
-            let unwrapped = self.oar_anim_frame + Self::MAX_OAR_STROKE_FRAME;
-            (self.prev_oar_anim_frame + (unwrapped - self.prev_oar_anim_frame) * t)
-                % Self::MAX_OAR_STROKE_FRAME
-        } else {
-            self.prev_oar_anim_frame + (self.oar_anim_frame - self.prev_oar_anim_frame) * t
-        };
+        let span = Self::MAX_OAR_STROKE_FRAME;
+        let mut delta = self.oar_anim_frame - self.prev_oar_anim_frame;
+        if delta > span * 0.5 {
+            delta -= span;
+        } else if delta < -span * 0.5 {
+            delta += span;
+        }
+        let oar = (self.prev_oar_anim_frame + delta * t).rem_euclid(span);
         (pos, yaw, oar)
     }
 }

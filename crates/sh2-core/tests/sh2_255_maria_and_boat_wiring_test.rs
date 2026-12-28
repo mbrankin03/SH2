@@ -23,13 +23,13 @@ use sh2_core::boat::{
     SFX_BOAT_OAR_RIGHT,
 };
 use sh2_core::campaign::{
-    boat_anim_frame_range, evaluate_stage_room_npcs, CampaignBoatPhase, CampaignOrchestrator,
-    CampaignPhase, CampaignTickInput, DramaDemoTrigger, MariaConnectSync, BOAT_ANM_REL_PATH,
-    BOAT_MDL_REL_PATH, FLAG_LAKE_ARRIVED_HOTEL, FLAG_LAKE_BOARDED_BOAT, JAMES_BOAT_ANM_REL_PATH,
-    LAKE_BOAT_HOTEL_PARKED_POS_MM, LAKE_BOAT_HOTEL_PARKED_YAW_RAD, LAKE_BOAT_PIER_PARKED_POS_MM,
-    LAKE_BOAT_PIER_PARKED_YAW_RAD, LAKE_BOAT_ROW_START_POS_MM, LAKE_BOAT_ROW_START_YAW_RAD,
-    LAKE_JAMES_HOTEL_DISEMBARK_POS_MM, LAKE_JAMES_HOTEL_DISEMBARK_YAW_RAD, SE_GAME_OVER,
-    STAGE_LAKE_ID,
+    boat_anim_frame_range, evaluate_stage_room_npcs, james_boat_anim_frame_range,
+    CampaignBoatPhase, CampaignOrchestrator, CampaignPhase, CampaignTickInput, DramaDemoTrigger,
+    MariaConnectSync, BOAT_ANM_REL_PATH, BOAT_MDL_REL_PATH, FLAG_LAKE_ARRIVED_HOTEL,
+    FLAG_LAKE_BOARDED_BOAT, JAMES_BOAT_ANM_REL_PATH, LAKE_BOAT_HOTEL_PARKED_POS_MM,
+    LAKE_BOAT_HOTEL_PARKED_YAW_RAD, LAKE_BOAT_PIER_PARKED_POS_MM, LAKE_BOAT_PIER_PARKED_YAW_RAD,
+    LAKE_BOAT_ROW_START_POS_MM, LAKE_BOAT_ROW_START_YAW_RAD, LAKE_JAMES_HOTEL_DISEMBARK_POS_MM,
+    LAKE_JAMES_HOTEL_DISEMBARK_YAW_RAD, SE_GAME_OVER, STAGE_LAKE_ID,
 };
 use sh2_core::combat::CombatArena;
 use sh2_core::config::OutdoorStreamingMode;
@@ -443,7 +443,9 @@ fn sh2_255_retail_maria_and_boat_assets_match_binary_anim_tables() {
     );
     assert!(left_end < boat_anm.frames.len() as u32);
 
-    // 3. Seated rowing James (`jms_boat.anm`: 450 frames = 3 × 150 matching `BoatPlayerCheckAnime` `0x0010ec40`)
+    // 3. Seated rowing James (`jms_stg_lake.anm`: 470 frames = 20 base stage frames `0x4e21` +
+    // 3 × 150 rowing frames `0x4e24`/`0x4e25`/`0x4e26` matching `BoatPlayerCheckAnime` `0x0010ec40`
+    // and `sh2pc.exe` `0x008cc708..0x008cc738`)
     let jms_mdl = parse_mdl(&fs::read(root.join("data/chr/jms/hhh_jms.mdl")).unwrap()).unwrap();
     let jms_boat_anm = parse_anm(
         &fs::read(root.join(JAMES_BOAT_ANM_REL_PATH)).unwrap(),
@@ -451,6 +453,7 @@ fn sh2_255_retail_maria_and_boat_assets_match_binary_anim_tables() {
         &jms_mdl.parents,
     )
     .unwrap();
-    assert_eq!(jms_boat_anm.frames.len(), 450);
-    assert!(left_end < jms_boat_anm.frames.len() as u32);
+    let (_, james_left_end) = james_boat_anim_frame_range(BoatRowMode::Left);
+    assert_eq!(jms_boat_anm.frames.len(), 470);
+    assert!(james_left_end < jms_boat_anm.frames.len() as u32);
 }

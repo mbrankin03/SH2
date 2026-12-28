@@ -106,7 +106,14 @@ pub const BOAT_ANIME_ACCEL_STEP: i16 = 0x40;
 /// Q12 animation speed deceleration step (`0x10` at `0x0026da20` / `0x0053f770`).
 pub const BOAT_ANIME_DECEL_STEP: i16 = 0x10;
 
-/// SH2:EE `RowboatAnimationFix` frame wrap limit (`0x4C` = `76.0` in `Patches/RowboatAnimation.cpp`).
+/// Full rowing stroke cycle length in frames (`SLUS_202.28` `boat_anim[1..=3]` `0x0039a61c..0x0039a634`,
+/// `sh2pc.exe` `0x006e20b0..0x006e20c8`, and `jms_stg_lake.anm` `0x4e24..=0x4e26` `0x008cc714..0x008cc72c`:
+/// `len = 150`, `flag = -255` looping).
+pub const BOAT_OAR_STROKE_FRAME_COUNT: f32 = 150.0;
+
+/// Legacy constant kept for compatibility: `0x4C` (`76`) in SH2:EE `Patches/RowboatAnimation.cpp`
+/// (`cmp eax, 0x4C`) is actually `demo_no = 76` (`boat1` boarding cutscene ID) resetting
+/// `anime_change_check_1323` (`DAT_008bb78c = -1`), not a 76-frame oar stroke cap.
 pub const ROWBOAT_ANIM_FIX_MAX_FRAME: f32 = 76.0;
 
 /// SH2:EE `RowboatSpawnFix` game flag (`kEnteredRowboatGameFlag = 0x17B` = `379`).

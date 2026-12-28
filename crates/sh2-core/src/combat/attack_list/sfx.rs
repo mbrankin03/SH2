@@ -32,8 +32,19 @@ pub const fn is_continuous_weapon_sfx(se_id: u32) -> bool {
 }
 /// Wooden Plank impact/swing SFX (`11032`).
 pub const SE_PLANK_SWING: u32 = 11032;
-/// Steel Pipe / Kick / Stomp SFX (`11040`).
-pub const SE_PIPE_OR_FINISH: u32 = 11040;
+/// James Quick Kick / Two-Footed Stomp exertion grunt SFX (`0x2b0d` = `11021`,
+/// `SLUS_202.28` `PlayerCheckSoundUpper` `0x00284fd0`, `Chacter/m3_play_efect.c:654-658,812-823`
+/// / `sh2pc.exe` `FUN_0054a1d0` `0x0054a1d0`, `sh2pc_00540000.c:6461-6465,6635-6644`).
+pub const SE_KICK_STOMP_GRUNT: u32 = 0x2b0d;
+/// Linear playback volume for [`SE_KICK_STOMP_GRUNT`] (`0x3f666666` = `0.9`,
+/// `SLUS_202.28` `0x00284fd0:815,819` / `sh2pc.exe` `0x0054a1d0:6639,6642`).
+pub const SE_KICK_STOMP_GRUNT_VOLUME: f32 = 0.9;
+/// Clip-local 30 Hz frame triggering [`SE_KICK_STOMP_GRUNT`] on Quick Kick (`DAT_003c840b == 6`,
+/// `SLUS_202.28` `0x00284fd0:814` / `sh2pc.exe` `0x0054a1d0:6638`).
+pub const QUICK_KICK_SFX_FRAME: f32 = 8.0;
+/// Clip-local 30 Hz frame triggering [`SE_KICK_STOMP_GRUNT`] on Two-Footed Stomp (`DAT_003c840b == 7`,
+/// `SLUS_202.28` `0x00284fd0:818` / `sh2pc.exe` `0x0054a1d0:6641`).
+pub const TWO_FOOTED_STOMP_SFX_FRAME: f32 = 4.0;
 /// Melee air swish SFX (`11027`).
 pub const SE_MELEE_SWISH: u32 = 11027;
 /// Firearm reload click SFX (`11029`).

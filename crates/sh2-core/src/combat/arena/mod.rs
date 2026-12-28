@@ -79,8 +79,10 @@ pub struct CombatArena {
     pub grappling_enemy_idx: Option<usize>,
     /// Modular authentic PS2/PC grapple session state machine.
     pub grapple_session: Option<GrappleSession>,
-    /// Pending enemy attack SFX ID emitted by `shBattleAttackByEnemy*` (`0x00122310..0x00122eb0`).
-    pub pending_enemy_sfx: Option<u32>,
+    /// Pending spatialized enemy SFX events emitted by `AiSubsystem` (`enSoundCall` /
+    /// `enSoundCall3D` / `SeCallPosChange` / `enSoundStop`) and `shBattleAttackByEnemy*`
+    /// (`0x00122310..0x00122eb0`).
+    pub pending_enemy_sfx: Vec<crate::ai::EnemySfxEvent>,
     /// Fixed 8-slot delayed firearm hit impact SFX queue (`enSoundSetQueue` `0x00146d30` /
     /// `sh2pc.exe` `0x004a82b0`, `0.1 s` delay so gunshots do not mask hit impact audio).
     pub delayed_hit_sfx_queue: EnemyHitSoundQueue,
@@ -198,7 +200,7 @@ impl CombatArena {
             locked_target_idx: None,
             grappling_enemy_idx: None,
             grapple_session: None,
-            pending_enemy_sfx: None,
+            pending_enemy_sfx: Vec::with_capacity(64),
             delayed_hit_sfx_queue: EnemyHitSoundQueue::new(),
             pending_meat_impulses: Vec::new(),
             wall_hit_rumble_pending: false,
@@ -267,7 +269,7 @@ impl CombatArena {
         self.locked_target_idx = None;
         self.grappling_enemy_idx = None;
         self.grapple_session = None;
-        self.pending_enemy_sfx = None;
+        self.pending_enemy_sfx.clear();
         self.delayed_hit_sfx_queue.clear();
         self.pending_meat_impulses.clear();
         self.wall_hit_rumble_pending = false;

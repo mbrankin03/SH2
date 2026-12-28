@@ -47,16 +47,16 @@ pub(super) fn step_simulation_and_audio(
         || state.campaign_orchestrator.is_some())
         && ticks_processed > 0
     {
-        let (triggered_sfx, triggered_vol_sfx, chainsaw_attack_started, chainsaw_hit) =
-            step_combat_arena_ticks(state, ticks_processed, combat_pad_edges);
+        let tick_out = step_combat_arena_ticks(state, ticks_processed, combat_pad_edges);
         let combat_dt_secs = ticks_processed as f32 / 60.0;
         sync_combat_player_animation_and_sfx(
             state,
-            &triggered_sfx,
-            &triggered_vol_sfx,
+            &tick_out.triggered_sfx,
+            &tick_out.triggered_vol_sfx,
+            &tick_out.triggered_enemy_sfx,
             combat_dt_secs,
-            chainsaw_attack_started,
-            chainsaw_hit,
+            tick_out.chainsaw_attack_started,
+            tick_out.chainsaw_hit,
         );
         if state.upper_body_split_active {
             for _ in 0..ticks_processed {
@@ -80,6 +80,7 @@ fn sync_combat_player_animation_and_sfx(
     state: &mut AppState,
     triggered_sfx: &[u32],
     triggered_vol_sfx: &[(u32, f32)],
+    triggered_enemy_sfx: &[sh2_core::ai::EnemySfxEvent],
     combat_dt_secs: f32,
     chainsaw_attack_started: bool,
     chainsaw_hit: bool,
@@ -266,7 +267,14 @@ fn sync_combat_player_animation_and_sfx(
     }
 
     let mut residual = Vec::new();
-    drain_tick_combat_sfx(&mut state.combat_arena, &mut residual);
+    let mut residual_vol = Vec::new();
+    let mut residual_enemy = Vec::new();
+    drain_tick_combat_sfx(
+        &mut state.combat_arena,
+        &mut residual,
+        &mut residual_vol,
+        &mut residual_enemy,
+    );
     for &sfx_id in triggered_sfx.iter().chain(residual.iter()) {
         // Continuous `voice.afs` weapon loops (`0x2b24` Chainsaw start/idle, `0x2b25` Chainsaw rev,
         // `0x2b27` Hyper Spray hiss) are managed with tracked stop handles below (`m3_play_efect.c:976-1009`).
@@ -278,7 +286,7 @@ fn sync_combat_player_animation_and_sfx(
         }
         tracing::info!("[Combat SFX] Triggered sound effect ID: {}", sfx_id);
     }
-    for &(sfx_id, vol) in triggered_vol_sfx {
+    for &(sfx_id, vol) in triggered_vol_sfx.iter().chain(residual_vol.iter()) {
         if sh2_core::combat::is_continuous_weapon_sfx(sfx_id) {
             continue;
         }
@@ -290,6 +298,16 @@ fn sync_combat_player_animation_and_sfx(
             sfx_id,
             vol
         );
+    }
+    if !triggered_enemy_sfx.is_empty() {
+        crate::audio_dispatch::dispatch_enemy_sfx_events(
+            state,
+            triggered_enemy_sfx,
+            combat_dt_secs,
+        );
+    }
+    if !residual_enemy.is_empty() {
+        crate::audio_dispatch::dispatch_enemy_sfx_events(state, &residual_enemy, combat_dt_secs);
     }
     sync_continuous_weapon_sfx(
         state,
@@ -362,18 +380,43 @@ mod tests {
     fn test_drain_tick_combat_sfx_preserves_player_and_enemy_sfx_across_multi_tick() {
         let mut arena = sh2_core::combat::CombatArena::new();
         let mut drained = Vec::new();
+        let mut drained_vol = Vec::new();
+        let mut drained_enemy = Vec::new();
 
-        // Tick 0: both player and enemy emit SFX
-        arena.player.pending_sfx = Some(11028);
-        arena.pending_enemy_sfx = Some(10200);
-        drain_tick_combat_sfx(&mut arena, &mut drained);
+        // Tick 0: both player (with explicit volume) and enemy emit SFX
+        arena.player.pending_sfx = Some(11021);
+        arena.player.pending_sfx_volume = Some(0.9);
+        arena
+            .pending_enemy_sfx
+            .push(sh2_core::ai::EnemySfxEvent::call(
+                0x30d4,
+                [100.0, 0.0, 200.0],
+                1.0,
+                true,
+            ));
+        drain_tick_combat_sfx(
+            &mut arena,
+            &mut drained,
+            &mut drained_vol,
+            &mut drained_enemy,
+        );
         assert!(arena.player.pending_sfx.is_none());
-        assert!(arena.pending_enemy_sfx.is_none());
+        assert!(arena.player.pending_sfx_volume.is_none());
+        assert!(arena.pending_enemy_sfx.is_empty());
 
         // Tick 1: another player SFX fires on the second tick of the same frame
         arena.player.pending_sfx = Some(11027);
-        drain_tick_combat_sfx(&mut arena, &mut drained);
+        drain_tick_combat_sfx(
+            &mut arena,
+            &mut drained,
+            &mut drained_vol,
+            &mut drained_enemy,
+        );
 
-        assert_eq!(drained, vec![11028, 10200, 11027]);
+        assert_eq!(drained, vec![11027]);
+        assert_eq!(drained_vol, vec![(11021, 0.9)]);
+        assert_eq!(drained_enemy.len(), 1);
+        assert_eq!(drained_enemy[0].se_id, 0x30d4);
+        assert!(drained_enemy[0].is_3d);
     }
 }

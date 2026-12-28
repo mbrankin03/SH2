@@ -143,6 +143,12 @@ impl AiSubsystem {
             .rects
             .iter()
             .any(|r| r.contains_xz(player_pos));
+        // `enExecTask` (`SLUS 0x001413f0` / `sh2pc DAT_01f7ce1c = 2`): grant 3D priority bit
+        // `0x1000` to the 2 nearest active non-sleeping enemies.
+        crate::ai::sfx::assign_3d_sound_priority(&mut self.enemies, player_pos);
+        let special_room_mute = self.forbidden_areas.flags.special_room;
+        let stage_id = self.stage_id;
+        let insect_sound_owner_id = insect_leader.map(|(id, _, _)| id);
 
         let mut mary_swarm_spawn: Option<(Vec3, f32)> = None;
         let mut force_moths_escape = false;
@@ -250,6 +256,18 @@ impl AiSubsystem {
             if enemy.is_grappling_player {
                 enemy.advance_grapple_anim_substate();
                 enemy.tick_fallback_anim(dt);
+                let is_insect_owner = insect_sound_owner_id == Some(enemy.id());
+                crate::ai::sfx::step_enemy_sfx(
+                    enemy,
+                    stage_id,
+                    player_pos,
+                    special_room_mute,
+                    is_insect_owner,
+                    collision,
+                    &mut self.rng_state,
+                    dt,
+                    &mut self.pending_sfx_events,
+                );
                 continue;
             }
 
@@ -380,6 +398,18 @@ impl AiSubsystem {
                 enemy.on_attack_swing_start();
             }
             enemy.tick_fallback_anim(dt);
+            let is_insect_owner = insect_sound_owner_id == Some(enemy.id());
+            crate::ai::sfx::step_enemy_sfx(
+                enemy,
+                stage_id,
+                player_pos,
+                special_room_mute,
+                is_insect_owner,
+                collision,
+                &mut self.rng_state,
+                dt,
+                &mut self.pending_sfx_events,
+            );
 
             let dark_world = matches!(self.lighting, RoomLighting::NightLightOff);
             let is_outdoor = self.is_outdoor;

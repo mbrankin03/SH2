@@ -238,9 +238,15 @@ impl RoomController for PuzzleCutawayRoomController {
                     &mut s.cutaway_overlay,
                     s.riddle_difficulty,
                 );
-                if let Some(&se_id) = s.prog_runner.sound_effects().first() {
-                    state.puzzle_cutaway_room.last_event_desc =
-                        format!("ev_prog triggered SE 0x{se_id:04X} ({se_id})");
+                let pending_ses: Vec<u32> = s.prog_runner.sound_effects().to_vec();
+                for se_id in pending_ses {
+                    let stopped_voice =
+                        crate::audio_dispatch::dispatch_sd_call_se(state, se_id, 1.0);
+                    state.puzzle_cutaway_room.last_event_desc = if stopped_voice {
+                        format!("ev_prog triggered SD_VOICE_STOP 0x{se_id:04X} ({se_id})")
+                    } else {
+                        format!("ev_prog triggered SE 0x{se_id:04X} ({se_id})")
+                    };
                 }
             } else {
                 // Continuous clock needle turning when holding Left/Right on clock presets

@@ -134,6 +134,10 @@ pub(crate) fn tick_and_render_horror_room_3d(
             );
             let pending_ses: Vec<u32> = s.prog_runner.sound_effects().to_vec();
             for se_id in pending_ses {
+                if se_id == sh2_core::campaign::SD_VOICE_STOP {
+                    crate::audio_dispatch::dispatch_sd_call_se(state, se_id, 1.0);
+                    continue;
+                }
                 let emit_pos = if se_id == 0x9C49 {
                     [-99_400.0, -500.0, 26_400.0]
                 } else {

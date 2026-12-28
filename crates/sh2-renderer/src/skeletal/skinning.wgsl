@@ -291,11 +291,36 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
             spot_diffuse = spot_diffuse + pt_col_far.xyz * (max(dot(norm, pt_dir), 0.0) * pt_atten);
         }
     }
+    // Secondary character-only extra point lights 4 & 5 packed by `skeletal_pass` into unused
+    // `.map` constant slots (`map_ambient_c19`/`c20` and `map_base_ambient_c21`/`c22`) when
+    // `char_global_ambient.w > 1.5`, forwarding all 6 `UpdateExtras` (`0x00127360`) lights
+    // (1 primary spot + 5 extra points) without expanding the 432-byte `SpotlightUniforms` block (`SH2-439`).
+    if (spotlight.char_global_ambient.w > 1.5) {
+        let pt3_pos_near = spotlight.map_ambient_c19;
+        let pt3_col_far = spotlight.map_base_color_c20;
+        if (pt3_col_far.w > pt3_pos_near.w + 1e-3) {
+            let pt_vec = pt3_pos_near.xyz - in.world_pos;
+            let pt_dist = length(pt_vec);
+            let pt_dir = select(vec3<f32>(0.0, 1.0, 0.0), pt_vec / pt_dist, pt_dist > 1e-4);
+            let pt_atten = clamp((pt3_col_far.w - pt_dist) / max(pt3_col_far.w - pt3_pos_near.w, 1e-4), 0.0, 1.0);
+            spot_diffuse = spot_diffuse + pt3_col_far.xyz * (max(dot(norm, pt_dir), 0.0) * pt_atten);
+        }
+        let pt4_pos_near = spotlight.map_base_ambient_c21;
+        let pt4_col_far = spotlight.map_vertex_ambient_c22;
+        if (pt4_col_far.w > pt4_pos_near.w + 1e-3) {
+            let pt_vec = pt4_pos_near.xyz - in.world_pos;
+            let pt_dist = length(pt_vec);
+            let pt_dir = select(vec3<f32>(0.0, 1.0, 0.0), pt_vec / pt_dist, pt_dist > 1e-4);
+            let pt_atten = clamp((pt4_col_far.w - pt_dist) / max(pt4_col_far.w - pt4_pos_near.w, 1e-4), 0.0, 1.0);
+            spot_diffuse = spot_diffuse + pt4_col_far.xyz * (max(dot(norm, pt_dir), 0.0) * pt_atten);
+        }
+    }
     // Note: `spotlight.fill_and_range.x` (`camera_fill_k = 0.3 * s_flash_level * 0.25`) is strictly
     // a BG `.map` parallel light (`SLUS_202.28` `Programed_Light_Set` `0x0028eaf0:513` ->
     // `sh2gfw_Set_PallarelLight(..., 1)`; `sh2pc.exe` `FUN_0050ab80` `0x0050ab80:7238-7249` /
     // `0x0050b036` -> `FUN_0047b210(..., 1)`) and is NEVER applied to `Model3` character shading (`SH2-360`).
-    let gun_boost = vec3<f32>(spotlight.gun_and_dark_trim.x);
+    // Gun muzzle flash on characters is strictly directional (`SLUS_202.28` `sh2gfw_set_JmsLIGHT`
+    // `0x00130050` Slot 1 & `sh2gfw_set_OtherLIGHT` `0x00130710` Slot 0), never omnidirectional ambient (`SH2-439`).
     let dark_trim_scale = 1.0 + spotlight.gun_and_dark_trim.y * spotlight.gun_and_dark_trim.z;
 
     // Non-PS2 3-Point Studio Rig (Key + Warm Fill + Cool Rim) used exclusively in Model Viewer
@@ -337,13 +362,14 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     // Exact `sh2pc.exe` `FUN_00501540` (`0x00501540` lines 1194-1199: `D3DTSS_COLOROP = D3DTOP_MODULATE [4]`,
     // `1.0x`) paired with `SLUS_202.28` `Model3UpdateGlobalAmbient` (`0x00128e70`) / `sh2pc.exe` `FUN_0050dd00`
     // (`0x0050dd00:8924-8935`, which already embeds the `2.0x` PS2 GS scale in `char_global_ambient`):
-    // `oD0 = clamp(material.ambient * (char_global_ambient + gun_boost) + material.diffuse * spot_diffuse, 0, 1)`.
+    // `oD0 = clamp(material.ambient * (char_global_ambient * env_ambient_scale) + material.diffuse * spot_diffuse, 0, 1)`
+    // (`env_ambient_scale` applies Rm 307 Closet Cutscene `0.0625` and Rm 205 reveal scale to characters, `SH2-439`).
     let mat_diffuse = material.diffuse_mtype.xyz * 2.0;
     let mat_ambient = material.ambient_shininess.xyz * 2.0;
 
-    let legacy_game_diffuse_light = (mat_ambient * (base_ambient * env_ambient_scale * dark_trim_scale + gun_boost) + mat_diffuse * spot_diffuse) * env_tint_rgb;
+    let legacy_game_diffuse_light = (mat_ambient * (base_ambient * env_ambient_scale * dark_trim_scale) + mat_diffuse * spot_diffuse) * env_tint_rgb;
     let model3_od0 = clamp(
-        material.ambient_shininess.xyz * (spotlight.char_global_ambient.xyz + gun_boost)
+        material.ambient_shininess.xyz * (spotlight.char_global_ambient.xyz * env_ambient_scale)
             + material.diffuse_mtype.xyz * spot_diffuse,
         vec3<f32>(0.0),
         vec3<f32>(1.0),
@@ -394,33 +420,35 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     }
 
     // Material Type 4 (`SLUS_202.28` `mdl_SpecularMappingMakeTexture` `0x0012f0c0`,
-    // `MakeSpecularPacket` `0x0012d090`, `UpdateReflections` `0x00126f90`;
+    // `MakeSpecularPacket` `0x0012d090`, `UpdateReflections` `0x00126f90`, `MakeData1` `0x0012c300:268-281`;
     // `sh2pc.exe` `FUN_00501540` `0x00501771..0x00501800`):
-    // 64x64 `pow(sqrt(1 - r^2), 8.0)` sphere-map lookup projected via NHM `(U, V, H)` basis
-    // scaled by raw `ModelPrimitive::specular_scale` (`material.ambient_shininess.w`, e.g. `3.25`
-    // on James's eyes `hhh_jms.mdl` `prim[1]`) and gated on `dot(norm, H) > 0.0` (`SH2-257`).
+    // 64x64 `pow(sqrt(1 - r^2), 8.0)` sphere-map lookup projected via the `UpdateReflections`
+    // NHM `(U, V, H)` basis (`spotlight.reflection_dir.xyz`) and colored by `LightGetReflectionColor`
+    // (`spotlight.reflection_color.xyz`), scaled by raw `ModelPrimitive::specular_scale`
+    // (`material.ambient_shininess.w`, e.g. `3.25` on James's eyes `hhh_jms.mdl` `prim[1]`) and
+    // gated on `dot(norm, H) > 0.0` (`SH2-257`, `SH2-439`).
     if mat_type == 4u {
         let spec_rgb = material.specular_cull.xyz;
         let gloss_mask = select(1.0, tex_color.a, pass_mode == 0u);
         let uv_scale = select(0.5, material.ambient_shininess.w, material.ambient_shininess.w > 0.0);
 
-        let h_spot_raw = -l_dir + view_dir;
-        let h_spot = select(view_dir, normalize(h_spot_raw), length(h_spot_raw) > 1e-4);
-        let ref_up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(h_spot.y) > 0.99);
-        let u_axis = normalize(cross(ref_up, h_spot));
-        let v_axis = normalize(cross(h_spot, u_axis));
-        let spot_spec_uv = clamp(
+        let h_refl = select(
+            view_dir,
+            normalize(spotlight.reflection_dir.xyz),
+            length(spotlight.reflection_dir.xyz) > 1e-4,
+        );
+        let ref_up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(h_refl.y) > 0.99);
+        let u_axis = normalize(cross(ref_up, h_refl));
+        let v_axis = normalize(cross(h_refl, u_axis));
+        let refl_spec_uv = clamp(
             vec2<f32>(uv_scale * dot(norm, u_axis) + 0.5, uv_scale * dot(norm, v_axis) + 0.5),
             vec2<f32>(0.0),
             vec2<f32>(1.0),
         );
-        let sphere_val = textureSampleLevel(specular_sphere_tex, specular_sphere_sampler, spot_spec_uv, 0.0).rgb;
-        let spec_spot = sphere_val
-            * spot_cone
-            * attenuation
-            * pcss_vis
-            * select(0.0, 1.0, n_dot_l > 0.0 && dot(norm, h_spot) > 0.0)
-            * spotlight.color_outer.xyz;
+        let sphere_val = textureSampleLevel(specular_sphere_tex, specular_sphere_sampler, refl_spec_uv, 0.0).rgb;
+        let spec_refl = sphere_val
+            * select(0.0, 1.0, dot(norm, h_refl) > 0.0)
+            * spotlight.reflection_color.xyz;
 
         // Studio inspection mode (`shade_mode == 3`) also samples the exact 64x64 sphere-map
         let h_key = normalize(key_dir + view_dir);
@@ -435,7 +463,7 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
         let spec_studio = textureSampleLevel(specular_sphere_tex, specular_sphere_sampler, k_uv, 0.0).rgb
             * vec3<f32>(0.90, 0.88, 0.84)
             * select(0.0, 1.0, k_ndotl > 0.0 && dot(norm, h_key) > 0.0)
-            + spec_spot;
+            + spec_refl;
 
         // SH2:EE `SpecularFix` (`Patches/Specular.cpp:68-100`):
         // - `Ps2Authentic` sets `pcss_u.params.w == 1.0` -> `spec_scale = 1.0` (strict 1:1 PS2).
@@ -444,7 +472,7 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
         //   `0.5` on other character materials).
         let per_mat_spec = select(pcss_u.params.w, material._reserved.z, material._reserved.z > 0.01);
         let spec_scale = select(1.0, select(per_mat_spec, 1.0, pcss_u.params.w > 0.99), pcss_u.params.w > 0.01);
-        let active_spec = select(spec_spot, spec_studio, shade_mode == 3) * env_tint_rgb * spec_scale * spec_rgb;
+        let active_spec = select(spec_refl, spec_studio, shade_mode == 3) * env_tint_rgb * spec_scale * spec_rgb;
         // Exact PS2 GS `ALPHA_1 = 0x58` (`Cs * Ad + Cd`, destination-alpha additive) from
         // `InitAllDataOne` (`SLUS_202.28` `Chacter_Draw/model3_vu1_n.c` `0x0012be90` line 93,
         // `_all_data + 0x680`) used by `MakeSpecularPacket` (`0x0012d090` line 537) for all

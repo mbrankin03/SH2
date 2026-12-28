@@ -114,9 +114,16 @@ pub(super) fn build_cutscene_spotlight_uniforms(
         gun_light,
         video.lighting_profile,
     );
-    // Upload the active cutscene `CharacterLightPool` (`is_cutscene = true`) so skeletal
-    // actors use the cutscene stage's `DrawEnvData` + `.dds` lights + `fake_point_lights`
-    // instead of any stale prior-room gameplay pool (`SH2-407`).
+    // Upload the active cutscene `CharacterLightPool` (`is_cutscene = true`) with BFWA/room
+    // context so skeletal actors use the cutscene stage's `DrawEnvData` + `.dds` lights +
+    // `fake_point_lights` / `fake_spot_lights` (`SH2-407`, `SH2-439`).
+    state.char_light_pool.frame_ctx.has_flashlight = has_flashlight;
+    state.char_light_pool.frame_ctx.is_bfw_maria = state.active_maria;
+    state.char_light_pool.frame_ctx.room_name_id =
+        sh2_core::campaign::room_name::room_name_for_stage_pos(
+            state.sim_core.scenario.current_stage,
+            state.sim_core.scenario.player_position.to_array(),
+        );
     state.render_ctx.update_gameplay_character_light_pool(Some((
         state.char_light_pool.clone(),
         is_dark_room,

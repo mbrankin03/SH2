@@ -27,6 +27,39 @@ pub const GUN_LIGHT_NORMALIZED_AMBIENT_MULTIPLIER: f32 =
 /// `sceVu0ScaleVector(0x3f333333, ...)` = `0.7f` applied to `0x0037b570`).
 pub const DAYTIME_REFLECTION_HIGHLIGHT_SCALE: f32 = 0.7;
 
+/// Exact daytime character reflection highlight scale in `sh2gfw_set_CommonCharacterLight`
+/// (`SLUS_202.28` `0x00130d20:1020-1023`, `sh2pc.exe` `FUN_00508e40:5953-5956`: `0x3f000000` = `0.5f`).
+pub const CHARACTER_DAYTIME_REFLECTION_SCALE: f32 = 0.5;
+
+/// Reversed pocket-flashlight parallel bounce scale on James (`SLUS_202.28` `sh2gfw_set_JmsLIGHT`
+/// `0x00130050:608`, `sh2pc.exe` `FUN_00508410:5522,5560`: `0x3d99999a` = `0.075f`).
+pub const JMS_BOUNCE_LIGHT_SCALE: f32 = 0.075;
+
+/// Directional gun muzzle flash color vector `[7.0, 7.0, 7.0]` (`SLUS_202.28` `0x002a9800`,
+/// `0x002a9810`, `0x002a9840`, `0x002a9870`; `sh2pc.exe` `FUN_00508410:5523-5526`,
+/// `FUN_005087a0:5691-5693`, `FUN_00508a40:5825-5827`), scaled by `(jms_gun_light - 0.075)`.
+pub const GUN_LIGHT_DIRECTIONAL_COLOR: [f32; 3] = [7.0, 7.0, 7.0];
+
+/// Wood Side Apartments Room 205 uncollected flashlight / mannequin dress (`chara_id == 0x516`,
+/// `data/chr/item/mne.mdl`) fixed parallel light direction (`SLUS_202.28` `0x002a9820` & `0x002a9850`
+/// in `sh2gfw_set_OtherOtherLIGHT` `0x001303b0:671-675` & `sh2gfw_set_OtherLIGHT` `0x00130710:797-801`;
+/// `sh2pc.exe` `FUN_005087a0:5650-5652` & `FUN_00508a40:5771-5773`: `(0.0, -0.1788, -0.9839)`).
+pub const ITEM_0516_PARALLEL_DIR: [f32; 3] = [0.0, -0.1788, -0.9839];
+
+/// Wood Side Apartments Room 205 uncollected flashlight / mannequin dress (`0x516`) fixed parallel
+/// light color (`SLUS_202.28` `0x002a9830` & `0x002a9860`, `sh2pc.exe` `FUN_005087a0:5654-5656`).
+pub const ITEM_0516_PARALLEL_COLOR: [f32; 3] = [1.0, 1.0, 1.0];
+
+/// `RoomNameJms()` value (`0x24`) for which `Reverse_Light` (`SLUS_202.28` `0x0012ff30`,
+/// `sh2pc.exe` `FUN_005083a0:5446`) mirrors light Z across `Z = -99995.0` instead of X across `X = -20000.0`.
+pub const REVERSE_LIGHT_ROOM_Z_MIRROR: u16 = 0x24;
+
+/// Mirror reflection sum constant for `Reverse_Light` (`0x0012ff30`) Z-mirror rooms (`z' = -199990.0 - z`).
+pub const REVERSE_LIGHT_Z_SUM_MM: f32 = -199_990.0;
+
+/// Mirror reflection sum constant for `Reverse_Light` (`0x0012ff30`) X-mirror rooms (`x' = -40000.0 - x`).
+pub const REVERSE_LIGHT_X_SUM_MM: f32 = -40_000.0;
+
 /// Base reflection highlight RGB color in `Programed_Light_Set` (`SLUS_202.28` `0x0037b570` =
 /// `[1.0, 1.0, 1.0, 0.0]`).
 pub const BASE_REFLECTION_HIGHLIGHT_RGB: [f32; 3] = [1.0, 1.0, 1.0];

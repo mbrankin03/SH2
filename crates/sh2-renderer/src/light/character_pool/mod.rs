@@ -6,7 +6,9 @@
 use glam::{Mat4, Vec3, Vec4};
 
 mod entry;
+mod fake_spots;
 pub use entry::*;
+pub use fake_spots::*;
 
 /// 12-slot character lighting manager (`Chacter_Draw/light_n.c`).
 #[derive(Debug, Clone)]
@@ -30,6 +32,9 @@ pub struct CharacterLightPool {
     base_reflection_color: Vec3,
     /// Computed Normal-to-Halfway Matrix (`0x419d20`, `LightGetNthViewNHM` `0x001277c0`).
     nhm: Mat4,
+    /// Per-frame character lighting context for `sh2gfw_set_JmsLIGHT` (`0x00130050`) /
+    /// `sh2gfw_set_OtherLIGHT` (`0x00130710`) / `Reverse_Light` (`0x0012ff30`) in `skeletal_pass`.
+    pub frame_ctx: CharacterLightFrameContext,
 }
 
 impl Default for CharacterLightPool {
@@ -53,6 +58,7 @@ impl CharacterLightPool {
             reflection_color: Vec3::ZERO,
             base_reflection_color: Vec3::ZERO,
             nhm: Mat4::IDENTITY,
+            frame_ctx: CharacterLightFrameContext::default(),
         }
     }
 
@@ -73,6 +79,30 @@ impl CharacterLightPool {
     pub fn delete_all(&mut self) {
         for i in 0..CHARACTER_LIGHT_SLOT_COUNT {
             self.delete(i);
+        }
+        self.frame_ctx = CharacterLightFrameContext::default();
+    }
+
+    /// Mirrors all active light positions and directions across the active room's mirror plane
+    /// matching `SLUS_202.28` `Reverse_Light` (`0x0012ff30`, `Chacter_Draw/sh2gfw_model_light.c:518-544`)
+    /// and `sh2pc.exe` `FUN_005083a0` (`0x005083a0:5440-5466`):
+    /// - `room_name_id == 0x24`: `dir.z = -dir.z`, `pos.z = -199990.0 - pos.z`.
+    /// - All other mirror rooms (e.g. `er01`): `dir.x = -dir.x`, `pos.x = -40000.0 - pos.x`.
+    pub fn reverse_lights(&mut self, room_name_id: u16) {
+        let mirror_z = room_name_id == super::jms_spot::REVERSE_LIGHT_ROOM_Z_MIRROR;
+        for slot in &mut self.slots {
+            if slot.kind == CharacterLightType::None {
+                continue;
+            }
+            if mirror_z {
+                slot.world_dir.z = -slot.world_dir.z;
+                slot.world_pos.z = super::jms_spot::REVERSE_LIGHT_Z_SUM_MM - slot.world_pos.z;
+                slot.fake_spot_dir.z = -slot.fake_spot_dir.z;
+            } else {
+                slot.world_dir.x = -slot.world_dir.x;
+                slot.world_pos.x = super::jms_spot::REVERSE_LIGHT_X_SUM_MM - slot.world_pos.x;
+                slot.fake_spot_dir.x = -slot.fake_spot_dir.x;
+            }
         }
     }
 
@@ -456,6 +486,17 @@ impl CharacterLightPool {
     pub fn nth_valid_extra(&self, n: usize) -> Option<&CharacterLightEntry> {
         if n < self.valid_extra_count {
             Some(&self.slots[self.valid_extras[n]])
+        } else {
+            None
+        }
+    }
+
+    /// Returns `(slot_index, entry)` for the `n`-th strongest valid extra light.
+    #[must_use]
+    pub fn nth_valid_extra_with_slot(&self, n: usize) -> Option<(usize, &CharacterLightEntry)> {
+        if n < self.valid_extra_count {
+            let idx = self.valid_extras[n];
+            Some((idx, &self.slots[idx]))
         } else {
             None
         }

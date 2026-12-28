@@ -412,13 +412,18 @@ impl MsaaResolvePipeline {
             view_formats: &[],
         });
         let depth_view = depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let depth_sample_view = depth_texture.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("MSAA Depth-Only Sample View (SH2-444)"),
+            aspect: wgpu::TextureAspect::DepthOnly,
+            ..Default::default()
+        });
 
         let depth_resolve_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("MSAA Depth Resolve Bind Group (SH2-433)"),
             layout: &self.depth_resolve_bind_group_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::TextureView(&depth_view),
+                resource: wgpu::BindingResource::TextureView(&depth_sample_view),
             }],
         });
 

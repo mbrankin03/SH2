@@ -428,7 +428,7 @@ impl RenderContext {
                     },
                     wgpu::BindGroupEntry {
                         binding: 3,
-                        resource: wgpu::BindingResource::TextureView(&self.depth_view),
+                        resource: wgpu::BindingResource::TextureView(&self.depth_sample_view),
                     },
                     wgpu::BindGroupEntry {
                         binding: 4,
@@ -477,7 +477,7 @@ impl RenderContext {
                 &self.camera_buffer,
                 &self.spotlight_buffer,
                 &self.post_buffer,
-                &self.depth_view,
+                &self.depth_sample_view,
                 &self.hdr_color_view,
                 &self.fog_color_view,
                 &self.shadow_depth_view,

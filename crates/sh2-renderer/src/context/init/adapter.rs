@@ -48,6 +48,16 @@ pub fn select_required_device_features(adapter_features: wgpu::Features) -> wgpu
     required
 }
 
+/// Selects the unified scene depth-stencil format for Pass 1 geometry and Pass 1.5/1.5b shadows
+/// (`SH2-444`): uses portable `Depth24PlusStencil8` (universally supported across Linux, Windows,
+/// macOS, and Android with zero optional features, 32 bpp bandwidth, `TextureAspect::DepthOnly`
+/// sampling for Reverse-Z fog/GTAO/water/MSAA, and consistent hardware UNORM clamping under
+/// `DEPTH_CLIP_CONTROL` for beyond-far Z-fail shadow volume caps).
+#[must_use]
+pub fn select_scene_depth_stencil_format(_device: &wgpu::Device) -> wgpu::TextureFormat {
+    wgpu::TextureFormat::Depth24PlusStencil8
+}
+
 /// Requests a headless `wgpu::Adapter`, honoring `SH2_FORCE_SOFTWARE_ADAPTER=1` when set and
 /// otherwise preferring a high-performance hardware adapter with software fallback (`SH2-293`).
 pub(super) fn request_headless_adapter(instance: &wgpu::Instance) -> Option<wgpu::Adapter> {

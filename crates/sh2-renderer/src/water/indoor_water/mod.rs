@@ -30,10 +30,12 @@ pub struct IndoorWaterPipeline {
 
 impl IndoorWaterPipeline {
     /// Creates the indoor / Hotel Basement water pipeline.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         hdr_format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
         refraction_view: &wgpu::TextureView,
         depth_view: &wgpu::TextureView,
         utility: &WaterUtilityTextures,
@@ -199,7 +201,7 @@ impl IndoorWaterPipeline {
                 ..Default::default()
             },
             depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
+                format: depth_format,
                 depth_write_enabled: false,
                 depth_compare: wgpu::CompareFunction::GreaterEqual,
                 stencil: wgpu::StencilState::default(),

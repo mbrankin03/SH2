@@ -23,11 +23,9 @@ fn within_tol(v: f32, center: f32, tol: f32) -> bool {
 }
 
 /// Evaluates `sh2shd_get_shadow_env_bg` (`SLUS_202.28` `0x0027e310` / retail PC `sh2pc.exe`
-/// `FUN_005abed0` `0x005abed0:5292-5515`), returning `(entry, optional_bg_light_override)`.
-///
-/// Note on Born From a Wish Stage `0x10` Room `0x45` (`FUN_005abed0:5503-5507`): retail PC gates
-/// `flag` between `999` and `0x29a` on `DAT_01f7aa38 & 0x40` (event flag bit 6); that event bit
-/// is not yet plumbed into `BgShadowBuildInput` and defaults to `DEFAULT_ENV_BG` (`flag = 0`).
+/// `FUN_005abed0` `0x005abed0:5292-5515`), returning `(entry, optional_bg_light_override)`,
+/// defaulting Born From a Wish Stage `0x10` Room `0x45` Event Flag `710` (`DAT_01f7aa38 & 0x40`)
+/// to `false`.
 #[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn sh2shd_get_shadow_env_bg_full(
@@ -39,6 +37,35 @@ pub fn sh2shd_get_shadow_env_bg_full(
     jms_pos_z_mm: f32,
     jms_yaw: f32,
     view_pos_y_mm: f32,
+) -> (ShadowEnvEntry, Option<BgShadowLightOverride>) {
+    sh2shd_get_shadow_env_bg_full_with_flags(
+        stage_id,
+        room_id,
+        event_progress,
+        jms_spot_on,
+        jms_pos_x_mm,
+        jms_pos_z_mm,
+        jms_yaw,
+        view_pos_y_mm,
+        false,
+    )
+}
+
+/// Flag-aware variant of [`sh2shd_get_shadow_env_bg_full`] including retail PC `sh2pc.exe`
+/// `FUN_005abed0:5501-5504` (`stage 0x10, room 0x45`, `DAT_01f7aa38 & 0x40` = Event Flag `710`,
+/// Born From a Wish Baldwin Mansion attic candlestick lit -> `999` vs unlit -> `0x29a`).
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn sh2shd_get_shadow_env_bg_full_with_flags(
+    stage_id: i16,
+    room_id: i16,
+    event_progress: i32,
+    jms_spot_on: bool,
+    jms_pos_x_mm: f32,
+    jms_pos_z_mm: f32,
+    jms_yaw: f32,
+    view_pos_y_mm: f32,
+    bfw_attic_candle_lit: bool,
 ) -> (ShadowEnvEntry, Option<BgShadowLightOverride>) {
     let mut env = DEFAULT_ENV_BG;
     let mut light_override = None;
@@ -139,6 +166,14 @@ pub fn sh2shd_get_shadow_env_bg_full(
             }
         }
         0xd => return (lookup_table(&RU_ENV, room_id).unwrap_or(env), None),
+        0x10 => {
+            // Retail PC `sh2pc.exe` `FUN_005abed0:5501-5504`:
+            // `(-(ushort)(((byte)DAT_01f7aa38 & 0x40) != 0) & 0x14d) + 0x29a`
+            // (`0x29a` = 666 when unlit; `0x29a + 0x14d` = 999 when Flag 710 is set).
+            if room_id == 0x45 {
+                env.flag = if bfw_attic_candle_lit { 999 } else { 0x29a };
+            }
+        }
         _ => {}
     }
     (env, light_override)
@@ -155,7 +190,7 @@ pub fn sh2shd_get_shadow_env_bg(
     jms_pos_z_mm: f32,
     view_pos_y_mm: f32,
 ) -> ShadowEnvEntry {
-    sh2shd_get_shadow_env_bg_full(
+    sh2shd_get_shadow_env_bg_full_with_flags(
         stage_id,
         room_id,
         event_progress,
@@ -164,6 +199,33 @@ pub fn sh2shd_get_shadow_env_bg(
         jms_pos_z_mm,
         0.0,
         view_pos_y_mm,
+        false,
+    )
+    .0
+}
+
+/// Flag-aware variant of [`sh2shd_get_shadow_env_bg`] propagating Event Flag `710`
+/// (`DAT_01f7aa38 & 0x40`, Born From a Wish `0x10:0x45` attic candlestick lit).
+#[must_use]
+pub fn sh2shd_get_shadow_env_bg_with_flags(
+    stage_id: i16,
+    room_id: i16,
+    event_progress: i32,
+    jms_spot_on: bool,
+    jms_pos_z_mm: f32,
+    view_pos_y_mm: f32,
+    bfw_attic_candle_lit: bool,
+) -> ShadowEnvEntry {
+    sh2shd_get_shadow_env_bg_full_with_flags(
+        stage_id,
+        room_id,
+        event_progress,
+        jms_spot_on,
+        0.0,
+        jms_pos_z_mm,
+        0.0,
+        view_pos_y_mm,
+        bfw_attic_candle_lit,
     )
     .0
 }

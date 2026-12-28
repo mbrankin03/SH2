@@ -6,9 +6,12 @@
 //! to `sh2_renderer::shadow`.
 
 mod casters;
+mod cutscene_casters;
 mod kg2_cache;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod weapon_stencil_tests;
 
 use glam::Vec3;
 use sh2_assets::formats::kg::KgFile;
@@ -16,11 +19,12 @@ use sh2_core::config::ShadowQualityMode;
 use sh2_core::lighting::DrawEnvData;
 use sh2_renderer::light::SpotlightUniforms;
 use sh2_renderer::shadow::{
-    build_bg_kg2_shadow_volumes, check_bg_light_exist, check_draw_order_at_frame,
-    sh2gfw_use_stencil_shadow, sh2shd_drop_shadow_light_dir,
-    sh2shd_get_demo_drop_shadow_env_at_frame, sh2shd_get_drop_shadow_env, sh2shd_get_shadow_env_bg,
-    BgShadowBuildInput, BgShadowBuildResult, CharacterShadowBuildResult, ShadowEnvEntry,
-    ShadowOffWork, ShadowVolumeScratch, ShadowVolumeVertex, DEFAULT_ENV_BG, MAX_BG_KG2_MAPS,
+    build_bg_kg2_shadow_volumes_with_flags, check_bg_light_exist, check_draw_order_at_frame,
+    resolve_shadow_filter_override, sh2gfw_use_stencil_shadow, sh2shd_drop_shadow_light_dir,
+    sh2shd_get_demo_drop_shadow_env_at_frame, sh2shd_get_drop_shadow_env,
+    sh2shd_get_shadow_env_bg_with_flags, BgShadowBuildInput, BgShadowBuildResult,
+    CharacterShadowBuildResult, ShadowEnvEntry, ShadowOffWork, ShadowVolumeScratch,
+    ShadowVolumeVertex, DEFAULT_ENV_BG, MAX_BG_KG2_MAPS,
 };
 
 use smallvec::SmallVec;
@@ -28,8 +32,8 @@ use smallvec::SmallVec;
 use crate::state::AppState;
 
 use casters::{
-    append_character_caster, append_secondary_character_shadows,
-    build_world_bone_matrices_col_major, CasterFrameParams,
+    append_character_caster_with_parent, append_secondary_character_shadows,
+    build_world_bone_matrices_col_major, CasterFrameParams, InheritedJmsShadow,
 };
 use kg2_cache::Kg2RoomCache;
 
@@ -138,8 +142,9 @@ fn evaluate_runtime_shadow_pass(
     player_yaw: f32,
     ground_y_mm: f32,
     ground_normal: Vec3,
+    bfw_attic_candle_lit: bool,
     params: &CasterFrameParams,
-) -> (bool, ShadowEnvEntry) {
+) -> (bool, ShadowEnvEntry, Option<InheritedJmsShadow>) {
     shadow_pass.shadow_off.reset();
     if params.demo_id > 0 {
         shadow_pass.shadow_off.apply_demo_rules(
@@ -157,13 +162,14 @@ fn evaluate_runtime_shadow_pass(
         );
     }
 
-    let bg_env = sh2shd_get_shadow_env_bg(
+    let bg_env = sh2shd_get_shadow_env_bg_with_flags(
         params.stage_id,
         params.room_id,
         params.event_progress,
         params.jms_spot_on,
         chara_pos_mm.z,
         params.view_pos_mm.y,
+        bfw_attic_candle_lit,
     );
     shadow_pass.last_bg_env = bg_env;
 
@@ -176,13 +182,13 @@ fn evaluate_runtime_shadow_pass(
     shadow_pass.last_char_caster_count = 0;
 
     let Some(kg) = kg else {
-        return (drop_enabled, bg_env);
+        return (drop_enabled, bg_env, None);
     };
     if shadow_pass.bone_matrices_scratch.is_empty() {
-        return (drop_enabled, bg_env);
+        return (drop_enabled, bg_env, None);
     }
 
-    let result = append_character_caster(
+    let (result, parent_jms) = append_character_caster_with_parent(
         kg,
         &shadow_pass.bone_matrices_scratch,
         chara_id,
@@ -190,6 +196,7 @@ fn evaluate_runtime_shadow_pass(
         chara_pos_mm,
         ground_y_mm,
         ground_normal,
+        None,
         params,
         &mut shadow_pass.shadow_off,
         &mut shadow_pass.scratch,
@@ -198,7 +205,7 @@ fn evaluate_runtime_shadow_pass(
     );
     shadow_pass.last_character_result = Some(result);
     shadow_pass.last_char_caster_count = 1;
-    (drop_enabled, bg_env)
+    (drop_enabled, bg_env, parent_jms)
 }
 
 /// Evaluates SH2:EE room- and cutscene-level shadow suppression fixes (`Room312Shadow.cpp:32-53`,
@@ -267,6 +274,9 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
     let player_pos = state.sim_core.scenario.player_position;
     let event_progress =
         resolve_live_event_progress(state, ctx.effective_room_code, room_id, player_pos);
+    // Event Flag `710` (`DAT_01f7aa38 & 0x40`, `sh2pc.exe` `FUN_005abed0:5501-5504`):
+    // Born From a Wish Baldwin Mansion attic (`stage 0x10, room 0x45`) candlestick lit.
+    let bfw_attic_candle_lit = state.sim_core.scenario.flags.get(710);
 
     if ctx.effective_shadow_mode == ShadowQualityMode::NativePcss {
         // Native PCSS renders directional shadows directly from the spotlight depth map; still
@@ -286,13 +296,14 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
                 player_pos.z,
             );
         }
-        state.shadow_pass.last_bg_env = sh2shd_get_shadow_env_bg(
+        state.shadow_pass.last_bg_env = sh2shd_get_shadow_env_bg_with_flags(
             stage_id,
             room_id,
             event_progress,
             ctx.jms_spot_on,
             player_pos.z,
             ctx.cam_eye.y,
+            bfw_attic_candle_lit,
         );
         state.shadow_pass.last_bg_result = None;
         state.shadow_pass.last_character_result = None;
@@ -405,7 +416,7 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
         drop_env,
     };
 
-    let (drop_enabled, _bg_env) = evaluate_runtime_shadow_pass(
+    let (drop_enabled, _bg_env, parent_jms) = evaluate_runtime_shadow_pass(
         &mut state.shadow_pass,
         if has_pose { kg_opt } else { None },
         chara_id,
@@ -413,15 +424,17 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
         player_yaw,
         ground_y_mm,
         ground_normal,
+        bfw_attic_candle_lit,
         &caster_params,
     );
 
-    // Extrude secondary `.kg1` casters (companion Maria, active enemies, campaign NPCs, or drama
-    // cutscene cast; `sh2shd_add_char` `0x001a20b0`, `SH2-397`).
+    // Extrude secondary `.kg1` casters (held weapon `0x800..=0x80a`, companion Maria, active
+    // enemies, campaign NPCs, or drama cutscene cast; `sh2shd_add_char` `0x001a20b0`, `SH2-397`, `SH2-444`).
     let total_casters = append_secondary_character_shadows(
         state,
         &caster_params,
         state.shadow_pass.last_char_caster_count,
+        parent_jms,
     );
     state.shadow_pass.last_char_caster_count = total_casters;
 
@@ -451,7 +464,7 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
             }
         }
         if !kg2_refs.is_empty() {
-            let bg_res = build_bg_kg2_shadow_volumes(
+            let bg_res = build_bg_kg2_shadow_volumes_with_flags(
                 &BgShadowBuildInput {
                     kg2_maps: &kg2_refs,
                     stage_id,
@@ -469,6 +482,7 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
                     light_dir: bg_light_dir,
                     spot_outer_cos: ctx.spot_uniforms.color_outer[3],
                 },
+                bfw_attic_candle_lit,
                 &sp.shadow_off,
                 &mut sp.scratch,
                 &mut sp.stencil_verts_scratch,
@@ -476,6 +490,19 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
             sp.last_bg_env = bg_res.bg_env;
             sp.last_bg_result = Some(bg_res);
         }
+    }
+
+    // Retail PC `DAT_01dbbda2` dynamic shadow filter override (`sh2pc.exe` `FUN_005a69f0:2124-2130`
+    // -> `FUN_00445630(0, 0)` / `FUN_00445630(1, 0)`): overrides `ShadowCompositeMode` in `ps21`,
+    // `demo 0x54` (`frame >= 1670.0`), and FL-OFF `rr25`/`rr71`/`ru53` (`SH2-444`).
+    if let Some(filter_override) = resolve_shadow_filter_override(
+        stage_id,
+        room_id,
+        ctx.demo_id,
+        ctx.demo_frame,
+        ctx.jms_spot_on,
+    ) {
+        state.render_ctx.set_shadow_composite_mode(filter_override);
     }
 
     let suppress_sh2ee = should_suppress_sh2ee_room_shadow(

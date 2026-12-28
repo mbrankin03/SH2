@@ -170,6 +170,7 @@ impl LakeWaterPipeline {
     pub fn new(
         device: &wgpu::Device,
         hdr_format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
         refraction_view: &wgpu::TextureView,
         depth_view: &wgpu::TextureView,
         utility: &WaterUtilityTextures,
@@ -206,7 +207,7 @@ impl LakeWaterPipeline {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
+            format: depth_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
@@ -394,7 +395,7 @@ impl LakeWaterPipeline {
                 ..Default::default()
             },
             depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
+                format: depth_format,
                 depth_write_enabled: false,
                 depth_compare: wgpu::CompareFunction::GreaterEqual,
                 stencil: wgpu::StencilState::default(),

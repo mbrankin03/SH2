@@ -71,22 +71,28 @@ impl RenderContext {
         queue: Arc<wgpu::Queue>,
         config: RendererConfig,
     ) -> Self {
+        let scene_depth_format = adapter::select_scene_depth_stencil_format(&device);
         let (
-            (depth_texture, depth_view),
+            (depth_texture, depth_view, depth_sample_view),
             (hdr_color_texture, hdr_color_view),
             (fog_color_texture, fog_color_view),
             (ldr_output_texture, ldr_output_view),
             (prev_frame_texture, prev_frame_view),
-        ) = Self::create_offscreen_targets(&device, config.width, config.height);
+        ) = Self::create_offscreen_targets(
+            &device,
+            config.width,
+            config.height,
+            scene_depth_format,
+        );
 
         let msaa4x_supported =
-            pipeline::supports_msaa4x(&adapter, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
+            pipeline::supports_msaa4x(&adapter, Self::HDR_FORMAT, scene_depth_format);
         let msaa8x_supported =
-            pipeline::supports_msaa8x(&adapter, &device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
+            pipeline::supports_msaa8x(&adapter, &device, Self::HDR_FORMAT, scene_depth_format);
         let geometry_pipeline = pipeline::GeometryPipeline::new_with_msaa(
             &device,
             Self::HDR_FORMAT,
-            Self::DEPTH_FORMAT,
+            scene_depth_format,
             msaa4x_supported,
             msaa8x_supported,
         );
@@ -94,14 +100,14 @@ impl RenderContext {
             pipeline::MsaaResolvePipeline::new(
                 &device,
                 Self::HDR_FORMAT,
-                Self::DEPTH_FORMAT,
+                scene_depth_format,
                 msaa8x_supported,
             )
         });
         let skeletal_pipeline = skeletal::SkeletalPipeline::new_with_msaa(
             &device,
             Self::HDR_FORMAT,
-            Self::DEPTH_FORMAT,
+            scene_depth_format,
             &geometry_pipeline.bind_group_layout,
             &geometry_pipeline.texture_bind_group_layout,
             msaa4x_supported,
@@ -110,13 +116,13 @@ impl RenderContext {
         let debug_line_pipeline = pipeline::DebugLinePipeline::new(
             &device,
             Self::HDR_FORMAT,
-            Self::DEPTH_FORMAT,
+            scene_depth_format,
             &geometry_pipeline.bind_group_layout,
         );
         let fog_pipeline = fog::FogComputePipeline::new(&device);
         let screen_fog_pipeline = fog::ScreenFogPipeline::new(&device, Self::HDR_FORMAT);
         let fog_particle_pipeline =
-            fog::FogParticlePipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
+            fog::FogParticlePipeline::new(&device, Self::HDR_FORMAT, scene_depth_format);
         let spotlight_shadow_pipeline =
             fog::SpotlightShadowPipeline::new(&device, Self::DEPTH_FORMAT);
         let pcss_shadow_pipeline = shadow::PcssShadowPipeline::new(
@@ -130,11 +136,8 @@ impl RenderContext {
             &skeletal_pipeline.bone_bind_group_layout,
         );
         let clustered_light_pipeline = crate::light::ClusteredLightPipeline::new(&device);
-        let shadow_blur_pipeline = shadow::ShadowBlurPipeline::new(
-            &device,
-            Self::HDR_FORMAT,
-            shadow::StencilShadowPipeline::STENCIL_FORMAT,
-        );
+        let shadow_blur_pipeline =
+            shadow::ShadowBlurPipeline::new(&device, Self::HDR_FORMAT, scene_depth_format);
         shadow_blur_pipeline.update_uniforms(
             &queue,
             (shadow::PS2_DEFAULT_ROOM_SHADOW_COLOR as f32) / 128.0,
@@ -142,36 +145,39 @@ impl RenderContext {
         let stencil_shadow_pipeline = shadow::StencilShadowPipeline::new(
             &device,
             Self::HDR_FORMAT,
+            scene_depth_format,
             &geometry_pipeline.bind_group_layout,
-            &skeletal_pipeline.bone_bind_group_layout,
             &shadow_blur_pipeline.bind_group_layout,
         );
         let textures = create_initial_textures(&device, &queue, config, &shadow_blur_pipeline);
         let lens_flare_pipeline = effects::LensFlarePipeline::new(&device, Self::HDR_FORMAT);
         let spray_mist_pipeline =
-            effects::SprayMistPipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
+            effects::SprayMistPipeline::new(&device, Self::HDR_FORMAT, scene_depth_format);
         let water_utility_textures = crate::water::WaterUtilityTextures::new(&device, &queue);
         let water_pipeline = crate::water::LakeWaterPipeline::new(
             &device,
             Self::HDR_FORMAT,
+            scene_depth_format,
             &textures.dummy_hdr_color_view,
-            &depth_view,
+            &depth_sample_view,
             &water_utility_textures,
         );
         let forest_water_pipeline = crate::water::ForestPondWaterPipeline::new(
             &device,
             Self::HDR_FORMAT,
+            scene_depth_format,
             &water_pipeline.reflection_view,
             &textures.dummy_hdr_color_view,
-            &depth_view,
+            &depth_sample_view,
             &water_utility_textures,
         );
         let toluca_water_pipeline = crate::water::ForestPondWaterPipeline::new_with_grid(
             &device,
             Self::HDR_FORMAT,
+            scene_depth_format,
             &water_pipeline.reflection_view,
             &textures.dummy_hdr_color_view,
-            &depth_view,
+            &depth_sample_view,
             &water_utility_textures,
             sh2_core::effects::LAKE_WATER_GRID_NX,
             sh2_core::effects::LAKE_WATER_GRID_NZ,
@@ -180,27 +186,28 @@ impl RenderContext {
             &device,
             &queue,
             Self::HDR_FORMAT,
+            scene_depth_format,
             &textures.dummy_hdr_color_view,
-            &depth_view,
+            &depth_sample_view,
             &water_utility_textures,
         );
         let mirror_pipeline = crate::mirror::PlanarMirrorPipeline::new_with_msaa(
             &device,
             &queue,
             Self::HDR_FORMAT,
-            Self::DEPTH_FORMAT,
+            scene_depth_format,
             &geometry_pipeline.bind_group_layout,
             msaa4x_supported,
             msaa8x_supported,
         );
         let dust_pipeline =
-            effects::DustParticlePipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
+            effects::DustParticlePipeline::new(&device, Self::HDR_FORMAT, scene_depth_format);
         let billboard_fx_pipeline =
-            effects::BillboardFxPipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
+            effects::BillboardFxPipeline::new(&device, Self::HDR_FORMAT, scene_depth_format);
         let rain_pipeline =
-            effects::RainParticlePipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
+            effects::RainParticlePipeline::new(&device, Self::HDR_FORMAT, scene_depth_format);
         let blood_pipeline =
-            effects::BloodEffectPipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
+            effects::BloodEffectPipeline::new(&device, Self::HDR_FORMAT, scene_depth_format);
         let gtao_pipeline = post::ContactGtaoPipeline::new(&device, &queue);
         let smaa_pipeline = post::SmaaPipeline::new(&device, &queue);
         let post_pipeline = post::PostProcessPipeline::new(&device, &queue);
@@ -211,13 +218,13 @@ impl RenderContext {
             &device,
             &queue,
             Self::HDR_FORMAT,
-            Self::DEPTH_FORMAT,
+            scene_depth_format,
             &buffers.camera_buffer,
         );
 
         let bind_groups = create_initial_bind_groups(
             &device,
-            &depth_view,
+            &depth_sample_view,
             &buffers,
             &textures,
             &geometry_pipeline,
@@ -240,7 +247,7 @@ impl RenderContext {
         let shadow_bilateral_bind_group = shadow_blur_pipeline.create_bilateral_bind_group(
             &device,
             &textures.shadow_mask_view,
-            &depth_view,
+            &depth_sample_view,
             &buffers.camera_buffer,
         );
 
@@ -253,7 +260,7 @@ impl RenderContext {
                 &buffers.camera_buffer,
                 &buffers.spotlight_buffer,
                 &buffers.post_buffer,
-                &depth_view,
+                &depth_sample_view,
                 &hdr_color_view,
                 &fog_color_view,
                 &textures.shadow_depth_view,
@@ -277,11 +284,12 @@ impl RenderContext {
             device,
             queue,
             config,
-            depth_format: Self::DEPTH_FORMAT,
+            depth_format: scene_depth_format,
             hdr_format: Self::HDR_FORMAT,
             output_format: Self::OUTPUT_FORMAT,
             depth_texture,
             depth_view,
+            depth_sample_view,
             hdr_color_texture,
             hdr_color_view,
             gtao_resources: RwLock::new(None),

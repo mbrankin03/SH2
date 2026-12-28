@@ -116,9 +116,11 @@ pub struct ForestPondWaterPipeline {
 impl ForestPondWaterPipeline {
     /// Creates the 52×34 Stage 4 Forest Pond pipeline sharing the planar reflection target from
     /// [`super::LakeWaterPipeline`] and utility DuDv/caustics textures from [`WaterUtilityTextures`].
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         device: &wgpu::Device,
         hdr_format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
         reflection_view: &wgpu::TextureView,
         refraction_view: &wgpu::TextureView,
         depth_view: &wgpu::TextureView,
@@ -127,6 +129,7 @@ impl ForestPondWaterPipeline {
         Self::new_with_grid(
             device,
             hdr_format,
+            depth_format,
             reflection_view,
             refraction_view,
             depth_view,
@@ -142,6 +145,7 @@ impl ForestPondWaterPipeline {
     pub fn new_with_grid(
         device: &wgpu::Device,
         hdr_format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
         reflection_view: &wgpu::TextureView,
         refraction_view: &wgpu::TextureView,
         depth_view: &wgpu::TextureView,
@@ -310,7 +314,7 @@ impl ForestPondWaterPipeline {
                 ..Default::default()
             },
             depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
+                format: depth_format,
                 depth_write_enabled: false,
                 depth_compare: wgpu::CompareFunction::GreaterEqual,
                 stencil: wgpu::StencilState::default(),

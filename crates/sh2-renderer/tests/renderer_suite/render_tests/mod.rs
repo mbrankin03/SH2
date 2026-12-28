@@ -96,7 +96,15 @@ mod renderer_tests {
             }
         };
 
-        assert_eq!(ctx.depth_format, wgpu::TextureFormat::Depth32Float);
+        assert!(
+            matches!(
+                ctx.depth_format,
+                wgpu::TextureFormat::Depth32FloatStencil8
+                    | wgpu::TextureFormat::Depth24PlusStencil8
+            ),
+            "unified scene depth-stencil buffer must be Depth32FloatStencil8 or Depth24PlusStencil8, got {:?}",
+            ctx.depth_format
+        );
         assert_eq!(ctx.hdr_format, wgpu::TextureFormat::Rgba16Float);
 
         let eye = glam::Vec3::new(0.0, 0.0, 5.0);

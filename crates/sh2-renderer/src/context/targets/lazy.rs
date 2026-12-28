@@ -153,7 +153,7 @@ impl RenderContext {
                 let bind_group = self.gtao_pipeline.create_bind_group(
                     &self.device,
                     &self.camera_buffer,
-                    &self.depth_view,
+                    &self.depth_sample_view,
                     &self.hdr_color_view,
                     &color_view,
                     &self.screen_shadow_view,
@@ -161,7 +161,7 @@ impl RenderContext {
                 let bind_group_pre_shadow = self.gtao_pipeline.create_bind_group(
                     &self.device,
                     &self.camera_buffer,
-                    &self.depth_view,
+                    &self.depth_sample_view,
                     &self.hdr_color_view,
                     &color_view,
                     &self.dummy_shadow_mask_view,
@@ -246,27 +246,27 @@ impl RenderContext {
         self.water_pipeline.rebuild_bind_group(
             &self.device,
             refraction_view,
-            &self.depth_view,
+            &self.depth_sample_view,
             &self.water_utility_textures,
         );
         self.forest_water_pipeline.rebuild_bind_group(
             &self.device,
             &self.water_pipeline.reflection_view,
             refraction_view,
-            &self.depth_view,
+            &self.depth_sample_view,
             &self.water_utility_textures,
         );
         self.toluca_water_pipeline.rebuild_bind_group(
             &self.device,
             &self.water_pipeline.reflection_view,
             refraction_view,
-            &self.depth_view,
+            &self.depth_sample_view,
             &self.water_utility_textures,
         );
         self.indoor_water_pipeline.rebuild_bind_group(
             &self.device,
             refraction_view,
-            &self.depth_view,
+            &self.depth_sample_view,
             &self.water_utility_textures,
         );
     }
@@ -425,7 +425,7 @@ impl RenderContext {
             &self.fog_buffer,
             &self.camera_buffer,
             &self.spotlight_buffer,
-            &self.depth_view,
+            &self.depth_sample_view,
             &self.hdr_color_view,
             &self.fog_color_view,
             &self.shadow_depth_view,

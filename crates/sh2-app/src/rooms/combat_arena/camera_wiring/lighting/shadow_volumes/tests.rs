@@ -85,7 +85,7 @@ fn runtime_shadow_pass_applies_bg_env_and_shadow_off_rules() {
         drop_light_dir: Vec3::Y,
         drop_env: DEFAULT_DROP_ENV,
     };
-    let (drop_enabled, bg_env) = evaluate_runtime_shadow_pass(
+    let (drop_enabled, bg_env, _) = evaluate_runtime_shadow_pass(
         &mut shadow_pass,
         Some(&kg),
         0x100,
@@ -93,6 +93,7 @@ fn runtime_shadow_pass_applies_bg_env_and_shadow_off_rules() {
         0.0,
         0.0,
         Vec3::NEG_Y,
+        false,
         &params_hp96,
     );
     assert!(drop_enabled);
@@ -117,6 +118,7 @@ fn runtime_shadow_pass_applies_bg_env_and_shadow_off_rules() {
         0.0,
         0.0,
         Vec3::NEG_Y,
+        false,
         &params_demo_d,
     );
     let res = shadow_pass
@@ -162,7 +164,7 @@ fn sh2_397_event_progress_propagates_to_ap_room_2a_shadow_env_and_jms_gate() {
         drop_light_dir: Vec3::Y,
         drop_env: DEFAULT_DROP_ENV,
     };
-    let (_, bg_early) = evaluate_runtime_shadow_pass(
+    let (_, bg_early, _) = evaluate_runtime_shadow_pass(
         &mut shadow_pass,
         Some(&kg),
         0x100,
@@ -170,6 +172,7 @@ fn sh2_397_event_progress_propagates_to_ap_room_2a_shadow_env_and_jms_gate() {
         0.0,
         0.0,
         Vec3::NEG_Y,
+        false,
         &params_early,
     );
     assert_eq!(bg_early.flag, 0x29a);
@@ -187,7 +190,7 @@ fn sh2_397_event_progress_propagates_to_ap_room_2a_shadow_env_and_jms_gate() {
         event_progress: 5,
         ..params_early
     };
-    let (_, bg_after) = evaluate_runtime_shadow_pass(
+    let (_, bg_after, _) = evaluate_runtime_shadow_pass(
         &mut shadow_pass,
         Some(&kg),
         0x100,
@@ -195,6 +198,7 @@ fn sh2_397_event_progress_propagates_to_ap_room_2a_shadow_env_and_jms_gate() {
         0.0,
         0.0,
         Vec3::NEG_Y,
+        false,
         &params_after,
     );
     assert_ne!(bg_after.flag, 0x29a);
@@ -434,7 +438,7 @@ fn sh2_406_ps193_drop_only_hp37_flashlight_off_and_ru73_mry_yarinaoshi_a_wiring(
         drop_light_dir: sh2shd_drop_shadow_light_dir(0),
         drop_env: DEFAULT_DROP_ENV,
     };
-    let (drop_enabled, _) = evaluate_runtime_shadow_pass(
+    let (drop_enabled, _, _) = evaluate_runtime_shadow_pass(
         &mut sp,
         Some(&kg),
         0x100,
@@ -442,6 +446,7 @@ fn sh2_406_ps193_drop_only_hp37_flashlight_off_and_ru73_mry_yarinaoshi_a_wiring(
         0.0,
         0.0,
         Vec3::NEG_Y,
+        false,
         &ps_params,
     );
     assert!(drop_enabled);
@@ -473,6 +478,7 @@ fn sh2_406_ps193_drop_only_hp37_flashlight_off_and_ru73_mry_yarinaoshi_a_wiring(
         0.0,
         0.0,
         Vec3::NEG_Y,
+        false,
         &hp_params,
     );
     assert!(

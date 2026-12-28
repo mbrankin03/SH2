@@ -53,9 +53,10 @@ pub use catalog_bfw::{
     SUBTITLES_BFW_WHAT_AMY_ATO,
 };
 pub use culling::{
-    camera_basis_vectors, is_sphere_inside_4x3_frustum, should_cull_parked_offscreen_actor,
-    ActorBoundingSphere, DEFAULT_BOSS_BOUNDING_RADIUS, DEFAULT_HUMANOID_BOUNDING_RADIUS,
-    DEFAULT_ITEM_BOUNDING_RADIUS, DEFAULT_PROP_BOUNDING_RADIUS, PARKED_ACTOR_VELOCITY_EPSILON,
+    camera_basis_vectors, is_actor_despawned_to_origin, is_sphere_inside_4x3_frustum,
+    should_cull_parked_offscreen_actor, ActorBoundingSphere, ShotActorVisibility,
+    DEFAULT_BOSS_BOUNDING_RADIUS, DEFAULT_HUMANOID_BOUNDING_RADIUS, DEFAULT_ITEM_BOUNDING_RADIUS,
+    DEFAULT_PROP_BOUNDING_RADIUS, PARKED_ACTOR_VELOCITY_EPSILON,
 };
 pub use dog_room::{
     DogRoomLeversRenderCmd, DogRoomLeversState, DOG_CUTSCENE_TIMER_HZ, DOG_MODEL_OFFSET_TABLE,

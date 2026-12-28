@@ -28,9 +28,13 @@
 //!      until it begins moving toward or enters the active `4:3` staging cone.
 
 use glam::{Mat4, Vec3};
-use sh2_assets::formats::demo::{CutsceneWidescreenMode, AUTHORED_4X3_ASPECT};
+use sh2_assets::formats::demo::{
+    CutsceneWidescreenMode, DemoDdsEvaluator, DemoDdsFile, AUTHORED_4X3_ASPECT, DEMO_MAX_CHARS,
+};
 
 use super::anim_info::DramaDemoAnimInfo;
+use super::catalog::DramaDemoPlayInfo;
+use super::player::CutsceneActorRuntime;
 
 /// Maximum per-frame root displacement (in PS2 world units / mm per 30 FPS frame) below which
 /// an off-screen actor outside the `4:3` frustum is classified as stationary ("parked").
@@ -277,4 +281,114 @@ pub fn should_cull_parked_offscreen_actor(
     }
 
     true
+}
+
+/// Returns `true` when an actor slot is an unplaced handheld item or transient prop parked at raw
+/// Softimage origin `(0, 0, 0)` (not yet spawned into the scene).
+#[must_use]
+pub fn is_actor_despawned_to_origin(actor_name: &str, raw_last: Vec3, raw_next: Vec3) -> bool {
+    let clean_name = actor_name.trim_matches('\0').trim();
+    let is_handheld_item = clean_name.starts_with("i_")
+        || clean_name.starts_with("I_")
+        || clean_name.eq_ignore_ascii_case("bdcard_pos");
+    let raw_at_origin = raw_last.length_squared() < 1e-4 && raw_next.length_squared() < 1e-4;
+    raw_at_origin
+        && (is_handheld_item
+            || clean_name.eq_ignore_ascii_case("dmr_pos")
+            || clean_name.eq_ignore_ascii_case("b_cha_pos")
+            || clean_name.eq_ignore_ascii_case("b_hul_pos"))
+}
+
+/// Precomputed per-shot `4:3` frustum entry table preventing mid-shot actor pop-in/pop-out during
+/// continuous camera pans under [`CutsceneWidescreenMode::UltrawideHorPlusSmartCull`] (`SH2-427`).
+///
+/// Continuous camera shots are partitioned strictly at `Key 0x10` hard camera cuts (`rec.is_cut`
+/// in `SLUS_202.28` `DdsPlay` `0x001b1980` / `sh2pc.exe` `0x004a13c0`). Because
+/// [`DemoDdsEvaluator`] returns `last` (`t = 0.0`) on the frame where `is_cut == true`, that frame
+/// is assigned to the outgoing shot and the incoming shot begins on the following frame.
+#[derive(Debug, Clone)]
+pub struct ShotActorVisibility {
+    frame_shot_index: Vec<u16>,
+    shot_actor_enters_4x3: Vec<[bool; DEMO_MAX_CHARS]>,
+}
+
+impl ShotActorVisibility {
+    /// Precomputes which actors intersect the authored `4:3` frustum on at least one non-despawned
+    /// frame within each continuous camera shot of `script`.
+    #[must_use]
+    pub fn compute(
+        script: &DemoDdsFile,
+        info: &DramaDemoPlayInfo,
+        actors: &[CutsceneActorRuntime],
+    ) -> Self {
+        let total_frames = script.header.total_frames.max(1) as usize;
+        let fov_scale = info.fov_scale();
+        let mut eval = DemoDdsEvaluator::new(script.clone());
+        let mut frame_shot_index = Vec::with_capacity(total_frames + 1);
+        let mut shot_actor_enters_4x3 = vec![[false; DEMO_MAX_CHARS]];
+        let mut shot_idx: u16 = 0;
+
+        for f in 0..=total_frames {
+            let (state, _) = eval.sample_at(f as f32, info.offset_x, info.offset_z);
+            let eye = Vec3::from_array(state.camera_pos);
+            let interest = Vec3::from_array(state.camera_interest);
+            let (fov_y_4x3, fov_x_4x3) = state.authored_4x3_fov_radians(fov_scale);
+            let shot_flags = &mut shot_actor_enters_4x3[shot_idx as usize];
+
+            for actor in actors {
+                let idx = actor.slot_index;
+                if idx >= DEMO_MAX_CHARS || shot_flags[idx] || !state.char_visible[idx] {
+                    continue;
+                }
+                let raw_last = Vec3::from_array(eval.last.char_positions[idx]);
+                let raw_next = Vec3::from_array(eval.next.char_positions[idx]);
+                if is_actor_despawned_to_origin(&actor.actor_name, raw_last, raw_next) {
+                    continue;
+                }
+                let center = actor
+                    .bounding_sphere
+                    .world_center(Vec3::from_array(state.char_positions[idx]));
+                if is_sphere_inside_4x3_frustum(
+                    eye,
+                    interest,
+                    state.camera_roll,
+                    fov_y_4x3,
+                    fov_x_4x3,
+                    center,
+                    actor.bounding_sphere.radius,
+                ) {
+                    shot_flags[idx] = true;
+                }
+            }
+
+            frame_shot_index.push(shot_idx);
+            if eval.is_cut {
+                shot_idx = shot_idx.saturating_add(1);
+                if shot_idx as usize >= shot_actor_enters_4x3.len() {
+                    shot_actor_enters_4x3.push([false; DEMO_MAX_CHARS]);
+                }
+            }
+        }
+
+        Self {
+            frame_shot_index,
+            shot_actor_enters_4x3,
+        }
+    }
+
+    /// Returns `true` if `slot_index` enters or intersects the authored `4:3` frustum during the
+    /// continuous camera shot containing `scene_frame` (`SH2-427`).
+    #[inline]
+    #[must_use]
+    pub fn actor_enters_4x3_in_shot(&self, scene_frame: f32, slot_index: usize) -> bool {
+        if slot_index >= DEMO_MAX_CHARS || self.frame_shot_index.is_empty() {
+            return false;
+        }
+        let max_idx = self.frame_shot_index.len() - 1;
+        let frame_idx = (scene_frame.max(0.0).floor() as usize).min(max_idx);
+        let shot_idx = self.frame_shot_index[frame_idx] as usize;
+        self.shot_actor_enters_4x3
+            .get(shot_idx)
+            .is_some_and(|flags| flags[slot_index])
+    }
 }

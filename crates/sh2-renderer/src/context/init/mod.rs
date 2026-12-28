@@ -130,13 +130,6 @@ impl RenderContext {
             &skeletal_pipeline.bone_bind_group_layout,
         );
         let clustered_light_pipeline = crate::light::ClusteredLightPipeline::new(&device);
-        let stencil_shadow_pipeline = shadow::StencilShadowPipeline::new(
-            &device,
-            Self::HDR_FORMAT,
-            Self::DEPTH_FORMAT,
-            &geometry_pipeline.bind_group_layout,
-            &skeletal_pipeline.bone_bind_group_layout,
-        );
         let shadow_blur_pipeline = shadow::ShadowBlurPipeline::new(
             &device,
             Self::HDR_FORMAT,
@@ -145,6 +138,13 @@ impl RenderContext {
         shadow_blur_pipeline.update_uniforms(
             &queue,
             (shadow::PS2_DEFAULT_ROOM_SHADOW_COLOR as f32) / 128.0,
+        );
+        let stencil_shadow_pipeline = shadow::StencilShadowPipeline::new(
+            &device,
+            Self::HDR_FORMAT,
+            &geometry_pipeline.bind_group_layout,
+            &skeletal_pipeline.bone_bind_group_layout,
+            &shadow_blur_pipeline.bind_group_layout,
         );
         let textures = create_initial_textures(&device, &queue, config, &shadow_blur_pipeline);
         let lens_flare_pipeline = effects::LensFlarePipeline::new(&device, Self::HDR_FORMAT);

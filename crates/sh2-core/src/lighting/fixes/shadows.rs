@@ -2,7 +2,8 @@
 //! cutscene shadow disable (`DisableShadowCutscene.cpp`), and Baldwin Mansion attic shadow cutoff
 //! (`AtticShadowFixes.cpp`).
 
-use crate::config::ShadowQualityMode;
+use crate::config::{LightingProfile, ShadowQualityMode};
+use crate::lighting::DrawEnvData;
 
 /// Authentic PlayStation 2 default stencil-shadow GS alpha (`0x50` = `80` in PS2 GS `0..=128`
 /// alpha space, `SLUS_202.28` `GFW/sh2_DrawEnvData.c` `Get_NowRoomShadowColor` `0x00250ee0` ->
@@ -157,6 +158,49 @@ impl ShadowFadeController {
                 (base * self.intensity).clamp(0.0, 1.0)
             }
         }
+    }
+}
+
+/// Resolves the effective room stencil/drop shadow darkening opacity in `[0.0, 1.0]`.
+///
+/// Ground truth:
+/// - `SLUS_202.28` `Get_NowRoomShadowColor` (`0x00250ee0`) & `sh2pc.exe` `FUN_0047c2d0`
+///   (`0x0047c2d0:9328-9337`): reads `DrawEnvData +0x0A shadow_color` (default `-1` -> `0x50` =
+///   `80` in Main Scenario, `0x28` = `40` in Born From a Wish), divided by PS2 GS unity alpha
+///   `128.0` ([`PS2_GS_ALPHA_UNIT`]).
+/// - `SH2:EE` (`IDirect3DDevice8.cpp:4305-4367`): in `EnhancedEditionSoft` / `NativePcss`,
+///   explicit SH2:EE per-room overrides (`!= SH2EE_DEFAULT_SHADOW_OPACITY_U8`) take precedence;
+///   otherwise an explicit retail `DrawEnvData +0x0A` (`shadow_color >= 0`, e.g. `ps85 = 35` ->
+///   `35 / 128 = 0.2734`) is honored instead of overriding it with `170 / 255`.
+#[must_use]
+pub fn resolve_room_shadow_opacity(
+    draw_env: Option<&DrawEnvData>,
+    is_bfw: bool,
+    chapter: ShadowChapter,
+    sh2ee_room_id: u32,
+    lighting_profile: LightingProfile,
+    shadow_mode: ShadowQualityMode,
+) -> f32 {
+    let ps2_opacity = draw_env.map_or(
+        if is_bfw {
+            0x28 as f32 / PS2_GS_ALPHA_UNIT
+        } else {
+            PS2_DEFAULT_SHADOW_OPACITY
+        },
+        |env| (f32::from(env.effective_shadow_color(is_bfw)) / PS2_GS_ALPHA_UNIT).clamp(0.0, 1.0),
+    );
+    if lighting_profile == LightingProfile::Ps2Authentic
+        || shadow_mode == ShadowQualityMode::ClassicPs2Stencil
+    {
+        return ps2_opacity;
+    }
+    let sh2ee_u8 = sh2ee_room_shadow_opacity_u8(chapter, sh2ee_room_id);
+    if sh2ee_u8 != SH2EE_DEFAULT_SHADOW_OPACITY_U8 {
+        f32::from(sh2ee_u8) / 255.0
+    } else if draw_env.is_some_and(|env| env.shadow_color >= 0) {
+        ps2_opacity
+    } else {
+        f32::from(SH2EE_DEFAULT_SHADOW_OPACITY_U8) / 255.0
     }
 }
 

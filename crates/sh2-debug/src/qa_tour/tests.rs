@@ -305,6 +305,16 @@ fn boss_tour_catalog_parity_guards() {
         "Maria must not accompany James in hp37 Flesh Lips boss fight"
     );
 
+    let go_to_ura = QaTourPlaylistKind::Cutscenes
+        .stops()
+        .iter()
+        .find(|s| s.id == "cs-go-to-ura")
+        .expect("cs-go-to-ura stop must exist");
+    assert!(
+        !go_to_ura.pre_set_flags.contains(&FLAG_MARIA_ACCOMPANYING),
+        "Maria must not accompany James in hp37 go_to_ura_a cutscene (SH2-427)"
+    );
+
     let daddy = stops
         .iter()
         .find(|s| s.id == "boss-abstract-daddy")

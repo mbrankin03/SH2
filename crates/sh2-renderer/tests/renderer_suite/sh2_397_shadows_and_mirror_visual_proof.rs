@@ -240,9 +240,20 @@ fn test_sh2_397_kg2_and_enemy_npc_kg1_shadows_visual_proof() {
         ctx.config.height,
         &vanilla,
     );
+    // Single-hit drop-shadow compositing (`SH2-423`, `BlendOperation::Max`) no longer compounds
+    // overlapping `.kg1` triangles `1 - (1 - a)^N -> 1.0` to pitch black, so the small shadow
+    // footprint in `ap06` shifts global mean luma by ~0.08 instead of >0.10 while still clearly
+    // darkening hundreds of pixels locally.
+    let darkened_px = baseline
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(vanilla.as_chunks::<4>().0.iter())
+        .filter(|(b, s)| b[0] > s[0].saturating_add(10))
+        .count();
     assert!(
-        vanilla_luma < baseline_luma - 0.1,
-        "kg2 + enemy/NPC shadows must visibly darken ap06 (baseline={baseline_luma:.2}, shadowed={vanilla_luma:.2})"
+        vanilla_luma < baseline_luma - 0.05 && darkened_px > 200,
+        "kg2 + enemy/NPC shadows must visibly darken ap06 (baseline={baseline_luma:.2}, shadowed={vanilla_luma:.2}, darkened_px={darkened_px})"
     );
 
     configure_mode(&ctx, true);

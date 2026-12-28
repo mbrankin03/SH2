@@ -95,12 +95,31 @@ fn linear_to_srgb_channel(c: f32) -> f32 {
     return 1.055 * pow(clamped, 1.0 / 2.4) - 0.055;
 }
 
-// Optional Narkowicz (2015) ACES filmic tonemapping approximation (`native-upgrade`, disabled in
-// strict Vanilla PS2 mode). Because `hdr_in` stores PS2 display-space (sRGB-encoded) RGB, decode
-// via IEC 61966-2-1 sRGB->linear, apply Narkowicz's `0.6` linear pre-exposure + rational fit, and
-// re-encode via linear->sRGB so midtones and fog do not get artificially boosted (`SH2-431`).
-// Clamp negative HDR inputs (from PS2 GS subtractive shadow/blood passes on Rgba16Float) to 0.0
-// so the quadratic rational curve cannot invert negative luminance to white (`SH2-268`).
+// `native-upgrade` (`math-derived`) Khronos PBR Neutral linear-light highlight shoulder knee
+// (`startCompression = 0.8 - 0.04 = 0.76`, Khronos Group 2024 glTF 2.0 specification; `~0.886`
+// display sRGB = `226/255`). Below this knee, the transfer is exact 1:1 identity (`out = lin`)
+// with zero filmic toe crush so PS2-authored dark horror rooms (`ps09`, `ps21`, `ru25`, `hp137`)
+// and daytime fog (`ob01`, `cb03`) match Vanilla luminance 1:1 (`SH2-435`). Above this knee, a
+// C1-continuous per-channel hyperbolic shoulder (same hyperbolic curve form as `hdr_output.wgsl`
+// `SH2-97`, applied per-channel here vs BT.709 luminance in `hdr_output.wgsl`) smoothly rolls off
+// `Rgba16Float` HDR specular/flashlight peaks (`> 1.0`) without `Inf/Inf` NaN.
+const TONEMAP_SHOULDER_KNEE: f32 = 0.76;
+
+fn compress_shoulder_channel(c: f32) -> f32 {
+    if (c <= TONEMAP_SHOULDER_KNEE) {
+        return c;
+    }
+    let headroom = 1.0 - TONEMAP_SHOULDER_KNEE;
+    let excess = c - TONEMAP_SHOULDER_KNEE;
+    return 1.0 - (headroom * headroom) / (excess + headroom);
+}
+
+// Optional linear-light highlight-preserving tonemapping (`native-upgrade`, disabled in strict
+// Vanilla PS2 mode). Because `hdr_in` stores PS2 display-space (sRGB-encoded) RGB with `> 1.0`
+// HDR specular/flashlight headroom, decode via IEC 61966-2-1 sRGB->linear, apply the C1-continuous
+// hyperbolic shoulder above `TONEMAP_SHOULDER_KNEE` (zero toe crush, zero midtone shift; `SH2-435`),
+// and re-encode via linear->sRGB. Clamp negative HDR inputs (from PS2 GS subtractive shadow/blood
+// passes on `Rgba16Float`) to `0.0` (`SH2-268`).
 fn aces_tonemap(x_in: vec3<f32>) -> vec3<f32> {
     let clamped = max(x_in, vec3<f32>(0.0));
     let lin = vec3<f32>(
@@ -108,14 +127,11 @@ fn aces_tonemap(x_in: vec3<f32>) -> vec3<f32> {
         srgb_to_linear_channel(clamped.g),
         srgb_to_linear_channel(clamped.b),
     );
-    // Narkowicz (2015) ACES RRT+ODT fit pre-exposure constant (`0.6` in linear light).
-    let x = lin * 0.6;
-    let a = 2.51;
-    let b = 0.03;
-    let c = 2.43;
-    let d = 0.59;
-    let e = 0.14;
-    let mapped = clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
+    let mapped = vec3<f32>(
+        compress_shoulder_channel(lin.r),
+        compress_shoulder_channel(lin.g),
+        compress_shoulder_channel(lin.b),
+    );
     return vec3<f32>(
         linear_to_srgb_channel(mapped.r),
         linear_to_srgb_channel(mapped.g),

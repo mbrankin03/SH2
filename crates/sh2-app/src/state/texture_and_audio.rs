@@ -252,6 +252,13 @@ impl AppState {
                         pending.generation
                     );
                     crate::async_loader::finalize_fmv_open(prepared, self);
+                    #[cfg(feature = "dev-tools")]
+                    if let Some(ref mut orch) = self.campaign_orchestrator {
+                        crate::qa_tour_hud::trigger_pending_cutscene_fade_in(
+                            orch,
+                            &mut self.qa_tour_pending_cutscene_fade_in,
+                        );
+                    }
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     self.async_loader.pending_fmv = Some(pending);
@@ -261,6 +268,13 @@ impl AppState {
                         "[AsyncLoader] FMV open worker gen={} disconnected unexpectedly",
                         pending.generation
                     );
+                    #[cfg(feature = "dev-tools")]
+                    if let Some(ref mut orch) = self.campaign_orchestrator {
+                        crate::qa_tour_hud::trigger_pending_cutscene_fade_in(
+                            orch,
+                            &mut self.qa_tour_pending_cutscene_fade_in,
+                        );
+                    }
                 }
             }
         }
@@ -290,6 +304,13 @@ impl AppState {
                     self.drama_demo_session = Some(session);
                     if !pending.is_background_preload {
                         self.last_frame = std::time::Instant::now();
+                        #[cfg(feature = "dev-tools")]
+                        if let Some(ref mut orch) = self.campaign_orchestrator {
+                            crate::qa_tour_hud::trigger_pending_cutscene_fade_in(
+                                orch,
+                                &mut self.qa_tour_pending_cutscene_fade_in,
+                            );
+                        }
                     }
                 }
                 Ok(None) => {
@@ -298,6 +319,15 @@ impl AppState {
                         pending.generation,
                         pending.catalog_index
                     );
+                    #[cfg(feature = "dev-tools")]
+                    if !pending.is_background_preload {
+                        if let Some(ref mut orch) = self.campaign_orchestrator {
+                            crate::qa_tour_hud::trigger_pending_cutscene_fade_in(
+                                orch,
+                                &mut self.qa_tour_pending_cutscene_fade_in,
+                            );
+                        }
+                    }
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     self.async_loader.pending_cutscene = Some(pending);
@@ -307,6 +337,15 @@ impl AppState {
                         "[AsyncLoader] Cutscene load worker gen={} disconnected unexpectedly",
                         pending.generation
                     );
+                    #[cfg(feature = "dev-tools")]
+                    if !pending.is_background_preload {
+                        if let Some(ref mut orch) = self.campaign_orchestrator {
+                            crate::qa_tour_hud::trigger_pending_cutscene_fade_in(
+                                orch,
+                                &mut self.qa_tour_pending_cutscene_fade_in,
+                            );
+                        }
+                    }
                 }
             }
         }

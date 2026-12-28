@@ -247,14 +247,11 @@ fn sh2_425_rr25_fps_kg2_and_sh2_429_fog_visual_proof() {
     //      unshifted retail `3000..7500 mm` bounds with `rr25.kg2` shadows STILL enabled.
     let mut fixed_fog =
         FogUniforms::from_room_evaluation(&rr_fog_eval, FogQuality::ModernVolumetric, true);
-    let bypass = should_bypass_fog_compensation_for_dark_fog(
-        rr_fog_eval.outdoor_layers_enabled,
-        [
-            fixed_fog.fog_color[0],
-            fixed_fog.fog_color[1],
-            fixed_fog.fog_color[2],
-        ],
-    );
+    let bypass = should_bypass_fog_compensation_for_dark_fog([
+        fixed_fog.fog_color[0],
+        fixed_fog.fog_color[1],
+        fixed_fog.fog_color[2],
+    ]);
     assert!(
         bypass,
         "rr25 pure-black indoor fog must bypass modern-camera shift"

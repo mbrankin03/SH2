@@ -197,6 +197,10 @@ pub(crate) fn execute_dev_command(state: &mut AppState, cmd: DevCommand) {
             state.campaign_pending_input.cancel_pressed = true;
             state.async_loader.pending_fmv = None;
             state.async_loader.pending_cutscene = None;
+            crate::qa_tour_hud::release_cutscene_fade_in_on_skip(
+                state.campaign_orchestrator.as_mut(),
+                &mut state.qa_tour_pending_cutscene_fade_in,
+            );
             if state.fmv_session.is_some() {
                 crate::rooms::fmv_player::stop_active_fmv_session(state);
             }

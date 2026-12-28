@@ -9,6 +9,12 @@ use super::camera_compensation::{
     ModernCameraFogDamper, MODERN_CAMERA_FPS_HAND_CLEARANCE_MM, MODERN_CAMERA_HEAD_ANCHOR_Y_MM,
     MODERN_CAMERA_JAMES_BODY_CLEARANCE_MM, MODERN_CAMERA_RAIL_DAMPER_TAU_SECS,
 };
+use super::constants::{PS2_DAYTIME_DEFAULT_FOG_COLOR_F32, PS2_DAYTIME_DEFAULT_FOG_COLOR_U8};
+use super::eval::room_id_from_stage_code;
+use super::gating::evaluate_stage_fog_for_scenario;
+use super::types::RoomFogContext;
+use crate::lighting::{ALL_STAGE_DRAW_ENV_TABLES, DRAW_ENV_ROOM_WILDCARD};
+use crate::scenario::ScenarioKind;
 
 #[test]
 fn classic_ps2_rail_zero_shift_is_bit_identical() {
@@ -334,31 +340,139 @@ fn sh2_429_cb03_fps_depth_shift_preserves_exact_ps2_hyperbolic_curve() {
 }
 
 #[test]
-fn sh2_425_dark_indoor_black_fog_bypasses_modern_camera_shift() {
-    // `rr25` / `ap*` / `hp*` / `ps*` / nighttime `cb*` & `cd*` (Flag 251): `SLUS_202.28`
-    // `SetupDrawEnvData` (`0x00251370`, `GFW/sh2_DrawEnvData.c:386-390`, prototype `fog_far = 8000`
-    // at `373-378`, `DAT_002ad7e8 = 7500` clip default at `412-419`) and retail `sh2pc.exe`
-    // (`0x0047bef7..0x0047bf05`, `clearcolor` at `0x0047bf34..0x0047bf49`) default to
-    // `FOGCOL = (0, 0, 0)`, `fog_near = 3000`, `fog_far = 7500`, and `outdoor_layers_enabled = false`.
-    // Shifting inward by `2550 mm` collapses black fog over James's `6000 mm` flashlight beam
-    // (`95.7%` black at `4500 mm`), so bypass to `NONE`.
+fn sh2_437_dark_fog_bypass_covers_black_fog_rooms_and_near_black_ma_ru() {
+    let eval_rgb = |code: &str, scenario: ScenarioKind, cam_y: f32, night: bool| {
+        let eval = evaluate_stage_fog_for_scenario(
+            code,
+            &RoomFogContext {
+                room_id: room_id_from_stage_code(code),
+                camera_pos_y_mm: cam_y,
+                is_night_time_of_day: night,
+                ..RoomFogContext::default()
+            },
+            scenario,
+            false,
+        );
+        (
+            eval.outdoor_layers_enabled,
+            [eval.fog_color[0], eval.fog_color[1], eval.fog_color[2]],
+        )
+    };
+
+    // 1. Black-fog `FOG_ROOM`s with `outdoor_layers_enabled == true` MUST bypass (`SH2-437`).
+    for (code, scenario, cam_y) in [
+        ("ps185", ScenarioKind::LetterFromSilentHeaven, -1500.0),
+        ("ps189", ScenarioKind::LetterFromSilentHeaven, -1500.0),
+        ("ps193", ScenarioKind::LetterFromSilentHeaven, -1500.0),
+        ("ru73", ScenarioKind::LetterFromSilentHeaven, -10_000.0), // lower stairwell (> -16000)
+        ("qp05", ScenarioKind::LetterFromSilentHeaven, -1500.0),
+        ("ma29", ScenarioKind::BornFromAWish, -1500.0),
+    ] {
+        let (out, rgb) = eval_rgb(code, scenario, cam_y, false);
+        assert!(out, "{code} should have outdoor_layers_enabled == true");
+        assert_eq!(rgb, [0.0, 0.0, 0.0], "{code} should have pure-black FOGCOL");
+        assert!(
+            should_bypass_fog_compensation_for_dark_fog(rgb),
+            "{code} must bypass FPS/OTS fog shift"
+        );
+    }
+
+    // 2. Near-black indoor `MA[*]` (`8..15`), `RU[6,7,14]` (`30..40`), `AP[10]` (`1`) MUST bypass.
+    for (code, scenario) in [
+        ("ma69", ScenarioKind::BornFromAWish), // MA[16] (8, 8, 8)
+        ("ma45", ScenarioKind::BornFromAWish), // MA[10] (10, 10, 10)
+        ("ma57", ScenarioKind::BornFromAWish), // MA[13] (10, 10, 10)
+        ("ma13", ScenarioKind::BornFromAWish), // MA[2]  (15, 15, 15) FOG_ROOM
+        ("ma17", ScenarioKind::BornFromAWish), // MA[3]  (0, 0, 0)
+        ("ru29", ScenarioKind::LetterFromSilentHeaven), // RU[6]  (30, 30, 30)
+        ("ru33", ScenarioKind::LetterFromSilentHeaven), // RU[7]  (40, 40, 40)
+        ("ru69", ScenarioKind::LetterFromSilentHeaven), // RU[14] (30, 30, 30)
+        ("ap84", ScenarioKind::LetterFromSilentHeaven), // AP[10] (1, 1, 1)
+        ("rr25", ScenarioKind::LetterFromSilentHeaven), // RR[5]  (0, 0, 0)
+    ] {
+        let (_out, rgb) = eval_rgb(code, scenario, -1500.0, false);
+        assert!(
+            should_bypass_fog_compensation_for_dark_fog(rgb),
+            "{code} (rgb={rgb:?}) must bypass FPS/OTS fog shift"
+        );
+    }
+
+    // 3. Genuine misty outdoor & foggy rooms (`>= 0x46 = 70`) MUST keep modern camera compensation!
+    for (code, scenario, cam_y) in [
+        ("cb03", ScenarioKind::LetterFromSilentHeaven, -1500.0), // (70, 70, 70)
+        ("ob01", ScenarioKind::LetterFromSilentHeaven, -1500.0), // (70, 70, 70)
+        ("ca12", ScenarioKind::LetterFromSilentHeaven, -1500.0), // (70, 70, 70)
+        ("ca13", ScenarioKind::LetterFromSilentHeaven, -1500.0), // (70, 70, 70)
+        ("ca14", ScenarioKind::LetterFromSilentHeaven, -1500.0), // (164, 164, 164)
+        ("cc76", ScenarioKind::LetterFromSilentHeaven, -1500.0), // (125, 125, 125)
+        ("ap72", ScenarioKind::LetterFromSilentHeaven, -1500.0), // (80, 80, 80)
+        ("rr41", ScenarioKind::LetterFromSilentHeaven, -1500.0), // (170, 170, 170)
+        ("rr71", ScenarioKind::LetterFromSilentHeaven, -1500.0), // (200, 200, 200)
+        ("ru53", ScenarioKind::LetterFromSilentHeaven, -1500.0), // (100, 100, 100)
+        ("ru73", ScenarioKind::LetterFromSilentHeaven, -17_000.0), // upper rooftop (70/100)
+        ("ma81", ScenarioKind::BornFromAWish, -1500.0),          // (70, 70, 70)
+        ("ma85", ScenarioKind::BornFromAWish, -1500.0),          // (70, 70, 70)
+    ] {
+        let (_out, rgb) = eval_rgb(code, scenario, cam_y, false);
+        assert!(
+            !should_bypass_fog_compensation_for_dark_fog(rgb),
+            "{code} (rgb={rgb:?}) must preserve modern-camera fog compensation"
+        );
+    }
+
+    // Exact boundary at `PS2_DAYTIME_DEFAULT_FOG_COLOR_U8` (`0x46 = 70`):
+    // `69/255` bypasses, `70/255` preserves; sunset `[89, 76, 64]` preserves via peak channel.
     assert!(should_bypass_fog_compensation_for_dark_fog(
-        false,
-        [0.0, 0.0, 0.0]
-    ));
-    // Daytime misty outdoor rooms (`ca12`, `cb03`, `ob01`) keep full SH2-339/SH2-429 compensation.
-    let grey = 70.0 / 255.0;
-    assert!(!should_bypass_fog_compensation_for_dark_fog(
-        true,
-        [grey, grey, grey]
-    ));
-    // Colored indoor fog (e.g. `ru*` / `ma*`) and outdoor black fog (if mist layers active) are preserved.
-    assert!(!should_bypass_fog_compensation_for_dark_fog(
-        false,
-        [0.1, 0.05, 0.05]
+        [69.0 / 255.0; 3]
     ));
     assert!(!should_bypass_fog_compensation_for_dark_fog(
-        true,
-        [0.0, 0.0, 0.0]
+        [PS2_DAYTIME_DEFAULT_FOG_COLOR_F32; 3]
     ));
+    assert!(!should_bypass_fog_compensation_for_dark_fog([
+        89.0 / 255.0,
+        76.0 / 255.0,
+        64.0 / 255.0,
+    ]));
+}
+
+#[test]
+fn sh2_437_all_127_retail_draw_env_records_separate_cleanly_at_ps2_daytime_floor() {
+    let mut total = 0usize;
+    let mut bypassed = 0usize;
+    let mut preserved = 0usize;
+
+    for table in ALL_STAGE_DRAW_ENV_TABLES.iter() {
+        for entry in table.entries {
+            total += 1;
+            let is_night = if table.stage_code == "CB" || table.stage_code == "CC" {
+                entry.room_no == DRAW_ENV_ROOM_WILDCARD
+            } else {
+                entry.shadow_darkness == 1
+            };
+            let [r, g, b] = entry.effective_fog_color_rgb(is_night);
+            let peak_u8 = r.max(g).max(b);
+            // Verify the retail `sh2pc.exe` 30-level empty gap (`41..=69`): no record falls in it.
+            assert!(
+                peak_u8 <= 40 || peak_u8 >= PS2_DAYTIME_DEFAULT_FOG_COLOR_U8,
+                "Unexpected retail FOGCOL peak {peak_u8} in {} room {}",
+                table.stage_code,
+                entry.room_no
+            );
+            let rgb_f32 = [
+                f32::from(r) / 255.0,
+                f32::from(g) / 255.0,
+                f32::from(b) / 255.0,
+            ];
+            let is_bypass = should_bypass_fog_compensation_for_dark_fog(rgb_f32);
+            assert_eq!(is_bypass, peak_u8 < PS2_DAYTIME_DEFAULT_FOG_COLOR_U8);
+            if is_bypass {
+                bypassed += 1;
+            } else {
+                preserved += 1;
+            }
+        }
+    }
+
+    assert_eq!(total, 127);
+    assert!(bypassed > 90 && preserved >= 20);
 }

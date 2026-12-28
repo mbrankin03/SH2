@@ -225,20 +225,9 @@ impl RenderContext {
         // `FogComputePipeline` (when `enable_fog`) so the pre-water scene can be copied into
         // `water_refraction_target` and `depth_view` can be bound read-only (`SH2-104`).
 
-        // 1d-2. Render flattened PS2 `.kg1` floor drop shadows (`0x5a7c90`) when active (`SH2-81`)
-        let drop_verts = self
-            .drop_shadow_vertex_count
-            .load(std::sync::atomic::Ordering::Relaxed);
-        if drop_verts > 0 {
-            let byte_len = (drop_verts as usize
-                * std::mem::size_of::<crate::shadow::ShadowVolumeVertex>())
-                as wgpu::BufferAddress;
-            rpass.set_pipeline(&self.stencil_shadow_pipeline.drop_shadow_pipeline);
-            rpass.set_bind_group(0, &**geo_bg, &[]);
-            rpass.set_bind_group(1, &self.shadow_darken_bind_group, &[]);
-            rpass.set_vertex_buffer(0, self.drop_shadow_buffer.slice(0..byte_len));
-            rpass.draw(0..drop_verts, 0..1);
-        }
+        // 1d-2. Flattened PS2 `.kg1` floor drop shadows (`0x5a7c90`) run after Pass 1 in
+        // `StencilShadowPipeline::encode_drop_shadow_pass_multi` (`SH2-423`) with max-alpha
+        // single-hit compositing so overlapping triangles never compound to pitch black.
 
         // 1d-3. (3D proximity fog particle billboards are rendered post-depth-fog in
         // `dispatch_compute_passes` matching `sh2pc.exe` `FUN_00486fc0` `0x00486fc0`

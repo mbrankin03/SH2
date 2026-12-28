@@ -462,6 +462,36 @@ impl RenderContext {
             }
         }
 
+        // 1.5b. Single-hit order-independent floor drop shadows (`SLUS_202.28` `0x001a4890`
+        // GS `DATE=1, DATM=0`; SH2:EE `IDirect3DDevice8.cpp:2031-2052`, `SH2-423`).
+        let drop_verts = self
+            .drop_shadow_vertex_count
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if drop_verts > 0 && !self.pcss_enabled.load(std::sync::atomic::Ordering::Relaxed) {
+            let geo_bg = self.geometry_bind_group();
+            let drop_skeletal: &[SkeletalDrawItem<'_>] = if shadow_before_character {
+                &[]
+            } else {
+                skeletal_meshes
+            };
+            self.stencil_shadow_pipeline.encode_drop_shadow_pass_multi(
+                encoder,
+                &self.hdr_color_view,
+                &self.stencil_depth_view,
+                &self.shadow_mask_view,
+                &self.shadow_mask_bind_group,
+                &geo_bg,
+                &self.shadow_darken_bind_group,
+                maps,
+                drop_skeletal,
+                &self.skeletal_bone_bind_groups,
+                vis_filter.as_ref(),
+                &self.drop_shadow_buffer,
+                drop_verts,
+                main_frustum.as_ref(),
+            );
+        }
+
         // 1.6. Deferred skeletal character pass when `Check_DrawOrder` (`0x001a08a0`) returned
         // `ShadowBeforeCharacter` (`0x000a007d` / `0x00090016` during gameplay).
         if shadow_before_character && !skeletal_meshes.is_empty() {

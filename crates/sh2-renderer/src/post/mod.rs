@@ -424,12 +424,24 @@ impl PostProcessPipeline {
     }
 }
 
-/// CPU reference implementation of the IEC 61966-2-1 linear-light Narkowicz (2015) ACES filmic
-/// curve in `post/shader.wgsl` (`POST_FLAG_ACES_TONEMAP`, `native-upgrade`, `SH2-431`).
+/// `native-upgrade` (`math-derived`) Khronos PBR Neutral linear-light highlight shoulder knee
+/// (`startCompression = 0.8 - 0.04 = 0.76`, Khronos Group 2024 glTF 2.0 specification; `~0.886`
+/// display sRGB = `226/255`; disabled in strict Vanilla PS2 mode).
+///
+/// Below this knee, [`evaluate_aces_tonemap_srgb`] and `post/shader.wgsl` `aces_tonemap` act as an
+/// exact 1:1 identity (zero shadow toe crush and zero midtone shift for PS2-authored dark horror
+/// rooms and fog, `SH2-435`). Above this knee, a C1-continuous per-channel hyperbolic shoulder
+/// (`1.0 - (headroom * headroom) / (excess + headroom)`) smoothly rolls off `Rgba16Float` HDR specular/flashlight
+/// peaks (`> 1.0`) without hard clipping or `Inf/Inf` NaN (`native-upgrade`, `math-derived`).
+pub const TONEMAP_SHOULDER_KNEE: f32 = 0.76;
+
+/// CPU reference implementation of the IEC 61966-2-1 linear-light highlight-preserving tonemapping
+/// curve in `post/shader.wgsl` (`POST_FLAG_ACES_TONEMAP`, `native-upgrade`, `SH2-431`, `SH2-435`).
 ///
 /// Accepts display-space (sRGB-encoded) scene RGB (`[0.0, 1.0]` = PS2 `0..255`, `> 1.0` = HDR
-/// highlight headroom), decodes sRGB -> linear with C1 continuation above `1.0`, evaluates
-/// Narkowicz ACES with its `0.6` linear pre-exposure, and re-encodes linear -> display sRGB.
+/// highlight headroom), decodes sRGB -> linear with C1 continuation above `1.0`, applies a
+/// C1-continuous hyperbolic shoulder above [`TONEMAP_SHOULDER_KNEE`] (`0.76` linear, exact 1:1
+/// identity in shadows and midtones), and re-encodes linear -> display sRGB.
 #[must_use]
 pub fn evaluate_aces_tonemap_srgb(rgb: [f32; 3]) -> [f32; 3] {
     let srgb_to_lin = |c: f32| -> f32 {
@@ -451,9 +463,15 @@ pub fn evaluate_aces_tonemap_srgb(rgb: [f32; 3]) -> [f32; 3] {
             1.055 * clamped.powf(1.0 / 2.4) - 0.055
         }
     };
+    let headroom = 1.0 - TONEMAP_SHOULDER_KNEE;
     rgb.map(|ch| {
-        let x = srgb_to_lin(ch.max(0.0)) * 0.6;
-        let mapped = ((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0);
+        let lin = srgb_to_lin(ch.max(0.0));
+        let mapped = if lin <= TONEMAP_SHOULDER_KNEE {
+            lin
+        } else {
+            let excess = lin - TONEMAP_SHOULDER_KNEE;
+            1.0 - (headroom * headroom) / (excess + headroom)
+        };
         lin_to_srgb(mapped)
     })
 }

@@ -154,14 +154,11 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         cutscene_locks_gameplay,
         video.modern_camera_fog_compensation,
     );
-    let bypass_dark_fog = sh2_core::fog::should_bypass_fog_compensation_for_dark_fog(
-        room_eval.outdoor_layers_enabled,
-        [
-            effective_fog.fog_color[0],
-            effective_fog.fog_color[1],
-            effective_fog.fog_color[2],
-        ],
-    );
+    let bypass_dark_fog = sh2_core::fog::should_bypass_fog_compensation_for_dark_fog([
+        effective_fog.fog_color[0],
+        effective_fog.fog_color[1],
+        effective_fog.fog_color[2],
+    ]);
     effective_fog.apply_modern_camera_compensation(if bypass_dark_fog {
         &sh2_core::fog::ModernCameraFogCompensation::NONE
     } else {

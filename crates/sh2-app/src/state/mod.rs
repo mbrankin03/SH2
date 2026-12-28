@@ -414,6 +414,10 @@ pub(crate) struct AppState {
     /// Deferred post-`RoomLoading` hook for `--qa-tour` boss spawns and `DramaDemo` start (`SH2-379`).
     #[cfg(feature = "dev-tools")]
     pub qa_tour_pending_post_load: bool,
+    /// Holds `orch.fade` black while a `--qa-tour` cutscene or pre-demo FMV loads asynchronously,
+    /// starting fade-in only once frame 0 attaches (`SH2-427`).
+    #[cfg(feature = "dev-tools")]
+    pub qa_tour_pending_cutscene_fade_in: bool,
     /// Lazy GPU texture surface for the `--qa-tour` corner HUD banner (`None` while inactive; `SH2-379`).
     #[cfg(feature = "dev-tools")]
     pub qa_tour_surface: Option<crate::qa_tour_hud::QaTourSurface>,

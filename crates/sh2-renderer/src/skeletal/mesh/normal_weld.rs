@@ -15,13 +15,16 @@ use std::collections::HashMap;
 
 use sh2_assets::formats::mdls::ModelFile;
 
-/// Maximum squared Euclidean distance (`(0.1 mm)^2`) between co-located opaque seam vertices.
+/// Maximum squared Euclidean distance (`(0.1 mm)^2`) between co-located opaque seam vertices
+/// (`math-derived` / `native-upgrade` strip-seam weld tolerance; no PS2/PC binary counterpart).
 pub const SEAM_WELD_MAX_POS_DIST_SQ_MM2: f32 = 0.01;
 
-/// Maximum squared UV distance (`(0.001)^2`) between co-located opaque seam vertices.
+/// Maximum squared UV distance (`(0.001)^2`) between co-located opaque seam vertices
+/// (`math-derived` / `native-upgrade` strip-seam weld tolerance; no PS2/PC binary counterpart).
 pub const SEAM_WELD_MAX_UV_DIST_SQ: f32 = 1e-6;
 
-/// Minimum cosine between unit normals to weld (`cos(45°) = 1 / sqrt(2)`).
+/// Minimum cosine between unit normals to weld (`cos(45°) = 1 / sqrt(2)`, `math-derived` /
+/// `native-upgrade` strip-seam weld threshold; no PS2/PC binary counterpart).
 /// Welds smooth strip-restart seams while preserving hard creases (`>= 49.8°` PH helmet edges).
 pub const SEAM_WELD_MIN_NORMAL_DOT: f32 = std::f32::consts::FRAC_1_SQRT_2;
 

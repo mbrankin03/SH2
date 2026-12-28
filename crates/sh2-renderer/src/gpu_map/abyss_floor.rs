@@ -16,7 +16,8 @@ use super::GpuMapBatch;
 
 /// Bit 9 flag packed into `MapVertex::shader_mode` (`in.shader_mode & 0x200u != 0u`) instructing
 /// `geometry.wgsl` to bypass texture sampling alpha-test discard and lighting, outputting
-/// `vec4<f32>(coupled_fog_rgb, 1.0)` while writing real Reverse-Z depth (`SH2-415`).
+/// `vec4<f32>(coupled_fog_rgb, 1.0)` while writing real Reverse-Z depth (`SH2-415`,
+/// `native-upgrade` fog-matched abyss floor cap; no PS2/PC binary counterpart).
 ///
 /// Bit 8 (`0x100u`) is reserved for [`crate::light::MAP_SHADER_FLAG_DXT4_GRIME_GLASS`].
 pub const MAP_SHADER_FLAG_FOG_MATCHED_ABYSS: u32 = 1 << 9;

@@ -5,7 +5,7 @@ mod msaa;
 mod reflected;
 mod state;
 pub use debug_line::DebugLinePipeline;
-pub use msaa::{supports_msaa4x, MsaaResolvePipeline, MsaaTargetResources};
+pub use msaa::{supports_msaa4x, supports_msaa8x, MsaaResolvePipeline, MsaaTargetResources};
 pub use state::{
     map_batch_render_state, CameraUniforms, MapBatchRenderState, MAP_ALPHA_TEST_THRESHOLD,
 };
@@ -14,8 +14,9 @@ pub struct GeometryPipeline {
     /// Primary opaque + alpha-cutout level geometry pipeline (`depth_write_enabled: true`).
     pub pipeline: wgpu::RenderPipeline,
     /// Opt-in 4x MSAA + Alpha-to-Coverage opaque & alpha-cutout level geometry pipeline (`SH2-433`).
-    /// `None` if the active adapter does not support 4x MSAA on `HDR_FORMAT` + `DEPTH_FORMAT`.
     pub pipeline_msaa4x_a2c: Option<wgpu::RenderPipeline>,
+    /// Opt-in 8x MSAA + Alpha-to-Coverage opaque & alpha-cutout level geometry pipeline (`SH2-433`).
+    pub pipeline_msaa8x_a2c: Option<wgpu::RenderPipeline>,
     /// Stenciled planar mirror reflected opaque pipeline (`FrontFace::Cw`, `Depth24PlusStencil8`, `stencil == 1`).
     pub mirror_reflected_pipeline: wgpu::RenderPipeline,
     /// Stenciled planar mirror reflected coplanar decal pipeline (`FrontFace::Cw`, `Depth24PlusStencil8`, `stencil == 1`, `SH2-397`).
@@ -49,16 +50,17 @@ impl GeometryPipeline {
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
     ) -> Self {
-        Self::new_with_msaa(device, color_format, depth_format, false)
+        Self::new_with_msaa(device, color_format, depth_format, false, false)
     }
 
-    /// Creates the level geometry pipelines, optionally building the 4x MSAA + Alpha-to-Coverage
-    /// opaque pipeline when `msaa4x_supported` is `true` (`SH2-433`).
+    /// Creates the level geometry pipelines, optionally building 4x/8x MSAA + Alpha-to-Coverage
+    /// opaque pipelines when supported by the active adapter (`SH2-433`).
     pub fn new_with_msaa(
         device: &wgpu::Device,
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
         msaa4x_supported: bool,
+        msaa8x_supported: bool,
     ) -> Self {
         let shader_src = format!(
             "{}\n{}\n{}\n{}",
@@ -477,7 +479,7 @@ impl GeometryPipeline {
             });
 
         let pipeline_msaa4x_a2c = msaa4x_supported.then(|| {
-            msaa::create_opaque_msaa4x_a2c_pipeline(
+            msaa::create_opaque_msaa_a2c_pipeline(
                 device,
                 &pipeline_layout,
                 &shader,
@@ -485,6 +487,19 @@ impl GeometryPipeline {
                 color_format,
                 depth_format,
                 opaque_state,
+                4,
+            )
+        });
+        let pipeline_msaa8x_a2c = msaa8x_supported.then(|| {
+            msaa::create_opaque_msaa_a2c_pipeline(
+                device,
+                &pipeline_layout,
+                &shader,
+                &vertex_buffer_layout,
+                color_format,
+                depth_format,
+                opaque_state,
+                8,
             )
         });
 
@@ -503,6 +518,7 @@ impl GeometryPipeline {
         Self {
             pipeline,
             pipeline_msaa4x_a2c,
+            pipeline_msaa8x_a2c,
             mirror_reflected_pipeline: reflected.mirror_reflected_pipeline,
             mirror_decal_pipeline: reflected.mirror_decal_pipeline,
             mirror_transparent_pipeline: reflected.mirror_transparent_pipeline,
@@ -513,6 +529,17 @@ impl GeometryPipeline {
             transparent_fogged_pipeline,
             bind_group_layout,
             texture_bind_group_layout,
+        }
+    }
+
+    /// Returns the opaque MSAA + Alpha-to-Coverage pipeline matching `sample_count` (`4` or `8`).
+    #[inline]
+    #[must_use]
+    pub fn opaque_msaa_a2c_pipeline(&self, sample_count: u32) -> Option<&wgpu::RenderPipeline> {
+        match sample_count {
+            4 => self.pipeline_msaa4x_a2c.as_ref(),
+            8 => self.pipeline_msaa8x_a2c.as_ref(),
+            _ => None,
         }
     }
 }

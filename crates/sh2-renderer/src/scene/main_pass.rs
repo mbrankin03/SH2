@@ -27,8 +27,11 @@ impl RenderContext {
         active_mirror: Option<PlanarMirrorSpec>,
         shadow_before_character: bool,
     ) {
-        if self.msaa_sample_count() == 4 && self.msaa4x_supported {
-            self.encode_main_geometry_pass_msaa4x(
+        let msaa_samples = self.msaa_sample_count();
+        if (msaa_samples == 4 && self.msaa4x_supported)
+            || (msaa_samples == 8 && self.msaa8x_supported)
+        {
+            self.encode_main_geometry_pass_msaa(
                 encoder,
                 maps,
                 skeletal_meshes,
@@ -38,6 +41,7 @@ impl RenderContext {
                 main_frustum,
                 active_mirror,
                 shadow_before_character,
+                msaa_samples,
             );
             return;
         }

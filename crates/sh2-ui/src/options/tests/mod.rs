@@ -122,7 +122,17 @@ fn test_options_tab_switching_and_editing() {
     menu.adjust_value(1);
     assert_eq!(
         menu.draft_config.video.anti_aliasing,
+        sh2_core::config::AntiAliasingMode::Msaa8x
+    );
+    menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.video.anti_aliasing,
         sh2_core::config::AntiAliasingMode::Off
+    );
+    menu.adjust_value(-1);
+    assert_eq!(
+        menu.draft_config.video.anti_aliasing,
+        sh2_core::config::AntiAliasingMode::Msaa8x
     );
     menu.adjust_value(-1);
     assert_eq!(

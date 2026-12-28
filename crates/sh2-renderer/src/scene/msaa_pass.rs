@@ -1,10 +1,10 @@
-//! Opt-in 4x MSAA + Alpha-to-Coverage main geometry pass and Reverse-Z depth resolve (`SH2-433`).
+//! Opt-in 4x/8x MSAA + Alpha-to-Coverage main geometry pass and Reverse-Z depth resolve (`SH2-433`).
 //!
-//! Splits Pass 1 cleanly when `sample_count == 4`:
-//! - Optional 1x -> 4x mirror color seed (only in planar-mirror rooms when `active_mirror.is_some()`),
-//! - Pass 1A (4x MSAA): mirror depth prime, `.map` opaque + alpha-cutout (`alpha_to_coverage = true`),
+//! Splits Pass 1 cleanly when `sample_count` is `4` or `8`:
+//! - Optional 1x -> Nx mirror color seed (only in planar-mirror rooms when `active_mirror.is_some()`),
+//! - Pass 1A (Nx MSAA): mirror depth prime, `.map` opaque + alpha-cutout (`alpha_to_coverage = true`),
 //!   and opaque skeletal characters (`alpha_to_coverage = false`), resolving color into `hdr_color_view`,
-//! - Pass 1-Resolve: fullscreen Reverse-Z nearest (`max`) depth resolve from 4x `msaa_depth_view`
+//! - Pass 1-Resolve: fullscreen Reverse-Z nearest (`max`) depth resolve from Nx `msaa_depth_view`
 //!   into single-sample `depth_view` so `FogComputePipeline`, water, shadows, and overlays work
 //!   unchanged,
 //! - Pass 1B (1x, only if needed): single-sample overlays (decals/transparent when `!enable_fog`,
@@ -20,10 +20,10 @@ use crate::mirror::PlanarMirrorSpec;
 use crate::{RenderContext, SkeletalDrawItem};
 
 impl RenderContext {
-    /// Encodes Pass 1 using 4x MSAA + Alpha-to-Coverage with hardware color resolve and
+    /// Encodes Pass 1 using 4x or 8x MSAA + Alpha-to-Coverage with hardware color resolve and
     /// Reverse-Z nearest-sample depth resolve (`SH2-433`).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn encode_main_geometry_pass_msaa4x(
+    pub(super) fn encode_main_geometry_pass_msaa(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         maps: &[crate::MapDrawItem<'_>],
@@ -34,14 +34,29 @@ impl RenderContext {
         main_frustum: Option<&Frustum>,
         active_mirror: Option<PlanarMirrorSpec>,
         shadow_before_character: bool,
+        sample_count: u32,
     ) {
-        self.ensure_msaa_allocated();
-        let (Some(resolve_pipeline), Some(opaque_msaa_pipe)) = (
+        self.ensure_msaa_allocated(sample_count);
+        let (
+            Some(resolve_pipeline),
+            Some(opaque_msaa_pipe),
+            Some(depth_resolve_pipe),
+            Some(color_seed_pipe),
+        ) = (
             self.msaa_resolve_pipeline.as_ref(),
-            self.geometry_pipeline.pipeline_msaa4x_a2c.as_ref(),
-        ) else {
+            self.geometry_pipeline
+                .opaque_msaa_a2c_pipeline(sample_count),
+            self.msaa_resolve_pipeline
+                .as_ref()
+                .and_then(|p| p.depth_resolve_pipeline(sample_count)),
+            self.msaa_resolve_pipeline
+                .as_ref()
+                .and_then(|p| p.color_seed_pipeline(sample_count)),
+        )
+        else {
             return;
         };
+        let _ = resolve_pipeline;
 
         let geo_bg = self.geometry_bind_group();
         {
@@ -51,13 +66,16 @@ impl RenderContext {
             let Some(ref msaa) = *msaa_guard else {
                 return;
             };
+            if msaa.sample_count != sample_count {
+                return;
+            }
 
             // If Pass 0d wrote a stenciled planar mirror reflection into `hdr_color_view`, seed
-            // the 4x MSAA color buffer from `hdr_color_view` before Pass 1A loads it and resolves
+            // the Nx MSAA color buffer from `hdr_color_view` before Pass 1A loads it and resolves
             // back to `hdr_color_view` (avoids aliasing `hdr_color_view` as both texture & resolve).
             if active_mirror.is_some() {
                 let mut seed_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("MSAA 4x Mirror Color Seed Pass (SH2-433)"),
+                    label: Some("MSAA Mirror Color Seed Pass (SH2-433)"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &msaa.color_view,
                         resolve_target: None,
@@ -70,15 +88,15 @@ impl RenderContext {
                     timestamp_writes: None,
                     occlusion_query_set: None,
                 });
-                seed_pass.set_pipeline(&resolve_pipeline.color_seed_pipeline);
+                seed_pass.set_pipeline(color_seed_pipe);
                 seed_pass.set_bind_group(0, &msaa.color_seed_bind_group, &[]);
                 seed_pass.draw(0..3, 0..1);
             }
 
-            // Pass 1A: 4x MSAA Opaque + Alpha-Cutout (.map A2C) & Opaque Skeletal -> resolve to hdr_color_view.
+            // Pass 1A: Nx MSAA Opaque + Alpha-Cutout (.map A2C) & Opaque Skeletal -> resolve to hdr_color_view.
             {
                 let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("Scene Geometry & Skeletal 4x MSAA + A2C Pass (SH2-433)"),
+                    label: Some("Scene Geometry & Skeletal MSAA + A2C Pass (SH2-433)"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &msaa.color_view,
                         resolve_target: Some(&self.hdr_color_view),
@@ -103,13 +121,15 @@ impl RenderContext {
                     occlusion_query_set: None,
                 });
 
-                // 1a-0. Prime mirror-plane depth into 4x MSAA depth buffer.
+                // 1a-0. Prime mirror-plane depth into Nx MSAA depth buffer.
                 if let Some(mirror_spec) = active_mirror {
+                    let (map_pipe_opt, quad_pipe_opt) = self
+                        .mirror_pipeline
+                        .depth_write_msaa_pipelines(sample_count);
                     let mut wrote_decal_depth = false;
-                    if let (Some(map), Some(ref map_pipe)) = (
-                        maps.first().map(|m| m.gpu_map),
-                        &self.mirror_pipeline.map_depth_write_msaa4x_pipeline,
-                    ) {
+                    if let (Some(map), Some(map_pipe)) =
+                        (maps.first().map(|m| m.gpu_map), map_pipe_opt)
+                    {
                         if let (Some(batch), Some(vbuf), Some(ibuf)) = (
                             map.resolve_mirror_decal_batch(&mirror_spec),
                             &map.vertex_buffer,
@@ -131,9 +151,7 @@ impl RenderContext {
                         }
                     }
                     if !wrote_decal_depth {
-                        if let Some(ref quad_pipe) =
-                            self.mirror_pipeline.depth_write_msaa4x_pipeline
-                        {
+                        if let Some(quad_pipe) = quad_pipe_opt {
                             rpass.set_pipeline(quad_pipe);
                             rpass.set_bind_group(0, &*geo_bg, &[]);
                             rpass.set_vertex_buffer(
@@ -149,7 +167,7 @@ impl RenderContext {
                     }
                 }
 
-                // 1a. Static level Opaque + Alpha-Cutout batches with 4x MSAA + Alpha-to-Coverage.
+                // 1a. Static level Opaque + Alpha-Cutout batches with Nx MSAA + Alpha-to-Coverage.
                 for item in maps {
                     self.draw_map_batches_for_group_with_camera(
                         &mut rpass,
@@ -163,16 +181,20 @@ impl RenderContext {
                     );
                 }
 
-                // 1b. Opaque skeletal character meshes at 4x MSAA (alpha_to_coverage = false).
+                // 1b. Opaque skeletal character meshes at Nx MSAA (alpha_to_coverage = false).
                 if !shadow_before_character && !skeletal_meshes.is_empty() {
-                    self.draw_skeletal_meshes_opaque_msaa4x(&mut rpass, skeletal_meshes);
+                    self.draw_skeletal_meshes_opaque_msaa(
+                        &mut rpass,
+                        skeletal_meshes,
+                        sample_count,
+                    );
                 }
             }
 
-            // Pass 1-Resolve: Reverse-Z nearest (`max`) 4x MSAA depth resolve -> single-sample `depth_view`.
+            // Pass 1-Resolve: Reverse-Z nearest (`max`) Nx MSAA depth resolve -> single-sample `depth_view`.
             {
                 let mut resolve_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("MSAA 4x Reverse-Z Depth Resolve Pass (SH2-433)"),
+                    label: Some("MSAA Reverse-Z Depth Resolve Pass (SH2-433)"),
                     color_attachments: &[],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &self.depth_view,
@@ -185,7 +207,7 @@ impl RenderContext {
                     timestamp_writes: None,
                     occlusion_query_set: None,
                 });
-                resolve_pass.set_pipeline(&resolve_pipeline.depth_resolve_pipeline);
+                resolve_pass.set_pipeline(depth_resolve_pipe);
                 resolve_pass.set_bind_group(0, &msaa.depth_resolve_bind_group, &[]);
                 resolve_pass.draw(0..3, 0..1);
             }

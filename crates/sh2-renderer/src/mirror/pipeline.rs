@@ -22,6 +22,10 @@ pub struct PlanarMirrorPipeline {
     pub depth_write_msaa4x_pipeline: Option<wgpu::RenderPipeline>,
     /// Opt-in 4x MSAA mirror-plane `.map` decal depth-write pipeline (`SH2-433`).
     pub map_depth_write_msaa4x_pipeline: Option<wgpu::RenderPipeline>,
+    /// Opt-in 8x MSAA mirror-plane fallback quad depth-write pipeline (`SH2-433`).
+    pub depth_write_msaa8x_pipeline: Option<wgpu::RenderPipeline>,
+    /// Opt-in 8x MSAA mirror-plane `.map` decal depth-write pipeline (`SH2-433`).
+    pub map_depth_write_msaa8x_pipeline: Option<wgpu::RenderPipeline>,
     /// Optional dirty mirror glass overlay (`glas03.tbn2`) drawn with alpha blending over the mirror quad.
     pub glass_overlay_pipeline: wgpu::RenderPipeline,
     /// Dynamic 4-vertex quad buffer for the active [`super::PlanarMirrorSpec`].
@@ -54,11 +58,12 @@ impl PlanarMirrorPipeline {
             depth_format,
             common_bind_group_layout,
             false,
+            false,
         )
     }
 
-    /// Creates the stenciled planar mirror pipelines, optionally building 4x MSAA depth-write
-    /// variants when `msaa4x_supported` is `true` (`SH2-433`).
+    /// Creates the stenciled planar mirror pipelines, optionally building 4x/8x MSAA depth-write
+    /// variants when supported (`SH2-433`).
     pub fn new_with_msaa(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -66,6 +71,7 @@ impl PlanarMirrorPipeline {
         depth_format: wgpu::TextureFormat,
         common_bind_group_layout: &wgpu::BindGroupLayout,
         msaa4x_supported: bool,
+        msaa8x_supported: bool,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Planar Mirror WGSL Shader"),
@@ -322,6 +328,22 @@ impl PlanarMirrorPipeline {
                 4,
             )
         });
+        let depth_write_msaa8x_pipeline = msaa8x_supported.then(|| {
+            build_depth_write(
+                "Mirror Plane 8x MSAA Depth-Only Pipeline (SH2-433)",
+                "vs_quad",
+                &quad_layout,
+                8,
+            )
+        });
+        let map_depth_write_msaa8x_pipeline = msaa8x_supported.then(|| {
+            build_depth_write(
+                "Mirror Plane Map Decal 8x MSAA Depth-Only Pipeline (SH2-433)",
+                "vs_map",
+                &map_layout,
+                8,
+            )
+        });
 
         let glass_overlay_pipeline =
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -424,6 +446,8 @@ impl PlanarMirrorPipeline {
             map_depth_write_pipeline,
             depth_write_msaa4x_pipeline,
             map_depth_write_msaa4x_pipeline,
+            depth_write_msaa8x_pipeline,
+            map_depth_write_msaa8x_pipeline,
             glass_overlay_pipeline,
             quad_vertex_buffer,
             quad_index_buffer,
@@ -431,6 +455,26 @@ impl PlanarMirrorPipeline {
             glass_texture,
             glass_view,
             glass_bind_group,
+        }
+    }
+
+    /// Returns `(map_depth_write, quad_depth_write)` MSAA pipelines matching `sample_count` (`4` or `8`).
+    #[inline]
+    #[must_use]
+    pub fn depth_write_msaa_pipelines(
+        &self,
+        sample_count: u32,
+    ) -> (Option<&wgpu::RenderPipeline>, Option<&wgpu::RenderPipeline>) {
+        match sample_count {
+            4 => (
+                self.map_depth_write_msaa4x_pipeline.as_ref(),
+                self.depth_write_msaa4x_pipeline.as_ref(),
+            ),
+            8 => (
+                self.map_depth_write_msaa8x_pipeline.as_ref(),
+                self.depth_write_msaa8x_pipeline.as_ref(),
+            ),
+            _ => (None, None),
         }
     }
 }

@@ -29,8 +29,9 @@ pub fn select_memory_hints(is_android: bool, low_ram_profile: bool) -> wgpu::Mem
 }
 
 /// Selects the optional logical-device [`wgpu::Features`] supported by the active adapter:
-/// BC/ASTC block-compressed texture uploads plus [`wgpu::Features::DEPTH_CLIP_CONTROL`] so Z-fail
-/// stencil shadow volumes can clamp beyond-far back caps without clipping (`SH2-420`).
+/// BC/ASTC block-compressed texture uploads, [`wgpu::Features::DEPTH_CLIP_CONTROL`] so Z-fail
+/// stencil shadow volumes can clamp beyond-far back caps without clipping (`SH2-420`), and
+/// [`wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES`] for opt-in 8x MSAA (`SH2-433`).
 #[must_use]
 pub fn select_required_device_features(adapter_features: wgpu::Features) -> wgpu::Features {
     let mut required = wgpu::Features::empty();
@@ -38,6 +39,7 @@ pub fn select_required_device_features(adapter_features: wgpu::Features) -> wgpu
         wgpu::Features::TEXTURE_COMPRESSION_BC,
         wgpu::Features::TEXTURE_COMPRESSION_ASTC,
         wgpu::Features::DEPTH_CLIP_CONTROL,
+        wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES,
     ] {
         if adapter_features.contains(feature) {
             required |= feature;
@@ -117,10 +119,12 @@ mod tests {
         );
         let available = wgpu::Features::TEXTURE_COMPRESSION_BC
             | wgpu::Features::DEPTH_CLIP_CONTROL
+            | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
             | wgpu::Features::MULTI_DRAW_INDIRECT;
         let selected = select_required_device_features(available);
         assert!(selected.contains(wgpu::Features::TEXTURE_COMPRESSION_BC));
         assert!(selected.contains(wgpu::Features::DEPTH_CLIP_CONTROL));
+        assert!(selected.contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES));
         assert!(!selected.contains(wgpu::Features::TEXTURE_COMPRESSION_ASTC));
         assert!(!selected.contains(wgpu::Features::MULTI_DRAW_INDIRECT));
     }

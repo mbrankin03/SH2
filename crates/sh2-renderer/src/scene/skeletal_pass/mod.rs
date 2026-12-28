@@ -238,22 +238,15 @@ impl RenderContext {
             ]
         };
         let geo_bg = self.geometry_bind_group();
-        self.draw_skeletal_meshes_stages(
-            rpass,
-            skeletal_meshes,
-            &geo_bg,
-            false,
-            true,
-            stages,
-            false,
-        );
+        self.draw_skeletal_meshes_stages(rpass, skeletal_meshes, &geo_bg, false, true, stages, 1);
     }
 
-    /// Draws only opaque skeletal submeshes using the 4x MSAA opaque pipeline (`SH2-433`).
-    pub(super) fn draw_skeletal_meshes_opaque_msaa4x<'a>(
+    /// Draws only opaque skeletal submeshes using the 4x or 8x MSAA opaque pipeline (`SH2-433`).
+    pub(super) fn draw_skeletal_meshes_opaque_msaa<'a>(
         &'a self,
         rpass: &mut wgpu::RenderPass<'a>,
         skeletal_meshes: &'a [SkeletalDrawItem<'a>],
+        sample_count: u32,
     ) {
         let geo_bg = self.geometry_bind_group();
         self.draw_skeletal_meshes_stages(
@@ -263,7 +256,7 @@ impl RenderContext {
             false,
             true,
             &[SkeletalPassStage::Opaque],
-            true,
+            sample_count,
         );
     }
 
@@ -282,15 +275,7 @@ impl RenderContext {
             ]
         };
         let geo_bg = self.geometry_bind_group();
-        self.draw_skeletal_meshes_stages(
-            rpass,
-            skeletal_meshes,
-            &geo_bg,
-            false,
-            true,
-            stages,
-            false,
-        );
+        self.draw_skeletal_meshes_stages(rpass, skeletal_meshes, &geo_bg, false, true, stages, 1);
     }
 
     /// Returns `true` when at least one active skeletal primitive requires the post-depth-fog
@@ -326,15 +311,7 @@ impl RenderContext {
                 SkeletalPassStage::TransparentSortedFoggedFringe,
             ]
         };
-        self.draw_skeletal_meshes_stages(
-            rpass,
-            skeletal_meshes,
-            &geo_bg,
-            false,
-            true,
-            stages,
-            false,
-        );
+        self.draw_skeletal_meshes_stages(rpass, skeletal_meshes, &geo_bg, false, true, stages, 1);
     }
 
     /// Draws skeletal meshes into a `Depth32Float` render pass using `common_bind_group` at
@@ -368,7 +345,7 @@ impl RenderContext {
             invert_winding,
             use_per_char_light_slots,
             stages,
-            false,
+            1,
         );
     }
 
@@ -381,7 +358,7 @@ impl RenderContext {
         invert_winding: bool,
         use_per_char_light_slots: bool,
         stages: &[SkeletalPassStage],
-        use_msaa4x_opaque: bool,
+        msaa_sample_count: u32,
     ) {
         for &stage in stages {
             let want_transparent = stage != SkeletalPassStage::Opaque;
@@ -496,26 +473,28 @@ impl RenderContext {
                     {
                         let pkey = (prim.backface_culling, use_flipped_cull);
                         if active_pipeline_key != Some(pkey) {
-                            let pipe = if use_msaa4x_opaque && stage == SkeletalPassStage::Opaque {
-                                self.skeletal_pipeline
-                                    .select_opaque_msaa4x_pipeline(
-                                        prim.backface_culling,
-                                        use_flipped_cull,
-                                    )
-                                    .unwrap_or_else(|| {
-                                        self.skeletal_pipeline.select_pipeline(
-                                            stage,
+                            let pipe =
+                                if msaa_sample_count > 1 && stage == SkeletalPassStage::Opaque {
+                                    self.skeletal_pipeline
+                                        .select_opaque_msaa_pipeline(
+                                            msaa_sample_count,
                                             prim.backface_culling,
                                             use_flipped_cull,
                                         )
-                                    })
-                            } else {
-                                self.skeletal_pipeline.select_pipeline(
-                                    stage,
-                                    prim.backface_culling,
-                                    use_flipped_cull,
-                                )
-                            };
+                                        .unwrap_or_else(|| {
+                                            self.skeletal_pipeline.select_pipeline(
+                                                stage,
+                                                prim.backface_culling,
+                                                use_flipped_cull,
+                                            )
+                                        })
+                                } else {
+                                    self.skeletal_pipeline.select_pipeline(
+                                        stage,
+                                        prim.backface_culling,
+                                        use_flipped_cull,
+                                    )
+                                };
                             rpass.set_pipeline(pipe);
                             active_pipeline_key = Some(pkey);
                         }

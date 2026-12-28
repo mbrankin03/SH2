@@ -44,6 +44,9 @@ pub struct SkeletalPipeline {
     /// Opt-in 4x MSAA `[DoubleSided, CullBack, CullFront]` pipelines for [`SkeletalPassStage::Opaque`]
     /// (`alpha_to_coverage_enabled: false`, `SH2-433`).
     opaque_msaa4x_pipelines: Option<[wgpu::RenderPipeline; 3]>,
+    /// Opt-in 8x MSAA `[DoubleSided, CullBack, CullFront]` pipelines for [`SkeletalPassStage::Opaque`]
+    /// (`alpha_to_coverage_enabled: false`, `SH2-433`).
+    opaque_msaa8x_pipelines: Option<[wgpu::RenderPipeline; 3]>,
     /// `[DoubleSided, CullBack, CullFront]` pipelines for [`SkeletalPassStage::TransparentSorted`].
     transparent_sorted_pipelines: [wgpu::RenderPipeline; 3],
     /// `[DoubleSided, CullBack, CullFront]` pipelines for [`SkeletalPassStage::TransparentSortedFringe`].
@@ -77,11 +80,12 @@ impl SkeletalPipeline {
             common_bind_group_layout,
             texture_bind_group_layout,
             false,
+            false,
         )
     }
 
-    /// Compiles all cull-mode and transparency-stage skeletal pipelines, optionally including 4x MSAA
-    /// opaque variants when `msaa4x_supported` is `true` (`SH2-433`).
+    /// Compiles all cull-mode and transparency-stage skeletal pipelines, optionally including 4x/8x
+    /// MSAA opaque variants when supported (`SH2-433`).
     pub fn new_with_msaa(
         device: &wgpu::Device,
         hdr_format: wgpu::TextureFormat,
@@ -89,6 +93,7 @@ impl SkeletalPipeline {
         common_bind_group_layout: &wgpu::BindGroupLayout,
         texture_bind_group_layout: &wgpu::BindGroupLayout,
         msaa4x_supported: bool,
+        msaa8x_supported: bool,
     ) -> Self {
         let bone_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -215,6 +220,15 @@ impl SkeletalPipeline {
                 4,
             )
         });
+        let opaque_msaa8x_pipelines = msaa8x_supported.then(|| {
+            build_cull_triplet(
+                "Opaque 8x MSAA",
+                "fs_opaque",
+                wgpu::BlendState::REPLACE,
+                true,
+                8,
+            )
+        });
         let transparent_sorted_pipelines = build_cull_triplet(
             "Transparent Sorted",
             "fs_transparent_sorted",
@@ -325,6 +339,7 @@ impl SkeletalPipeline {
             material_bind_group_layout,
             opaque_pipelines,
             opaque_msaa4x_pipelines,
+            opaque_msaa8x_pipelines,
             transparent_sorted_pipelines,
             transparent_sorted_fringe_pipelines,
             transparent_sorted_fogged_pipelines,
@@ -385,10 +400,11 @@ impl SkeletalPipeline {
         }
     }
 
-    /// Selects the 4x MSAA opaque skeletal pipeline (`SH2-433`), or `None` if 4x MSAA is unsupported.
+    /// Selects the 4x or 8x MSAA opaque skeletal pipeline (`SH2-433`), or `None` if unsupported.
     #[inline]
-    pub fn select_opaque_msaa4x_pipeline(
+    pub fn select_opaque_msaa_pipeline(
         &self,
+        sample_count: u32,
         backface_culling: bool,
         is_mirror_duplicate: bool,
     ) -> Option<&wgpu::RenderPipeline> {
@@ -397,8 +413,11 @@ impl SkeletalPipeline {
             (true, false) => 1,
             (true, true) => 2,
         };
-        self.opaque_msaa4x_pipelines
-            .as_ref()
-            .map(|pipes| &pipes[cull_slot])
+        let pipes = match sample_count {
+            4 => self.opaque_msaa4x_pipelines.as_ref(),
+            8 => self.opaque_msaa8x_pipelines.as_ref(),
+            _ => None,
+        };
+        pipes.map(|p| &p[cull_slot])
     }
 }

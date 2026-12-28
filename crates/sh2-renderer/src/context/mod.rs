@@ -103,7 +103,9 @@ pub struct RenderContext {
     pub msaa_resources: RwLock<Option<pipeline::MsaaTargetResources>>,
     /// True when the active GPU adapter supports 4x MSAA + resolve on `HDR_FORMAT` + `DEPTH_FORMAT`.
     pub msaa4x_supported: bool,
-    /// Active hardware MSAA sample count (`1` = strict Vanilla PS2 / Off, `4` = 4x MSAA + A2C, `SH2-433`).
+    /// True when the active device & adapter support 8x MSAA + resolve on `HDR_FORMAT` + `DEPTH_FORMAT`.
+    pub msaa8x_supported: bool,
+    /// Active hardware MSAA sample count (`1` = Vanilla PS2 / Off, `4` = 4x, `8` = 8x, `SH2-433`).
     pub msaa_sample_count: std::sync::atomic::AtomicU32,
     pub skeletal_pipeline: skeletal::SkeletalPipeline,
     pub debug_line_pipeline: pipeline::DebugLinePipeline,

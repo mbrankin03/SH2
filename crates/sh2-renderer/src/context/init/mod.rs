@@ -81,14 +81,22 @@ impl RenderContext {
 
         let msaa4x_supported =
             pipeline::supports_msaa4x(&adapter, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
+        let msaa8x_supported =
+            pipeline::supports_msaa8x(&adapter, &device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
         let geometry_pipeline = pipeline::GeometryPipeline::new_with_msaa(
             &device,
             Self::HDR_FORMAT,
             Self::DEPTH_FORMAT,
             msaa4x_supported,
+            msaa8x_supported,
         );
         let msaa_resolve_pipeline = msaa4x_supported.then(|| {
-            pipeline::MsaaResolvePipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT)
+            pipeline::MsaaResolvePipeline::new(
+                &device,
+                Self::HDR_FORMAT,
+                Self::DEPTH_FORMAT,
+                msaa8x_supported,
+            )
         });
         let skeletal_pipeline = skeletal::SkeletalPipeline::new_with_msaa(
             &device,
@@ -97,6 +105,7 @@ impl RenderContext {
             &geometry_pipeline.bind_group_layout,
             &geometry_pipeline.texture_bind_group_layout,
             msaa4x_supported,
+            msaa8x_supported,
         );
         let debug_line_pipeline = pipeline::DebugLinePipeline::new(
             &device,
@@ -182,6 +191,7 @@ impl RenderContext {
             Self::DEPTH_FORMAT,
             &geometry_pipeline.bind_group_layout,
             msaa4x_supported,
+            msaa8x_supported,
         );
         let dust_pipeline =
             effects::DustParticlePipeline::new(&device, Self::HDR_FORMAT, Self::DEPTH_FORMAT);
@@ -280,6 +290,7 @@ impl RenderContext {
             msaa_resolve_pipeline,
             msaa_resources: RwLock::new(None),
             msaa4x_supported,
+            msaa8x_supported,
             msaa_sample_count: std::sync::atomic::AtomicU32::new(1),
             skeletal_pipeline,
             debug_line_pipeline,

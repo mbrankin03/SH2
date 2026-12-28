@@ -1,12 +1,13 @@
 //! Layer 3 & Layer 4 verification and visual proof suite for `SH2-433`
-//! (Opt-In 4x MSAA + Alpha-to-Coverage).
+//! (Opt-In 4x & 8x MSAA + Alpha-to-Coverage).
 //!
 //! Verifies:
-//! 1. Lazy VRAM allocation, runtime toggle, resize safety, invalid sample-count fallback, and
-//!    bit-identical strict Vanilla PS2 (`sample_count == 1`) output before/after toggling 4x MSAA.
-//! 2. Planar mirror room (`er01.map`) color-seed + 4x MSAA depth-write + Reverse-Z depth resolve.
-//! 3. Side-by-side PNG visual proof (`Off (Vanilla PS2)` vs `4x MSAA + A2C`, in BOTH
-//!    `OriginalPs2` and `Ai4kMaster` texture packs) across:
+//! 1. Lazy VRAM allocation, live `Off -> 4x -> 8x -> Off` switching, resize safety under 4x & 8x,
+//!    invalid sample-count fallback, and bit-identical strict Vanilla PS2 (`sample_count == 1`).
+//! 2. Planar mirror room (`er01.map`) color-seed + MSAA depth-write + Reverse-Z depth resolve
+//!    under both `4x` and `8x` MSAA.
+//! 3. Side-by-side PNG visual proof (`Off` vs `4x MSAA + A2C` vs `8x MSAA + A2C`, `cutoff = 0.10`,
+//!    in BOTH `OriginalPs2` and `Ai4kMaster` texture packs) across:
 //!    - `cc07` (`deai_o` `28°` FOV hedge, `tid=2862`)
 //!    - `ca11` (Forest Trail foliage)
 //!    - `cc75` (Pier metal grating)
@@ -227,7 +228,6 @@ fn configure_scene(
     );
     let fog_u = FogUniforms::from_room_evaluation(&fog_eval, fog_quality, false);
     ctx.update_fog(&fog_u);
-    // Disable grain for deterministic pixel-level AA comparison.
     ctx.update_post(&PostUniforms {
         grain_intensity: 0.0,
         time: 0.5,
@@ -249,6 +249,86 @@ fn mean_abs_diff_luma(a: &[u8], b: &[u8]) -> f32 {
     (sum / count) as f32
 }
 
+fn render_and_compare_scene(
+    ctx: &RenderContext,
+    items: &[MapDrawItem<'_>],
+    scene_tag: &str,
+    tex_tag: &str,
+    out_dir: Option<&Path>,
+    assert_vanilla_bit_identity: bool,
+) {
+    ctx.set_msaa_sample_count(1);
+    ctx.render_scene_multi_map(items, &[]);
+    let off_a = readback_ldr_rgba(ctx);
+
+    ctx.set_msaa_sample_count(4);
+    ctx.render_scene_multi_map(items, &[]);
+    let msaa4 = readback_ldr_rgba(ctx);
+    let diff4 = mean_abs_diff_luma(&off_a, &msaa4);
+
+    let msaa8_opt = if ctx.is_msaa8x_supported() {
+        ctx.set_msaa_sample_count(8);
+        assert_eq!(ctx.msaa_sample_count(), 8);
+        ctx.render_scene_multi_map(items, &[]);
+        let msaa8 = readback_ldr_rgba(ctx);
+        let diff8 = mean_abs_diff_luma(&off_a, &msaa8);
+        let diff4_8 = mean_abs_diff_luma(&msaa4, &msaa8);
+        println!(
+            "[SH2-433 {scene_tag} {tex_tag}] diff(off,4x)={diff4:.3}, diff(off,8x)={diff8:.3}, diff(4x,8x)={diff4_8:.3}"
+        );
+        assert!(
+            diff8 > 0.05,
+            "{scene_tag} ({tex_tag}): 8x MSAA + A2C must visibly smooth edges (diff={diff8:.4})"
+        );
+        Some(msaa8)
+    } else {
+        println!(
+            "[SH2-433 {scene_tag} {tex_tag}] diff(off,4x)={diff4:.3} (8x unsupported on adapter)"
+        );
+        None
+    };
+
+    ctx.set_msaa_sample_count(1);
+    if assert_vanilla_bit_identity {
+        ctx.render_scene_multi_map(items, &[]);
+        let off_b = readback_ldr_rgba(ctx);
+        assert_eq!(
+            off_a, off_b,
+            "{scene_tag} ({tex_tag}): Vanilla 1x output must be bit-identical after toggling 4x/8x MSAA"
+        );
+    }
+
+    assert!(
+        diff4 > 0.05,
+        "{scene_tag} ({tex_tag}): 4x MSAA + A2C must visibly smooth edges (diff={diff4:.4})"
+    );
+    if let Some(d) = out_dir {
+        save_png(
+            d,
+            &format!("sh2_433_{scene_tag}_{tex_tag}_off.png"),
+            960,
+            540,
+            &off_a,
+        );
+        save_png(
+            d,
+            &format!("sh2_433_{scene_tag}_{tex_tag}_msaa4x.png"),
+            960,
+            540,
+            &msaa4,
+        );
+        if let Some(ref msaa8) = msaa8_opt {
+            save_png(
+                d,
+                &format!("sh2_433_{scene_tag}_{tex_tag}_msaa8x.png"),
+                960,
+                540,
+                msaa8,
+            );
+        }
+    }
+}
+
 #[test]
 fn sh2_433_msaa4x_lifecycle_resize_and_mirror_safety() {
     let Some(mut ctx) = RenderContext::new_headless(RendererConfig {
@@ -265,17 +345,25 @@ fn sh2_433_msaa4x_lifecycle_resize_and_mirror_safety() {
     assert_eq!(ctx.msaa_sample_count(), 1);
     assert!(!ctx.is_msaa_allocated());
 
-    // Invalid sample counts safely fall back to 1.
-    for invalid in [0, 2, 8, 16] {
+    // Invalid sample counts safely fall back to 1 (idempotent 1x path stays unallocated).
+    for invalid in [0, 1, 2, 16] {
         ctx.set_msaa_sample_count(invalid);
         assert_eq!(ctx.msaa_sample_count(), 1);
         assert!(!ctx.is_msaa_allocated());
     }
 
-    // Enable 4x MSAA, resize cleanly while active, render, then disable and verify VRAM reclaim.
+    // Live cycle Off -> 4x -> 8x -> resize -> 4x -> Off with clean VRAM reclaim.
     ctx.set_msaa_sample_count(4);
     if ctx.is_msaa4x_supported() {
         assert_eq!(ctx.msaa_sample_count(), 4);
+        assert!(ctx.is_msaa_allocated());
+        ctx.resize(800, 450);
+        assert!(ctx.is_msaa_allocated());
+        ctx.render_scene(None, None, &[]);
+
+        ctx.set_msaa_sample_count(8);
+        let expected_8 = if ctx.is_msaa8x_supported() { 8 } else { 4 };
+        assert_eq!(ctx.msaa_sample_count(), expected_8);
         assert!(ctx.is_msaa_allocated());
         ctx.resize(960, 540);
         assert!(ctx.is_msaa_allocated());
@@ -289,7 +377,7 @@ fn sh2_433_msaa4x_lifecycle_resize_and_mirror_safety() {
     assert_eq!(ctx.msaa_sample_count(), 1);
     assert!(!ctx.is_msaa_allocated());
 
-    // Verify planar mirror room (`er01.map`) renders cleanly under 4x MSAA without validation error.
+    // Verify planar mirror room (`er01.map`) renders cleanly under 4x AND 8x MSAA.
     let resolver = AssetPathResolver::resolve();
     if resolver.data_dir.join("bg/er/er01.map").exists() && ctx.is_msaa4x_supported() {
         let er01 = load_map(
@@ -313,19 +401,24 @@ fn sh2_433_msaa4x_lifecycle_resize_and_mirror_safety() {
             LightingProfile::Ps2Authentic,
             FogQuality::ClassicPs2,
         );
-        ctx.set_msaa_sample_count(4);
-        ctx.render_scene(Some(&er01.gpu_map), Some(&er01.texture_bgs), &[]);
-        let rgba = readback_ldr_rgba(&ctx);
-        let non_black = rgba
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .filter(|p| p[0] > 4 || p[1] > 4 || p[2] > 4)
-            .count();
-        assert!(
-            non_black > 10_000,
-            "er01 mirror room under 4x MSAA must render visible geometry, got {non_black} non-black px"
-        );
+        for samples in [4, 8] {
+            if samples == 8 && !ctx.is_msaa8x_supported() {
+                continue;
+            }
+            ctx.set_msaa_sample_count(samples);
+            ctx.render_scene(Some(&er01.gpu_map), Some(&er01.texture_bgs), &[]);
+            let rgba = readback_ldr_rgba(&ctx);
+            let non_black = rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[0] > 4 || p[1] > 4 || p[2] > 4)
+                .count();
+            assert!(
+                non_black > 10_000,
+                "er01 mirror room under {samples}x MSAA must render visible geometry, got {non_black} non-black px"
+            );
+        }
         ctx.set_planar_mirror(None);
         ctx.set_msaa_sample_count(1);
     }
@@ -359,9 +452,7 @@ fn sh2_433_cc07_ca11_cc75_msaa4x_a2c_visual_proof() {
         }
     }
     let out_dir = proof_out_dir();
-
-    // 1. `cc07` (`deai_o` 28° FOV hedge, `tid=2862`) — OriginalPs2 & Ai4kMaster, Off vs 4x MSAA+A2C.
-    for (tex_tag, quality, profile, fog_q) in [
+    let presets = [
         (
             "original",
             WorldTextureQuality::OriginalPs2,
@@ -374,15 +465,26 @@ fn sh2_433_cc07_ca11_cc75_msaa4x_a2c_visual_proof() {
             LightingProfile::NativeEnhanced,
             FogQuality::ModernVolumetric,
         ),
-    ] {
-        let tiles: Vec<_> = ["cc07", "cc08", "cc17", "cc18"]
+    ];
+
+    for (tex_tag, quality, profile, fog_q) in presets {
+        // 1. `cc07` (`deai_o` 28° FOV hedge, `tid=2862`).
+        let cc07_tiles: Vec<_> = ["cc07", "cc08", "cc17", "cc18"]
             .into_iter()
             .map(|s| load_map(&ctx, &resolver, &format!("bg/cc/{s}.map"), s, quality))
             .collect();
-        let items: Vec<_> = tiles.iter().map(|t| t.as_draw_item()).collect();
-        let eye = Vec3::new(6711.367, 2868.2542, 107_473.72);
-        let tgt = Vec3::new(4580.87, 2200.0, 103_940.0);
-        let mut fog_u = configure_scene(&ctx, "cc07", "CC", 7, eye, tgt, 28.0, profile, fog_q);
+        let cc07_items: Vec<_> = cc07_tiles.iter().map(|t| t.as_draw_item()).collect();
+        let mut fog_u = configure_scene(
+            &ctx,
+            "cc07",
+            "CC",
+            7,
+            Vec3::new(6711.367, 2868.2542, 107_473.72),
+            Vec3::new(4580.87, 2200.0, 103_940.0),
+            28.0,
+            profile,
+            fog_q,
+        );
         fog_u.set_depth_fog_bounds(
             3000.0,
             15_000.0,
@@ -390,63 +492,9 @@ fn sh2_433_cc07_ca11_cc75_msaa4x_a2c_visual_proof() {
             fog_u.depth_fog_params[3],
         );
         ctx.update_fog(&fog_u);
+        render_and_compare_scene(&ctx, &cc07_items, "cc07", tex_tag, out_dir.as_deref(), true);
 
-        ctx.set_msaa_sample_count(1);
-        ctx.render_scene_multi_map(&items, &[]);
-        let off_a = readback_ldr_rgba(&ctx);
-
-        ctx.set_msaa_sample_count(4);
-        ctx.render_scene_multi_map(&items, &[]);
-        let msaa = readback_ldr_rgba(&ctx);
-
-        // Verify toggling back to 1x is bit-identical to pre-MSAA Vanilla baseline.
-        ctx.set_msaa_sample_count(1);
-        ctx.render_scene_multi_map(&items, &[]);
-        let off_b = readback_ldr_rgba(&ctx);
-        assert_eq!(
-            off_a, off_b,
-            "cc07 ({tex_tag}): Vanilla 1x output must be bit-identical after toggling 4x MSAA"
-        );
-
-        let diff = mean_abs_diff_luma(&off_a, &msaa);
-        println!("[SH2-433 cc07 {tex_tag}] mean_abs_luma_diff(off vs msaa4x) = {diff:.3}");
-        assert!(
-            diff > 0.05,
-            "cc07 ({tex_tag}): 4x MSAA + A2C must visibly smooth cutout foliage edges (diff={diff:.4})"
-        );
-        if let Some(ref d) = out_dir {
-            save_png(
-                d,
-                &format!("sh2_433_cc07_{tex_tag}_off.png"),
-                960,
-                540,
-                &off_a,
-            );
-            save_png(
-                d,
-                &format!("sh2_433_cc07_{tex_tag}_msaa4x.png"),
-                960,
-                540,
-                &msaa,
-            );
-        }
-    }
-
-    // 2. `ca11` (Forest Trail foliage) — OriginalPs2 & Ai4kMaster, Off vs 4x MSAA+A2C.
-    for (tex_tag, quality, profile, fog_q) in [
-        (
-            "original",
-            WorldTextureQuality::OriginalPs2,
-            LightingProfile::Ps2Authentic,
-            FogQuality::ClassicPs2,
-        ),
-        (
-            "4k",
-            WorldTextureQuality::Ai4kMaster,
-            LightingProfile::NativeEnhanced,
-            FogQuality::ModernVolumetric,
-        ),
-    ] {
+        // 2. `ca11` (Forest Trail foliage).
         let ca11 = load_map(&ctx, &resolver, "bg/ca/ca11.map", "ca11", quality);
         let (mut min_v, mut max_v) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
         for b in &ca11.map.batches {
@@ -457,97 +505,50 @@ fn sh2_433_cc07_ca11_cc75_msaa4x_a2c_visual_proof() {
             }
         }
         let center = (min_v + max_v) * 0.5;
-        let eye = Vec3::new(center.x, center.y - 1200.0, center.z + 2500.0);
-        let tgt = Vec3::new(center.x, center.y - 800.0, center.z - 2500.0);
-        configure_scene(&ctx, "ca11", "CA", 11, eye, tgt, 46.0, profile, fog_q);
-
-        ctx.set_msaa_sample_count(1);
-        ctx.render_scene(Some(&ca11.gpu_map), Some(&ca11.texture_bgs), &[]);
-        let off = readback_ldr_rgba(&ctx);
-
-        ctx.set_msaa_sample_count(4);
-        ctx.render_scene(Some(&ca11.gpu_map), Some(&ca11.texture_bgs), &[]);
-        let msaa = readback_ldr_rgba(&ctx);
-        ctx.set_msaa_sample_count(1);
-
-        let diff = mean_abs_diff_luma(&off, &msaa);
-        println!("[SH2-433 ca11 {tex_tag}] mean_abs_luma_diff(off vs msaa4x) = {diff:.3}");
-        assert!(
-            diff > 0.05,
-            "ca11 ({tex_tag}): expected visible MSAA smoothing (diff={diff:.4})"
+        configure_scene(
+            &ctx,
+            "ca11",
+            "CA",
+            11,
+            Vec3::new(center.x, center.y - 1200.0, center.z + 2500.0),
+            Vec3::new(center.x, center.y - 800.0, center.z - 2500.0),
+            46.0,
+            profile,
+            fog_q,
         );
-        if let Some(ref d) = out_dir {
-            save_png(
-                d,
-                &format!("sh2_433_ca11_{tex_tag}_off.png"),
-                960,
-                540,
-                &off,
-            );
-            save_png(
-                d,
-                &format!("sh2_433_ca11_{tex_tag}_msaa4x.png"),
-                960,
-                540,
-                &msaa,
-            );
-        }
-    }
+        render_and_compare_scene(
+            &ctx,
+            &[ca11.as_draw_item()],
+            "ca11",
+            tex_tag,
+            out_dir.as_deref(),
+            false,
+        );
 
-    // 3. `cc75` (Pier metal grating) — OriginalPs2 & Ai4kMaster, Off vs 4x MSAA+A2C.
-    for (tex_tag, quality, profile, fog_q) in [
-        (
-            "original",
-            WorldTextureQuality::OriginalPs2,
-            LightingProfile::Ps2Authentic,
-            FogQuality::ClassicPs2,
-        ),
-        (
-            "4k",
-            WorldTextureQuality::Ai4kMaster,
-            LightingProfile::NativeEnhanced,
-            FogQuality::ModernVolumetric,
-        ),
-    ] {
-        let tiles: Vec<_> = ["cc74", "cc75", "cc76", "cc77"]
+        // 3. `cc75` (Pier metal grating).
+        let cc75_tiles: Vec<_> = ["cc74", "cc75", "cc76", "cc77"]
             .into_iter()
             .map(|s| load_map(&ctx, &resolver, &format!("bg/cc/{s}.map"), s, quality))
             .collect();
-        let items: Vec<_> = tiles.iter().map(|t| t.as_draw_item()).collect();
-        let eye = Vec3::new(54_401.15, -1512.5, -60_222.62);
-        let tgt = Vec3::new(56_184.54, 0.0, -59_464.1);
-        configure_scene(&ctx, "cc75", "CC", 75, eye, tgt, 55.0, profile, fog_q);
-
-        ctx.set_msaa_sample_count(1);
-        ctx.render_scene_multi_map(&items, &[]);
-        let off = readback_ldr_rgba(&ctx);
-
-        ctx.set_msaa_sample_count(4);
-        ctx.render_scene_multi_map(&items, &[]);
-        let msaa = readback_ldr_rgba(&ctx);
-        ctx.set_msaa_sample_count(1);
-
-        let diff = mean_abs_diff_luma(&off, &msaa);
-        println!("[SH2-433 cc75 {tex_tag}] mean_abs_luma_diff(off vs msaa4x) = {diff:.3}");
-        assert!(
-            diff > 0.05,
-            "cc75 ({tex_tag}): expected visible MSAA smoothing (diff={diff:.4})"
+        let cc75_items: Vec<_> = cc75_tiles.iter().map(|t| t.as_draw_item()).collect();
+        configure_scene(
+            &ctx,
+            "cc75",
+            "CC",
+            75,
+            Vec3::new(54_401.15, -1512.5, -60_222.62),
+            Vec3::new(56_184.54, 0.0, -59_464.1),
+            55.0,
+            profile,
+            fog_q,
         );
-        if let Some(ref d) = out_dir {
-            save_png(
-                d,
-                &format!("sh2_433_cc75_{tex_tag}_off.png"),
-                960,
-                540,
-                &off,
-            );
-            save_png(
-                d,
-                &format!("sh2_433_cc75_{tex_tag}_msaa4x.png"),
-                960,
-                540,
-                &msaa,
-            );
-        }
+        render_and_compare_scene(
+            &ctx,
+            &cc75_items,
+            "cc75",
+            tex_tag,
+            out_dir.as_deref(),
+            false,
+        );
     }
 }

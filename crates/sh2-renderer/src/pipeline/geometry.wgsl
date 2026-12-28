@@ -381,17 +381,17 @@ fn fs_opaque(in: VertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(shaded.rgb, 1.0);
 }
 
-// Opt-in 4x MSAA + Alpha-to-Coverage opaque & alpha-cutout entry point (`SH2-433`).
+// Opt-in 4x/8x MSAA + Alpha-to-Coverage opaque & alpha-cutout entry point (`SH2-433`).
 // Strictly inactive in Vanilla PS2 (`sample_count == 1`, `fs_opaque`).
-// Applies screen-space derivative (`fwidth`) coverage sharpening around `cutoff = 0.20` so
+// Applies screen-space derivative (`fwidth`) coverage sharpening around `cutoff = 0.10` so
 // PS2-authored binary `0/255` foliage/hedge/fence/grate silhouettes retain their authentic full
-// density (avoiding A2C thinning/stippling) while smoothing 1-pixel edges into 4x MSAA coverage.
+// density (avoiding A2C thinning/stippling) while smoothing 1-pixel edges into MSAA coverage.
 // Forces `1.0` coverage on SH2:EE DXT4 grimy-glass textures (`0x100u`, roughness stored in alpha).
 @fragment
 fn fs_opaque_a2c(in: VertexOutput) -> @location(0) vec4<f32> {
     let s = shade_geometry_fragment_ex(in);
     let is_dxt4_grime_glass = (in.shader_mode & 0x100u) != 0u;
-    let sharpened = clamp((s.tex_alpha - 0.20) / max(s.tex_alpha_fw, 0.0001) + 0.5, 0.0, 1.0);
+    let sharpened = clamp((s.tex_alpha - 0.10) / max(s.tex_alpha_fw, 0.0001) + 0.5, 0.0, 1.0);
     let coverage_alpha = select(sharpened, 1.0, is_dxt4_grime_glass);
     return vec4<f32>(s.rgb, coverage_alpha);
 }

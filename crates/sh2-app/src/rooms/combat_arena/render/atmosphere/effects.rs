@@ -354,7 +354,7 @@ pub(crate) fn update_post_process_uniforms(
     state
         .render_ctx
         .set_clustered_lighting_enabled(video.clustered_lighting);
-    // Live toggle for Pre-Grain SMAA 1x (`SH2-86`) or Hardware 4x MSAA + A2C (`SH2-433`).
+    // Live toggle for Pre-Grain SMAA 1x (`SH2-86`) or Hardware 4x/8x MSAA + A2C (`SH2-433`).
     let (smaa_quality, msaa_samples) = match video.anti_aliasing {
         sh2_core::config::AntiAliasingMode::Off => (sh2_renderer::post::SmaaQuality::Off, 1),
         sh2_core::config::AntiAliasingMode::SmaaLow => (sh2_renderer::post::SmaaQuality::Low, 1),
@@ -363,6 +363,7 @@ pub(crate) fn update_post_process_uniforms(
             (sh2_renderer::post::SmaaQuality::Ultra, 1)
         }
         sh2_core::config::AntiAliasingMode::Msaa4x => (sh2_renderer::post::SmaaQuality::Off, 4),
+        sh2_core::config::AntiAliasingMode::Msaa8x => (sh2_renderer::post::SmaaQuality::Off, 8),
     };
     state.render_ctx.set_smaa_quality(smaa_quality);
     state.render_ctx.set_msaa_sample_count(msaa_samples);

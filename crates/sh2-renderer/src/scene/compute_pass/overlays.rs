@@ -4,6 +4,54 @@
 use crate::RenderContext;
 
 impl RenderContext {
+    /// Draws `SH2-100` alpha-blended & additive 3D FX batches (e.g. `ru21` burning staircase
+    /// fire, smoke, insects, muzzle flash) with per-sheet `.tbn2` bind groups. When `enable_fog`
+    /// is active, called in Pass 2b immediately after `draw_skeletal_transparent_post_fog` so
+    /// flames never split between opaque hair caps and transparent hair cards (`SLUS_202.28`
+    /// `Draw_Character_And_Shadow` `0x001a0500` precedes `EFCTKickPacket`; `SH2-424`).
+    pub(crate) fn draw_billboard_fx_in_pass<'a>(&'a self, rpass: &mut wgpu::RenderPass<'a>) {
+        if let Ok(fx_batches) = self.billboard_fx_batches.lock() {
+            if !fx_batches.alpha.is_empty() || !fx_batches.additive.is_empty() {
+                let stride = std::mem::size_of::<crate::effects::GpuFxQuad>() as u64;
+                if !fx_batches.alpha.is_empty() {
+                    rpass.set_pipeline(&self.billboard_fx_pipeline.pipeline_alpha);
+                    for batch in &fx_batches.alpha {
+                        let byte_start = u64::from(batch.start) * stride;
+                        let byte_end = u64::from(batch.start + batch.count) * stride;
+                        rpass.set_bind_group(
+                            0,
+                            &self.billboard_fx_bind_groups[batch.slot as usize],
+                            &[],
+                        );
+                        rpass.set_vertex_buffer(
+                            0,
+                            self.billboard_fx_alpha_buffer.slice(byte_start..byte_end),
+                        );
+                        rpass.draw(0..6, 0..batch.count);
+                    }
+                }
+                if !fx_batches.additive.is_empty() {
+                    rpass.set_pipeline(&self.billboard_fx_pipeline.pipeline_additive);
+                    for batch in &fx_batches.additive {
+                        let byte_start = u64::from(batch.start) * stride;
+                        let byte_end = u64::from(batch.start + batch.count) * stride;
+                        rpass.set_bind_group(
+                            0,
+                            &self.billboard_fx_bind_groups[batch.slot as usize],
+                            &[],
+                        );
+                        rpass.set_vertex_buffer(
+                            0,
+                            self.billboard_fx_additive_buffer
+                                .slice(byte_start..byte_end),
+                        );
+                        rpass.draw(0..6, 0..batch.count);
+                    }
+                }
+            }
+        }
+    }
+
     /// Draws depth-tested post-fog unfogged (`D3DRS_FOGENABLE = 0`) 3D FX quads (e.g. `ru73`
     /// Vanilla stairwell black pit cover quad `sh2pc.exe` `0x004413ad..0x0044159d`) into an
     /// already-open post-fog depth-attached render pass (`SH2-407`).

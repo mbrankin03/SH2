@@ -214,17 +214,20 @@ fn render_gameplay_case(
         );
         let rgba = readback_ldr(ctx, out_prefix);
         let tag = if enhanced { "enhanced" } else { "vanilla" };
+        let mean = mean_luma(&rgba);
         let center_l = mean_luma_rect(&rgba, PROOF_W, [220, 100, 420, 260]);
         eprintln!(
-            "[SH2-424] {out_prefix}_{tag}: mean={:.2} center={:.2} fl={} c19={:?} fill_k={:.5} trim={:.2} sh_verts={} char_amb={:?}",
-            mean_luma(&rgba),
-            center_l,
+            "[SH2-424] {out_prefix}_{tag}: mean={mean:.2} center={center_l:.2} fl={} c19={:?} fill_k={:.5} trim={:.2} sh_verts={} char_amb={:?}",
             flashlight_on,
             [spot.map_ambient_c19[0], spot.map_ambient_c19[1], spot.map_ambient_c19[2]],
             darkness.camera_fill_k,
             darkness.flash_level,
             sh_verts,
             [spot.char_global_ambient[0], spot.char_global_ambient[1], spot.char_global_ambient[2]],
+        );
+        assert!(
+            enhanced || mean > 0.5,
+            "{out_prefix}_{tag} rendered unexpectedly blank (mean={mean:.2})"
         );
         save_preview_png_in_env_dir(
             "SH2_PREVIEW_OUT",
@@ -233,6 +236,41 @@ fn render_gameplay_case(
             PROOF_W,
             PROOF_H,
         );
+
+        // Apples-to-apples pre-fix vs post-fix comparison on `hp137` with Maria present in BOTH
+        // frames: `2.0 * GUN_LIGHT_JMS_BASE_OFFSET` feeds `(0.15 - 0.075) = 0.075` into James's
+        // `gun_and_dark_trim[0]` (reproducing the exact pre-fix `+0.0375` idle boost).
+        if out_prefix == "sh2_424_hp137_fl_off" {
+            assert!(
+                maria.is_some(),
+                "hp137 apples-to-apples proof requires Maria (`lll_mar.mdl`/`lll_mar.anm`)"
+            );
+            ctx.update_jms_gun_light(2.0 * sh2_renderer::light::GUN_LIGHT_JMS_BASE_OFFSET);
+            ctx.render_scene(
+                Some(&map_assets.gpu_map),
+                Some(&map_assets.texture_bind_groups),
+                &skel_items,
+            );
+            let before_rgba = readback_ldr(ctx, "hp137_sim_before");
+            ctx.update_jms_gun_light(sh2_renderer::light::GUN_LIGHT_JMS_BASE_OFFSET);
+            let james_rect = [310, 115, 365, 225];
+            let l_after = mean_luma_rect(&rgba, PROOF_W, james_rect);
+            let l_before = mean_luma_rect(&before_rgba, PROOF_W, james_rect);
+            eprintln!(
+                "[SH2-424] hp137_{tag} apples-to-apples James rect={james_rect:?}: sim_before={l_before:.2} after={l_after:.2}"
+            );
+            assert!(
+                l_before > l_after,
+                "Idle 0.075 subtraction must lower James luma vs pre-fix +0.075 ({tag}: before={l_before:.2}, after={l_after:.2})"
+            );
+            save_preview_png_in_env_dir(
+                "SH2_PREVIEW_OUT",
+                &format!("sh2_424_hp137_fl_off_sim_before_{tag}.png"),
+                &before_rgba,
+                PROOF_W,
+                PROOF_H,
+            );
+        }
     }
 }
 
@@ -367,4 +405,96 @@ fn sh2_424_gameplay_lighting_proofs() {
         Some(Vec3::new(16_600.0, 0.0, -23_800.0)),
         "sh2_424_hp137_fl_off",
     );
+    // Foggy outdoor close-up (`ob01`, Observation Deck): verifies Pass 2b
+    // `TransparentSortedFogged` / `TransparentSortedFoggedFringe` keeps close-up hair dark and
+    // preserves distant fog without unfogged holes behind translucent hair cards (`SH2-424`).
+    render_ob01_hair_fog_proof(&ctx, &resolver.data_dir);
+}
+
+fn render_ob01_hair_fog_proof(ctx: &RenderContext, data_dir: &std::path::Path) {
+    let Some((james_gpu, james_bgs, james_mdl, james_anm)) = load_chr_asset(
+        ctx,
+        data_dir,
+        "chr/jms/hhh_jms.mdl",
+        "chr/jms/jms_basic1.anm",
+    ) else {
+        panic!("hhh_jms.mdl / jms_basic1.anm missing for ob01 fog proof");
+    };
+    let player_pos = Vec3::new(2_925.87, 431.67, -867.89);
+    let james_skin = skin_static_actor_at(&james_mdl, &james_anm, 1.0, player_pos, 0.0);
+    let cam_eye = player_pos + Vec3::new(0.0, -880.0, -520.0);
+    let cam_target = player_pos + Vec3::new(0.0, -840.0, 0.0);
+    let env = sh2_core::lighting::lookup_draw_env("OB", 1).expect("OB[0] ob01 DrawEnvData");
+    for enhanced in [false, true] {
+        let profile = if enhanced {
+            sh2_core::config::LightingProfile::NativeEnhanced
+        } else {
+            sh2_core::config::LightingProfile::Ps2Authentic
+        };
+        let quality = if enhanced {
+            sh2_core::config::WorldTextureQuality::Ai4kMaster
+        } else {
+            sh2_core::config::WorldTextureQuality::OriginalPs2
+        };
+        let map =
+            load_map_for_quality_from_roots_with_fixes("bg/ob/ob01.map", "ob01", quality, enhanced)
+                .expect("load ob01.map");
+        let map_assets = MapTierAssets::from_map(ctx, map);
+        let view = Mat4::look_at_rh(cam_eye, cam_target, Vec3::NEG_Y);
+        let (proj, inv_proj) = ctx.perspective_projection(45.0_f32.to_radians(), 25.0, 40_000.0);
+        ctx.update_camera(proj * view, inv_proj, cam_eye);
+
+        let dir0 = Vec3::from_array(env.directional_lights[0].direction).normalize_or(Vec3::Y);
+        let col0 = env.effective_directional_light_color(0);
+        let mut spot = SpotlightUniforms {
+            position: [
+                player_pos.x - dir0.x * 50_000.0,
+                player_pos.y - dir0.y * 50_000.0,
+                player_pos.z - dir0.z * 50_000.0,
+                0.0,
+            ],
+            direction_inner: [dir0.x, dir0.y, dir0.z, -1.0],
+            color_outer: [col0[0], col0[1], col0[2], -1.0],
+            ambient_tint: [1.0, 1.0, 1.0, 1.0],
+            ..Default::default()
+        };
+        spot.set_primary_spot_prescaled_2x(false);
+        spot.set_draw_env_constants(env, 0.0, 0.0, false, profile);
+        ctx.update_gameplay_character_light_pool(None);
+        ctx.update_jms_gun_light(sh2_renderer::light::GUN_LIGHT_JMS_BASE_OFFSET);
+        ctx.update_spotlight(&spot);
+        ctx.update_clustered_lights(&[]);
+        ctx.update_shadow_volumes(&[], &[], 0.5);
+        ctx.set_room_clear_color(
+            true,
+            Some(env.effective_clear_color_rgba(false, false, false)),
+        );
+        configure_proof_mode(ctx, enhanced);
+        upload_room_fog(ctx, "ob01", cam_eye.y, player_pos.y, enhanced);
+
+        let skel_items: [SkeletalDrawItem<'_>; 1] = [(&james_gpu, &james_skin, Some(&james_bgs))];
+        ctx.render_scene(
+            Some(&map_assets.gpu_map),
+            Some(&map_assets.texture_bind_groups),
+            &skel_items,
+        );
+        let rgba = readback_ldr(ctx, "ob01_hair_fog");
+        let tag = if enhanced { "enhanced" } else { "vanilla" };
+        let hair_luma = mean_luma_rect(&rgba, PROOF_W, [295, 130, 345, 200]);
+        let fog_luma = mean_luma_rect(&rgba, PROOF_W, [235, 130, 285, 185]);
+        eprintln!(
+            "[SH2-424] sh2_424_ob01_hair_fog_{tag}: hair={hair_luma:.2} bg_fog={fog_luma:.2}"
+        );
+        save_preview_png_in_env_dir(
+            "SH2_PREVIEW_OUT",
+            &format!("sh2_424_ob01_hair_fog_{tag}.png"),
+            &rgba,
+            PROOF_W,
+            PROOF_H,
+        );
+        assert!(
+            fog_luma > hair_luma + 10.0,
+            "ob01_{tag} foggy close-up must keep close hair darker than distant fog (hair={hair_luma:.2}, fog={fog_luma:.2})"
+        );
+    }
 }

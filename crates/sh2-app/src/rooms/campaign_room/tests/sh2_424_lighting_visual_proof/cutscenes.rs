@@ -10,6 +10,7 @@ use sh2_core::cutscene::drama_demo_catalog_position_by_id;
 use sh2_core::lighting::stage_draw_hooks::{
     evaluate_stage_predraw_hooks, StageDrawHookState, StagePreDrawInput, MAP_ID_RU21,
 };
+use sh2_renderer::effects::{FxTextureSlot, GpuFxQuad};
 use sh2_renderer::light::{
     build_cutscene_light_uniforms_with_profile, CharacterLightPool, CutsceneLightInput,
 };
@@ -26,7 +27,7 @@ use crate::assets::{
 
 #[allow(clippy::too_many_arguments)]
 fn render_cutscene_case(
-    ctx: &RenderContext,
+    ctx: &mut RenderContext,
     demo_id: &str,
     rel_map: &str,
     room_code: &str,
@@ -155,13 +156,17 @@ fn render_cutscene_case(
         );
         let rgba = readback_ldr(ctx, out_prefix);
         let tag = if enhanced { "enhanced" } else { "vanilla" };
+        let luma = mean_luma(&rgba);
         eprintln!(
-            "[SH2-424] {out_prefix}_{tag}: mean_luma={:.2} spot_pos={:?} spot_col={:?} dark_trim={:.3} cam_fill={:.5}",
-            mean_luma(&rgba),
+            "[SH2-424] {out_prefix}_{tag}: mean_luma={luma:.2} spot_pos={:?} spot_col={:?} dark_trim={:.3} cam_fill={:.5}",
             [spot.position[0], spot.position[1], spot.position[2]],
             [spot.color_outer[0], spot.color_outer[1], spot.color_outer[2]],
             darkness.flash_level,
             darkness.camera_fill_k,
+        );
+        assert!(
+            luma > 0.5,
+            "{out_prefix}_{tag} rendered unexpectedly dark (mean_luma={luma:.2})"
         );
         save_preview_png_in_env_dir(
             "SH2_PREVIEW_OUT",
@@ -170,6 +175,53 @@ fn render_cutscene_case(
             PROOF_W,
             PROOF_H,
         );
+
+        // Verify `ru21` `fire_agl` additive fire quads draw AFTER Pass 2b transparent hair cards
+        // (`Draw_Character_And_Shadow` `0x001a0500` precedes `EFCTKickPacket`, `SH2-424`).
+        if out_prefix == "sh2_424_ru21_fire_agl" {
+            let Some(agl_pos) = session
+                .player
+                .actors
+                .iter()
+                .find(|a| a.visible && a.actor_name.contains("agl"))
+                .map(|a| a.position)
+            else {
+                panic!("Angela actor missing in fire_agl f={target_frame}");
+            };
+            ctx.upload_billboard_fx_texture(FxTextureSlot::Fire, &[255, 140, 20, 255], 1, 1);
+            let towards_cam = (cam.eye - agl_pos).normalize_or_zero();
+            let fire_pos = agl_pos + glam::Vec3::new(0.0, -450.0, 0.0) + towards_cam * 300.0;
+            let fire_quad = GpuFxQuad {
+                pos_mode: [fire_pos.x, fire_pos.y, fire_pos.z, 0.0],
+                basis_x: [450.0, 450.0, 0.0, 0.0],
+                basis_y: [0.0; 4],
+                uv_rect: [0.0, 0.0, 1.0, 1.0],
+                color_alpha: [0.85, 0.55, 0.15, 0.75],
+            };
+            ctx.update_billboard_fx_batches(&[(FxTextureSlot::Fire, &[fire_quad])], &[]);
+            ctx.render_scene(
+                Some(&map_assets.gpu_map),
+                Some(&map_assets.texture_bind_groups),
+                &skel_items,
+            );
+            let fire_rgba = readback_ldr(ctx, "ru21_fire_agl_additive");
+            ctx.update_billboard_fx_batches(&[], &[]);
+            let fire_luma = mean_luma(&fire_rgba);
+            eprintln!(
+                "[SH2-424] {out_prefix}_additive_fire_{tag}: base_luma={luma:.2} fire_luma={fire_luma:.2}"
+            );
+            assert!(
+                fire_luma > luma + 1.0,
+                "Additive fire overlay must brighten {out_prefix}_{tag} (base={luma:.2}, fire={fire_luma:.2})"
+            );
+            save_preview_png_in_env_dir(
+                "SH2_PREVIEW_OUT",
+                &format!("{out_prefix}_additive_fire_{tag}.png"),
+                &fire_rgba,
+                PROOF_W,
+                PROOF_H,
+            );
+        }
     }
 }
 
@@ -180,7 +232,7 @@ fn sh2_424_cutscene_lighting_proofs() {
         eprintln!("[SH2-424] Skipping cutscene proofs: retail assets missing");
         return;
     }
-    let Some(ctx) = RenderContext::new_headless(RendererConfig {
+    let Some(mut ctx) = RenderContext::new_headless(RendererConfig {
         width: PROOF_W,
         height: PROOF_H,
         enable_hdr: true,
@@ -190,7 +242,7 @@ fn sh2_424_cutscene_lighting_proofs() {
         return;
     };
     render_cutscene_case(
-        &ctx,
+        &mut ctx,
         "red_taiketsu",
         "bg/ru/ru25.map",
         "ru25",
@@ -200,7 +252,7 @@ fn sh2_424_cutscene_lighting_proofs() {
         "sh2_424_ru25_f538",
     );
     render_cutscene_case(
-        &ctx,
+        &mut ctx,
         "red_taiketsu",
         "bg/ru/ru25.map",
         "ru25",
@@ -210,7 +262,7 @@ fn sh2_424_cutscene_lighting_proofs() {
         "sh2_424_ru25_f675",
     );
     render_cutscene_case(
-        &ctx,
+        &mut ctx,
         "fire_agl",
         "bg/ru/ru21.map",
         "ru21",
@@ -220,7 +272,7 @@ fn sh2_424_cutscene_lighting_proofs() {
         "sh2_424_ru21_fire_agl",
     );
     render_cutscene_case(
-        &ctx,
+        &mut ctx,
         "bp_edi_1",
         "bg/bw/bw01.map",
         "bw01",

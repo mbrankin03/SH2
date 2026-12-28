@@ -90,7 +90,7 @@ impl Default for ModernCameraFogCompensation {
 ///
 /// # Ground Truth (`SLUS_202.28` & retail `sh2pc.exe`)
 /// - In `SLUS_202.28` `SetupDrawEnvData` (`0x00251370`, `GFW/sh2_DrawEnvData.c:358-360, 386-390`)
-///   and retail `sh2pc.exe` `FUN_0047b990` (`0x0047c0ac..0x0047c0c1` daytime default
+///   and retail `sh2pc.exe` `FUN_0047b990` (`0x0047c080..0x0047c0a0` daytime default
 ///   `FOGCOL = (0x46, 0x46, 0x46)` = `70/255`, `0x0047bef7..0x0047bf05` nighttime default
 ///   `FOGCOL = (0, 0, 0)`), `0x46` (`70/255`, [`PS2_DAYTIME_DEFAULT_FOG_COLOR_F32`]) is Team
 ///   Silent's exact daytime mist floor.

@@ -110,6 +110,9 @@ pub struct BillboardFxPipeline {
     pub pipeline_additive_fire_fogged: wgpu::RenderPipeline,
     pub pipeline_alpha: wgpu::RenderPipeline,
     pub mirror_pipeline_additive: wgpu::RenderPipeline,
+    /// Planar mirror fog-attenuated additive fire pipeline (`fs_additive_fogged`, `SH2-424`) so
+    /// reflected `FxTextureSlot::Fire` batches fade uniformly with `pipeline_additive_fire_fogged`.
+    pub mirror_pipeline_additive_fire_fogged: wgpu::RenderPipeline,
     pub mirror_pipeline_alpha: wgpu::RenderPipeline,
     pub bind_group_layout: wgpu::BindGroupLayout,
 }
@@ -441,6 +444,13 @@ fn fs_additive_fogged(in: VertexOutput) -> @location(0) vec4<f32> {
             mirror_pipeline_additive: make_pipeline(
                 "Billboard FX Mirror Additive Pipeline",
                 "fs_main",
+                additive_blend,
+                wgpu::TextureFormat::Depth24PlusStencil8,
+                mirror_stencil.clone(),
+            ),
+            mirror_pipeline_additive_fire_fogged: make_pipeline(
+                "Billboard FX Mirror Additive Fire Fogged Pipeline (SH2-424)",
+                "fs_additive_fogged",
                 additive_blend,
                 wgpu::TextureFormat::Depth24PlusStencil8,
                 mirror_stencil.clone(),

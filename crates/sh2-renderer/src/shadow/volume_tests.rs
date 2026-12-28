@@ -243,3 +243,74 @@ fn drop_shadow_distance_fade_and_weapon_inheritance_match_sh2pc() {
     let max_alpha = weapon.iter().map(|v| v.alpha).fold(0.0f32, f32::max);
     assert!((max_alpha - 0.8).abs() < 1e-5);
 }
+
+#[test]
+fn drop_shadow_tilted_ground_plane_and_drop_env_alpha_match_ps2_and_sh2pc() {
+    // 1. Tilted ground-normal projection (`sh2shd_make_drop_shadow_plane` `0x001a5660` +
+    //    `FUN_005a4b50` `0x005a4b50`): plane through `(0, -10, 0)` with normal `(0.5, -0.8660254, 0)`.
+    let plane_origin = Vec3::new(0.0, -10.0, 0.0);
+    let normal = Vec3::new(0.5, -0.866_025_4, 0.0).normalize();
+    let wp = Vec3::new(200.0, -500.0, 100.0);
+    let projected = evaluate_drop_shadow_plane_projection(wp, plane_origin, normal, Vec3::Y);
+    // Projected point MUST lie exactly on `dot(n, Q - plane_origin) == 0`.
+    assert!(
+        normal.dot(projected - plane_origin).abs() < 1e-4,
+        "projected point {projected:?} must lie on tilted plane"
+    );
+    // Since `light_dir = (0, 1, 0)`, X and Z are unchanged and Y solves `0.5*200 - 0.8660254*(y + 10) = 0`.
+    assert!((projected.x - 200.0).abs() < 1e-4);
+    assert!((projected.z - 100.0).abs() < 1e-4);
+    let expected_y = -10.0 + (0.5 * 200.0) / 0.866_025_4;
+    assert!((projected.y - expected_y).abs() < 1e-3);
+
+    // 2. `FUN_004445c0` (`0x004445c0:0x4445f0..0x44479a`) `DropShadowEnv` per-vertex alpha:
+    //    `ap84` (`param1 = 32.0, radius_or_alpha = 32.0`) -> uniform `64.0 / 255.0 ≈ 0.251`.
+    let ap84_env = super::super::shadow_env::sh2shd_get_drop_shadow_env(9, 0x54, 0.0, 0.0);
+    let a_head = evaluate_drop_shadow_env_alpha(-700.0, -700.0, 0.0, ap84_env, 1.0);
+    let a_feet = evaluate_drop_shadow_env_alpha(0.0, -700.0, 0.0, ap84_env, 1.0);
+    assert!((a_head - 64.0 / 255.0).abs() < 1e-5);
+    assert!((a_feet - 64.0 / 255.0).abs() < 1e-5);
+
+    //    `default_drop_env` (`param1 = 0.0, radius_or_alpha = 32.0`) -> `0.0` head, `64/255` feet.
+    let def_env = super::super::shadow_env::DEFAULT_DROP_ENV;
+    assert_eq!(
+        evaluate_drop_shadow_env_alpha(-700.0, -700.0, 0.0, def_env, 1.0),
+        0.0
+    );
+    assert!(
+        (evaluate_drop_shadow_env_alpha(0.0, -700.0, 0.0, def_env, 1.0) - 64.0 / 255.0).abs()
+            < 1e-5
+    );
+    //    `demo_id == 3` (`high_y == low_y`) -> `128.0 / 255.0 ≈ 0.502`.
+    assert!(
+        (evaluate_drop_shadow_env_alpha(-500.0, 0.0, 0.0, def_env, 1.0) - 128.0 / 255.0).abs()
+            < 1e-5
+    );
+}
+
+#[test]
+fn self_parallel_planar_volume_projects_back_cap_to_ground_plus_100() {
+    let kg = single_quad_kg(); // vertices at y = -100..+100
+    let mats = [Mat4::from_translation(Vec3::new(0.0, -500.0, 0.0)).to_cols_array_2d()];
+    let mut scratch = ShadowVolumeScratch::default();
+    let mut out = Vec::new();
+    // Light offset above character (`y = -1500.0`), plane at `ground_y + 100.0 = 100.0`.
+    extrude_kg1_self_parallel_planar_volume_into(
+        &kg,
+        &mats,
+        Vec3::new(0.0, -1500.0, 300.0),
+        100.0,
+        &[],
+        &mut scratch,
+        &mut out,
+    );
+    assert!(!out.is_empty());
+    let max_y = out
+        .iter()
+        .map(|v| v.position[1])
+        .fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        (max_y - 100.0).abs() < 1e-3,
+        "self-parallel back-cap must project to plane y = 100.0, got {max_y}"
+    );
+}

@@ -240,7 +240,8 @@ fn test_sh2_268_gun_fx_and_shadow_parity_visual_proof() {
     let mut stencil_verts = Vec::new();
     let mut drop_verts = Vec::new();
 
-    // Stage 0x0c, Room 0x01 -> `sh2shd_get_jms_shadow_env` sets `shadow_type = 2` (self-parallel + UpperBody exclusion)
+    // Stage 0x0c, Room 0x01 -> retail `FUN_005ac920:5808` sets `shadow_type = 3` (self-parallel + Head exclusion `[8, 0x0f]`;
+    // prototype `SLUS_202.28` `0x0027f1b0` used `2` = UpperBody).
     let input = CharacterShadowBuildInput {
         kg: &jms_kg,
         bone_matrices: &bone_mats,
@@ -267,9 +268,9 @@ fn test_sh2_268_gun_fx_and_shadow_parity_visual_proof() {
         &mut stencil_verts,
         &mut drop_verts,
     );
-    assert_eq!(build.effective_shadow_type, 2);
+    assert_eq!(build.effective_shadow_type, 3);
     assert!(!build.all_parts_suppressed);
-    assert!(build.excluded_parts.contains(&0x28));
+    assert!(build.excluded_parts.contains(&0x0f));
     assert!(!stencil_verts.is_empty());
     assert!(!drop_verts.is_empty());
     assert!(

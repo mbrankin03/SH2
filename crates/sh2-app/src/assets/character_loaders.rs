@@ -78,7 +78,9 @@ pub(crate) fn load_viewer_entry_asset(
 
 #[cfg(test)]
 mod tests {
-    use super::super::character::select_secondary_physics;
+    use sh2_core::FootIkRigSpec;
+
+    use super::super::character::{select_foot_ik, select_secondary_physics};
 
     #[test]
     fn select_secondary_physics_only_assigns_james_and_maria() {
@@ -120,5 +122,40 @@ mod tests {
             enemy_pose, orig,
             "Non-James/non-Maria models must receive empty SecondaryBonePhysics::new()"
         );
+    }
+
+    #[test]
+    fn select_foot_ik_only_assigns_james_and_maria() {
+        let jms_by_name = select_foot_ik("James Sunderland", "data/chr/jms/hll_jms.mdl");
+        assert!(jms_by_name.is_configured());
+        assert_eq!(jms_by_name.rig, Some(FootIkRigSpec::JAMES));
+
+        let jms_by_model = select_foot_ik("Player", "data/chr/jms/hhh_jms.mdl");
+        assert!(jms_by_model.is_configured());
+        assert_eq!(jms_by_model.rig, Some(FootIkRigSpec::JAMES));
+
+        let mar_by_name = select_foot_ik("Maria", "data/chr/mar/hhh_mar.mdl");
+        assert!(mar_by_name.is_configured());
+        assert_eq!(mar_by_name.rig, Some(FootIkRigSpec::MARIA));
+
+        let mar_by_model = select_foot_ik("Companion", "data/chr/mar/lll_mar.mdl");
+        assert!(mar_by_model.is_configured());
+        assert_eq!(mar_by_model.rig, Some(FootIkRigSpec::MARIA));
+
+        for (name, model) in [
+            ("Angela Orosco", "data/chr/ang/hhh_ang.mdl"),
+            ("Eddie Dombrowski", "data/chr/edi/hhh_edi.mdl"),
+            ("Laura", "data/chr/lau/hhh_lau.mdl"),
+            ("Mary", "data/chr/mry/hhh_mry.mdl"),
+            ("Pyramid Head (red)", "data/chr/red/red.mdl"),
+            ("Bubble Head Nurse", "data/chr/nse/nse.mdl"),
+        ] {
+            let solver = select_foot_ik(name, model);
+            assert!(
+                !solver.is_configured(),
+                "Non-James/non-Maria model '{name}' ({model}) must receive empty FootIkSolver::new()"
+            );
+            assert!(solver.rig.is_none());
+        }
     }
 }

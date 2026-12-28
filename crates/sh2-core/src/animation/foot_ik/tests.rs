@@ -167,3 +167,54 @@ fn test_retail_james_and_maria_mdl_foot_ik_chains() {
     assert!(pose[25][1][3].is_finite());
     assert!(pose[26][1][3].is_finite());
 }
+
+#[test]
+fn test_empty_foot_ik_solver_is_noop() {
+    let (parents, orig_pose) = james_test_skeleton();
+    let mut pose = orig_pose.clone();
+
+    let mut world = CollisionWorld::default();
+    world.floors.push(FloorTriangle::new(
+        [
+            [-300.0, -120.0, -300.0],
+            [300.0, -120.0, -300.0],
+            [300.0, -120.0, 300.0],
+        ],
+        0,
+    ));
+    world.floors.push(FloorTriangle::new(
+        [
+            [-300.0, -120.0, -300.0],
+            [300.0, -120.0, 300.0],
+            [-300.0, -120.0, 300.0],
+        ],
+        0,
+    ));
+    let ctrl = CollisionController::new(world, CollisionConfig::default());
+
+    let mut solver = FootIkSolver::new();
+    assert_eq!(solver, FootIkSolver::default());
+    assert!(!solver.is_configured());
+    assert!(solver.rig.is_none());
+
+    // Even when enabled on a valid James skeleton over a raised floor, an unconfigured solver
+    // must be a strict no-op on both pose matrices and internal smoothed state.
+    solver.solve_if_enabled(true, &ctrl.world, Vec3::ZERO, 0.0, 1.0, &parents, &mut pose);
+    assert_eq!(pose, orig_pose);
+    assert_eq!(solver.smoothed_pelvis_y, 0.0);
+    assert_eq!(solver.smoothed_left_y, 0.0);
+    assert_eq!(solver.smoothed_right_y, 0.0);
+
+    solver.solve_into(&ctrl, Vec3::ZERO, 0.0, 1.0, &parents, &mut pose);
+    assert_eq!(pose, orig_pose);
+    assert_eq!(solver.smoothed_pelvis_y, 0.0);
+
+    // Configured presets remain intact.
+    let james = FootIkSolver::for_james();
+    assert!(james.is_configured());
+    assert_eq!(james.rig, Some(FootIkRigSpec::JAMES));
+
+    let maria = FootIkSolver::for_maria();
+    assert!(maria.is_configured());
+    assert_eq!(maria.rig, Some(FootIkRigSpec::MARIA));
+}

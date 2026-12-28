@@ -183,8 +183,8 @@ pub fn probe_foot_ground(
 /// Stateful analytical 2-bone Foot IK solver with exponential smoothing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FootIkSolver {
-    /// Target character leg skeleton specification.
-    pub rig: FootIkRigSpec,
+    /// Target character leg skeleton specification, or `None` for an unconfigured no-op solver.
+    pub rig: Option<FootIkRigSpec>,
     /// Smoothed vertical pelvis offset in mm (`>= 0.0` in `+Y` down).
     pub smoothed_pelvis_y: f32,
     /// Smoothed left foot target vertical delta in mm.
@@ -197,12 +197,34 @@ pub struct FootIkSolver {
     pub smoothed_right_normal: Vec3,
 }
 
+impl Default for FootIkSolver {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl FootIkSolver {
-    /// Creates a new Foot IK solver for the given [`FootIkRigSpec`].
+    /// Creates an empty/unconfigured no-op Foot IK solver (`rig: None`).
+    ///
+    /// Calling [`Self::solve_if_enabled`], [`Self::solve_into`], or [`Self::solve_into_world`]
+    /// on an unconfigured solver is a guaranteed zero-allocation, zero-mutation no-op (`SH2-422`).
     #[must_use]
-    pub const fn new(rig: FootIkRigSpec) -> Self {
+    pub const fn new() -> Self {
         Self {
-            rig,
+            rig: None,
+            smoothed_pelvis_y: 0.0,
+            smoothed_left_y: 0.0,
+            smoothed_right_y: 0.0,
+            smoothed_left_normal: Vec3::NEG_Y,
+            smoothed_right_normal: Vec3::NEG_Y,
+        }
+    }
+
+    /// Creates a new Foot IK solver configured for the given [`FootIkRigSpec`].
+    #[must_use]
+    pub const fn with_rig(rig: FootIkRigSpec) -> Self {
+        Self {
+            rig: Some(rig),
             smoothed_pelvis_y: 0.0,
             smoothed_left_y: 0.0,
             smoothed_right_y: 0.0,
@@ -214,13 +236,19 @@ impl FootIkSolver {
     /// Creates a Foot IK solver configured for James Sunderland.
     #[must_use]
     pub const fn for_james() -> Self {
-        Self::new(FootIkRigSpec::JAMES)
+        Self::with_rig(FootIkRigSpec::JAMES)
     }
 
     /// Creates a Foot IK solver configured for Maria.
     #[must_use]
     pub const fn for_maria() -> Self {
-        Self::new(FootIkRigSpec::MARIA)
+        Self::with_rig(FootIkRigSpec::MARIA)
+    }
+
+    /// Returns `true` if this solver has a configured [`FootIkRigSpec`].
+    #[must_use]
+    pub const fn is_configured(&self) -> bool {
+        self.rig.is_some()
     }
 
     /// Resets smoothed pelvis and foot offsets to flat rest state.
@@ -285,12 +313,15 @@ impl FootIkSolver {
         parents: &[u8],
         pose_world: &mut [[[f32; 4]; 4]],
     ) {
-        if pose_world.len() < parents.len() || !self.rig.matches_parents(parents) {
+        let Some(rig) = self.rig else {
+            return;
+        };
+        if pose_world.len() < parents.len() || !rig.matches_parents(parents) {
             return;
         }
 
-        let left_ankle_orig = bone_translation(&pose_world[self.rig.left.ankle]);
-        let right_ankle_orig = bone_translation(&pose_world[self.rig.right.ankle]);
+        let left_ankle_orig = bone_translation(&pose_world[rig.left.ankle]);
+        let right_ankle_orig = bone_translation(&pose_world[rig.right.ankle]);
 
         if dt > 0.0 {
             let left_world = model_to_world_pos(left_ankle_orig, player_pos, player_yaw);
@@ -332,14 +363,14 @@ impl FootIkSolver {
         solve_single_leg(
             pose_world,
             parents,
-            self.rig.left,
+            rig.left,
             left_ankle_orig.y + self.smoothed_left_y,
             left_model_n,
         );
         solve_single_leg(
             pose_world,
             parents,
-            self.rig.right,
+            rig.right,
             right_ankle_orig.y + self.smoothed_right_y,
             right_model_n,
         );

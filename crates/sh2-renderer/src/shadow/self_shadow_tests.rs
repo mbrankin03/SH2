@@ -32,10 +32,12 @@ fn simple_quad_kg1() -> KgFile {
 #[test]
 fn self_shadow_light_positions_match_slus_0018ce20_and_0018cfe0() {
     let root = glam::Mat4::IDENTITY.to_cols_array_2d();
+    // Retail `JMS_SHADOW_ENV_DEFAULT` (`FUN_005ac920`): `bias = 100.0`, `height = 1500.0`, `scale = 1.0`.
+    // `dist = 100.0 + (-900.0 + 654.0) * 1.0 = -146.0` -> `para.z = |-146.0| = 146.0`, `spot.z = 2000.0 - 146.0 = 1854.0`.
     let para = sh2shd_calc_light_position_for_self(0.0, &root, -900.0, &JMS_SHADOW_ENV_DEFAULT);
     assert!((para.x - 0.0).abs() < 1e-4);
     assert!((para.y - (-1500.0)).abs() < 1e-4);
-    assert!((para.z - 46.0).abs() < 1e-4);
+    assert!((para.z - 146.0).abs() < 1e-4);
     assert_eq!(para.w, 0.0);
 
     let spot = sh2shd_calc_light_position_for_self_spot(
@@ -47,7 +49,7 @@ fn self_shadow_light_positions_match_slus_0018ce20_and_0018cfe0() {
     );
     assert!((spot.x - 1000.0).abs() < 1e-4);
     assert!((spot.y - (-1500.0)).abs() < 1e-4);
-    assert!((spot.z - 1954.0).abs() < 1e-4);
+    assert!((spot.z - 1854.0).abs() < 1e-4);
     assert_eq!(spot.w, 1.0);
 
     let eq = sh2shd_calc_light_position_for_self(1500.0, &root, 600.0, &JMS_SHADOW_ENV_DEFAULT);
@@ -193,7 +195,13 @@ fn cutscene_demo10_self_spot_uses_slus_001a3020_hardcoded_light_pos() {
     let mut scratch = ShadowVolumeScratch::default();
     let mut stencil_out = Vec::new();
     let mut drop_out = Vec::new();
-    let demo_env = super::super::shadow_env::sh2shd_get_demo_jms_shadow_env(10, 0.0, 0.0);
+    // Retail PC `FUN_005acd60:5892` sets demo 10 `shadow_type = 9` (prototype `SLUS_202.28` used `6`).
+    let retail_demo10 = super::super::shadow_env::sh2shd_get_demo_jms_shadow_env(10, 0.0, 0.0);
+    assert_eq!(retail_demo10.shadow_type, 9);
+    let self_spot_env = super::super::shadow_env::JmsShadowEnv {
+        shadow_type: 6,
+        ..retail_demo10
+    };
     let input = CharacterShadowBuildInput {
         kg: &empty_kg,
         bone_matrices: &[],
@@ -201,7 +209,7 @@ fn cutscene_demo10_self_spot_uses_slus_001a3020_hardcoded_light_pos() {
         sub_id: 0,
         stage_id: 9,
         room_id: 1,
-        caller_shadow_type: demo_env.shadow_type,
+        caller_shadow_type: 6,
         drama_demo_number: 10,
         event_progress: 0,
         jms_spot_on: true,
@@ -215,7 +223,7 @@ fn cutscene_demo10_self_spot_uses_slus_001a3020_hardcoded_light_pos() {
     };
     let res = build_character_shadow_volumes_with_demo_env(
         &input,
-        Some(demo_env),
+        Some(self_spot_env),
         &mut shadow_off,
         &mut scratch,
         &mut stencil_out,
@@ -224,4 +232,67 @@ fn cutscene_demo10_self_spot_uses_slus_001a3020_hardcoded_light_pos() {
     assert_eq!(res.effective_shadow_type, 6);
     assert!((res.extrude_dist_mm - 6000.0).abs() < 1e-4);
     assert!((res.effective_light_pos_mm - DEMO_10_SELF_SPOT_LIGHT_POS_MM).length() < 1e-3);
+}
+
+#[test]
+fn renew_shadow_man_light_adjustments_match_slus_001a3020_and_fun_005a69f0() {
+    use super::super::drop_override::apply_renew_shadow_man_light_adjustments;
+
+    // 1. Spotlight (`type == 0`): camera-angle Y-lift (`-angle * 400`), `<250 mm` pullback, `1.5x` clamp.
+    let mut light_pos = Vec3::new(0.0, -1000.0, 100.0);
+    let mut extrude = 4000.0;
+    apply_renew_shadow_man_light_adjustments(
+        0,
+        0x200,
+        9,
+        1,
+        0,
+        Vec3::ZERO,
+        Vec3::new(0.0, -1000.0, 1100.0), // cam at +Z -> diff_xz = +Z, dot with +Z = 1.0 > 0.5
+        Vec3::Z,
+        None,
+        &mut light_pos,
+        &mut extrude,
+    );
+    assert!((light_pos.y - (-1400.0)).abs() < 1e-3);
+    assert!((light_pos.z - 250.0).abs() < 1e-3); // pulled back from 100 to 250 mm
+    assert!((extrude - 1500.0).abs() < 1e-3); // cam_to_light_dist (1000) * 1.5
+
+    // 2. Point light (`type == 5`): `far * 1.2` extrusion & `-dist * 0.3` Y-lift (exempting `ap30` & stage `0x10`).
+    let mut pt_pos = Vec3::new(0.0, -2000.0, 0.0);
+    let mut pt_extrude = 4000.0;
+    apply_renew_shadow_man_light_adjustments(
+        5,
+        0x200,
+        9,
+        1,
+        0,
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::ZERO,
+        Vec3::Z,
+        Some(5000.0),
+        &mut pt_pos,
+        &mut pt_extrude,
+    );
+    assert!((pt_extrude - 6000.0).abs() < 1e-3); // 5000 * 1.2
+    assert!((pt_pos.y - (-2600.0)).abs() < 1e-3); // -2000 - 2000 * 0.3
+
+    // `ap30` (`stage == 9 && room == 0x1e`) is exempt from point-light Y-lift (`FUN_005a69f0:1940`).
+    let mut ap30_pos = Vec3::new(0.0, -2000.0, 0.0);
+    let mut ap30_extrude = 2000.0;
+    apply_renew_shadow_man_light_adjustments(
+        5,
+        0x100,
+        9,
+        0x1e,
+        0,
+        Vec3::ZERO,
+        Vec3::ZERO,
+        Vec3::Z,
+        Some(3000.0),
+        &mut ap30_pos,
+        &mut ap30_extrude,
+    );
+    assert!((ap30_pos.y - (-2000.0)).abs() < 1e-3);
+    assert!((ap30_extrude - 3600.0).abs() < 1e-3);
 }

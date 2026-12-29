@@ -16,9 +16,14 @@
 
 use glam::Vec3;
 
-/// Map IDs where `Check_DrawOrder` (`0x001a08a0`) draws shadows BEFORE characters during gameplay
-/// (`DramaDemoNumber() == 0`).
-pub const DRAW_ORDER_SHADOW_FIRST_MAPS: [u32; 2] = [0x000a_007d, 0x0009_0016];
+/// Map IDs where retail PC `Check_DrawOrder` (`sh2pc.exe` `FUN_004764c0` `0x004764c0:4972-5052`)
+/// draws shadows BEFORE characters during gameplay (`DramaDemoNumber() == 0`).
+///
+/// Prototype-vs-retail drift: `SLUS_202.28` `0x001a08a0` had only `[0x000a007d, 0x00090016]`;
+/// retail PC adds `0x000a0079` and `0x00100025` plus 5 frame-gated cutscenes (`0x44`, `0x4e`,
+/// `0x59`, `0x5f`, `0x68`).
+pub const DRAW_ORDER_SHADOW_FIRST_MAPS: [u32; 4] =
+    [0x000a_007d, 0x0009_0016, 0x000a_0079, 0x0010_0025];
 
 /// James `.kg1` part IDs excluded by `sh2shd_del_jms_upper_body` (`0x001a5e60`, `sh2shd_shadow_model.c`).
 pub const JAMES_UPPER_BODY_EXCLUDED_PARTS: [u16; 10] =
@@ -40,14 +45,59 @@ pub enum ShadowDrawOrder {
     CharacterBeforeShadow = 1,
 }
 
-/// Evaluates `Check_DrawOrder` (`SLUS_202.28` `0x001a08a0`, `sh2gfw_drawloop_main.c`).
+/// Evaluates retail PC `Check_DrawOrder` (`sh2pc.exe` `FUN_004764c0` `0x004764c0:4972-5052`,
+/// extending `SLUS_202.28` `0x001a08a0` with 2 additional gameplay maps and 5 frame-gated cutscenes).
 #[must_use]
-pub const fn check_draw_order(now_map_id: u32, drama_demo_number: u32) -> ShadowDrawOrder {
-    if drama_demo_number == 0
-        && (now_map_id == DRAW_ORDER_SHADOW_FIRST_MAPS[0]
-            || now_map_id == DRAW_ORDER_SHADOW_FIRST_MAPS[1])
+pub fn check_draw_order_at_frame(
+    now_map_id: u32,
+    drama_demo_number: u32,
+    demo_frame: f32,
+    room_id: u32,
+) -> ShadowDrawOrder {
+    if drama_demo_number != 0 {
+        let shadow_before = match drama_demo_number {
+            0x44 => {
+                (demo_frame > 1650.0 && demo_frame <= 1773.5)
+                    || (demo_frame > 3006.0 && demo_frame <= 3698.5)
+            }
+            0x4e => room_id == 0x18 && demo_frame < 781.0,
+            0x59 => (1085.0..=1596.0).contains(&demo_frame),
+            0x5f => {
+                (2686.0..=2898.0).contains(&demo_frame) || (3040.0..=3295.0).contains(&demo_frame)
+            }
+            0x68 => (6000.0..=7091.0).contains(&demo_frame), // 0x45bb8000..=0x45dd9800
+            _ => {
+                return check_gameplay_draw_order(now_map_id);
+            }
+        };
+        return if shadow_before {
+            ShadowDrawOrder::ShadowBeforeCharacter
+        } else {
+            ShadowDrawOrder::CharacterBeforeShadow
+        };
+    }
+    check_gameplay_draw_order(now_map_id)
+}
+
+#[inline]
+const fn check_gameplay_draw_order(now_map_id: u32) -> ShadowDrawOrder {
+    if now_map_id == DRAW_ORDER_SHADOW_FIRST_MAPS[0]
+        || now_map_id == DRAW_ORDER_SHADOW_FIRST_MAPS[1]
+        || now_map_id == DRAW_ORDER_SHADOW_FIRST_MAPS[2]
+        || now_map_id == DRAW_ORDER_SHADOW_FIRST_MAPS[3]
     {
         ShadowDrawOrder::ShadowBeforeCharacter
+    } else {
+        ShadowDrawOrder::CharacterBeforeShadow
+    }
+}
+
+/// Evaluates `Check_DrawOrder` (`SLUS_202.28` `0x001a08a0` / retail PC `FUN_004764c0` `0x004764c0`)
+/// for gameplay maps (and cutscenes at frame `0.0`).
+#[must_use]
+pub const fn check_draw_order(now_map_id: u32, drama_demo_number: u32) -> ShadowDrawOrder {
+    if drama_demo_number == 0 {
+        check_gameplay_draw_order(now_map_id)
     } else {
         ShadowDrawOrder::CharacterBeforeShadow
     }
@@ -259,22 +309,48 @@ mod tests {
     use super::*;
 
     #[test]
-    fn check_draw_order_matches_slus_001a08a0() {
+    fn check_draw_order_matches_retail_fun_004764c0() {
+        for map_id in [0x000a_007d, 0x0009_0016, 0x000a_0079, 0x0010_0025] {
+            assert_eq!(
+                check_draw_order(map_id, 0),
+                ShadowDrawOrder::ShadowBeforeCharacter
+            );
+        }
         assert_eq!(
-            check_draw_order(0x000a_007d, 0),
+            check_draw_order(0x0006_0001, 0),
+            ShadowDrawOrder::CharacterBeforeShadow
+        );
+        // Retail 5 frame-gated cutscenes (`FUN_004764c0:4980-5030`)
+        assert_eq!(
+            check_draw_order_at_frame(0, 0x44, 1700.0, 0),
             ShadowDrawOrder::ShadowBeforeCharacter
         );
         assert_eq!(
-            check_draw_order(0x0009_0016, 0),
-            ShadowDrawOrder::ShadowBeforeCharacter
-        );
-        // During cutscenes (`drama_demo_number != 0`), always CharacterBeforeShadow
-        assert_eq!(
-            check_draw_order(0x000a_007d, 1),
+            check_draw_order_at_frame(0, 0x44, 2000.0, 0),
             ShadowDrawOrder::CharacterBeforeShadow
         );
         assert_eq!(
-            check_draw_order(0x0006_0001, 0),
+            check_draw_order_at_frame(0, 0x4e, 500.0, 0x18),
+            ShadowDrawOrder::ShadowBeforeCharacter
+        );
+        assert_eq!(
+            check_draw_order_at_frame(0, 0x4e, 800.0, 0x18),
+            ShadowDrawOrder::CharacterBeforeShadow
+        );
+        assert_eq!(
+            check_draw_order_at_frame(0, 0x59, 1200.0, 0),
+            ShadowDrawOrder::ShadowBeforeCharacter
+        );
+        assert_eq!(
+            check_draw_order_at_frame(0, 0x5f, 3100.0, 0),
+            ShadowDrawOrder::ShadowBeforeCharacter
+        );
+        assert_eq!(
+            check_draw_order_at_frame(0, 0x68, 6500.0, 0),
+            ShadowDrawOrder::ShadowBeforeCharacter
+        );
+        assert_eq!(
+            check_draw_order_at_frame(0, 0x68, 7200.0, 0),
             ShadowDrawOrder::CharacterBeforeShadow
         );
     }

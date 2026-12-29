@@ -15,6 +15,7 @@ pub mod bg_shadow;
 pub mod blur;
 pub mod draw_order;
 pub mod drop_override;
+pub mod drop_plane;
 pub mod outdoor_parallel;
 pub mod pcss;
 pub mod self_shadow;
@@ -48,10 +49,11 @@ pub use blur::{
     PS2_SHADOW_WORK_SIZE,
 };
 pub use draw_order::{
-    check_draw_order, compute_drop_shadow_height_range, drop_shadow_height_bones,
-    evaluate_drop_shadow_height_alpha, map_shadow_light_override, DropShadowHeightBones,
-    JamesSelfShadowExclusion, ShadowDrawOrder, ShadowLightOverride, DRAW_ORDER_SHADOW_FIRST_MAPS,
-    DROP_SHADOW_HEIGHT_WINDOW_MM, JAMES_HEAD_EXCLUDED_PARTS, JAMES_UPPER_BODY_EXCLUDED_PARTS,
+    check_draw_order, check_draw_order_at_frame, compute_drop_shadow_height_range,
+    drop_shadow_height_bones, evaluate_drop_shadow_height_alpha, map_shadow_light_override,
+    DropShadowHeightBones, JamesSelfShadowExclusion, ShadowDrawOrder, ShadowLightOverride,
+    DRAW_ORDER_SHADOW_FIRST_MAPS, DROP_SHADOW_HEIGHT_WINDOW_MM, JAMES_HEAD_EXCLUDED_PARTS,
+    JAMES_UPPER_BODY_EXCLUDED_PARTS,
 };
 pub use drop_override::{
     resolve_character_shadow_light, resolve_cutscene_drop_shadow_override,
@@ -79,14 +81,18 @@ pub use self_shadow::{
     SELF_SHADOW_PELVIS_HEIGHT_OFFSET_MM,
 };
 pub use shadow_env::{
-    check_bg_light_exist, sh2shd_get_demo_drop_shadow_env,
+    apply_pc_char_shadow_light_override, check_bg_light_exist,
+    is_pc_gameplay_char_shadow_suppressed, sh2shd_get_demo_drop_shadow_env,
     sh2shd_get_demo_drop_shadow_env_at_frame, sh2shd_get_demo_jms_shadow_env,
-    sh2shd_get_demo_shadow_env_for_bg, sh2shd_get_demo_shadow_env_for_char,
+    sh2shd_get_demo_shadow_env_for_bg, sh2shd_get_demo_shadow_env_for_bg_full,
+    sh2shd_get_demo_shadow_env_for_char, sh2shd_get_demo_shadow_env_for_char_full,
     sh2shd_get_drop_shadow_env, sh2shd_get_jms_shadow_env, sh2shd_get_shadow_env_bg,
-    sh2shd_get_shadow_env_chr, DropShadowEnv, JmsShadowEnv, JmsShadowEnvAction, ShadowEnvEntry,
-    AP_ENV, BW_ENV, CB_ENV, CC_ENV, DEFAULT_DROP_ENV, DEFAULT_ENV_BG, DEFAULT_ENV_CHR,
-    DEMO_JMS_BIAS_TEST2, DEMO_JMS_HEIGHT_TEST2, DEMO_JMS_SCALE_TEST2, HP_ENV,
-    JMS_SHADOW_ENV_DEFAULT, JMS_SHADOW_ENV_DEMO_DEFAULT, PS_ENV, RR_ENV, RU_ENV,
+    sh2shd_get_shadow_env_bg_full, sh2shd_get_shadow_env_chr, sh2shd_get_shadow_env_chr_full,
+    BgShadowLightOverride, CharShadowLightOverride, CharShadowLightState, DropShadowEnv,
+    JmsShadowEnv, JmsShadowEnvAction, ShadowEnvEntry, AP_ENV, BW_ENV, CB_ENV, CC_ENV,
+    DEFAULT_DROP_ENV, DEFAULT_ENV_BG, DEFAULT_ENV_CHR, DEMO_JMS_BIAS_TEST2, DEMO_JMS_HEIGHT_TEST2,
+    DEMO_JMS_SCALE_TEST2, HP_ENV, JMS_SHADOW_ENV_DEFAULT, JMS_SHADOW_ENV_DEMO_DEFAULT, PS_ENV,
+    RR_ENV, RU_ENV,
 };
 pub use shadow_off::{
     is_drop_shadow_caster_allowed, is_pc_demo_char_shadow_suppressed, ShadowOffWork,
@@ -102,13 +108,16 @@ pub use shape_selector::{
 };
 pub use stencil::{ShadowDarkenUniforms, StencilShadowPipeline, MAX_SHADOW_VOLUME_VERTICES};
 pub use volume::{
-    evaluate_drop_shadow_distance_fade, extrude_kg1_stencil_volume,
-    extrude_kg1_stencil_volume_filtered, extrude_kg1_stencil_volume_filtered_into,
-    extrude_kg2_stencil_volume, extrude_kg2_stencil_volume_filtered_into,
-    extrude_kg2_stencil_volume_into, flatten_kg1_drop_shadow, flatten_kg1_drop_shadow_with_bias,
+    evaluate_drop_shadow_distance_fade, evaluate_drop_shadow_env_alpha,
+    evaluate_drop_shadow_plane_projection, extrude_kg1_self_parallel_planar_volume_into,
+    extrude_kg1_stencil_volume, extrude_kg1_stencil_volume_filtered,
+    extrude_kg1_stencil_volume_filtered_into, extrude_kg2_stencil_volume,
+    extrude_kg2_stencil_volume_filtered_into, extrude_kg2_stencil_volume_into,
+    flatten_kg1_drop_shadow, flatten_kg1_drop_shadow_with_bias,
     flatten_kg1_drop_shadow_with_height_alpha, flatten_kg1_drop_shadow_with_options,
-    ShadowVolumeScratch, ShadowVolumeVertex, DEFAULT_BG_SHADOW_EXTRUDE_DIST_MM,
-    DEFAULT_CHR_SHADOW_EXTRUDE_DIST_MM, DEFAULT_SHADOW_EXTRUDE_DIST_MM, DROP_SHADOW_FADE_FAR_MM,
+    flatten_kg1_drop_shadow_with_plane, ShadowVolumeScratch, ShadowVolumeVertex,
+    DEFAULT_BG_SHADOW_EXTRUDE_DIST_MM, DEFAULT_CHR_SHADOW_EXTRUDE_DIST_MM,
+    DEFAULT_SHADOW_EXTRUDE_DIST_MM, DROP_SHADOW_ALPHA_MAX_BYTE, DROP_SHADOW_FADE_FAR_MM,
     DROP_SHADOW_FADE_MIN, DROP_SHADOW_FADE_NEAR_MM, DROP_SHADOW_FLOOR_BIAS_MM,
     FRONT_CAP_MAX_BIAS_FRACTION, FRONT_CAP_RAY_BIAS_MM, MAX_KG1_SHADOW_CASTERS,
     PC_DROP_SHADOW_FLOOR_BIAS_MM, PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR,

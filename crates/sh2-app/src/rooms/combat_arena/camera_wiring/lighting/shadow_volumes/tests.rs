@@ -2,7 +2,7 @@ use glam::{Mat4, Vec3};
 use sh2_assets::formats::kg::{
     parse_kg1, parse_kg2, KgBoundingSphere, KgFile, KgPart, KgStrip, KgStripGeometry,
 };
-use sh2_renderer::shadow::{build_bg_kg2_shadow_volumes, BgShadowBuildInput};
+use sh2_renderer::shadow::{build_bg_kg2_shadow_volumes, BgShadowBuildInput, DEFAULT_DROP_ENV};
 
 use super::casters::{
     append_character_caster, build_world_bone_matrices_col_major, is_secondary_caster_allowed,
@@ -73,6 +73,7 @@ fn runtime_shadow_pass_applies_bg_env_and_shadow_off_rules() {
         demo_frame: 0.0,
         angela_z_mm: 0.0,
         event_progress: 0,
+        is_dark_room: true,
         use_stencil_shadow: true,
         draw_env: None,
         jms_spot_on: true,
@@ -80,10 +81,20 @@ fn runtime_shadow_pass_applies_bg_env_and_shadow_off_rules() {
         bg_spot_active: false,
         view_pos_mm: Vec3::new(0.0, -1500.0, -218_000.0),
         light_pos_mm: Vec3::new(500.0, -2000.0, -219_000.0),
+        spot_light_dir: Vec3::Z,
         drop_light_dir: Vec3::Y,
+        drop_env: DEFAULT_DROP_ENV,
     };
-    let (drop_enabled, bg_env) =
-        evaluate_runtime_shadow_pass(&mut shadow_pass, Some(&kg), 0x100, pos, 0.0, &params_hp96);
+    let (drop_enabled, bg_env) = evaluate_runtime_shadow_pass(
+        &mut shadow_pass,
+        Some(&kg),
+        0x100,
+        pos,
+        0.0,
+        0.0,
+        Vec3::NEG_Y,
+        &params_hp96,
+    );
     assert!(drop_enabled);
     assert_eq!(bg_env.flag, 999);
     assert!(shadow_pass.shadow_off.is_map_obj_off(0x96, 8));
@@ -98,8 +109,16 @@ fn runtime_shadow_pass_applies_bg_env_and_shadow_off_rules() {
         demo_frame: 100.0,
         ..params_hp96
     };
-    let _ =
-        evaluate_runtime_shadow_pass(&mut shadow_pass, Some(&kg), 0x103, pos, 0.0, &params_demo_d);
+    let _ = evaluate_runtime_shadow_pass(
+        &mut shadow_pass,
+        Some(&kg),
+        0x103,
+        pos,
+        0.0,
+        0.0,
+        Vec3::NEG_Y,
+        &params_demo_d,
+    );
     let res = shadow_pass
         .last_character_result
         .as_ref()
@@ -131,6 +150,7 @@ fn sh2_397_event_progress_propagates_to_ap_room_2a_shadow_env_and_jms_gate() {
         demo_frame: 0.0,
         angela_z_mm: 0.0,
         event_progress: 4,
+        is_dark_room: true,
         use_stencil_shadow: true,
         draw_env: None,
         jms_spot_on: false,
@@ -138,10 +158,20 @@ fn sh2_397_event_progress_propagates_to_ap_room_2a_shadow_env_and_jms_gate() {
         bg_spot_active: false,
         view_pos_mm: Vec3::new(0.0, -1500.0, 2000.0),
         light_pos_mm: Vec3::new(0.0, -2000.0, 500.0),
+        spot_light_dir: Vec3::Z,
         drop_light_dir: Vec3::Y,
+        drop_env: DEFAULT_DROP_ENV,
     };
-    let (_, bg_early) =
-        evaluate_runtime_shadow_pass(&mut shadow_pass, Some(&kg), 0x100, pos, 0.0, &params_early);
+    let (_, bg_early) = evaluate_runtime_shadow_pass(
+        &mut shadow_pass,
+        Some(&kg),
+        0x100,
+        pos,
+        0.0,
+        0.0,
+        Vec3::NEG_Y,
+        &params_early,
+    );
     assert_eq!(bg_early.flag, 0x29a);
     assert!(
         shadow_pass
@@ -157,8 +187,16 @@ fn sh2_397_event_progress_propagates_to_ap_room_2a_shadow_env_and_jms_gate() {
         event_progress: 5,
         ..params_early
     };
-    let (_, bg_after) =
-        evaluate_runtime_shadow_pass(&mut shadow_pass, Some(&kg), 0x100, pos, 0.0, &params_after);
+    let (_, bg_after) = evaluate_runtime_shadow_pass(
+        &mut shadow_pass,
+        Some(&kg),
+        0x100,
+        pos,
+        0.0,
+        0.0,
+        Vec3::NEG_Y,
+        &params_after,
+    );
     assert_ne!(bg_after.flag, 0x29a);
     assert!(
         shadow_pass
@@ -213,7 +251,9 @@ fn sh2_397_kg2_path_resolution_and_retail_ap06_rr01_extrusion() {
             event_progress: 0,
             jms_spot_on: true,
             is_spotlight: true,
+            jms_x_mm: 0.0,
             jms_z_mm: 0.0,
+            jms_yaw: 0.0,
             view_pos_mm: light_pos + Vec3::new(0.0, 0.0, 800.0),
             light_pos_mm: light_pos,
             light_dir: Vec3::new(0.0, 0.0, -1.0),
@@ -248,6 +288,7 @@ fn sh2_397_multi_caster_enemy_and_npc_kg1_append_vertices() {
         demo_frame: 0.0,
         angela_z_mm: 0.0,
         event_progress: 0,
+        is_dark_room: true,
         use_stencil_shadow: true,
         draw_env: None,
         jms_spot_on: true,
@@ -255,7 +296,9 @@ fn sh2_397_multi_caster_enemy_and_npc_kg1_append_vertices() {
         bg_spot_active: false,
         view_pos_mm: Vec3::new(0.0, -1500.0, 2000.0),
         light_pos_mm: Vec3::new(300.0, -1800.0, 1200.0),
+        spot_light_dir: Vec3::Z,
         drop_light_dir: Vec3::new(-0.1, 1.0, -0.1).normalize(),
+        drop_env: DEFAULT_DROP_ENV,
     };
 
     build_world_bone_matrices_col_major(
@@ -271,6 +314,7 @@ fn sh2_397_multi_caster_enemy_and_npc_kg1_append_vertices() {
         0,
         Vec3::new(500.0, 0.0, 0.0),
         0.0,
+        Vec3::NEG_Y,
         &params,
         &mut sp.shadow_off,
         &mut sp.scratch,
@@ -295,6 +339,7 @@ fn sh2_397_multi_caster_enemy_and_npc_kg1_append_vertices() {
         0,
         Vec3::new(-500.0, 0.0, 0.0),
         0.0,
+        Vec3::NEG_Y,
         &params,
         &mut sp.shadow_off,
         &mut sp.scratch,
@@ -377,6 +422,7 @@ fn sh2_406_ps193_drop_only_hp37_flashlight_off_and_ru73_mry_yarinaoshi_a_wiring(
         demo_frame: 0.0,
         angela_z_mm: 0.0,
         event_progress: 0,
+        is_dark_room: true,
         use_stencil_shadow: sh2gfw_use_stencil_shadow(true, ps193_env.shadow_dense),
         draw_env: Some(ps193_env),
         jms_spot_on: false,
@@ -384,10 +430,20 @@ fn sh2_406_ps193_drop_only_hp37_flashlight_off_and_ru73_mry_yarinaoshi_a_wiring(
         bg_spot_active: false,
         view_pos_mm: ps_pos + Vec3::new(0.0, -1500.0, 1500.0),
         light_pos_mm: ps_pos + Vec3::new(0.0, -1200.0, 0.0),
+        spot_light_dir: Vec3::Z,
         drop_light_dir: sh2shd_drop_shadow_light_dir(0),
+        drop_env: DEFAULT_DROP_ENV,
     };
-    let (drop_enabled, _) =
-        evaluate_runtime_shadow_pass(&mut sp, Some(&kg), 0x100, ps_pos, 0.0, &ps_params);
+    let (drop_enabled, _) = evaluate_runtime_shadow_pass(
+        &mut sp,
+        Some(&kg),
+        0x100,
+        ps_pos,
+        0.0,
+        0.0,
+        Vec3::NEG_Y,
+        &ps_params,
+    );
     assert!(drop_enabled);
     assert!(
         sp.stencil_verts_scratch.is_empty(),
@@ -409,15 +465,24 @@ fn sh2_406_ps193_drop_only_hp37_flashlight_off_and_ru73_mry_yarinaoshi_a_wiring(
         draw_env: Some(hp37_env),
         ..ps_params
     };
-    let _ = evaluate_runtime_shadow_pass(&mut sp, Some(&kg), 0x100, ps_pos, 0.0, &hp_params);
+    let _ = evaluate_runtime_shadow_pass(
+        &mut sp,
+        Some(&kg),
+        0x100,
+        ps_pos,
+        0.0,
+        0.0,
+        Vec3::NEG_Y,
+        &hp_params,
+    );
     assert!(
         sp.stencil_verts_scratch.is_empty(),
         "hp37 with flashlight OFF and no room shadow light must emit 0 stencil verts"
     );
 
     // 3. `ru73` `mry_yarinaoshi_a` (`demo_no = 88 = 0x58`): Mary suspended at `Y = -16800`
-    //    must project her drop shadow onto `ground_y - 16.0 = -15995.0 - 16.0 = -16011.0`,
-    //    NOT floating around her waist!
+    //    must project her drop shadow onto `ground_y - 10.0 = -15995.0 - 10.0 = -16005.0`
+    //    (PS2 `DROP_SHADOW_FLOOR_BIAS_MM` `0x001a4eb0`), NOT floating around her waist!
     let mary_pos = Vec3::new(0.0, -16_800.0, 0.0);
     build_world_bone_matrices_col_major(mary_pos, 0.0, &pose, &mut sp.bone_matrices_scratch);
     sp.drop_verts_scratch.clear();
@@ -429,6 +494,7 @@ fn sh2_406_ps193_drop_only_hp37_flashlight_off_and_ru73_mry_yarinaoshi_a_wiring(
         demo_frame: 120.0,
         angela_z_mm: 0.0,
         event_progress: 0,
+        is_dark_room: false,
         use_stencil_shadow: false,
         draw_env: None,
         jms_spot_on: false,
@@ -436,7 +502,9 @@ fn sh2_406_ps193_drop_only_hp37_flashlight_off_and_ru73_mry_yarinaoshi_a_wiring(
         bg_spot_active: false,
         view_pos_mm: Vec3::new(0.0, -17_000.0, 2000.0),
         light_pos_mm: Vec3::ZERO,
+        spot_light_dir: Vec3::Z,
         drop_light_dir: sh2shd_drop_shadow_light_dir(0x58),
+        drop_env: DEFAULT_DROP_ENV,
     };
     let _ = append_character_caster(
         &kg,
@@ -445,6 +513,7 @@ fn sh2_406_ps193_drop_only_hp37_flashlight_off_and_ru73_mry_yarinaoshi_a_wiring(
         0,
         mary_pos,
         -16_800.0, // bad waist-height floor sample that caused the halo before SH2-406
+        Vec3::NEG_Y,
         &ru73_params,
         &mut sp.shadow_off,
         &mut sp.scratch,
@@ -454,8 +523,8 @@ fn sh2_406_ps193_drop_only_hp37_flashlight_off_and_ru73_mry_yarinaoshi_a_wiring(
     assert!(!sp.drop_verts_scratch.is_empty());
     for v in &sp.drop_verts_scratch {
         assert!(
-            (v.position[1] - (-16_011.0)).abs() < 1e-3,
-            "mry_yarinaoshi_a drop shadow must project to -16011.0 mm, got {}",
+            (v.position[1] - (-16_005.0)).abs() < 1e-3,
+            "mry_yarinaoshi_a drop shadow must project to -16005.0 mm (PS2 10mm bias), got {}",
             v.position[1]
         );
     }
@@ -470,6 +539,7 @@ fn gameplay_secondary_caster_allowlist_obeys_fun_005a7ac0() {
         demo_frame: 0.0,
         angela_z_mm: 0.0,
         event_progress: 0,
+        is_dark_room: true,
         use_stencil_shadow: false,
         draw_env: None,
         jms_spot_on: false,
@@ -477,7 +547,9 @@ fn gameplay_secondary_caster_allowlist_obeys_fun_005a7ac0() {
         bg_spot_active: false,
         view_pos_mm: Vec3::ZERO,
         light_pos_mm: Vec3::ZERO,
+        spot_light_dir: Vec3::Z,
         drop_light_dir: sh2shd_drop_shadow_light_dir(0),
+        drop_env: DEFAULT_DROP_ENV,
     };
     // Drop-shadow gameplay Meat Locker `(0xb, 0xbd)` and `(0xb, 0xc1)`:
     // allow only `0x101`, `0x205`, and `0x800..=0x80a` (`FUN_005a7ac0:2365-2392`).

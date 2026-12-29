@@ -14,8 +14,8 @@ use sh2_renderer::shadow::{
     is_pc_demo_char_shadow_suppressed, resolve_character_shadow_light,
     resolve_cutscene_drop_shadow_override, resolve_gameplay_drop_shadow_override,
     sh2shd_get_demo_jms_shadow_env, CharacterShadowBuildInput, CharacterShadowBuildResult,
-    CharacterShadowLightInput, DropShadowBuildOptions, ShadowOffWork, ShadowVolumeScratch,
-    ShadowVolumeVertex, PC_DROP_SHADOW_FLOOR_BIAS_MM,
+    CharacterShadowLightInput, DropShadowBuildOptions, DropShadowEnv, ShadowOffWork,
+    ShadowVolumeScratch, ShadowVolumeVertex, DROP_SHADOW_FLOOR_BIAS_MM,
 };
 
 use crate::state::AppState;
@@ -66,6 +66,7 @@ pub(super) struct CasterFrameParams {
     pub demo_frame: f32,
     pub angela_z_mm: f32,
     pub event_progress: i32,
+    pub is_dark_room: bool,
     pub use_stencil_shadow: bool,
     pub draw_env: Option<DrawEnvData>,
     pub jms_spot_on: bool,
@@ -73,7 +74,9 @@ pub(super) struct CasterFrameParams {
     pub bg_spot_active: bool,
     pub view_pos_mm: Vec3,
     pub light_pos_mm: Vec3,
+    pub spot_light_dir: Vec3,
     pub drop_light_dir: Vec3,
+    pub drop_env: DropShadowEnv,
 }
 
 /// Cached parent James drop-shadow plane & alpha parameters inherited by held weapon actors
@@ -81,6 +84,7 @@ pub(super) struct CasterFrameParams {
 #[derive(Clone, Copy)]
 struct InheritedJmsDropShadow {
     ground_y_mm: f32,
+    ground_normal: Vec3,
     light_dir: Vec3,
     alpha_scale: f32,
     height_range: Option<(f32, f32)>,
@@ -97,6 +101,7 @@ pub(super) fn append_character_caster(
     sub_id: i16,
     chara_pos_mm: Vec3,
     ground_y_mm: f32,
+    ground_normal: Vec3,
     params: &CasterFrameParams,
     shadow_off: &mut ShadowOffWork,
     scratch: &mut ShadowVolumeScratch,
@@ -110,6 +115,7 @@ pub(super) fn append_character_caster(
         sub_id,
         chara_pos_mm,
         ground_y_mm,
+        ground_normal,
         None,
         params,
         shadow_off,
@@ -128,6 +134,7 @@ fn append_character_caster_with_parent(
     sub_id: i16,
     chara_pos_mm: Vec3,
     ground_y_mm: f32,
+    ground_normal: Vec3,
     parent_jms: Option<InheritedJmsDropShadow>,
     params: &CasterFrameParams,
     shadow_off: &mut ShadowOffWork,
@@ -176,13 +183,27 @@ fn append_character_caster_with_parent(
                 DropShadowBuildOptions {
                     alpha_scale: jms.alpha_scale,
                     height_range_override: jms.height_range,
+                    ground_normal: jms.ground_normal,
+                    drop_env: Some(params.drop_env),
+                    demo_frame: params.demo_frame,
+                    spot_light_dir: params.spot_light_dir,
+                    point_light_far_mm: resolved_light.point_light_far_mm,
+                    is_dark_room: params.is_dark_room,
                 },
             )
         } else {
             (
                 ground_y_mm,
                 params.drop_light_dir,
-                DropShadowBuildOptions::default(),
+                DropShadowBuildOptions {
+                    ground_normal,
+                    drop_env: Some(params.drop_env),
+                    demo_frame: params.demo_frame,
+                    spot_light_dir: params.spot_light_dir,
+                    point_light_far_mm: resolved_light.point_light_far_mm,
+                    is_dark_room: params.is_dark_room,
+                    ..Default::default()
+                },
             )
         }
     } else {
@@ -207,7 +228,7 @@ fn append_character_caster_with_parent(
         };
         let target_pt = Vec3::new(
             chara_pos_mm.x,
-            drop_override.ground_y_mm - PC_DROP_SHADOW_FLOOR_BIAS_MM,
+            drop_override.ground_y_mm - DROP_SHADOW_FLOOR_BIAS_MM,
             chara_pos_mm.z,
         );
         let alpha_scale =
@@ -218,6 +239,12 @@ fn append_character_caster_with_parent(
             DropShadowBuildOptions {
                 alpha_scale,
                 height_range_override: None,
+                ground_normal,
+                drop_env: Some(params.drop_env),
+                demo_frame: params.demo_frame,
+                spot_light_dir: params.spot_light_dir,
+                point_light_far_mm: resolved_light.point_light_far_mm,
+                is_dark_room: params.is_dark_room,
             },
         )
     };
@@ -239,7 +266,7 @@ fn append_character_caster_with_parent(
         light_pos_mm: resolved_light.light_pos_mm,
         parallel_light_dir: resolved_light.parallel_light_dir,
         drop_light_dir,
-        drop_floor_bias_mm: PC_DROP_SHADOW_FLOOR_BIAS_MM,
+        drop_floor_bias_mm: DROP_SHADOW_FLOOR_BIAS_MM,
     };
     let result = build_character_shadow_volumes_with_options(
         &input,
@@ -253,6 +280,7 @@ fn append_character_caster_with_parent(
     let cached_jms = if is_james {
         Some(InheritedJmsDropShadow {
             ground_y_mm: drop_ground_y,
+            ground_normal,
             light_dir: drop_light_dir,
             alpha_scale: drop_opts.alpha_scale,
             height_range: compute_drop_shadow_height_range(chara_id, bone_matrices, params.demo_id),
@@ -264,16 +292,12 @@ fn append_character_caster_with_parent(
 }
 
 #[inline]
-fn sample_ground_y(state: &AppState, pos: Vec3) -> f32 {
-    // `CollisionWorld::sample_floor_surface` (`SLUS_202.28` `clCollectCharaHeightNormal`
-    // `0x00135090`, `Collision/cl_main.c:1179`, window `y - 500.0 .. y + 1500.0`; delegates to
-    // `clCheckHitEyesOnlyFloor` `0x00138f10`): PS2 `+Y` points downward, so `up = 300.0` searches
-    // above `pos.y` (`y >= pos.y - 300.0`) and `down = 2000.0` searches below (`y <= pos.y + 2000.0`).
+fn sample_ground_surface(state: &AppState, pos: Vec3) -> (f32, Vec3) {
     state
         .sim_core
         .collision
         .sample_floor_surface(pos.x, pos.z, pos.y, 300.0, 2000.0)
-        .map_or(pos.y, |s| s.height_y)
+        .map_or((pos.y, Vec3::NEG_Y), |s| (s.height_y, s.normal))
 }
 
 /// Returns `true` when a secondary caster may emit shadows under retail PC `sh2pc.exe`
@@ -353,10 +377,12 @@ pub(super) fn append_secondary_character_shadows(
                     }
                     let world_row = actor.world_matrix_row_major();
                     let actor_pos = Vec3::new(world_row[0][3], world_row[1][3], world_row[2][3]);
-                    let ground_y = if is_weapon {
-                        parent_jms.map_or(actor_pos.y, |j| j.ground_y_mm)
+                    let (ground_y, ground_normal) = if is_weapon {
+                        parent_jms.map_or((actor_pos.y, Vec3::NEG_Y), |j| {
+                            (j.ground_y_mm, j.ground_normal)
+                        })
                     } else {
-                        sample_ground_y(state, actor_pos)
+                        sample_ground_surface(state, actor_pos)
                     };
                     build_world_bone_matrices_from_row_major(
                         &world_row,
@@ -370,6 +396,7 @@ pub(super) fn append_secondary_character_shadows(
                         0,
                         actor_pos,
                         ground_y,
+                        ground_normal,
                         if is_weapon { parent_jms } else { None },
                         params,
                         &mut shadow_off,
@@ -411,7 +438,7 @@ pub(super) fn append_secondary_character_shadows(
                 if !mar.pose_scratch.is_empty() {
                     let mar_pos = state.combat_arena.ai.maria.position;
                     let mar_yaw = state.combat_arena.ai.maria.yaw;
-                    let ground_y = sample_ground_y(state, mar_pos);
+                    let (ground_y, ground_normal) = sample_ground_surface(state, mar_pos);
                     build_world_bone_matrices_col_major(
                         mar_pos,
                         mar_yaw,
@@ -425,6 +452,7 @@ pub(super) fn append_secondary_character_shadows(
                         0,
                         mar_pos,
                         ground_y,
+                        ground_normal,
                         params,
                         &mut shadow_off,
                         &mut scratch,
@@ -457,7 +485,7 @@ pub(super) fn append_secondary_character_shadows(
         let Some(ref kg1) = ea.kg1 else {
             continue;
         };
-        let ground_y = sample_ground_y(state, skinned.pos);
+        let (ground_y, ground_normal) = sample_ground_surface(state, skinned.pos);
         let _ = append_character_caster(
             kg1,
             &skinned.world_bone_matrices,
@@ -465,6 +493,7 @@ pub(super) fn append_secondary_character_shadows(
             0,
             skinned.pos,
             ground_y,
+            ground_normal,
             params,
             &mut shadow_off,
             &mut scratch,
@@ -485,7 +514,7 @@ pub(super) fn append_secondary_character_shadows(
             if !is_secondary_caster_allowed(params, chara_id) {
                 continue;
             }
-            let ground_y = sample_ground_y(state, npc_pos);
+            let (ground_y, ground_normal) = sample_ground_surface(state, npc_pos);
             build_world_bone_matrices_col_major(npc_pos, npc_yaw, pose_scratch, &mut bone_buf);
             let _ = append_character_caster(
                 kg1,
@@ -494,6 +523,7 @@ pub(super) fn append_secondary_character_shadows(
                 0,
                 npc_pos,
                 ground_y,
+                ground_normal,
                 params,
                 &mut shadow_off,
                 &mut scratch,

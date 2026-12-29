@@ -397,11 +397,10 @@ impl StencilShadowPipeline {
                 depth_write_enabled: false,
                 depth_compare: wgpu::CompareFunction::GreaterEqual,
                 stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState {
-                    constant: 2,
-                    slope_scale: 1.0,
-                    clamp: 0.0,
-                },
+                // Exact PS2/PC Z-buffer behavior (`SLUS_202.28` `0x001a4890` / `sh2pc.exe`
+                // `FUN_004421b0`): zero depth bias so the drop-shadow plane at `floor_y - 10.0 mm`
+                // never pushes closer to the camera over prone hands (`ap84_f2273` Angela, `SH2-440`).
+                bias: wgpu::DepthBiasState::default(),
             }),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,

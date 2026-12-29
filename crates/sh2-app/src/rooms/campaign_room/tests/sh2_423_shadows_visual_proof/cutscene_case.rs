@@ -22,14 +22,14 @@ use sh2_renderer::light::{
 };
 use sh2_renderer::shadow::{
     build_bg_kg2_shadow_volumes, build_character_shadow_volumes_with_options, check_bg_light_exist,
-    compute_drop_shadow_height_range, evaluate_drop_shadow_distance_fade,
-    is_drop_shadow_caster_allowed, is_pc_demo_char_shadow_suppressed,
-    resolve_character_shadow_light, resolve_cutscene_drop_shadow_override,
-    sh2gfw_use_stencil_shadow, sh2shd_drop_shadow_light_dir,
+    check_draw_order_at_frame, compute_drop_shadow_height_range,
+    evaluate_drop_shadow_distance_fade, is_drop_shadow_caster_allowed,
+    is_pc_demo_char_shadow_suppressed, resolve_character_shadow_light,
+    resolve_cutscene_drop_shadow_override, sh2gfw_use_stencil_shadow, sh2shd_drop_shadow_light_dir,
     sh2shd_get_demo_drop_shadow_env_at_frame, sh2shd_get_demo_jms_shadow_env, BgShadowBuildInput,
     CharacterShadowBuildInput, CharacterShadowLightInput, DropShadowBuildOptions,
     ShadowCompositeMode, ShadowOffWork, ShadowVolumeScratch, ShadowVolumeVertex,
-    PC_DROP_SHADOW_FLOOR_BIAS_MM,
+    DROP_SHADOW_FLOOR_BIAS_MM,
 };
 use sh2_renderer::{MapDrawItem, RenderContext, SkeletalDrawItem};
 
@@ -93,6 +93,7 @@ fn skin_demo_actors(session: &mut ActiveDramaDemoSession) {
 #[derive(Clone, Copy)]
 struct ParentJmsDrop {
     ground_y_mm: f32,
+    ground_normal: Vec3,
     light_dir: Vec3,
     alpha_scale: f32,
     height_range: Option<(f32, f32)>,
@@ -330,11 +331,17 @@ pub(super) fn render_cutscene_case(
             let world_row = actor.world_matrix_row_major();
             let pos = Vec3::new(world_row[0][3], world_row[1][3], world_row[2][3]);
             let sampled = collision.sample_floor_surface(pos.x, pos.z, pos.y, 300.0, 2000.0);
-            let ground_y = if is_weapon {
-                parent_jms.map_or(pos.y, |j| j.ground_y_mm)
+            let (ground_y, ground_normal) = if is_weapon {
+                parent_jms.map_or((pos.y, Vec3::NEG_Y), |j| (j.ground_y_mm, j.ground_normal))
             } else {
-                sampled.map_or(pos.y, |s| s.height_y)
+                sampled.map_or((pos.y, Vec3::NEG_Y), |s| (s.height_y, s.normal))
             };
+            let spot_light_dir = Vec3::new(
+                spot.direction_inner[0],
+                spot.direction_inner[1],
+                spot.direction_inner[2],
+            )
+            .normalize_or(Vec3::Y);
             let bone_buf = build_world_bones(&world_row, &asset.pose_scratch);
             let is_james = (0x100..=0x103).contains(&chara_id);
             let resolved_light = resolve_character_shadow_light(&CharacterShadowLightInput {
@@ -370,6 +377,12 @@ pub(super) fn render_cutscene_case(
                     DropShadowBuildOptions {
                         alpha_scale: jms.alpha_scale,
                         height_range_override: jms.height_range,
+                        ground_normal: jms.ground_normal,
+                        drop_env: Some(drop_env),
+                        demo_frame: target_frame,
+                        spot_light_dir,
+                        point_light_far_mm: resolved_light.point_light_far_mm,
+                        is_dark_room,
                     },
                 )
             } else {
@@ -382,7 +395,7 @@ pub(super) fn render_cutscene_case(
                     drop_dir,
                 );
                 let dist = (cam.eye
-                    - Vec3::new(pos.x, ov.ground_y_mm - PC_DROP_SHADOW_FLOOR_BIAS_MM, pos.z))
+                    - Vec3::new(pos.x, ov.ground_y_mm - DROP_SHADOW_FLOOR_BIAS_MM, pos.z))
                 .length();
                 (
                     ov.ground_y_mm,
@@ -390,6 +403,12 @@ pub(super) fn render_cutscene_case(
                     DropShadowBuildOptions {
                         alpha_scale: evaluate_drop_shadow_distance_fade(dist),
                         height_range_override: None,
+                        ground_normal,
+                        drop_env: Some(drop_env),
+                        demo_frame: target_frame,
+                        spot_light_dir,
+                        point_light_far_mm: resolved_light.point_light_far_mm,
+                        is_dark_room,
                     },
                 )
             };
@@ -413,7 +432,7 @@ pub(super) fn render_cutscene_case(
                     light_pos_mm: resolved_light.light_pos_mm,
                     parallel_light_dir: resolved_light.parallel_light_dir,
                     drop_light_dir: drop_ld,
-                    drop_floor_bias_mm: PC_DROP_SHADOW_FLOOR_BIAS_MM,
+                    drop_floor_bias_mm: DROP_SHADOW_FLOOR_BIAS_MM,
                 },
                 demo_jms_env,
                 drop_opts,
@@ -425,6 +444,7 @@ pub(super) fn render_cutscene_case(
             if is_james {
                 parent_jms = Some(ParentJmsDrop {
                     ground_y_mm: drop_gy,
+                    ground_normal,
                     light_dir: drop_ld,
                     alpha_scale: drop_opts.alpha_scale,
                     height_range: compute_drop_shadow_height_range(chara_id, &bone_buf, demo_no),
@@ -461,7 +481,9 @@ pub(super) fn render_cutscene_case(
                     event_progress: 0,
                     jms_spot_on: has_active_spotlight_cone,
                     is_spotlight: has_active_spotlight_cone,
+                    jms_x_mm: actor_pos.x,
                     jms_z_mm: actor_pos.z,
+                    jms_yaw: 0.0,
                     view_pos_mm: cam.eye,
                     light_pos_mm,
                     light_dir: Vec3::new(
@@ -487,13 +509,20 @@ pub(super) fn render_cutscene_case(
         ShadowCompositeMode::Subtractive
     });
     ctx.set_shadow_blur_opacity(opacity);
+    ctx.set_shadow_draw_order(check_draw_order_at_frame(
+        packed,
+        demo_no,
+        target_frame,
+        room_id as u32,
+    ));
     let st_slice: &[ShadowVolumeVertex] = if use_stencil { &stencil_verts } else { &[] };
     let dr_slice: &[ShadowVolumeVertex] = if !use_stencil && drop_env.enable != 0 {
         &drop_verts
     } else {
         &[]
     };
-    ctx.update_shadow_volumes(st_slice, dr_slice, opacity);
+    let upload_opacity = if use_stencil { opacity } else { 1.0 };
+    ctx.update_shadow_volumes(st_slice, dr_slice, upload_opacity);
 
     let skel_items: Vec<SkeletalDrawItem<'_>> = session
         .player

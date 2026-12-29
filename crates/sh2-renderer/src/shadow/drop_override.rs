@@ -202,6 +202,9 @@ pub struct ResolvedCharacterShadowLight {
     pub light_pos_mm: Vec3,
     /// Resolved unit parallel light travel direction in PS2 world space (for type `4`).
     pub parallel_light_dir: Option<Vec3>,
+    /// Point-light / BG-spotlight far radius in PS2 mm (`param_2[0xe]` in `FUN_005a69f0:1927`),
+    /// multiplied by `1.2` (`SHADOW_LIGHT_FAR_MULTIPLIER`) during gameplay point-light extrusion.
+    pub point_light_far_mm: Option<f32>,
 }
 
 /// Resolves the active stencil shadow-casting light for a character, enforcing `SLUS_202.28`
@@ -221,6 +224,7 @@ pub fn resolve_character_shadow_light(
         caller_shadow_type: 9,
         light_pos_mm: Vec3::ZERO,
         parallel_light_dir: None,
+        point_light_far_mm: None,
     };
 
     // Daytime rooms (`!is_dark_room`) or `shadow_dense == 0` rooms (`ps189`/`ps193`) use
@@ -246,6 +250,7 @@ pub fn resolve_character_shadow_light(
                 caller_shadow_type: light_type as i16,
                 light_pos_mm: Vec3::ZERO,
                 parallel_light_dir: Some(direction.normalize_or(Vec3::Y)),
+                point_light_far_mm: None,
             },
             ShadowLightOverride::Spotlight {
                 light_type,
@@ -255,6 +260,7 @@ pub fn resolve_character_shadow_light(
                 caller_shadow_type: if is_james { 5 } else { light_type as i16 },
                 light_pos_mm: position,
                 parallel_light_dir: None,
+                point_light_far_mm: None,
             },
         };
     }
@@ -274,6 +280,7 @@ pub fn resolve_character_shadow_light(
                                 caller_shadow_type: 4,
                                 light_pos_mm: Vec3::ZERO,
                                 parallel_light_dir: Some(dir.normalize()),
+                                point_light_far_mm: None,
                             };
                         }
                     }
@@ -288,6 +295,7 @@ pub fn resolve_character_shadow_light(
                                 caller_shadow_type: 5,
                                 light_pos_mm: Vec3::from_array(pt.position),
                                 parallel_light_dir: None,
+                                point_light_far_mm: Some(pt.far_dist),
                             };
                         }
                     }
@@ -312,6 +320,7 @@ pub fn resolve_character_shadow_light(
                     caller_shadow_type: 5,
                     light_pos_mm: bg_pos,
                     parallel_light_dir: None,
+                    point_light_far_mm: (bg_spot.far_dist > 1.0).then_some(bg_spot.far_dist),
                 };
             }
         }
@@ -323,6 +332,7 @@ pub fn resolve_character_shadow_light(
             caller_shadow_type: 0,
             light_pos_mm: input.spot_light_pos_mm,
             parallel_light_dir: None,
+            point_light_far_mm: None,
         };
     }
 
@@ -330,7 +340,7 @@ pub fn resolve_character_shadow_light(
     //    `sVar1 == 2`, `sh2gfw_Get_ShadowLight` `0x0012f980:384-396` `far_dist * 1.2`, e.g. `ru25`
     //    `pt[0] = (-20000, -4000, 22000), far = 6500`).
     let nearest_point_light = input.draw_env.and_then(|env| {
-        let mut best: Option<(f32, Vec3)> = None;
+        let mut best: Option<(f32, Vec3, f32)> = None;
         for pt in env.active_point_lights() {
             if !pt.is_active() {
                 continue;
@@ -338,12 +348,12 @@ pub fn resolve_character_shadow_light(
             let pos = Vec3::from_array(pt.position);
             let dist = (input.chara_pos_mm - pos).length();
             if dist <= pt.far_dist * SHADOW_LIGHT_FAR_MULTIPLIER
-                && best.is_none_or(|(best_d, _)| dist < best_d)
+                && best.is_none_or(|(best_d, _, _)| dist < best_d)
             {
-                best = Some((dist, pos));
+                best = Some((dist, pos, pt.far_dist));
             }
         }
-        best.map(|(_, pos)| pos)
+        best.map(|(_, pos, far)| (pos, far))
     });
 
     // 6. Active James flashlight (`jms_spot_on && has_active_spotlight_cone && !ignore_jms_spot`).
@@ -355,27 +365,99 @@ pub fn resolve_character_shadow_light(
                 caller_shadow_type: 3,
                 light_pos_mm: input.spot_light_pos_mm,
                 parallel_light_dir: None,
+                point_light_far_mm: None,
             };
         }
         return ResolvedCharacterShadowLight {
             caller_shadow_type: 0,
             light_pos_mm: input.spot_light_pos_mm,
             parallel_light_dir: None,
+            point_light_far_mm: None,
         };
     }
 
     // 7. Flashlight OFF (or ignored via `+0x0C == 0x0400`): fall back to nearest in-range room
     //    point light (`type = 5`), matching `Draw_Jms_Shadow` `0x0012fd00:481-485` & `FUN_00509820:6320`.
-    if let Some(pt_pos) = nearest_point_light {
+    if let Some((pt_pos, pt_far)) = nearest_point_light {
         return ResolvedCharacterShadowLight {
             caller_shadow_type: 5,
             light_pos_mm: pt_pos,
             parallel_light_dir: None,
+            point_light_far_mm: Some(pt_far),
         };
     }
 
     // 8. No active shadow light (`sh2gfw_Get_ShadowLight` returns `-1`, `Draw_Jms_Shadow` `uVar6 = 9`).
     disabled
+}
+
+/// Applies `SLUS_202.28` `sh2shd_renew_shadow_man` (`0x001a3020:680-780`) / `get_distance_from_light_to_chara`
+/// (`0x001a4780`) and retail PC `sh2pc.exe` `FUN_005a69f0` (`0x005a69f0:1835-1960`) per-character
+/// spotlight & point-light adjustments in place:
+/// - **Spotlight (`shadow_type == 0`)**:
+///   - Camera-angle Y-lift: when `spot_cam_angle > 0.0` (and `chara_id != 0x203`), raises light
+///     `y -= spot_cam_angle * 400.0` (`0x001a3020:698-700`).
+///   - Near-character pullback (`0x001a4780`): during gameplay (`demo_id == 0`) for non-James,
+///     non-weapon characters, if horizontal XZ distance `< 250.0` mm, pulls light away by
+///     `(250.0 - d)` along normalized XZ `(light - chara)`.
+///   - Extrusion clamp (`0x001a3020:712-716`): during gameplay when `spot_cam_angle > 0.5`, clamps
+///     `extrude_dist <= cam_to_light_dist * 1.5`.
+/// - **Point light (`shadow_type == 5`)**:
+///   - During gameplay (`demo_id == 0`): sets `extrude_dist = point_far * 1.2` (when `point_far`
+///     is known) and lifts `y -= dist(chara, light) * 0.3`, exempting `ap30` (`stage == 9 && room == 0x1e`)
+///     and stage `0x10` (`FUN_005a69f0:1940-1953`).
+#[allow(clippy::too_many_arguments)]
+pub fn apply_renew_shadow_man_light_adjustments(
+    shadow_type: i16,
+    chara_id: u16,
+    stage_id: i16,
+    room_id: i16,
+    demo_id: u32,
+    chara_pos_mm: Vec3,
+    view_pos_mm: Vec3,
+    spot_light_dir: Vec3,
+    point_light_far_mm: Option<f32>,
+    light_pos_mm: &mut Vec3,
+    extrude_dist_mm: &mut f32,
+) {
+    if shadow_type == 0 {
+        let spot_cam_angle =
+            super::bg_shadow::get_spot_camera_angle(view_pos_mm, *light_pos_mm, spot_light_dir);
+        let cam_to_light_dist = (*light_pos_mm - view_pos_mm).length();
+        if chara_id != 0x203 && spot_cam_angle > 0.0 && (demo_id == 0 || demo_id == 0x27) {
+            light_pos_mm.y -= spot_cam_angle * 400.0;
+        }
+        let is_james_or_weapon =
+            (0x100..=0x103).contains(&chara_id) || (0x800..=0x80a).contains(&chara_id);
+        if demo_id == 0 && !is_james_or_weapon {
+            let diff_xz = Vec3::new(
+                light_pos_mm.x - chara_pos_mm.x,
+                0.0,
+                light_pos_mm.z - chara_pos_mm.z,
+            );
+            let dist_xz = diff_xz.length();
+            if dist_xz > 1e-4 && dist_xz < 250.0 {
+                let pullback = (diff_xz / dist_xz) * (250.0 - dist_xz);
+                light_pos_mm.x += pullback.x;
+                light_pos_mm.z += pullback.z;
+            }
+        }
+        if demo_id == 0 && spot_cam_angle > 0.5 {
+            let max_dist = cam_to_light_dist * 1.5;
+            if max_dist < *extrude_dist_mm {
+                *extrude_dist_mm = max_dist;
+            }
+        }
+    } else if shadow_type == 5 && demo_id == 0 {
+        if let Some(far) = point_light_far_mm.filter(|&f| f > 1.0) {
+            *extrude_dist_mm = far * SHADOW_LIGHT_FAR_MULTIPLIER;
+        }
+        let exempt_y_lift = (stage_id == 9 && room_id == 0x1e) || stage_id == 0x10;
+        if !exempt_y_lift {
+            let dist = (chara_pos_mm - *light_pos_mm).length();
+            light_pos_mm.y -= dist * 0.3;
+        }
+    }
 }
 
 #[cfg(test)]

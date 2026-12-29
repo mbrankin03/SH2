@@ -16,11 +16,11 @@ use sh2_core::config::ShadowQualityMode;
 use sh2_core::lighting::DrawEnvData;
 use sh2_renderer::light::SpotlightUniforms;
 use sh2_renderer::shadow::{
-    build_bg_kg2_shadow_volumes, check_bg_light_exist, sh2gfw_use_stencil_shadow,
-    sh2shd_drop_shadow_light_dir, sh2shd_get_demo_drop_shadow_env_at_frame,
-    sh2shd_get_drop_shadow_env, sh2shd_get_shadow_env_bg, BgShadowBuildInput, BgShadowBuildResult,
-    CharacterShadowBuildResult, ShadowEnvEntry, ShadowOffWork, ShadowVolumeScratch,
-    ShadowVolumeVertex, DEFAULT_ENV_BG, MAX_BG_KG2_MAPS,
+    build_bg_kg2_shadow_volumes, check_bg_light_exist, check_draw_order_at_frame,
+    sh2gfw_use_stencil_shadow, sh2shd_drop_shadow_light_dir,
+    sh2shd_get_demo_drop_shadow_env_at_frame, sh2shd_get_drop_shadow_env, sh2shd_get_shadow_env_bg,
+    BgShadowBuildInput, BgShadowBuildResult, CharacterShadowBuildResult, ShadowEnvEntry,
+    ShadowOffWork, ShadowVolumeScratch, ShadowVolumeVertex, DEFAULT_ENV_BG, MAX_BG_KG2_MAPS,
 };
 
 use smallvec::SmallVec;
@@ -135,7 +135,9 @@ fn evaluate_runtime_shadow_pass(
     kg: Option<&KgFile>,
     chara_id: u16,
     chara_pos_mm: Vec3,
+    player_yaw: f32,
     ground_y_mm: f32,
+    ground_normal: Vec3,
     params: &CasterFrameParams,
 ) -> (bool, ShadowEnvEntry) {
     shadow_pass.shadow_off.reset();
@@ -146,11 +148,12 @@ fn evaluate_runtime_shadow_pass(
             params.angela_z_mm,
         );
     } else {
-        shadow_pass.shadow_off.apply_gameplay_rules(
+        shadow_pass.shadow_off.apply_gameplay_rules_full(
             params.stage_id,
             params.room_id,
             params.view_pos_mm,
-            chara_pos_mm.z,
+            chara_pos_mm,
+            player_yaw,
         );
     }
 
@@ -164,17 +167,7 @@ fn evaluate_runtime_shadow_pass(
     );
     shadow_pass.last_bg_env = bg_env;
 
-    let drop_env = if params.demo_id > 0 {
-        sh2shd_get_demo_drop_shadow_env_at_frame(params.demo_id as i32, params.demo_frame)
-    } else {
-        sh2shd_get_drop_shadow_env(
-            params.stage_id,
-            params.room_id,
-            chara_pos_mm.x,
-            chara_pos_mm.z,
-        )
-    };
-    let drop_enabled = drop_env.enable != 0;
+    let drop_enabled = params.drop_env.enable != 0;
 
     shadow_pass.stencil_verts_scratch.clear();
     shadow_pass.drop_verts_scratch.clear();
@@ -196,6 +189,7 @@ fn evaluate_runtime_shadow_pass(
         0,
         chara_pos_mm,
         ground_y_mm,
+        ground_normal,
         params,
         &mut shadow_pass.shadow_off,
         &mut shadow_pass.scratch,
@@ -310,16 +304,20 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
     }
 
     let player_yaw = state.sim_core.scenario.player_yaw;
-    // `CollisionWorld::sample_floor_surface` (`SLUS_202.28` `clCollectCharaHeightNormal`
-    // `0x00135090`, `Collision/cl_main.c:1179`, window `y - 500.0 .. y + 1500.0`; delegates to
-    // `clCheckHitEyesOnlyFloor` `0x00138f10`): PS2 `+Y` points downward, so `up = 300.0` searches
-    // above `player_pos.y` (`y >= player_pos.y - 300.0`) and `down = 2000.0` searches below
-    // (`y <= player_pos.y + 2000.0`).
-    let ground_y_mm = state
+    // Retail PC `Check_DrawOrder` (`FUN_004764c0`): 4 gameplay maps + 5 frame-gated cutscenes.
+    state
+        .render_ctx
+        .set_shadow_draw_order(check_draw_order_at_frame(
+            packed,
+            ctx.demo_id,
+            ctx.demo_frame,
+            room_id as u32,
+        ));
+    let (ground_y_mm, ground_normal) = state
         .sim_core
         .collision
         .sample_floor_surface(player_pos.x, player_pos.z, player_pos.y, 300.0, 2000.0)
-        .map_or(player_pos.y, |s| s.height_y);
+        .map_or((player_pos.y, Vec3::NEG_Y), |s| (s.height_y, s.normal));
 
     // During cutscenes (`demo_id > 0`), drama actors (including cutscene James) are extruded by
     // `append_secondary_character_shadows`. In modern First-Person `HideHeadOnly` mode (never
@@ -381,6 +379,12 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
     // - Dark rooms with `shadow_dense != 0` -> `shadow_main` (stencil shadow volumes) ONLY.
     let use_stencil_shadow = sh2gfw_use_stencil_shadow(ctx.is_dark_room, ctx.shadow_dense);
 
+    let drop_env = if ctx.demo_id > 0 {
+        sh2shd_get_demo_drop_shadow_env_at_frame(ctx.demo_id as i32, ctx.demo_frame)
+    } else {
+        sh2shd_get_drop_shadow_env(stage_id, room_id, player_pos.x, player_pos.z)
+    };
+
     let caster_params = CasterFrameParams {
         stage_id,
         room_id,
@@ -388,6 +392,7 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
         demo_frame: ctx.demo_frame,
         angela_z_mm: ctx.angela_z_mm,
         event_progress,
+        is_dark_room: ctx.is_dark_room,
         use_stencil_shadow,
         draw_env: ctx.draw_env,
         jms_spot_on: ctx.jms_spot_on,
@@ -395,7 +400,9 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
         bg_spot_active: ctx.bg_spot_active,
         view_pos_mm: ctx.cam_eye,
         light_pos_mm,
+        spot_light_dir: bg_light_dir,
         drop_light_dir,
+        drop_env,
     };
 
     let (drop_enabled, _bg_env) = evaluate_runtime_shadow_pass(
@@ -403,7 +410,9 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
         if has_pose { kg_opt } else { None },
         chara_id,
         player_pos,
+        player_yaw,
         ground_y_mm,
+        ground_normal,
         &caster_params,
     );
 
@@ -416,10 +425,11 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
     );
     state.shadow_pass.last_char_caster_count = total_casters;
 
-    // `sh2gfw_ShadowControl_Main` (`0x00176ac0:29-39`): in dark rooms without a BG light,
-    // suppress `.kg2` BG stencil shadows when flashlight is off or `shadow_dense == 2` (`rr71`).
+    // `sh2gfw_ShadowControl_Main` (`0x00176ac0:29-39`) / `FUN_005a81a0:2704`: in dark rooms
+    // without a BG light, suppress `.kg2` BG stencil shadows when flashlight is off,
+    // `LightSpotOnOffCheck()` (`has_active_spotlight_cone`) is false, or `shadow_dense == 2`.
     if use_stencil_shadow
-        && (!ctx.jms_spot_on || ctx.shadow_dense == 2)
+        && (!ctx.jms_spot_on || !ctx.has_active_spotlight_cone || ctx.shadow_dense == 2)
         && check_bg_light_exist(stage_id, room_id) == 9
     {
         state.shadow_pass.shadow_off.bg_shadow_off();
@@ -451,7 +461,9 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
                     event_progress,
                     jms_spot_on: ctx.jms_spot_on,
                     is_spotlight: ctx.has_active_spotlight_cone,
+                    jms_x_mm: player_pos.x,
                     jms_z_mm: player_pos.z,
+                    jms_yaw: player_yaw,
                     view_pos_mm: ctx.cam_eye,
                     light_pos_mm,
                     light_dir: bg_light_dir,
@@ -485,7 +497,11 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
         } else {
             &[]
         };
+    // When using drop shadows (`!use_stencil_shadow`), `DropShadowEnv` per-vertex alpha
+    // (`FUN_004445c0` `0x004445c0`) is already baked into `ShadowVolumeVertex::alpha`, so
+    // `drop_composite.wgsl` multiplies by `1.0` rather than room stencil opacity (`SH2-440`).
+    let upload_opacity = if use_stencil_shadow { ctx.opacity } else { 1.0 };
     state
         .render_ctx
-        .update_shadow_volumes(stencil_slice, drop_slice, ctx.opacity);
+        .update_shadow_volumes(stencil_slice, drop_slice, upload_opacity);
 }

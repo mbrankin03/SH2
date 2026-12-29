@@ -16,11 +16,13 @@ use glam::{Mat4, Vec3};
 use sh2_assets::formats::kg::{KgFile, KgPart};
 
 use super::bg_extrude::{extrude_kg2_part_into, BgPartExtrudeContext, SHADOW_ENV_FLAG_SUPPRESS};
+use super::draw_order::{map_shadow_light_override, ShadowLightOverride};
 use super::outdoor_parallel::{
     OUTDOOR_STRIP_TYPE3_MIN_EXTRUDE_MM, OUTDOOR_STRIP_TYPE4_MIN_EXTRUDE_MM,
 };
 use super::shadow_env::{
-    sh2shd_get_demo_shadow_env_for_bg, sh2shd_get_shadow_env_bg, ShadowEnvEntry,
+    sh2shd_get_demo_shadow_env_for_bg_full, sh2shd_get_shadow_env_bg_full, BgShadowLightOverride,
+    ShadowEnvEntry,
 };
 use super::shadow_off::ShadowOffWork;
 use super::volume::{ShadowVolumeScratch, ShadowVolumeVertex};
@@ -103,8 +105,12 @@ pub struct BgShadowBuildInput<'a> {
     /// `true` for spotlight mode (`mode == 0`, `make_bg_reftag_pool_and_kick_packet_for_spot`);
     /// `false` for parallel directional light (`mode == 4`, `make_bg_reftag_pool_and_kick_packet_for_parallel`).
     pub is_spotlight: bool,
-    /// Player Z coordinate in PS2 mm (for `sh2shd_get_shadow_env_bg` room `0x96`).
+    /// Player X coordinate in PS2 mm (for `FUN_005abed0` stage `3` room `0x35` & stage `0xc` room `0x11`).
+    pub jms_x_mm: f32,
+    /// Player Z coordinate in PS2 mm (for `sh2shd_get_shadow_env_bg` room `0x96` & stage `0xc` room `0x11`).
     pub jms_z_mm: f32,
+    /// Player Y-rotation yaw in radians (for `FUN_005abed0:5471-5480` stage `0xc` room `0x11`).
+    pub jms_yaw: f32,
     /// Camera eye position in PS2 mm (`vwGetViewPosition`).
     pub view_pos_mm: Vec3,
     /// Active spotlight world position in PS2 mm (used when `is_spotlight == true`).
@@ -138,15 +144,17 @@ pub fn build_bg_kg2_shadow_volumes(
     scratch: &mut ShadowVolumeScratch,
     stencil_out: &mut Vec<ShadowVolumeVertex>,
 ) -> BgShadowBuildResult {
-    let bg_env = if input.drama_demo_number > 0 {
-        sh2shd_get_demo_shadow_env_for_bg(input.drama_demo_number as i32, input.demo_frame)
+    let (bg_env, env_light_override) = if input.drama_demo_number > 0 {
+        sh2shd_get_demo_shadow_env_for_bg_full(input.drama_demo_number as i32, input.demo_frame)
     } else {
-        sh2shd_get_shadow_env_bg(
+        sh2shd_get_shadow_env_bg_full(
             input.stage_id,
             input.room_id,
             input.event_progress,
             input.jms_spot_on,
+            input.jms_x_mm,
             input.jms_z_mm,
+            input.jms_yaw,
             input.view_pos_mm.y,
         )
     };
@@ -163,12 +171,60 @@ pub fn build_bg_kg2_shadow_volumes(
         };
     }
 
-    let spot_cam_angle = if input.is_spotlight {
-        get_spot_camera_angle(input.view_pos_mm, input.light_pos_mm, input.light_dir)
+    // Apply `stencil_shadow_main` (`0x001a6600` / `FUN_005aaba0`) map-level BG light overrides
+    // (`0x0c:0x5b` parallel type 4, `9:0x2a` spot type 0 when flashlight off) and retail
+    // `FUN_005abed0` / `FUN_005ac400` BG light overrides (`SH2-440`).
+    let mut is_spotlight = input.is_spotlight;
+    let mut light_pos_mm = input.light_pos_mm;
+    let mut parallel_dir = input.light_dir.normalize_or(Vec3::Y);
+    let mut spot_outer_cos = input.spot_outer_cos;
+
+    if let Some(map_ov) = map_shadow_light_override(
+        input.stage_id as u32,
+        input.room_id as u32,
+        input.jms_spot_on,
+    ) {
+        match map_ov {
+            ShadowLightOverride::Parallel { direction, .. } => {
+                is_spotlight = false;
+                parallel_dir = direction.normalize_or(Vec3::Y);
+            }
+            ShadowLightOverride::Spotlight {
+                position,
+                direction,
+                ..
+            } => {
+                is_spotlight = true;
+                light_pos_mm = position;
+                parallel_dir = direction.normalize_or(Vec3::Y);
+            }
+        }
+    }
+    if let Some(bg_ov) = env_light_override {
+        match bg_ov {
+            BgShadowLightOverride::OffsetLightY(dy) => {
+                light_pos_mm.y += dy;
+            }
+            BgShadowLightOverride::SpotOverride {
+                position_mm,
+                direction,
+                outer_cos,
+            } => {
+                is_spotlight = true;
+                light_pos_mm = position_mm;
+                parallel_dir = direction.normalize_or(Vec3::Y);
+                if let Some(c) = outer_cos {
+                    spot_outer_cos = c;
+                }
+            }
+        }
+    }
+
+    let spot_cam_angle = if is_spotlight {
+        get_spot_camera_angle(input.view_pos_mm, light_pos_mm, parallel_dir)
     } else {
         0.0
     };
-    let parallel_dir = input.light_dir.normalize_or(Vec3::Y);
 
     let mut maps_processed = 0usize;
     let mut parts_extruded = 0usize;
@@ -183,8 +239,8 @@ pub fn build_bg_kg2_shadow_volumes(
 
         // `sh2shd_renew_shadow_man` (`0x001a3020:912-926`): for parallel mode (`mode == 4`),
         // virtual light position is `-light_dir * 10000.0 + part0_world_origin`.
-        let effective_light_pos = if input.is_spotlight {
-            input.light_pos_mm
+        let effective_light_pos = if is_spotlight {
+            light_pos_mm
         } else {
             let anchor = kg2
                 .parts
@@ -223,9 +279,9 @@ pub fn build_bg_kg2_shadow_volumes(
                 light_pos_mm: effective_light_pos,
                 light_dir: parallel_dir,
                 view_pos_mm: input.view_pos_mm,
-                is_spotlight: input.is_spotlight,
+                is_spotlight,
                 spot_cam_angle,
-                spot_outer_cos: input.spot_outer_cos,
+                spot_outer_cos,
                 env_flag: bg_env.flag,
                 extrude_dist_mm: extrude_dist,
             };
@@ -295,7 +351,9 @@ mod tests {
                 event_progress: 0,
                 jms_spot_on: true,
                 is_spotlight: true,
+                jms_x_mm: 0.0,
                 jms_z_mm: -230_000.0,
+                jms_yaw: 0.0,
                 view_pos_mm: Vec3::new(0.0, -1500.0, 1000.0),
                 light_pos_mm: Vec3::new(0.0, -2000.0, 0.0),
                 light_dir: Vec3::new(0.0, 0.0, 1.0),
@@ -324,7 +382,9 @@ mod tests {
                 event_progress: 0,
                 jms_spot_on: true,
                 is_spotlight: true,
+                jms_x_mm: 0.0,
                 jms_z_mm: -220_000.0,
+                jms_yaw: 0.0,
                 view_pos_mm: Vec3::new(0.0, -1500.0, 1000.0),
                 light_pos_mm: Vec3::new(0.0, -2000.0, 0.0),
                 light_dir: Vec3::new(0.0, 0.0, 1.0),
@@ -361,5 +421,70 @@ mod tests {
         assert_eq!(bg_kg2_part_extrude_dist_mm(p4, 6000.0), 10000.0);
         assert_eq!(bg_kg2_part_extrude_dist_mm(p5, 6000.0), 6000.0);
         assert_eq!(bg_kg2_part_extrude_dist_mm(p3, 12000.0), 12000.0);
+    }
+
+    #[test]
+    fn bg_kg2_suppresses_stage3_room35_and_stage0c_room11_via_jms_pos_and_yaw() {
+        let kg2 = synthetic_kg2(0x35, 3, 0);
+        let maps = [&kg2];
+        let shadow_off = ShadowOffWork::default();
+        let mut scratch = ShadowVolumeScratch::default();
+        let mut out = Vec::new();
+
+        // Retail `FUN_005abed0:5338`: Stage 3 Room 0x35 suppresses BG shadows when
+        // `jms_pos_x_mm < -84_320.0`.
+        let res_suppressed = build_bg_kg2_shadow_volumes(
+            &BgShadowBuildInput {
+                kg2_maps: &maps,
+                stage_id: 3,
+                room_id: 0x35,
+                drama_demo_number: 0,
+                demo_frame: 0.0,
+                event_progress: 0,
+                jms_spot_on: true,
+                is_spotlight: true,
+                jms_x_mm: -85_000.0,
+                jms_z_mm: 0.0,
+                jms_yaw: 0.0,
+                view_pos_mm: Vec3::new(0.0, -1500.0, 1000.0),
+                light_pos_mm: Vec3::new(0.0, -2000.0, 0.0),
+                light_dir: Vec3::new(0.0, 0.0, 1.0),
+                spot_outer_cos: 0.707,
+            },
+            &shadow_off,
+            &mut scratch,
+            &mut out,
+        );
+        assert_eq!(res_suppressed.bg_env.flag, SHADOW_ENV_FLAG_SUPPRESS);
+        assert_eq!(res_suppressed.parts_extruded, 0);
+        assert!(out.is_empty());
+
+        // Retail `FUN_005abed0:5471-5480`: Stage 0xc Room 0x11 suppresses BG shadows inside
+        // the doorway box when `jms_yaw < 0.0`.
+        let res_yaw = build_bg_kg2_shadow_volumes(
+            &BgShadowBuildInput {
+                kg2_maps: &maps,
+                stage_id: 0x0c,
+                room_id: 0x11,
+                drama_demo_number: 0,
+                demo_frame: 0.0,
+                event_progress: 0,
+                jms_spot_on: true,
+                is_spotlight: true,
+                jms_x_mm: -62_000.0,
+                jms_z_mm: -64_000.0,
+                jms_yaw: -0.5,
+                view_pos_mm: Vec3::new(0.0, -1500.0, 1000.0),
+                light_pos_mm: Vec3::new(0.0, -2000.0, 0.0),
+                light_dir: Vec3::new(0.0, 0.0, 1.0),
+                spot_outer_cos: 0.707,
+            },
+            &shadow_off,
+            &mut scratch,
+            &mut out,
+        );
+        assert_eq!(res_yaw.bg_env.flag, SHADOW_ENV_FLAG_SUPPRESS);
+        assert_eq!(res_yaw.parts_extruded, 0);
+        assert!(out.is_empty());
     }
 }

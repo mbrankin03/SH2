@@ -309,7 +309,8 @@ pub(super) fn tick_and_render_3d(
     let (mut allow_sim, performed_sync_load) = match effects {
         Some(effects) => {
             let allow = effects.allow_gameplay_sim;
-            let synced = CampaignRoomController::apply_effects(state, effects);
+            let synced =
+                CampaignRoomController::apply_effects_with_dt(state, effects, campaign_dt_sec);
             (allow, synced)
         }
         None => (false, false),

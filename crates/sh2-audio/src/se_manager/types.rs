@@ -82,11 +82,13 @@ pub enum SeBackendAction {
     Stop3d { channel: usize, se_id: u32 },
 }
 
-/// Outcome of [`super::SePoolManager::call_pos`] (`SLUS_202.28` `SeCallPos` `0x00192270` /
-/// retail `sh2pc.exe` `FUN_00516e90` `0x00516e90`).
+/// Outcome of [`super::SePoolManager::call_pos`] / [`super::SePoolManager::call_pos_with_dt`]
+/// (`SLUS_202.28` `SeCallPos` `0x00192270` / retail `sh2pc.exe` `FUN_00516e90` `0x00516e90`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SeCallResult {
     /// Dispatched as a 2D sound (`0x10`), including in-place duplicate managed-2D updates.
+    /// Note: retail `FUN_00516e90` returns `-1` if `shSdSeChange` (`0x00514dd0`) fails on a
+    /// duplicate update, whereas `SePoolManager` is decoupled from backend handle presence.
     Played2d { se_id: u32 },
     /// Dispatched on a 3D channel index (`0..8`).
     Played3d { channel: usize, se_id: u32 },

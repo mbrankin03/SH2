@@ -15,6 +15,14 @@ use super::CampaignRoomController;
 
 impl CampaignRoomController {
     pub(crate) fn apply_effects(state: &mut AppState, effects: CampaignEffects) -> bool {
+        Self::apply_effects_with_dt(state, effects, 1.0 / 60.0)
+    }
+
+    pub(crate) fn apply_effects_with_dt(
+        state: &mut AppState,
+        effects: CampaignEffects,
+        dt_secs: f32,
+    ) -> bool {
         let mut performed_sync_load = false;
         if let Some(ref label) = effects.show_loading_screen {
             state.loading_screen =
@@ -281,7 +289,7 @@ impl CampaignRoomController {
         }
 
         // Dispatch 2D looping ambient SEs, live volume updates, stops, 2D one-shots, and 3D positional SFX.
-        crate::audio_dispatch::dispatch_campaign_stage_audio(state, &effects);
+        crate::audio_dispatch::dispatch_campaign_stage_audio(state, &effects, dt_secs);
 
         if let Some(demo) = effects.start_drama_demo {
             let catalog_idx = demo

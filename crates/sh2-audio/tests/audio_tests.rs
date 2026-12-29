@@ -17,6 +17,8 @@ mod acoustics_and_ringbuffer;
 mod audio_parity_137;
 #[path = "suite/audio_parity_167.rs"]
 mod audio_parity_167;
+#[path = "suite/audio_se_duplicate_id.rs"]
+mod audio_se_duplicate_id;
 #[path = "suite/beta_cut_audio.rs"]
 mod beta_cut_audio;
 #[path = "suite/bgm_parity.rs"]

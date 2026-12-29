@@ -29,6 +29,7 @@ pub(crate) fn collect_active_stage_se_ids(state: &AppState) -> Vec<u32> {
 pub(crate) fn dispatch_campaign_stage_audio(
     state: &mut AppState,
     effects: &sh2_core::campaign::CampaignEffects,
+    dt_secs: f32,
 ) {
     // 1. Clear all previous stage/room managed ambient SEs on transition (`EvStageInit` / `EvRoomInit`).
     //    Only stop managed `se_pool` 2D/3D slots and looping SEs — do NOT call
@@ -78,12 +79,13 @@ pub(crate) fn dispatch_campaign_stage_audio(
         let mut pool_actions = Vec::new();
         for &(se_id, volume) in &effects.looping_se_starts {
             if se_id != 0 {
-                state.se_pool.call_pos(
+                state.se_pool.call_pos_with_dt(
                     volume,
                     se_id,
                     None,
                     sh2_audio::SE_FLAG_MANAGED_2D,
                     &se_listener,
+                    dt_secs,
                     &mut pool_actions,
                 );
             }
@@ -157,12 +159,13 @@ pub(crate) fn dispatch_campaign_stage_audio(
                 let pos = glam::Vec3::from_array(ps.pos);
                 // Retail `sh2pc.exe` `EventExecDoor` (`FUN_0048bd10`) & `EventExecMove` (`FUN_0048dd70`)
                 // invoke `SeCallPos` (`FUN_00516e90`) with `flags = 0` (one-shot 2D positional).
-                state.se_pool.call_pos(
+                state.se_pool.call_pos_with_dt(
                     ps.volume,
                     u32::from(ps.se_id as u16),
                     Some(pos),
                     0,
                     &se_listener,
+                    dt_secs,
                     &mut pool_actions,
                 );
             }
@@ -170,12 +173,13 @@ pub(crate) fn dispatch_campaign_stage_audio(
         for ps in &effects.stage_positional_sounds {
             if ps.se_id != 0 {
                 let pos = ps.pos.map(glam::Vec3::from_array);
-                state.se_pool.call_pos(
+                state.se_pool.call_pos_with_dt(
                     ps.volume,
                     ps.se_id,
                     pos,
                     ps.flags,
                     &se_listener,
+                    dt_secs,
                     &mut pool_actions,
                 );
             }
@@ -243,5 +247,5 @@ pub(crate) fn tick_standalone_stage_audio(state: &mut AppState, dt_sec: f32, is_
         &mut state.standalone_stage_rng,
         &mut effects,
     );
-    dispatch_campaign_stage_audio(state, &effects);
+    dispatch_campaign_stage_audio(state, &effects, dt_sec);
 }

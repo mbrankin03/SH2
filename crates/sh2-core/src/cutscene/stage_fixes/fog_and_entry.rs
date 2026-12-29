@@ -1,7 +1,7 @@
 //! Observation Deck & Rosewater Park fog adjustments and `hei_lau` widescreen entry walk (`SH2-77`).
 
+use super::super::widescreen::{CutsceneWidescreenMode, AUTHORED_4X3_ASPECT};
 use glam::Vec3;
-use sh2_assets::formats::demo::{CutsceneWidescreenMode, AUTHORED_4X3_ASPECT};
 
 use super::{CS_OUT_LAURA_ON_WALL_DEMO_NO, CS_TOWN_WEST_MARIA_MEET_DEMO_NO};
 

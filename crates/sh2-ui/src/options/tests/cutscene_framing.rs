@@ -1,5 +1,5 @@
 use super::*;
-use sh2_assets::formats::demo::{CutsceneBorderMode, CutsceneWidescreenMode};
+use sh2_core::{CutsceneBorderMode, CutsceneWidescreenMode};
 
 #[test]
 fn video_tab_cutscene_framing_and_letterbox_defaults_and_toggling() {

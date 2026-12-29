@@ -18,7 +18,7 @@
 //!     (`f0 = 0.395 -> 0.5, f1 = 0.605 -> 0.5`) whenever `viewport_aspect > 4.0 / 3.0` so widescreen
 //!     and ultrawide displays preserve full vertical height.
 
-use sh2_assets::formats::demo::{CutsceneBorderMode, CutsceneWidescreenMode, AUTHORED_4X3_ASPECT};
+use crate::cutscene::{CutsceneBorderMode, CutsceneWidescreenMode, AUTHORED_4X3_ASPECT};
 
 use super::OverlaySpriteQuad;
 

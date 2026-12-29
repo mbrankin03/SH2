@@ -18,8 +18,8 @@
 //!     `gameover1`, `start00*`, and `savebg*` have `IsScaled = false` so edge-critical elements are
 //!     never cropped even when `Fill16x9WidescreenCrop` is active.
 
+use crate::cutscene::AUTHORED_4X3_ASPECT;
 use serde::{Deserialize, Serialize};
-use sh2_assets::formats::demo::AUTHORED_4X3_ASPECT;
 
 use super::pillarbox::{PillarboxMaskRect, PillarboxViewportLayout};
 use super::OverlaySpriteQuad;

@@ -11,7 +11,7 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use sh2_assets::formats::demo::{parse_demo_dds, CutsceneWidescreenMode, STANDARD_16X9_ASPECT};
+use sh2_assets::formats::demo::parse_demo_dds;
 use sh2_core::campaign::cutscene_handoff::{
     apply_post_demo_stage_effects, apply_post_demo_stage_flags, DramaDemoTrigger,
     STG22_FLAG_FLESH_LIPS_DESPAWNED, STG22_FLAG_GO_TO_URA_A_DONE, STG22_FLAG_GO_TO_URA_B_DONE,
@@ -25,6 +25,7 @@ use sh2_core::event_camera::PostSequenceRestorePolicy;
 use sh2_core::events::EventFlags;
 use sh2_core::scenario::ScenarioKind;
 use sh2_core::simulation::SimulationCore;
+use sh2_core::{CutsceneWidescreenMode, STANDARD_16X9_ASPECT};
 
 const RETAIL_DATA_BASE: &str = "../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2";
 

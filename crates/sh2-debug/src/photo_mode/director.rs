@@ -3,14 +3,14 @@
 //! Ground-truth references:
 //! - `SLUS_202.28` `DramaDemoMain` (`0x001b0f00`, `Event/demoview.c`) / `DdsPlay` (`0x001b1980`) /
 //!   `DdsPlayCamera` (`0x001b2760`) / `sh2pc.exe` `0x004a2110` (`30 Hz` `.dds` timeline).
-//! - Aspect ratio constants from `sh2_assets::formats::demo::widescreen`:
+//! - Aspect ratio constants from `sh2_core::cutscene` (`widescreen`):
 //!   `4:3` (`4.0/3.0`), `16:9` (`16.0/9.0`), `21:9` (`64.0/27.0`), `32:9` (`32.0/9.0`).
 
 use glam::Vec3;
-use sh2_assets::formats::demo::{
-    AUTHORED_4X3_ASPECT, STANDARD_16X9_ASPECT, SUPER_ULTRAWIDE_32X9_ASPECT, ULTRAWIDE_21X9_ASPECT,
+use sh2_core::cutscene::{
+    DramaDemoPlayer, AUTHORED_4X3_ASPECT, STANDARD_16X9_ASPECT, SUPER_ULTRAWIDE_32X9_ASPECT,
+    ULTRAWIDE_21X9_ASPECT,
 };
-use sh2_core::cutscene::DramaDemoPlayer;
 
 use super::camera::focal_mm_from_fov_y;
 

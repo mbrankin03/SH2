@@ -6,9 +6,7 @@
 //! - Lakeview Hotel Room 312 pre-VHS sunset grading (`RGB(255, 255, 227)` + zero fog density), Leave/Maria ending
 //!   graveyard tree lighting (`mode = 2` + `RGB(125, 135, 150)` horizon fog), and Final Boss draw distance (`TreeLighting.cpp` & `FinalBossRoomFix.cpp`).
 
-use sh2_assets::formats::demo::{
-    parse_demo_dds, CutsceneWidescreenMode, STANDARD_16X9_ASPECT, ULTRAWIDE_21X9_ASPECT,
-};
+use sh2_assets::formats::demo::parse_demo_dds;
 use sh2_core::{
     evaluate_eddie_boss_death_blur, evaluate_mary_boss_blur_factor, find_drama_demo_by_id,
     AtmosphereEvalInput, AtmosphereGradingEvaluation, ClosetDoorReplacementState, DramaDemoPlayer,
@@ -26,6 +24,7 @@ use sh2_core::{
     PS2_MOTION_BLUR_SCALE, R_APT_E_RM_307_ID, R_FINAL_BOSS_RM_ID, R_HTL_RM_312_ID, R_LAB_TOP_H_ID,
     TIME_OF_DAY_APARTMENT_DAY, TIME_OF_DAY_CLOSET_DARKENED,
 };
+use sh2_core::{CutsceneWidescreenMode, STANDARD_16X9_ASPECT, ULTRAWIDE_21X9_ASPECT};
 
 #[test]
 fn test_wood_side_rm_307_closet_cutscene_grading_dof_door_and_audio() {

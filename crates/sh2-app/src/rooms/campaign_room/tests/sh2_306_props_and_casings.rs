@@ -12,7 +12,6 @@ use glam::Vec3;
 use sh2_assets::formats::anm::{
     compute_skin_matrices_with_inv_into, evaluate_pose_into, interpolate_frames_into,
 };
-use sh2_assets::formats::demo::{CutsceneBorderMode, CutsceneWidescreenMode};
 use sh2_assets::formats::mdls::parse_mdl;
 use sh2_assets::AssetPathResolver;
 use sh2_core::campaign::evaluate_stage_model_props;
@@ -20,6 +19,7 @@ use sh2_core::config::{GameLanguage, WorldTextureQuality};
 use sh2_core::effects::{ShellCasing, ShellCasingSystem, ShellWeaponKind};
 use sh2_core::events::EventFlags;
 use sh2_core::lighting::{resolve_room_night_or_day, DustSpotlightParams};
+use sh2_core::{CutsceneBorderMode, CutsceneWidescreenMode};
 use sh2_renderer::effects::{
     append_shell_casing_quads, solid_white_fx_slot, GpuFxQuad, ShellCasingLighting,
 };

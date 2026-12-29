@@ -27,7 +27,7 @@
 //!    - **Eddie Boss Death (`enEDBCtrlDead` at `0x004B3DA4`) & Mary/Maria Final Boss (`SpecialFX.cpp:178..286`)**:
 //!      Scales Eddie's death timer increment by `0.375f` (completing at `>= 8.0f`) and Mary/Maria Boss transformation/death blur by `1.25f`.
 
-use sh2_assets::formats::demo::AUTHORED_4X3_ASPECT;
+use super::widescreen::AUTHORED_4X3_ASPECT;
 
 use super::atmosphere::R_HTL_RM_312_ID;
 use super::stage_fixes::{

@@ -15,9 +15,9 @@ use sh2_assets::formats::cam::{
     AreaSizeType, CamFile, RoadArea, RoadRecord, RoadType, VC_RD_USE_NEAR_ENEMY_F,
     VC_RD_USE_NO_ENEMY_F,
 };
-use sh2_assets::formats::demo::{
-    CutsceneBorderMode, CutsceneWidescreenMode, DemoDdsFile, DemoDdsHeader, AUTHORED_4X3_ASPECT,
-};
+use sh2_assets::formats::demo::{DemoDdsFile, DemoDdsHeader};
+
+use crate::cutscene::{CutsceneBorderMode, CutsceneWidescreenMode, AUTHORED_4X3_ASPECT};
 
 use super::{
     vc_make_hero_head_pos, CameraMovementType, Ps2CameraController, CHARA_FALLBACK_HEAD_HEIGHT_MM,

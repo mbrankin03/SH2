@@ -6,7 +6,6 @@ use glam::{Mat4, Vec3};
 use sh2_assets::formats::anm::{
     compute_skin_matrices_with_inv_into, evaluate_pose_into, interpolate_frames_into,
 };
-use sh2_assets::formats::demo::{CutsceneBorderMode, CutsceneWidescreenMode};
 use sh2_assets::AssetPathResolver;
 use sh2_core::campaign::{evaluate_room_fake_spot, evaluate_stage_model_props};
 use sh2_core::config::{GameLanguage, LightingProfile, WorldTextureQuality};
@@ -17,6 +16,7 @@ use sh2_core::lighting::{
     lookup_draw_env, packed_map_id_from_draw_env, RoomDarknessInput, ShadowChapter,
     PS2_FLASHLIGHT_INNER_COS,
 };
+use sh2_core::{CutsceneBorderMode, CutsceneWidescreenMode};
 use sh2_renderer::light::character_pool::{
     is_bg_is_out, populate_common_character_lights, CharacterLightFrameContext,
     CharacterSpotSnapshot,

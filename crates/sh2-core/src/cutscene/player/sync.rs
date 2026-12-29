@@ -13,6 +13,7 @@ use super::super::special_fx::{SpecialFxEvalInput, SpecialFxEvaluation};
 use super::super::stage_fixes::{
     evaluate_hei_lau_widescreen_entry, evaluate_meeting_maria_fog_counters, ClosetCutsceneFixState,
 };
+use super::super::widescreen::{authored_4x3_fov_radians, compute_widescreen_vertical_fov_radians};
 use super::DramaDemoPlayer;
 
 /// Evaluated camera state for a single cutscene frame (`VbSetCameraMatrix` / `vwViewPointInfo` in `Event/demoview.c`).
@@ -58,7 +59,8 @@ impl CutsceneCameraSnapshot {
 impl DramaDemoPlayer {
     pub(super) fn sync_camera_and_actors(&mut self) {
         let fov_scale = self.info.fov_scale();
-        let fov_y = self.current_state.vertical_fov_radians(
+        let fov_y = compute_widescreen_vertical_fov_radians(
+            self.current_state.camera_plane,
             fov_scale,
             self.viewport_aspect,
             self.widescreen_mode,
@@ -145,9 +147,8 @@ impl DramaDemoPlayer {
         let subclip_idx = trig_count.saturating_sub(1);
         let local_frame =
             (self.scene_frame - (self.evaluator.last_anim_trigger_frame as f32)).max(0.0);
-        let (fov_y_4x3, fov_x_4x3) = self
-            .current_state
-            .authored_4x3_fov_radians(self.info.fov_scale());
+        let (fov_y_4x3, fov_x_4x3) =
+            authored_4x3_fov_radians(self.current_state.camera_plane, self.info.fov_scale());
         let offset_vec = Vec3::new(self.info.offset_x, 0.0, self.info.offset_z);
 
         for actor in &mut self.actors {

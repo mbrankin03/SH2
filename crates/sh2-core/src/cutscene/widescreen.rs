@@ -2,36 +2,44 @@
 //! and 4:3 letterbox/pillarbox border policies (`CutsceneBorderMode`) (`SH2-77`).
 //!
 //! # Ground Truth & SH2:EE Reference
-//! - **Native PS2/PC `DdsPlay` (`0x4a176b` in `sh2pc.exe`, `0x1b23c0` in `SLUS_202.28`)**:
+//! - **Native PS2/PC `DdsPlay` (`SLUS_202.28` `0x001b1980` `Event/demoview.c`, `sh2pc.exe`
+//!   `0x004a176b` / `0x004a17b1` / `0x006b06ac`)**:
 //!   - Authored for a `4:3` (`640x448` PS2 / `640x480` PC) frame:
 //!     $$\text{scr\_z} = \text{plane} \times 1.14702 \times \text{demo\_fov\_scale}$$
 //!     $$\text{fov\_y} = 2 \arctan\left(\frac{224.0}{\text{scr\_z}}\right)$$
-//! - **SH2:EE `ReduceCutsceneFOV` (`Patches/Resolution.cpp`, `Patches/Common.cpp`)**:
+//!   - Values `< 50.0` (e.g. zero-initialized `camera_plane == 0.0` prior to the first camera
+//!     plane key) fall back defensively to [`DEMO_SCREEN_SY`] (`448.0`, matching
+//!     `PS2_DEFAULT_PROJECTION_SCR_Z` in `SLUS_202.28` `vcSetProjectionValue` `0x0019db98`).
+//! - **SH2:EE `ReduceCutsceneFOV` (`WidescreenFixesPack/WidescreenFixesPack.cpp:161-163`,
+//!   `native-upgrade`)**:
 //!   - Multiplies `scr_z` by `1.125` at `16:9` to zoom in slightly and hide off-screen actors parked
 //!     just outside the `4:3` edge, clamping the zoom factor at `16:9` so `20:9`, `21:9`, and `32:9`
-//!     ultrawide displays never suffer vertical cropping.
-//! - **Modern Native Hor+ with Smart 4:3 Frustum Culling (`UltrawideHorPlusSmartCull`)**:
+//!     ultrawide displays never suffer vertical cropping. (`WidescreenFixesPack.cpp` forwards the
+//!     `ReduceCutsceneFOV` toggle to the external plugin; `1.125` is preserved verbatim from the
+//!     prior `sh2-assets/src/formats/demo/widescreen.rs` implementation.)
+//! - **Modern Native Hor+ with Smart 4:3 Frustum Culling (`UltrawideHorPlusSmartCull`,
+//!   `native-upgrade`)**:
 //!   - Preserves the full authored vertical FOV (`scr_z` uncropped) across `16:9`, `21:9`, and `32:9`
 //!     while computing the exact authored `4:3` horizontal frustum cone (`fov_x_4_3`) so stationary
 //!     actors parked outside the `4:3` frame are automatically culled in the widescreen side margins.
 
 use serde::{Deserialize, Serialize};
+use sh2_assets::formats::demo::{DEMO_SCREEN_SY, DEMO_SCR_Z_SCALE};
 
-use super::{DEMO_SCREEN_SY, DEMO_SCR_Z_SCALE};
-
-/// Original authored 4:3 aspect ratio (`4.0 / 3.0 = 1.3333334`).
+/// Original authored 4:3 aspect ratio (`4.0 / 3.0 = 1.3333334`, math-derived PS2/PC reference frame).
 pub const AUTHORED_4X3_ASPECT: f32 = 4.0 / 3.0;
 
-/// Standard 16:9 widescreen aspect ratio (`16.0 / 9.0 = 1.7777778`).
+/// Standard 16:9 widescreen aspect ratio (`16.0 / 9.0 = 1.7777778`, math-derived `native-upgrade`).
 pub const STANDARD_16X9_ASPECT: f32 = 16.0 / 9.0;
 
-/// Standard 21:9 ultrawide aspect ratio (`64.0 / 27.0 = 2.3703704`, e.g. `2560x1080` / `3440x1440`).
+/// Standard 21:9 ultrawide aspect ratio (`64.0 / 27.0 = 2.3703704`, e.g. `2560x1080` / `3440x1440`, math-derived `native-upgrade`).
 pub const ULTRAWIDE_21X9_ASPECT: f32 = 64.0 / 27.0;
 
-/// Super-ultrawide 32:9 aspect ratio (`32.0 / 9.0 = 3.5555556`, e.g. `5120x1440`).
+/// Super-ultrawide 32:9 aspect ratio (`32.0 / 9.0 = 3.5555556`, e.g. `5120x1440`, math-derived `native-upgrade`).
 pub const SUPER_ULTRAWIDE_32X9_ASPECT: f32 = 32.0 / 9.0;
 
-/// SH2:EE `ReduceCutsceneFOV` maximum focal length zoom multiplier at `>= 16:9` (`1.125`).
+/// SH2:EE `ReduceCutsceneFOV` maximum focal length zoom multiplier at `>= 16:9` (`1.125`,
+/// `native-upgrade` preserved from `sh2-assets/src/formats/demo/widescreen.rs`; see module docs).
 pub const SH2EE_16X9_SCR_Z_ZOOM: f32 = 1.125;
 
 /// Widescreen framing and off-screen actor culling mode for in-engine 3D cutscenes (`SH2-77`).
@@ -91,7 +99,8 @@ impl CutsceneWidescreenMode {
     }
 }
 
-/// Policy for top/bottom cutscene letterbox bars (`DisableCutsceneBorders` in `WidescreenFixesPack.cpp`).
+/// Policy for top/bottom cutscene letterbox bars (`DisableCutsceneBorders` in
+/// `WidescreenFixesPack/WidescreenFixesPack.cpp:88-98`).
 ///
 /// Defaults strictly to [`Self::Enabled`] for 1:1 Vanilla PS2 `DramaDemoFade` (`0x001b3390`)
 /// letterbox framing (`SH2-286`).
@@ -137,6 +146,7 @@ impl CutsceneBorderMode {
             Self::Disabled => "Disabled",
         }
     }
+
     /// Returns `true` if top/bottom letterbox bars should be hidden for the given `viewport_aspect` and `widescreen_mode`.
     #[inline]
     pub fn should_hide_letterbox_bars(
@@ -156,7 +166,8 @@ impl CutsceneBorderMode {
 }
 
 /// Computes the aspect-aware projection focal distance `scr_z` for `camera_plane`, `demo_fov_scale`,
-/// `viewport_aspect`, and [`CutsceneWidescreenMode`].
+/// `viewport_aspect`, and [`CutsceneWidescreenMode`] (`SLUS_202.28` `DdsPlay` `0x001b1980`,
+/// `sh2pc.exe` `0x004a17b1` / `0x006b06ac`, SH2:EE `ReduceCutsceneFOV`).
 #[inline]
 pub fn compute_widescreen_scr_z(
     camera_plane: f32,
@@ -181,6 +192,23 @@ pub fn compute_widescreen_scr_z(
         scr_z = DEMO_SCREEN_SY;
     }
     scr_z
+}
+
+/// Computes aspect-aware vertical field-of-view in radians (`fov_y`) from `camera_plane`,
+/// `demo_fov_scale`, `viewport_aspect`, and [`CutsceneWidescreenMode`] (`DdsPlay` in
+/// `SLUS_202.28` `0x001b1980`, `sh2pc.exe` `0x004a176b` / `0x006b06ac`, `SH2-77`):
+///
+/// $$\text{scr\_z} = \text{compute\_widescreen\_scr\_z}(\text{plane}, \text{scale}, \text{aspect}, \text{mode})$$
+/// $$\text{fov\_y} = 2 \arctan\left(\frac{224.0}{\text{scr\_z}}\right)$$
+#[inline]
+pub fn compute_widescreen_vertical_fov_radians(
+    camera_plane: f32,
+    demo_fov_scale: f32,
+    viewport_aspect: f32,
+    mode: CutsceneWidescreenMode,
+) -> f32 {
+    let scr_z = compute_widescreen_scr_z(camera_plane, demo_fov_scale, viewport_aspect, mode);
+    2.0 * (DEMO_SCREEN_SY * 0.5 / scr_z).atan()
 }
 
 /// Computes the authored `4:3` vertical and horizontal field-of-view in radians `(fov_y_4x3, fov_x_4x3)`
@@ -273,6 +301,23 @@ mod tests {
         assert!(fov_x > fov_y);
         let expected_fov_x = 2.0 * ((fov_y * 0.5).tan() * (4.0 / 3.0)).atan();
         assert!((fov_x - expected_fov_x).abs() < 1e-6);
+
+        // 4. compute_widescreen_vertical_fov_radians matches native 4:3 formula in Pillarbox4x3/Hor+
+        let fov_native = compute_widescreen_vertical_fov_radians(
+            plane,
+            scale,
+            STANDARD_16X9_ASPECT,
+            CutsceneWidescreenMode::Pillarbox4x3,
+        );
+        assert!((fov_native - fov_y).abs() < 1e-6);
+        let fov_zoom = compute_widescreen_vertical_fov_radians(
+            plane,
+            scale,
+            STANDARD_16X9_ASPECT,
+            CutsceneWidescreenMode::Sh2eeZoom16x9,
+        );
+        let expected_zoom_fov = 2.0 * (DEMO_SCREEN_SY * 0.5 / z_zoom_16_9).atan();
+        assert!((fov_zoom - expected_zoom_fov).abs() < 1e-6);
     }
 
     #[test]

@@ -1,7 +1,6 @@
 //! Headless `wgpu` Layer 4 visual proof renders for `SH2-428` (Notes 20–24).
 
 use glam::{Mat4, Vec3};
-use sh2_assets::formats::demo::{CutsceneBorderMode, CutsceneWidescreenMode};
 use sh2_assets::formats::TextureLoader;
 use sh2_core::boat::{
     sync_james_to_boat_pose, RowboatController, RowboatInput, BOAT_WATER_BASE_OFFSET_PC,
@@ -21,6 +20,7 @@ use sh2_core::effects::{
 use sh2_core::event_camera::{EventCameraSystem, PostSequenceRestorePolicy};
 use sh2_core::scenario::ScenarioKind;
 use sh2_core::SimulationCore;
+use sh2_core::{CutsceneBorderMode, CutsceneWidescreenMode};
 use sh2_renderer::{MapDrawItem, RenderContext};
 
 use super::super::harness::{

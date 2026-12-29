@@ -36,7 +36,7 @@ mod fog_and_entry;
 pub use continuity::*;
 pub use fog_and_entry::*;
 
-use sh2_assets::formats::demo::AUTHORED_4X3_ASPECT;
+use super::widescreen::AUTHORED_4X3_ASPECT;
 /// `demo_no == 2` (`tenbou` / `ob01` Observation Deck monologue).
 pub const CS_OB_VIEW_NEIGHBORHOOD_DEMO_NO: u16 = 2;
 

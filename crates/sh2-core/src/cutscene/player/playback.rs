@@ -2,8 +2,7 @@
 
 use glam::Vec3;
 use sh2_assets::formats::demo::{
-    CutsceneBorderMode, CutsceneWidescreenMode, DemoDdsEvaluator, DemoDdsFile, DemoLightKind,
-    DemoLightState, AUTHORED_4X3_ASPECT, DEMO_MAX_LIGHTS, STANDARD_16X9_ASPECT,
+    DemoDdsEvaluator, DemoDdsFile, DemoLightKind, DemoLightState, DEMO_MAX_LIGHTS,
 };
 
 use super::super::atmosphere::AtmosphereGradingEvaluation;
@@ -14,6 +13,10 @@ use super::super::special_fx::{SpecialFxEvaluation, SPECIAL_FX_REFERENCE_HEIGHT}
 use super::super::stage_fixes::{
     evaluate_eddie_laura_cutscene, ClosetCutsceneFixState, EddieLauraCutsceneState,
     PistonRoomFixState, EDDIE_LAURA_CUTSCENE_FADE_START_FRAME,
+};
+use super::super::widescreen::{
+    compute_widescreen_vertical_fov_radians, CutsceneBorderMode, CutsceneWidescreenMode,
+    AUTHORED_4X3_ASPECT, STANDARD_16X9_ASPECT,
 };
 use super::super::CUTSCENE_NATIVE_FPS;
 use super::actor::build_cutscene_actors;
@@ -82,8 +85,12 @@ impl DramaDemoPlayer {
 
         let mut evaluator = DemoDdsEvaluator::new(script);
         let (init_state, _) = evaluator.sample_at(0.0, info.offset_x, info.offset_z);
-        let fov_y =
-            init_state.vertical_fov_radians(info.fov_scale(), viewport_aspect, widescreen_mode);
+        let fov_y = compute_widescreen_vertical_fov_radians(
+            init_state.camera_plane,
+            info.fov_scale(),
+            viewport_aspect,
+            widescreen_mode,
+        );
         let camera = CutsceneCameraSnapshot {
             eye: Vec3::from_array(init_state.camera_pos),
             interest: Vec3::from_array(init_state.camera_interest),

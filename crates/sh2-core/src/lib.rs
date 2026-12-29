@@ -94,11 +94,12 @@ pub use cutaway::{
 };
 pub use cutscene::{
     authored_4x3_fov_radians, camera_basis_vectors, compute_demo_handgun_muzzle_ray,
-    compute_widescreen_scr_z, demo_fov_scale_for_demo_no, demo_light_decay_bounds,
-    demo_pyramid_head_has_great_knife, derive_demo_actor_anm_and_cls_paths, drama_demo_catalog_get,
-    drama_demo_catalog_len, drama_demo_catalog_position_by_id,
-    drama_demo_catalog_position_for_stage, draw_env_time_of_day_scale, effective_left_hand_pose,
-    effective_right_hand_pose, evaluate_eddie_boss_death_blur, evaluate_hei_lau_widescreen_entry,
+    compute_widescreen_scr_z, compute_widescreen_vertical_fov_radians, demo_fov_scale_for_demo_no,
+    demo_light_decay_bounds, demo_pyramid_head_has_great_knife,
+    derive_demo_actor_anm_and_cls_paths, drama_demo_catalog_get, drama_demo_catalog_len,
+    drama_demo_catalog_position_by_id, drama_demo_catalog_position_for_stage,
+    draw_env_time_of_day_scale, effective_left_hand_pose, effective_right_hand_pose,
+    evaluate_eddie_boss_death_blur, evaluate_hei_lau_widescreen_entry,
     evaluate_mary_boss_blur_factor, evaluate_meeting_maria_fog_counters, find_drama_demo_anim_info,
     find_drama_demo_by_id, find_drama_demo_by_no, find_drama_demo_for_stage,
     is_sphere_inside_4x3_frustum, observation_deck_border_alpha_factor,

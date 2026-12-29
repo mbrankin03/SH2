@@ -14,7 +14,6 @@ use glam::{Mat4, Vec3};
 use sh2_assets::formats::anm::{
     compute_skin_matrices_with_inv_into, evaluate_pose_into, interpolate_frames_into,
 };
-use sh2_assets::formats::demo::{CutsceneBorderMode, CutsceneWidescreenMode};
 use sh2_core::config::{FogQuality, GameLanguage, LightingProfile, WorldTextureQuality};
 use sh2_core::cutscene::drama_demo_catalog_position_by_id;
 use sh2_core::fog::{evaluate_stage_fog_with_fixes, room_id_from_stage_code, RoomFogContext};
@@ -23,6 +22,7 @@ use sh2_core::lighting::{
     lookup_draw_env, packed_map_id_from_draw_env, RoomDarknessInput, ShadowChapter,
     PS2_FLASHLIGHT_INNER_COS,
 };
+use sh2_core::{CutsceneBorderMode, CutsceneWidescreenMode};
 use sh2_renderer::fog::FogUniforms;
 use sh2_renderer::light::{
     build_cutscene_light_uniforms_with_profile, CharacterLightPool, CutsceneLightInput,

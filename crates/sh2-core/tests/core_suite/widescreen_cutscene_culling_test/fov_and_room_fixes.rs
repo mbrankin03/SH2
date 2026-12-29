@@ -8,27 +8,32 @@ fn test_aspect_aware_cutscene_fov_4x3_16x9_20x9_21x9_32x9() {
     };
 
     // 1. UltrawideHorPlusSmartCull preserves the exact authored vertical FOV across 4:3, 16:9, 20:9, 21:9, 32:9
-    let fov_4_3 = state.vertical_fov_radians(
+    let fov_4_3 = compute_widescreen_vertical_fov_radians(
+        state.camera_plane,
         1.0,
         AUTHORED_4X3_ASPECT,
         CutsceneWidescreenMode::UltrawideHorPlusSmartCull,
     );
-    let fov_16_9 = state.vertical_fov_radians(
+    let fov_16_9 = compute_widescreen_vertical_fov_radians(
+        state.camera_plane,
         1.0,
         STANDARD_16X9_ASPECT,
         CutsceneWidescreenMode::UltrawideHorPlusSmartCull,
     );
-    let fov_20_9 = state.vertical_fov_radians(
+    let fov_20_9 = compute_widescreen_vertical_fov_radians(
+        state.camera_plane,
         1.0,
         20.0 / 9.0,
         CutsceneWidescreenMode::UltrawideHorPlusSmartCull,
     );
-    let fov_21_9 = state.vertical_fov_radians(
+    let fov_21_9 = compute_widescreen_vertical_fov_radians(
+        state.camera_plane,
         1.0,
         ULTRAWIDE_21X9_ASPECT,
         CutsceneWidescreenMode::UltrawideHorPlusSmartCull,
     );
-    let fov_32_9 = state.vertical_fov_radians(
+    let fov_32_9 = compute_widescreen_vertical_fov_radians(
+        state.camera_plane,
         1.0,
         SUPER_ULTRAWIDE_32X9_ASPECT,
         CutsceneWidescreenMode::UltrawideHorPlusSmartCull,
@@ -39,19 +44,26 @@ fn test_aspect_aware_cutscene_fov_4x3_16x9_20x9_21x9_32x9() {
     assert!((fov_4_3 - fov_32_9).abs() < 1e-6);
 
     // 2. Sh2eeZoom16x9 scales scr_z smoothly up to 1.125x at 16:9 and clamps at >= 16:9 (20:9, 21:9, 32:9)
-    let zoom_4_3 = state.vertical_fov_radians(
+    let zoom_4_3 = compute_widescreen_vertical_fov_radians(
+        state.camera_plane,
         1.0,
         AUTHORED_4X3_ASPECT,
         CutsceneWidescreenMode::Sh2eeZoom16x9,
     );
-    let zoom_16_9 = state.vertical_fov_radians(
+    let zoom_16_9 = compute_widescreen_vertical_fov_radians(
+        state.camera_plane,
         1.0,
         STANDARD_16X9_ASPECT,
         CutsceneWidescreenMode::Sh2eeZoom16x9,
     );
-    let zoom_20_9 =
-        state.vertical_fov_radians(1.0, 20.0 / 9.0, CutsceneWidescreenMode::Sh2eeZoom16x9);
-    let zoom_21_9 = state.vertical_fov_radians(
+    let zoom_20_9 = compute_widescreen_vertical_fov_radians(
+        state.camera_plane,
+        1.0,
+        20.0 / 9.0,
+        CutsceneWidescreenMode::Sh2eeZoom16x9,
+    );
+    let zoom_21_9 = compute_widescreen_vertical_fov_radians(
+        state.camera_plane,
         1.0,
         ULTRAWIDE_21X9_ASPECT,
         CutsceneWidescreenMode::Sh2eeZoom16x9,

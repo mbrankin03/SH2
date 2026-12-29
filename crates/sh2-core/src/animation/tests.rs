@@ -1,6 +1,7 @@
 use super::*;
 use crate::locomotion::{LocomotionOutput, LocomotionState};
 use glam::Vec3;
+use std::time::Duration;
 
 #[test]
 fn test_clip_durations_and_frames() {
@@ -347,4 +348,90 @@ fn sh2_479_mode4_default_duration_overshoot_subtick_and_reverse_clip() {
     let (rf0, rf1, ralpha) = rev_ctrl.evaluate_sample_cursor();
     assert_eq!((rf0, rf1), (19, 18));
     assert!((ralpha - 0.5).abs() < 1e-3);
+}
+
+#[test]
+fn sh2_479_default_duration_isolation_zero_dt_mode6_and_blend_default() {
+    // 1. `BlendMode::default()` uses `MODE4_POSE_BLEND_DURATION_SECS` (8 / 60.0s).
+    assert_eq!(
+        BlendMode::default(),
+        BlendMode::PoseCrossfade {
+            duration_secs: MODE4_POSE_BLEND_DURATION_SECS
+        }
+    );
+
+    // 2. Mode 10 (32 / 60s) must NOT leak its duration into a subsequent `transition_to`.
+    let mut ctrl =
+        CharacterAnimationController::new(AnimationStateKind::Walk, JamesBasicClips::WALK);
+    ctrl.transition_to_with_mode(
+        AnimationStateKind::Run,
+        JamesBasicClips::RUN1,
+        BlendMode::GaitPhaseSync {
+            duration_secs: MODE10_GAIT_SYNC_BLEND_DURATION_SECS,
+        },
+    );
+    ctrl.transition_to(AnimationStateKind::Idle, JamesBasicClips::IDLE);
+    ctrl.update(Duration::from_secs_f32(4.0 / 60.0));
+    let (prev_mid, _, blend_mid) = ctrl.evaluate_blended_cursor();
+    assert!(prev_mid.is_some());
+    assert!((blend_mid - 0.5).abs() < 1e-3);
+    assert_eq!(ctrl.clip_time(), 0.0);
+    ctrl.update(Duration::from_secs_f32(4.0 / 60.0));
+    assert!(!ctrl.is_transitioning());
+    assert_eq!(ctrl.evaluate_blended_cursor().2, 1.0);
+
+    // 3. Mode 6 (1 / 60s) must NOT leak its duration into a subsequent `transition_to`.
+    ctrl.transition_to_with_mode(
+        AnimationStateKind::Aim,
+        weapon_tables::HandgunClips::READY_HOLD,
+        BlendMode::PoseCrossfade {
+            duration_secs: MODE6_WEAPON_BLEND_DURATION_SECS,
+        },
+    );
+    ctrl.transition_to(AnimationStateKind::Idle, JamesBasicClips::IDLE);
+    ctrl.update(Duration::from_secs_f32(1.0 / 60.0));
+    assert!(ctrl.is_transitioning());
+    assert!((ctrl.evaluate_blended_cursor().2 - 0.125).abs() < 1e-3);
+    assert_eq!(ctrl.clip_time(), 0.0);
+
+    // 4. `set_transition_duration` persists independently of explicit Mode 10 transitions.
+    ctrl.set_transition_duration(0.25);
+    ctrl.transition_to_with_mode(
+        AnimationStateKind::Walk,
+        JamesBasicClips::WALK,
+        BlendMode::PoseCrossfade {
+            duration_secs: MODE10_GAIT_SYNC_BLEND_DURATION_SECS,
+        },
+    );
+    ctrl.transition_to(AnimationStateKind::Idle, JamesBasicClips::IDLE);
+    ctrl.update(Duration::from_millis(125));
+    assert!((ctrl.evaluate_blended_cursor().2 - 0.5).abs() < 1e-3);
+
+    // 5. `dt == Duration::ZERO` during Mode 4 hold keeps `clip_time == 0.0` and `blend_factor` unchanged.
+    ctrl.update(Duration::ZERO);
+    assert!(ctrl.is_transitioning());
+    assert!((ctrl.evaluate_blended_cursor().2 - 0.5).abs() < 1e-3);
+    assert_eq!(ctrl.clip_time(), 0.0);
+
+    // 6. Mode 6 (`1 / 60.0s`) holds frame 0 mid-tick and completes at tick 1 with `clip_time == 0.0`.
+    let mut m6_ctrl =
+        CharacterAnimationController::new(AnimationStateKind::Idle, JamesBasicClips::IDLE);
+    m6_ctrl.transition_to_with_mode(
+        AnimationStateKind::Aim,
+        weapon_tables::HandgunClips::READY_HOLD,
+        BlendMode::PoseCrossfade {
+            duration_secs: MODE6_WEAPON_BLEND_DURATION_SECS,
+        },
+    );
+    let (_, cur_sub, blend_sub) = m6_ctrl.evaluate_blended_cursor_at_alpha(0.5);
+    assert_eq!(
+        cur_sub.0,
+        weapon_tables::HandgunClips::READY_HOLD.start_frame
+    );
+    assert_eq!(cur_sub.2, 0.0);
+    assert!((blend_sub - 0.5).abs() < 1e-3);
+    m6_ctrl.update(Duration::from_secs_f32(1.0 / 60.0));
+    assert!(!m6_ctrl.is_transitioning());
+    assert_eq!(m6_ctrl.evaluate_blended_cursor().2, 1.0);
+    assert_eq!(m6_ctrl.clip_time(), 0.0);
 }

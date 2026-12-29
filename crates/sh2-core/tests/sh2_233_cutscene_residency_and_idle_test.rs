@@ -315,7 +315,7 @@ fn sh2_233_locked_event_message_transitions_mid_stride_james_to_idle_and_ticks_a
     assert_eq!(sim.animation.state(), AnimationStateKind::Idle);
     assert!(
         !sim.animation.is_transitioning(),
-        "Mode 4 Walk->Idle crossfade (0.2667s) must complete during locked event message"
+        "Mode 4 Walk->Idle crossfade (0.1333s) must complete during locked event message"
     );
 
     // Idle breathing animation must continue advancing while locked.

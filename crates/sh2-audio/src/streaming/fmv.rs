@@ -90,9 +90,19 @@ impl StreamingFmvControl {
     }
 
     /// Returns elapsed FMV audio playback time in seconds from stereo source frames popped by
-    /// the audio callback (`SLUS_202.28` `MovieMain` `0x002877b0` / `sh2pc.exe` `_BinkWait@4`
-    /// `0x0056fc76`, IAT `0x024a707a`), or `None` when finished or `sample_rate == 0`.
+    /// the audio callback, or `None` when finished or `sample_rate == 0`.
     /// Freezes while paused and keeps advancing while muted (`volume == 0.0`).
+    ///
+    /// Aligns with `SLUS_202.28` `MovieMain` (`0x002877b0`), `readMpeg` (`0x0028b130`),
+    /// `pssMpegPlayStart` (`0x0028b540`), `audioDecIsPreset` (`0x00288130`), `audioDecPause`
+    /// (`0x00287d80`), `vblankHandler` (`0x00289dd0`), and `sh2pc.exe` `FUN_0043dd10`
+    /// (`0x0043dd10`, `sh2pc_00430000.c:7750, 7786, 7791`) calling `_BinkWait@4` (`0x0056fc76`,
+    /// IAT `0x024a6bd0`) and `_BinkDoFrame@4` (`0x0056fc70`, IAT `0x024a6bcc`).
+    ///
+    /// Note on startup priming: on the first output sample, `!has_started` pops frame 0
+    /// (`frames_consumed = 1`) and `sample_phase >= 1.0` pops frame 1 (`frames_consumed = 2`)
+    /// at matching source/output sample rates — a constant `+1`-sample (`~0.02 ms` at 48 kHz)
+    /// priming lead that does not accumulate over playback.
     #[inline]
     #[must_use]
     pub fn elapsed_secs(&self) -> Option<f64> {
@@ -229,7 +239,7 @@ impl SoundData for StreamingFmvSoundData {
         let worker_rb = Arc::clone(&ringbuffer);
         let worker_control = Arc::clone(&control);
         let mut producer = self.producer;
-        let worker = thread::Builder::new()
+        let worker = match thread::Builder::new()
             .name("sh2-fmv-audio-reader".to_string())
             .spawn(move || {
                 let mut raw = vec![(0.0f32, 0.0f32); FMV_READ_CHUNK_FRAMES];
@@ -264,8 +274,17 @@ impl SoundData for StreamingFmvSoundData {
                     }
                 }
                 // `producer` (and its `BinkAudioStream` / `ffmpeg` child) drops cleanly here.
-            })
-            .ok();
+            }) {
+            Ok(handle) => Some(handle),
+            Err(e) => {
+                tracing::warn!(
+                    "Failed to spawn sh2-fmv-audio-reader thread; falling back to video clock: {e}"
+                );
+                control.eof_reached.store(true, Ordering::Release);
+                control.mark_finished();
+                None
+            }
+        };
 
         let sound = StreamingFmvSound {
             ringbuffer,
@@ -356,11 +375,12 @@ impl Sound for StreamingFmvSound {
             return Frame::ZERO;
         }
 
-        let dt_f32 = if dt.is_finite() && dt > 0.0 {
-            dt as f32
+        let dt_clean = if dt.is_finite() && dt > 0.0 {
+            dt
         } else {
-            1.0 / 48_000.0
+            1.0 / self.sample_rate.max(1) as f64
         };
+        let dt_f32 = dt_clean as f32;
 
         let stop_req = self.control.stop_requested.load(Ordering::Acquire);
         if self.control.paused.load(Ordering::Relaxed) && !stop_req {
@@ -380,6 +400,7 @@ impl Sound for StreamingFmvSound {
             }
         }
 
+        let prev_consumed = self.frames_consumed;
         if !self.has_started {
             if !self.pop_next_frame() {
                 if self.control.eof_reached.load(Ordering::Acquire) {
@@ -391,14 +412,14 @@ impl Sound for StreamingFmvSound {
             self.has_started = true;
         }
 
-        self.sample_phase += dt * self.sample_rate as f64;
+        self.sample_phase += dt_clean * self.sample_rate as f64;
         while self.sample_phase >= 1.0 {
             if self.pop_next_frame() {
                 self.sample_phase -= 1.0;
             } else {
                 if self.control.eof_reached.load(Ordering::Acquire) {
                     self.finish_now();
-                } else {
+                } else if self.frames_consumed != prev_consumed {
                     self.control
                         .frames_consumed
                         .store(self.frames_consumed, Ordering::Release);
@@ -408,9 +429,11 @@ impl Sound for StreamingFmvSound {
             }
         }
 
-        self.control
-            .frames_consumed
-            .store(self.frames_consumed, Ordering::Release);
+        if self.frames_consumed != prev_consumed {
+            self.control
+                .frames_consumed
+                .store(self.frames_consumed, Ordering::Release);
+        }
 
         let frac = self.sample_phase as f32;
         let l = self.prev_frame.left + (self.curr_frame.left - self.prev_frame.left) * frac;

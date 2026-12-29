@@ -7,8 +7,9 @@ use sh2_assets::formats::bink::BinkAudioStream;
 use sh2_renderer::FmvUniforms;
 
 /// Maximum `native-upgrade` procedural film grain intensity layered over FMVs (zero binary
-/// counterpart; PS2 `MovieMain` `0x002877b0` and `sh2pc.exe` `_BinkDoFrame@4` `0x0056fc70`
-/// apply no synthetic film grain, so `VanillaPc` always forces `0.0`).
+/// counterpart; PS2 `MovieMain` `0x002877b0` and `sh2pc.exe` `FUN_0043dd10` `0x0043dd10` /
+/// `_BinkDoFrame@4` `0x0056fc70`, IAT `0x024a6bcc` apply no synthetic film grain, so `VanillaPc`
+/// always forces `0.0`).
 pub(crate) const FMV_NATIVE_UPGRADE_GRAIN_MAX_INTENSITY: f32 = 0.45;
 
 /// `native-upgrade` contrast-adaptive sharpening tiers `[off, soft, medium, strong]` for
@@ -19,13 +20,22 @@ pub(crate) const FMV_NATIVE_UPGRADE_SHARPEN_TIERS: [f32; 4] = [0.0, 0.35, 0.7, 1
 /// real-time presentation budget).
 pub(crate) const FMV_MAX_CATCHUP_FRAMES_PER_TICK: u32 = 4;
 
+/// Maximum per-tick delta (seconds) applied to `fallback_clock_sec` when audio clock is
+/// unavailable (preserves the previous `dt_sec.min(0.1)` stall guard; `non-binary`).
+pub(crate) const FMV_FALLBACK_MAX_DT_SEC: f32 = 0.1;
+
 /// Computes how many FMV video frames to advance on the current tick, locking video frame pacing
-/// to the audio playback clock when available (`SLUS_202.28` `MovieMain` `0x002877b0` /
-/// `sh2pc.exe` `_BinkWait@4` `0x0056fc76`, IAT `0x024a707a`; `_BinkDoFrame@4` `0x0056fc70`,
-/// IAT `0x024a7068`).
+/// to the audio playback clock when available.
 ///
-/// When `audio_elapsed_secs` is finite and `>= 0.0`, `*fallback_clock_sec` tracks it so an
-/// audio-EOF transition remains monotonic. Returns `0` for non-positive or non-finite `fps`.
+/// Aligns with `SLUS_202.28` `MovieMain` (`0x002877b0`), `readMpeg` (`0x0028b130`),
+/// `pssMpegPlayStart` (`0x0028b540`), `audioDecIsPreset` (`0x00288130`), `audioDecPause`
+/// (`0x00287d80`), `vblankHandler` (`0x00289dd0`), and `sh2pc.exe` `FUN_0043dd10` (`0x0043dd10`,
+/// `sh2pc_00430000.c:7750, 7786, 7791`) calling `_BinkWait@4` (`0x0056fc76`, IAT `0x024a6bd0`)
+/// and `_BinkDoFrame@4` (`0x0056fc70`, IAT `0x024a6bcc`).
+///
+/// When `audio_elapsed_secs` is finite, `>= 0.0`, and `audio_t * fps` is finite,
+/// `*fallback_clock_sec` advances monotonically (`max(audio_t)`) so an audio-EOF handoff never
+/// rewinds. Returns `0` for non-positive/non-finite `fps` or `max_catchup == 0`.
 #[must_use]
 pub(crate) fn compute_fmv_step(
     displayed_frame: u32,
@@ -39,16 +49,21 @@ pub(crate) fn compute_fmv_step(
         return 0;
     }
 
-    let safe_dt = if dt_sec.is_finite() && dt_sec > 0.0 {
-        f64::from(dt_sec)
+    let safe_dt = if dt_sec.is_finite() {
+        f64::from(dt_sec.clamp(0.0, FMV_FALLBACK_MAX_DT_SEC))
     } else {
         0.0
     };
 
     let target_clock = match audio_elapsed_secs {
-        Some(audio_t) if audio_t.is_finite() && audio_t >= 0.0 => {
-            *fallback_clock_sec = audio_t;
-            audio_t
+        Some(audio_t) if audio_t.is_finite() && audio_t >= 0.0 && (audio_t * fps).is_finite() => {
+            let clean_audio_t = if audio_t == 0.0 { 0.0 } else { audio_t };
+            *fallback_clock_sec = if *fallback_clock_sec == 0.0 && clean_audio_t == 0.0 {
+                0.0
+            } else {
+                (*fallback_clock_sec).max(clean_audio_t)
+            };
+            clean_audio_t
         }
         _ => {
             *fallback_clock_sec += safe_dt;
@@ -74,8 +89,8 @@ pub(crate) fn compute_fmv_step(
 /// Resolves `(grain_intensity, sharpen)` for FMV presentation uniforms.
 ///
 /// Forces both `native-upgrade` post-filters to `0.0` when `is_vanilla_pc` is `true` for 1:1
-/// parity with `SLUS_202.28` `MovieMain` (`0x002877b0`) and `sh2pc.exe` `_BinkDoFrame@4`
-/// (`0x0056fc70`, IAT `0x024a7068`).
+/// parity with `SLUS_202.28` `MovieMain` (`0x002877b0`) and `sh2pc.exe` `FUN_0043dd10`
+/// (`0x0043dd10`) / `_BinkDoFrame@4` (`0x0056fc70`, IAT `0x024a6bcc`).
 #[must_use]
 pub(crate) fn compute_fmv_post_filters(
     is_vanilla_pc: bool,
@@ -213,16 +228,36 @@ pub(crate) fn tick_and_render_fmv_frame(
                     session.fallback_clock_sec = 0.0;
                     if let Some(engine) = state.audio_engine.as_mut() {
                         if let Some((ref path, track)) = session.audio_source {
-                            if let Ok(audio_stream) =
-                                BinkAudioStream::open(path, &session.header, track)
-                            {
-                                let _ = engine.play_fmv_stream(audio_stream, 1.0);
-                            } else {
-                                engine.stop_fmv_audio(Duration::from_millis(50));
+                            match BinkAudioStream::open(path, &session.header, track) {
+                                Ok(audio_stream) => {
+                                    if let Err(e) = engine.play_fmv_stream(audio_stream, 1.0) {
+                                        tracing::warn!(
+                                            "[FMV Player] Loop restart audio playback failed for '{}': {:?}",
+                                            path.display(),
+                                            e
+                                        );
+                                    }
+                                }
+                                Err(e) => {
+                                    tracing::warn!(
+                                        "[FMV Player] Loop restart failed to re-open FMV audio '{}': {:?}",
+                                        path.display(),
+                                        e
+                                    );
+                                    engine.stop_fmv_audio(Duration::from_millis(50));
+                                }
                             }
                         }
                         if let Some((ref bgm_path, is_aix, vol, fade)) = session.bgm_stream {
-                            let _ = engine.play_bgm_file_with_fade(bgm_path, is_aix, vol, fade);
+                            if let Err(e) =
+                                engine.play_bgm_file_with_fade(bgm_path, is_aix, vol, fade)
+                            {
+                                tracing::warn!(
+                                    "[FMV Player] Loop restart BGM playback failed for '{}': {:?}",
+                                    bgm_path.display(),
+                                    e
+                                );
+                            }
                         }
                     }
                     if session.stream.next_frame_ref().is_some() {
@@ -267,7 +302,7 @@ pub(crate) fn tick_and_render_fmv_frame(
             };
 
             let is_vanilla_pc = !session.is_hd_source
-                || state.fmv_playback.video_source == super::FmvPlaybackSource::VanillaPc;
+                || session.video_source == super::FmvPlaybackSource::VanillaPc;
             let (fmv_grain, fmv_sharpen) = compute_fmv_post_filters(
                 is_vanilla_pc,
                 film_grain_enabled,

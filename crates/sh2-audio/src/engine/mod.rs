@@ -3,7 +3,8 @@
 //! # Architecture & Sound Pipeline (`SH2-55` & `SH2-84`)
 //! - **Engine Submodules**:
 //!   - `sfx`: 2D, classic panned, Kira spatial, and split dry/wet `.cld`-occluded + Binaural HRTF 3D SFX voices.
-//!   - `bgm_fmv`: Single-stream ADX, 7-layer AIX interactive BGM, and `.bik` FMV PCM playback.
+//!   - `bgm`: Single-stream ADX and 7-layer AIX interactive BGM playback.
+//!   - `fmv`: Streaming and static `.bik` FMV cutscene PCM playback.
 //!   - `voice`: `.mes`-synchronized dialogue, `voice.afs` cutscene streams, and automatic BGM ducking.
 //! - **DSP Subsystems**:
 //!   - [`crate::acoustics`]: Dynamic room acoustics and reverb modeling from `.cam` volume properties (`rd_type`, `area_size_type`).
@@ -11,12 +12,13 @@
 //!   - [`crate::hrtf`]: Zero-allocation Woodworth spherical-head ITD, head-shadow ILD, and pinna elevation cues (`SH2-84`).
 //!   - [`crate::spatial_voice`]: Lock-free real-time 3D SFX voice synthesis (`SH2-49` zero-allocation callback compliant).
 
-mod bgm_fmv;
+mod bgm;
+mod fmv;
 mod radio;
 mod sfx;
 mod voice;
 
-pub(crate) use bgm_fmv::set_static_handle_paused_idempotent;
+pub(crate) use bgm::set_static_handle_paused_idempotent;
 pub use radio::{radio_driver_to_volume_pan, RADIO_STATIC_SDDATA_INDICES};
 
 use glam::Vec3;

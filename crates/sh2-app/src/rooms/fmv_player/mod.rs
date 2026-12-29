@@ -134,6 +134,7 @@ pub(crate) struct ActiveFmvSession {
     pub header: BinkHeader,
     pub stream: BinkVideoStream,
     pub gpu_surface: GpuYuvVideoSurface,
+    pub video_source: FmvPlaybackSource,
     #[allow(dead_code)]
     pub is_hd_source: bool,
     pub fallback_clock_sec: f64,

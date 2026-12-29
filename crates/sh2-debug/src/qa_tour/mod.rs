@@ -8,9 +8,12 @@ mod catalog_bosses;
 mod catalog_campaign;
 mod catalog_chapters_act1;
 mod catalog_chapters_act2;
+mod catalog_cutaways;
 mod catalog_cutscenes;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_cutaways;
 
 use std::fmt;
 use std::str::FromStr;
@@ -22,6 +25,7 @@ pub use catalog_bosses::STOPS_BOSSES;
 pub use catalog_campaign::STOPS_CAMPAIGN;
 pub use catalog_chapters_act1::{STOPS_BLUECREEK, STOPS_HOSPITAL, STOPS_TOWN, STOPS_WOODSIDE};
 pub use catalog_chapters_act2::{STOPS_HOTEL, STOPS_LABYRINTH, STOPS_PRISON};
+pub use catalog_cutaways::STOPS_CUTAWAYS;
 pub use catalog_cutscenes::STOPS_CUTSCENES;
 
 /// Selectable guided QA tour playlist (`--qa-tour <playlist>`).
@@ -45,6 +49,8 @@ pub enum QaTourPlaylistKind {
     Hotel,
     /// Curated in-game real-time 3D DramaDemo cutscenes with post-cutscene gameplay drop-in.
     Cutscenes,
+    /// Interactive puzzles, `carsol.tex` cursor cutaways, elevators, and wall-map / examine stops.
+    Cutaways,
     /// Direct drop-in to every major boss encounter with stage-appropriate loadout.
     Bosses,
 }
@@ -61,6 +67,7 @@ pub const ALL_QA_TOUR_PLAYLISTS: &[QaTourPlaylistKind] = &[
     QaTourPlaylistKind::Hotel,
     QaTourPlaylistKind::Cutscenes,
     QaTourPlaylistKind::Bosses,
+    QaTourPlaylistKind::Cutaways,
 ];
 
 impl QaTourPlaylistKind {
@@ -77,6 +84,7 @@ impl QaTourPlaylistKind {
             Self::Labyrinth => "labyrinth",
             Self::Hotel => "hotel",
             Self::Cutscenes => "cutscenes",
+            Self::Cutaways => "cutaways",
             Self::Bosses => "bosses",
         }
     }
@@ -94,6 +102,7 @@ impl QaTourPlaylistKind {
             Self::Labyrinth => "Labyrinth",
             Self::Hotel => "Lakeview Hotel",
             Self::Cutscenes => "Cutscenes",
+            Self::Cutaways => "Cutaways & Puzzles",
             Self::Bosses => "Boss Fights",
         }
     }
@@ -111,6 +120,7 @@ impl QaTourPlaylistKind {
             Self::Labyrinth => STOPS_LABYRINTH,
             Self::Hotel => STOPS_HOTEL,
             Self::Cutscenes => STOPS_CUTSCENES,
+            Self::Cutaways => STOPS_CUTAWAYS,
             Self::Bosses => STOPS_BOSSES,
         }
     }
@@ -150,7 +160,7 @@ impl fmt::Display for ParseQaTourPlaylistError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "unknown QA tour playlist '{}' (expected one of: campaign, town, woodside, bluecreek, hospital, prison, labyrinth, hotel, cutscenes, bosses)",
+            "unknown QA tour playlist '{}' (expected one of: campaign, town, woodside, bluecreek, hospital, prison, labyrinth, hotel, cutscenes, cutaways, bosses)",
             self.input
         )
     }
@@ -173,6 +183,7 @@ impl FromStr for QaTourPlaylistKind {
             "labyrinth" | "lab" => Ok(Self::Labyrinth),
             "hotel" | "lakeview" => Ok(Self::Hotel),
             "cutscenes" | "cutscene" | "demos" | "dramademo" => Ok(Self::Cutscenes),
+            "cutaways" | "cutaway" | "puzzles" | "puzzle" => Ok(Self::Cutaways),
             "bosses" | "boss" => Ok(Self::Bosses),
             _ => Err(ParseQaTourPlaylistError {
                 input: s.to_string(),

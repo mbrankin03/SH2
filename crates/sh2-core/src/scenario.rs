@@ -253,6 +253,18 @@ impl ScenarioState {
         }
     }
 
+    /// Resets transient runtime event, cutaway, and multi-floor elevator state (`prog_runner`,
+    /// `cutaway_overlay`, `active_elevator`, `event_main_sys_flags`, and `can_quicksave`)
+    /// without clearing persistent save data (`flags`, `event_flags`, `inventory_mgr`,
+    /// `puzzle_state`, or `playing_info`).
+    pub fn reset_transient_runtime(&mut self) {
+        self.prog_runner = StageProgramRunner::new();
+        self.cutaway_overlay = CutawayOverlayEngine::new();
+        self.active_elevator = None;
+        self.event_main_sys_flags = 0;
+        self.can_quicksave = true;
+    }
+
     /// Consume boss completion signals from [`crate::ai::AiSubsystem::consume_boss_events`]
     /// into stage `EventFlags` and `Inventory` (e.g. PH stairwell siren clear + water drain,
     /// Dual PH Rust-Colored & Scarlet Eggs).
@@ -521,72 +533,5 @@ impl ScenarioState {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_main_scenario_initialization() {
-        let state = ScenarioState::new(ScenarioKind::LetterFromSilentHeaven);
-        assert_eq!(state.character, PlayableCharacter::James);
-        assert_eq!(state.current_stage, 1);
-        assert_eq!(state.inventory.len(), 2);
-    }
-
-    #[test]
-    fn test_born_from_a_wish_stages() {
-        let mut state = ScenarioState::new(ScenarioKind::BornFromAWish);
-        assert_eq!(state.character, PlayableCharacter::Maria);
-        assert_eq!(state.current_stage, 53);
-        // Maria starts at 80.0 HP on Normal (`shCharacterMariaWorkInitAtGameStart` `0x002205b0`)
-        assert!((state.health - 80.0).abs() < 1e-4);
-        assert!((state.max_health - 80.0).abs() < 1e-4);
-
-        // Verify all stages 54..=58 decode distinct retail `sh2pc.exe` `ev_pos` spawns
-        for stage in 54..=58 {
-            assert!(state.progress_wish_stage(stage).is_ok());
-            assert_eq!(state.current_stage, stage);
-            assert!(state.player_position.is_finite());
-            assert!(
-                (state.player_position.x - 24500.0).abs() > 1.0,
-                "stage {stage} must not use legacy placeholder x=24500.0"
-            );
-        }
-
-        // Invalid stage check
-        assert!(state.progress_wish_stage(99).is_err());
-    }
-
-    #[test]
-    fn test_flashlight_acquisition_and_toggle_gating() {
-        let mut state = ScenarioState::new(ScenarioKind::LetterFromSilentHeaven);
-        // Before Room 205 pickup: James does not own item 0x12 and cannot toggle flashlight ON
-        assert!(!state.has_flashlight());
-        assert!(!state.is_flashlight_active());
-        assert!(!state.toggle_flashlight());
-        assert!(!state.flashlight_on);
-
-        // Acquire flashlight in Room 205 (item 0x12 + Flag 625)
-        state.acquire_flashlight(true);
-        assert!(state.has_flashlight());
-        assert!(state.has_flag(u32::from(FLAG_WOODSIDE_FLASHLIGHT_PICKUP)));
-        assert!(state.is_flashlight_active());
-
-        // Toggle OFF and back ON
-        assert!(!state.toggle_flashlight());
-        assert!(!state.is_flashlight_active());
-        assert!(state.toggle_flashlight());
-        assert!(state.is_flashlight_active());
-
-        // Dead battery (Flag 272) suppresses beam and prevents toggle
-        state.set_flag(272);
-        assert!(!state.is_flashlight_active());
-        assert!(!state.toggle_flashlight());
-
-        // Revoking flashlight restores authentic pre-pickup state
-        state.clear_flag(272);
-        state.revoke_flashlight();
-        assert!(!state.has_flashlight());
-        assert!(!state.has_flag(u32::from(FLAG_WOODSIDE_FLASHLIGHT_PICKUP)));
-        assert!(!state.is_flashlight_active());
-    }
-}
+#[path = "scenario_tests.rs"]
+mod tests;

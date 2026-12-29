@@ -89,6 +89,12 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Video, "Font Renderer") => {
             "1:1 PS2/SH2:EE bitmap atlas (font000) vs crisp 4K vector Palatino"
         }
+        (OptionsTab::Video, "Outdoor Tile Streaming") => {
+            "Outdoor .map streaming: PS2 2x2 LoadBg, Native 5x5, or Whole-Town"
+        }
+        (OptionsTab::Video, "Bullet Spark Flash Lights") => {
+            "Dynamic micro-light flash on metal bullet sparks vs PS2 1:1"
+        }
 
         (OptionsTab::Audio, "Master Volume") => "Overall master sound and music volume level",
         (OptionsTab::Audio, "BGM Volume") => "Background music volume level",

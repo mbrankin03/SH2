@@ -154,6 +154,18 @@ impl OptionsMenu {
                     };
                 }
             }
+            // Live-applied via `original_config` in `campaign_room/tick.rs` -> `set_mode()` on Save.
+            40 => {
+                v.outdoor_streaming_mode = if forward {
+                    v.outdoor_streaming_mode.next()
+                } else {
+                    v.outdoor_streaming_mode.prev()
+                };
+            }
+            // Live-applied via `original_config` in `combat_step.rs` & `clustered_lights.rs` on Save.
+            41 => {
+                v.enable_spark_flash_lights = !v.enable_spark_flash_lights;
+            }
             _ => return Some(OptionsSoundCue::None),
         }
         None

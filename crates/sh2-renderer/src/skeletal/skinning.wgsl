@@ -135,27 +135,6 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 // 4096-bucket back-to-front sorted pass with `depth_write_enabled = true` (`SH2-206`).
 const PS2_ALPHA_TEST_THRESHOLD: f32 = 0.5 / 255.0;
 
-// Decodes a 24-bit octahedral unit direction packed by `encode_oct24_f32` in
-// `scene/skeletal_pass/helpers.rs` for `SLUS_202.28` `UpdateParallels` (`0x00126d30`) Matrix 1.
-fn decode_oct24_dir(packed_f: f32) -> vec3<f32> {
-    let packed = u32(round(packed_f));
-    let ix = i32((packed >> 12u) & 0xfffu) - 2048;
-    let iy = i32(packed & 0xfffu) - 2048;
-    let ox = f32(ix) / 2047.0;
-    let oy = f32(iy) / 2047.0;
-    var v = vec3<f32>(ox, oy, 1.0 - abs(ox) - abs(oy));
-    if v.z < 0.0 {
-        let sx = select(-1.0, 1.0, v.x >= 0.0);
-        let sy = select(-1.0, 1.0, v.y >= 0.0);
-        let nx = (1.0 - abs(v.y)) * sx;
-        let ny = (1.0 - abs(v.x)) * sy;
-        v.x = nx;
-        v.y = ny;
-    }
-    let v_len = length(v);
-    return select(vec3<f32>(0.0, 0.0, 1.0), v / v_len, v_len > 1e-4);
-}
-
 // `pass_mode`:
 // 0u = Opaque pass (`is_transparent == false`; `SLUS_202.28` `InitEnv1` `0x002a9780`
 //      `TEST_1 = 0x5000d` / `sh2pc.exe` `FUN_004ffde0` `0x004ffde0` `alpha > 0`, disabled when
@@ -287,105 +266,19 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     let pbr_smoothness = clamp(1.0 - pbr_roughness, 0.0, 0.88);
     let pbr_shininess = mix(10.0, 80.0, pbr_smoothness * pbr_smoothness);
     let compute_pbr_spec = has_pbr_normal && mat_type != 4u;
-    var spot_diffuse = spotlight.color_outer.xyz * (n_dot_l * spot_cone * attenuation * pcss_vis);
-    var pbr_extra_spec = vec3<f32>(0.0, 0.0, 0.0);
-    for (var pi: u32 = 0u; pi < 3u; pi = pi + 1u) {
-        let p_dir_en = spotlight.parallel_dirs[pi];
-        if (p_dir_en.w > 0.5) {
-            let p_len = length(p_dir_en.xyz);
-            let p_dir = select(vec3<f32>(0.0, 1.0, 0.0), p_dir_en.xyz / p_len, p_len > 1e-4);
-            let p_ndotl = max(dot(norm, -p_dir), 0.0);
-            spot_diffuse = spot_diffuse + spotlight.parallel_colors[pi].xyz * p_ndotl;
-            if (compute_pbr_spec && p_ndotl > 0.0) {
-                let ph_vec = -p_dir + view_dir;
-                let ph_len = length(ph_vec);
-                let p_half = select(view_dir, ph_vec / ph_len, ph_len > 1e-4);
-                // Clamp incident PBR specular light to [0, 1] matching `model3_od0` (`SH2-446`).
-                let p_col_clamped = min(spotlight.parallel_colors[pi].xyz, vec3<f32>(1.0));
-                pbr_extra_spec = pbr_extra_spec + p_col_clamped * (pow(max(dot(norm, p_half), 0.0), pbr_shininess) * p_ndotl);
-            }
-        }
-    }
-    // 2nd Parallel Light Matrix (`SLUS_202.28` `UpdateParallels` `0x00126d30`,
-    // `MakeLambertShadingPacket` `0x00129a50`: up to 4 additional parallel lights, indices 3..7),
-    // forwarded exclusively in per-character `skeletal_light_buffers` via dedicated
-    // `spotlight.parallel_matrix1[0..4]` gated on `spotlight.char_light_flags.x > 0.5` (`SH2-443`),
-    // completely decoupled from `SH2-439`'s 6-extra-lights `map_ambient_c19..c22` packing.
-    let m1_count = u32(round(max(spotlight.char_light_flags.x, 0.0)));
-    if m1_count > 0u {
-        let n_extra = min(m1_count, 4u);
-        for (var mi: u32 = 0u; mi < n_extra; mi = mi + 1u) {
-            let packed = spotlight.parallel_matrix1[mi];
-            if packed.w > 0.5 {
-                let p_dir = decode_oct24_dir(packed.w);
-                spot_diffuse = spot_diffuse + packed.xyz * max(dot(norm, -p_dir), 0.0);
-            }
-        }
-    }
-    if (cluster_u.counts.y != 0u) {
-        let cl_res = evaluate_clustered_extra_lights_with_spec(
-            in.clip_position.xy,
-            in.view_z,
-            in.world_pos,
-            norm,
-            norm,
-            true,
-            view_dir,
-            pbr_shininess,
-            compute_pbr_spec,
-        );
-        spot_diffuse = spot_diffuse + cl_res.diffuse;
-        pbr_extra_spec = pbr_extra_spec + min(cl_res.specular, vec3<f32>(1.0));
-    }
-    // Always evaluate character-only `CharacterLightPool` / `.dds` `DemoPointLight` slots
-    // (`SLUS_202.28` `sh2gfw_Get_DemoPointLight` `0x0017d680`, `sh2gfw_model_light.c:1116`).
-    // `prepare_skeletal_light_slots` leaves `point_positions` zeroed during gameplay when
-    // `clustered_lighting` is enabled (since `sync_clustered_lights` uploads room `draw_env`
-    // point lights into `cluster_lights`), while cutscenes exclude `.dds` `DemoLightKind::Point`
-    // and `draw_env` points from `cluster_lights` so there is zero double-counting (`SH2-356`).
-    for (var pti: u32 = 0u; pti < 3u; pti = pti + 1u) {
-        let pt_pos_near = spotlight.point_positions[pti];
-        let pt_col_far = spotlight.point_colors[pti];
-        if (pt_col_far.w > pt_pos_near.w + 1e-3) {
-            let pt_vec = pt_pos_near.xyz - in.world_pos;
-            let pt_dist = length(pt_vec);
-            let pt_dir = select(vec3<f32>(0.0, 1.0, 0.0), pt_vec / pt_dist, pt_dist > 1e-4);
-            let pt_atten = clamp((pt_col_far.w - pt_dist) / max(pt_col_far.w - pt_pos_near.w, 1e-4), 0.0, 1.0);
-            let pt_ndotl = max(dot(norm, pt_dir), 0.0);
-            spot_diffuse = spot_diffuse + pt_col_far.xyz * (pt_ndotl * pt_atten);
-            if (compute_pbr_spec && pt_ndotl > 0.0 && pt_atten > 0.0) {
-                let pth_vec = pt_dir + view_dir;
-                let pth_len = length(pth_vec);
-                let pt_half = select(view_dir, pth_vec / pth_len, pth_len > 1e-4);
-                let pt_col_clamped = min(pt_col_far.xyz, vec3<f32>(1.0));
-                pbr_extra_spec = pbr_extra_spec + pt_col_clamped * (pow(max(dot(norm, pt_half), 0.0), pbr_shininess) * pt_ndotl * pt_atten);
-            }
-        }
-    }
-    // Secondary character-only extra point lights 4 & 5 packed by `skeletal_pass` into unused
-    // `.map` constant slots (`map_ambient_c19`/`c20` and `map_base_ambient_c21`/`c22`) when
-    // `char_global_ambient.w > 1.5`, forwarding all 6 `UpdateExtras` (`0x00127360`) lights
-    // (1 primary spot + 5 extra points) inside the per-character `SpotlightUniforms` block (`SH2-439`).
-    if (spotlight.char_global_ambient.w > 1.5) {
-        let pt3_pos_near = spotlight.map_ambient_c19;
-        let pt3_col_far = spotlight.map_base_color_c20;
-        if (pt3_col_far.w > pt3_pos_near.w + 1e-3) {
-            let pt_vec = pt3_pos_near.xyz - in.world_pos;
-            let pt_dist = length(pt_vec);
-            let pt_dir = select(vec3<f32>(0.0, 1.0, 0.0), pt_vec / pt_dist, pt_dist > 1e-4);
-            let pt_atten = clamp((pt3_col_far.w - pt_dist) / max(pt3_col_far.w - pt3_pos_near.w, 1e-4), 0.0, 1.0);
-            spot_diffuse = spot_diffuse + pt3_col_far.xyz * (max(dot(norm, pt_dir), 0.0) * pt_atten);
-        }
-        let pt4_pos_near = spotlight.map_base_ambient_c21;
-        let pt4_col_far = spotlight.map_vertex_ambient_c22;
-        if (pt4_col_far.w > pt4_pos_near.w + 1e-3) {
-            let pt_vec = pt4_pos_near.xyz - in.world_pos;
-            let pt_dist = length(pt_vec);
-            let pt_dir = select(vec3<f32>(0.0, 1.0, 0.0), pt_vec / pt_dist, pt_dist > 1e-4);
-            let pt_atten = clamp((pt4_col_far.w - pt_dist) / max(pt4_col_far.w - pt4_pos_near.w, 1e-4), 0.0, 1.0);
-            spot_diffuse = spot_diffuse + pt4_col_far.xyz * (max(dot(norm, pt_dir), 0.0) * pt_atten);
-        }
-    }
+    let extra_lights = evaluate_skeletal_extra_lights(
+        in.clip_position.xy,
+        in.view_z,
+        in.world_pos,
+        norm,
+        view_dir,
+        pbr_shininess,
+        compute_pbr_spec,
+    );
+    let spot_diffuse =
+        spotlight.color_outer.xyz * (n_dot_l * spot_cone * attenuation * pcss_vis)
+        + extra_lights.diffuse;
+    let pbr_extra_spec = extra_lights.pbr_spec;
     // Note: `spotlight.fill_and_range.x` (`camera_fill_k = 0.3 * s_flash_level * 0.25`) is strictly
     // a BG `.map` parallel light (`SLUS_202.28` `Programed_Light_Set` `0x0028eaf0:513` ->
     // `sh2gfw_Set_PallarelLight(..., 1)`; `sh2pc.exe` `FUN_0050ab80` `0x0050ab80:7238-7249` /
@@ -394,25 +287,11 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     // `0x00130050` Slot 1 & `sh2gfw_set_OtherLIGHT` `0x00130710` Slot 0), never omnidirectional ambient (`SH2-439`).
     let dark_trim_scale = 1.0 + spotlight.gun_and_dark_trim.y * spotlight.gun_and_dark_trim.z;
 
-    // Non-PS2 3-Point Studio Rig (Key + Warm Fill + Cool Rim) used exclusively in Model Viewer
-    // inspection modes (`shade_mode == 1` clay, `shade_mode == 3` studio); inactive in Vanilla PS2 (`shade_mode == 0`).
-    let key_dir = normalize(vec3<f32>(0.45, -0.65, 0.60));
-    let fill_dir = normalize(vec3<f32>(-0.65, -0.25, 0.70));
-    let rim_dir = normalize(vec3<f32>(0.0, -0.40, -0.90));
-
-    let k_ndotl = max(dot(norm, key_dir), 0.0);
-    let f_ndotl = max(dot(norm, fill_dir), 0.0);
-    let r_ndotl = max(dot(norm, rim_dir), 0.0);
-
-    let k_diff = k_ndotl * vec3<f32>(0.68, 0.66, 0.63);
-    let f_diff = f_ndotl * vec3<f32>(0.24, 0.28, 0.33);
-    let r_diff = pow(r_ndotl, 2.0) * vec3<f32>(0.36, 0.40, 0.48);
-    let studio_amb = vec3<f32>(0.18, 0.18, 0.20);
-    let studio_direct = k_diff + f_diff + r_diff + spot_diffuse * 0.45;
+    let studio = evaluate_studio_rig(norm, spot_diffuse);
 
     if shade_mode == 1 {
         let clay_albedo = vec3<f32>(0.76, 0.74, 0.72);
-        return vec4<f32>(clay_albedo * (studio_amb + studio_direct), out_alpha);
+        return vec4<f32>(clay_albedo * (studio.amb + studio.direct), out_alpha);
     }
 
     let env_tint_rgb = select(vec3<f32>(1.0, 1.0, 1.0), spotlight.ambient_tint.xyz, spotlight.ambient_tint.w > 0.001);
@@ -459,7 +338,7 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
         model3_game_diffuse_light,
         spotlight.char_global_ambient.w > 0.5,
     );
-    let studio_diffuse_light = (mat_ambient * studio_amb + mat_diffuse * studio_direct) * env_tint_rgb;
+    let studio_diffuse_light = (mat_ambient * studio.amb + mat_diffuse * studio.direct) * env_tint_rgb;
     let total_diffuse_light = select(game_diffuse_light, studio_diffuse_light, shade_mode == 3);
 
     var final_rgb = total_diffuse_light * in.color.rgb * tex_color.rgb;
@@ -475,116 +354,38 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
             + (fresnel_grazing - PBR_SKELETAL_SPEC_STRENGTH) * pow(1.0 - n_dot_v, 5.0);
         let spec_norm = (pbr_shininess + 8.0) * 0.125;
         let spec_weight = pbr_fresnel * pbr_smoothness * spec_norm;
-        let h_vec = -l_dir + view_dir;
-        let h_len = length(h_vec);
-        let half_dir = select(view_dir, h_vec / h_len, h_len > 1e-4);
-        let spec_primary = pow(max(dot(norm, half_dir), 0.0), pbr_shininess) * n_dot_l;
-        let spot_col_clamped = min(spotlight.color_outer.xyz, vec3<f32>(1.0));
-        final_rgb = final_rgb
-            + (spot_col_clamped * (spec_primary * spot_cone * attenuation * pcss_vis) + pbr_extra_spec)
-            * (spec_weight * env_tint_rgb);
-    }
-
-    // MakeEnvironPacket (`SLUS_202.28` `0x0012cf20`, dispatched by `MakeDrawPacket` `0x0012d5a0`
-    // line 672 ONLY when part header byte `+0x45` (`material._reserved.x`) != 0): optional
-    // environment reflection pass projected via the `UpdateReflections` (`0x00126f90`) NHM halfway
-    // axis (`spotlight.reflection_dir.xyz`). Never fires on matte or eye `mat_type == 4` submeshes
-    // whose `+0x45` byte is 0 (e.g. `hhh_jms.mdl` `prim[1]` eyes).
-    if material._reserved.x > 0.001 && spotlight.reflection_color.w > 0.001 {
-        let env_dir = select(
+        let spec_primary = evaluate_skeletal_pbr_spec_term(
+            spotlight.color_outer.xyz,
+            -l_dir,
+            norm,
             view_dir,
-            normalize(spotlight.reflection_dir.xyz),
-            length(spotlight.reflection_dir.xyz) > 1e-4,
+            n_dot_l,
+            spot_cone * attenuation * pcss_vis,
+            pbr_shininess,
         );
-        let env_ref_up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(env_dir.y) > 0.99);
-        let env_u_axis = normalize(cross(env_ref_up, env_dir));
-        let env_v_axis = normalize(cross(env_dir, env_u_axis));
-        let env_uv = clamp(vec2<f32>(0.5 * dot(norm, env_u_axis) + 0.5, 0.5 * dot(norm, env_v_axis) + 0.5), vec2<f32>(0.0), vec2<f32>(1.0));
-        let env_sample = textureSampleLevel(specular_sphere_tex, specular_sphere_sampler, env_uv, 0.0).rgb;
-        final_rgb = final_rgb + env_sample * spotlight.reflection_color.xyz * material.specular_cull.xyz * spotlight.reflection_color.w;
+        final_rgb = final_rgb + (spec_primary + pbr_extra_spec) * (spec_weight * env_tint_rgb);
     }
 
-    // Material Type 4 (`SLUS_202.28` `mdl_SpecularMappingMakeTexture` `0x0012f0c0`,
-    // `MakeSpecularPacket` `0x0012d090`, `UpdateReflections` `0x00126f90`, `MakeData1` `0x0012c300:268-281`;
-    // `sh2pc.exe` `FUN_00501540` `0x00501771..0x00501800`):
-    // 64x64 `pow(sqrt(1 - r^2), 8.0)` sphere-map lookup projected via the `UpdateReflections`
-    // NHM `(U, V, H)` basis (`spotlight.reflection_dir.xyz`) and colored by `LightGetReflectionColor`
-    // (`spotlight.reflection_color.xyz`), scaled by raw `ModelPrimitive::specular_scale`
-    // (`material.ambient_shininess.w`, e.g. `3.25` on James's eyes `hhh_jms.mdl` `prim[1]`) and
-    // gated on `dot(norm, H) > 0.0` (`SH2-257`, `SH2-439`).
-    if mat_type == 4u {
-        let spec_rgb = material.specular_cull.xyz;
-        let gloss_mask = select(1.0, tex_color.a, pass_mode == 0u);
-        let uv_scale = select(0.5, material.ambient_shininess.w, material.ambient_shininess.w > 0.0);
-
-        let h_refl = select(
-            view_dir,
-            normalize(spotlight.reflection_dir.xyz),
-            length(spotlight.reflection_dir.xyz) > 1e-4,
-        );
-        let ref_up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(h_refl.y) > 0.99);
-        let u_axis = normalize(cross(ref_up, h_refl));
-        let v_axis = normalize(cross(h_refl, u_axis));
-        let refl_spec_uv = clamp(
-            vec2<f32>(uv_scale * dot(norm, u_axis) + 0.5, uv_scale * dot(norm, v_axis) + 0.5),
-            vec2<f32>(0.0),
-            vec2<f32>(1.0),
-        );
-        let sphere_val = textureSampleLevel(specular_sphere_tex, specular_sphere_sampler, refl_spec_uv, 0.0).rgb;
-        let spec_refl = sphere_val
-            * select(0.0, 1.0, dot(norm, h_refl) > 0.0)
-            * spotlight.reflection_color.xyz;
-
-        // Studio inspection mode (`shade_mode == 3`) also samples the exact 64x64 sphere-map
-        let h_key = normalize(key_dir + view_dir);
-        let k_ref_up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(h_key.y) > 0.99);
-        let k_u = normalize(cross(k_ref_up, h_key));
-        let k_v = normalize(cross(h_key, k_u));
-        let k_uv = clamp(
-            vec2<f32>(uv_scale * dot(norm, k_u) + 0.5, uv_scale * dot(norm, k_v) + 0.5),
-            vec2<f32>(0.0),
-            vec2<f32>(1.0),
-        );
-        let spec_studio = textureSampleLevel(specular_sphere_tex, specular_sphere_sampler, k_uv, 0.0).rgb
-            * vec3<f32>(0.90, 0.88, 0.84)
-            * select(0.0, 1.0, k_ndotl > 0.0 && dot(norm, h_key) > 0.0)
-            + spec_refl;
-
-        // SH2:EE `SpecularFix` (`Patches/Specular.cpp:68-100`):
-        // - `Ps2Authentic` sets `pcss_u.params.w == 1.0` -> `spec_scale = 1.0` (strict 1:1 PS2).
-        // - `EnhancedEdition` / `NativeEnhanced` sets `pcss_u.params.w < 0.99` -> use per-model/
-        //   per-material `material._reserved.z` (`1.0` on Maria's eyes `_mar` mat 3 / `dmr` mat 1,
-        //   `0.5` on other character materials).
-        let per_mat_spec = select(pcss_u.params.w, material._reserved.z, material._reserved.z > 0.01);
-        let spec_scale = select(1.0, select(per_mat_spec, 1.0, pcss_u.params.w > 0.99), pcss_u.params.w > 0.01);
-        let active_spec = select(spec_refl, spec_studio, shade_mode == 3) * env_tint_rgb * spec_scale * spec_rgb;
-        // Exact PS2 GS `ALPHA_1 = 0x58` (`Cs * Ad + Cd`, destination-alpha additive) from
-        // `InitAllDataOne` (`SLUS_202.28` `Chacter_Draw/model3_vu1_n.c` `0x0012be90` line 93,
-        // `_all_data + 0x680`) used by `MakeSpecularPacket` (`0x0012d090` line 537) for all
-        // `material_type == 4` character primitives in both day and night.
-        final_rgb = final_rgb + active_spec * gloss_mask;
-    }
-
-    // SH2:EE hospital glass door flashlight specular glint (`FlashlightReflection.cpp:150, 176-178`,
-    // `FlashlightReflection.h` `hospitalDoorPixelShader_stage0..3:701-721`, `SH2-103`).
-    let is_primary_parallel = inner_cos <= -0.99 && outer_cos <= -0.99;
-    let fl_rgb_sum = spotlight.color_outer.x + spotlight.color_outer.y + spotlight.color_outer.z;
-    if shade_mode == 0
-        && material._reserved.y > 0.5
-        && spotlight.flashlight_reflection.y > 0.001
-        && !is_primary_parallel
-        && fl_rgb_sum > 0.001
-    {
-        let forward_ok = select(0.0, 1.0, current_cos > 0.0 && n_dot_l > 0.0);
-        let h_vec = -l_dir + view_dir;
-        let h_len = length(h_vec);
-        let half_dir = select(view_dir, h_vec / h_len, h_len > 1e-4);
-        let spec_lut = pow(clamp(dot(half_dir, norm), 0.0, 1.0), spotlight.flashlight_reflection.z);
-        let grime_mask = clamp(1.0 - tex_color.a, 0.0, 1.0);
-        let fl_mask = spot_cone * attenuation * pcss_vis * forward_ok;
-        let door_spec_color = vec3<f32>(spotlight.flashlight_reflection.w * spotlight.flashlight_reflection.y);
-        final_rgb = final_rgb + door_spec_color * (spec_lut * grime_mask * fl_mask) * env_tint_rgb;
-    }
+    final_rgb = evaluate_environ_and_mat4_specular(
+        final_rgb,
+        norm,
+        view_dir,
+        tex_color.a,
+        mat_type,
+        pass_mode,
+        shade_mode,
+        env_tint_rgb,
+        studio.key_dir,
+        studio.k_ndotl,
+        l_dir,
+        inner_cos,
+        outer_cos,
+        current_cos,
+        n_dot_l,
+        spot_cone,
+        attenuation,
+        pcss_vis,
+    );
 
     // Post-depth-fog `TransparentSortedFogged` / `TransparentSortedFoggedFringe` (`pass_mode == 2u || 4u`, `SH2-192`, `SH2-206`):
     // Apply depth fog first, then Pass 1.5/1.5b screen-space shadow darkening AFTER depth fog when

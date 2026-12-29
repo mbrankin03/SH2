@@ -55,9 +55,11 @@ mod tests {
 
     #[test]
     fn wgsl_skinning_shader_clamps_pbr_spec_and_applies_dielectric_matte_floor() {
-        // `SH2-446`: 4K PBR specular uses dielectric F0 = 0.04, clamps incident light to [0, 1]
-        // matching `model3_od0`, and applies a matte roughness floor (`0.62`) on Lambert
-        // `mat_type == 2u || mat_type == 3u` while remaining gated on `compute_pbr_spec`.
+        // `SH2-446` / `SH2-468`: 4K PBR specular uses dielectric F0 = 0.04, clamps incident light
+        // to [0, 1] matching `model3_od0` inside the shared `evaluate_skeletal_pbr_spec_term`,
+        // applies a matte roughness floor (`0.62`) on Lambert `mat_type == 2u || mat_type == 3u`,
+        // and accumulates specular for Matrix 1 (`parallel_matrix1`) and overflow `pt3`/`pt4`
+        // strictly under `if (compute_pbr_spec ...)`.
         assert!(WGSL_SKINNING_SHADER.contains("const PBR_SKELETAL_SPEC_STRENGTH: f32 = 0.04;"));
         assert!(
             WGSL_SKINNING_SHADER.contains("const PBR_SKELETAL_MATTE_ROUGHNESS_MIN: f32 = 0.62;")
@@ -66,17 +68,66 @@ mod tests {
         assert!(
             WGSL_SKINNING_SHADER.contains("mix(PBR_SKELETAL_MATTE_ROUGHNESS_MIN, 1.0, n_sample.a)")
         );
-        assert!(WGSL_SKINNING_SHADER.contains("min(spotlight.color_outer.xyz, vec3<f32>(1.0))"));
+        assert!(WGSL_SKINNING_SHADER.contains("fn evaluate_skeletal_pbr_spec_term("));
         assert!(
-            WGSL_SKINNING_SHADER.contains("min(spotlight.parallel_colors[pi].xyz, vec3<f32>(1.0))")
+            WGSL_SKINNING_SHADER.contains("max(min(light_col, vec3<f32>(1.0)), vec3<f32>(0.0))")
         );
-        assert!(WGSL_SKINNING_SHADER.contains("min(pt_col_far.xyz, vec3<f32>(1.0))"));
         assert!(WGSL_SKINNING_SHADER.contains("min(cl_res.specular, vec3<f32>(1.0))"));
         assert!(WGSL_SKINNING_SHADER
             .contains("let compute_pbr_spec = has_pbr_normal && mat_type != 4u;"));
+        let trimmed_lines: Vec<&str> = WGSL_SKINNING_SHADER.lines().map(str::trim).collect();
+        for light_col_expr in [
+            "spotlight.color_outer.xyz,",
+            "spotlight.parallel_colors[pi].xyz,",
+            "packed.xyz,",
+            "pt_col_far.xyz,",
+            "pt3_col_far.xyz,",
+            "pt4_col_far.xyz,",
+        ] {
+            let found = trimmed_lines.windows(2).any(|w| {
+                w[0].ends_with("evaluate_skeletal_pbr_spec_term(") && w[1] == light_col_expr
+            });
+            assert!(
+                found,
+                "expected evaluate_skeletal_pbr_spec_term call for {light_col_expr}"
+            );
+        }
         assert!(crate::light::clustered::WGSL_CLUSTERED_LIGHT_FUNCTIONS
             .contains("min(l.color_far.xyz, vec3<f32>(1.0))"));
         assert!(crate::light::clustered::WGSL_CLUSTERED_LIGHT_FUNCTIONS
             .contains("cone * atten * vis * ndotl * spec_val"));
+    }
+
+    #[test]
+    fn wgsl_skinning_shader_gates_matrix1_and_overflow_point_pbr_spec() {
+        let m1_start = WGSL_SKINNING_SHADER
+            .find("spotlight.parallel_matrix1[mi]")
+            .expect("Matrix 1 loop");
+        let m1_end = WGSL_SKINNING_SHADER[m1_start..]
+            .find("if (cluster_u.counts.y != 0u)")
+            .expect("cluster block after Matrix 1")
+            + m1_start;
+        let m1_block = &WGSL_SKINNING_SHADER[m1_start..m1_end];
+        assert!(m1_block.contains("if (compute_pbr_spec && p_ndotl > 0.0) {"));
+        assert!(m1_block.contains("evaluate_skeletal_pbr_spec_term("));
+        assert!(m1_block.contains("packed.xyz,"));
+
+        let ovf_start = WGSL_SKINNING_SHADER
+            .find("if (spotlight.char_global_ambient.w > 1.5)")
+            .expect("overflow pt3/pt4 block");
+        let ovf_end = WGSL_SKINNING_SHADER[ovf_start..]
+            .find("return SkeletalExtraLightsResult(")
+            .expect("return after overflow block")
+            + ovf_start;
+        let ovf_block = &WGSL_SKINNING_SHADER[ovf_start..ovf_end];
+        assert_eq!(
+            ovf_block
+                .matches("if (compute_pbr_spec && pt_ndotl > 0.0 && pt_atten > 0.0) {")
+                .count(),
+            2,
+            "both pt3 and pt4 must gate PBR specular behind compute_pbr_spec"
+        );
+        assert!(ovf_block.contains("pt3_col_far.xyz,"));
+        assert!(ovf_block.contains("pt4_col_far.xyz,"));
     }
 }

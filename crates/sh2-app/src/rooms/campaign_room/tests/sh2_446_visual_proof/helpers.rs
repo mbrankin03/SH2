@@ -49,7 +49,7 @@ pub(super) fn load_chr_with_quality(
     load_chr_with_quality_and_normals(ctx, base_root, mdl_rel, anm_rel, name, quality, true)
 }
 
-pub(super) fn load_chr_with_quality_and_normals(
+pub(in crate::rooms::campaign_room::tests) fn load_chr_with_quality_and_normals(
     ctx: &RenderContext,
     base_root: &Path,
     mdl_rel: &str,

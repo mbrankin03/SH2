@@ -131,9 +131,15 @@ impl TwinPyramidHeadController {
                 self.apply_root_motion();
             }
             // `sub_state == 1`: flank `60°` off partner at `2500.0` mm (`en_oni.c:605-623`).
-            // Note: `SLUS_202.28` `0x00229a68..0x00229a7c` has a `bc1tl` delay-slot quirk where
-            // `c.olt.s $f8,$f8` is nullified; we preserve signed flanking `sign = ±1` so twins
-            // separate around the player.
+            // Note: in `SLUS_202.28` `0x00229a68..0x00229a7c`, `c.eq.s $f8,$f20` + `bc1tl 0x229a80`
+            // has `c.olt.s $f8,$f8` (`0x229a70`) in its delay slot: when `fVar6 == 0.0` (`bc1tl`
+            // taken), `0x229a70` evaluates `false` and branches straight to `0x229a80` (`$f8 = 0.0`),
+            // bypassing `0x229a74..0x229a7c`; when `fVar6 != 0.0` (`bc1tl` not taken), `0x229a70` is
+            // nullified (and `$f8 < $f8` is `false` regardless), leaving `FPcc == false` at `0x229a78`
+            // (`bc1tl 0x229a80`) so its delay slot `0x229a7c` (`neg.s $f8,$f8`) is also nullified —
+            // making `0x229a7c` unreachable in both cases. `SLPM_123.45` `0x00233510..0x00233534`
+            // preserves the intended `c.olt.s $f1,$f8` sign check; we keep signed flanking (`sign = ±1`)
+            // so twins separate around the player.
             _ => {
                 let flank_goal = if partner.is_some() {
                     let sign = if ang_diff >= 0.0 { 1.0 } else { -1.0 };

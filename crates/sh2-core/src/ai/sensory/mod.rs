@@ -407,8 +407,9 @@ pub fn check_hit_eyes(eye_from: Vec3, eye_to: Vec3, walls: &[WallSegment]) -> f3
 }
 
 /// `.cld` wall line-of-sight check matching `enCheckHitEyes2` (`SLUS_202.28` `0x00145770`),
-/// which dispatches `clCheckHitEyes(..., 0)` (`clCheckHitEyeVectorNoThru` `0x00139680`: skips
-/// `material == 12` and excludes `group == 3` side walls `swd`).
+/// which dispatches `clCheckHitEyes(..., 0)` (`clCheckHitEyeVectorNoThru` `0x00139680`: tests
+/// `fld`/`wld`/`ced` including `group == 2` ceiling planes at sector offset `0x168`, skipping only
+/// `material == 12` and `group == 3` side walls `swd`).
 ///
 /// Note: retail `sh2pc.exe` `FUN_004a7550` (`0x004a7550`) drifted to mode `1` (`Thru`, skipping
 /// `9, 11, 12`).
@@ -422,10 +423,9 @@ pub fn check_hit_eyes_no_thru(eye_from: Vec3, eye_to: Vec3, walls: &[WallSegment
     let mut best_t: Option<f32> = None;
 
     for w in walls {
-        if w.group == 2
-            || w.group == 3
-            || should_skip_material_for_mode(w.material, EyeRayMode::NoThru)
-        {
+        // Matches `clCheckHitEyeVectorNoThru` (`0x00139680`) and `CollisionWorld::check_ai_los_with_mode`:
+        // include `group == 2` ceiling planes (`ced`), skipping only `group == 3` (`swd`) and `material == 12`.
+        if w.group == 3 || should_skip_material_for_mode(w.material, EyeRayMode::NoThru) {
             continue;
         }
         if !(w.y_top <= ray_y && ray_y <= w.y_bottom) {

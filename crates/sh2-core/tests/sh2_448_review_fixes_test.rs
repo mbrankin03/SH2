@@ -19,10 +19,11 @@ use sh2_core::ai::pathfinding::{
     RoomForbiddenAreas,
 };
 use sh2_core::ai::sensory::{
-    evaluate_sensory_with_wall_source, AiWallSource, DifficultyLevel, PerceivableTarget,
-    RoomLighting, SensoryNotice, SensoryProfile,
+    check_hit_eyes_no_thru, evaluate_sensory_with_wall_source, AiWallSource, DifficultyLevel,
+    PerceivableTarget, RoomLighting, SensoryNotice, SensoryProfile,
 };
 use sh2_core::ai::{ActiveEnemy, EnemyUpdateContext};
+use sh2_core::collision::raycast::EyeRayMode;
 use sh2_core::collision::{CollisionWorld, DynamicFloor};
 
 const DT_60HZ: f32 = 1.0 / 60.0;
@@ -419,4 +420,76 @@ fn check_ai_los_fallback_tests_dynamic_floors_and_skips_t_zero() {
     assert!(
         origin_wall.check_ai_los(Vec3::new(0.0, -50.0, 0.0), Vec3::new(0.0, -50.0, 1000.0)) < 0.0
     );
+}
+
+#[test]
+fn check_hit_eyes_no_thru_slice_matches_collision_world_on_group_2_ceilings() {
+    // `SLUS_202.28` `0x00139680` (`clCheckHitEyeVectorNoThru`): tests `ced` (`group == 2`)
+    // ceilings and skips only `group == 3` (`swd`) and `material == 12`.
+    let from = Vec3::new(0.0, -850.0, 0.0);
+    let to = Vec3::new(0.0, -850.0, 1200.0);
+
+    let ceiling_seg = WallSegment {
+        start: [-1000.0, 700.0],
+        end: [1000.0, 700.0],
+        y_top: -1500.0,
+        y_bottom: 0.0,
+        group: 2,
+        material: 0,
+    };
+
+    // 1. Slice fallback vs `CollisionWorld` (`raw_ceilings` + `walls` fallback) on `group == 2`.
+    let slice_hit = check_hit_eyes_no_thru(from, to, &[ceiling_seg]);
+    let path2_slice_hit = check_path2_ray(
+        PathEnemyType::PyramidHead,
+        Vec3::ZERO,
+        Vec3::new(0.0, 0.0, 1200.0),
+        AiWallSource::Slice(&[ceiling_seg]),
+    );
+
+    let mut raw_world = CollisionWorld::new();
+    raw_world
+        .raw_ceilings
+        .push(HitPolyPlane::from_wall_segment(&ceiling_seg));
+    let world_raw_hit = raw_world.check_ai_los_with_mode(from, to, EyeRayMode::NoThru);
+
+    let mut seg_world = CollisionWorld::new();
+    seg_world.walls.push(ceiling_seg);
+    let world_seg_hit = seg_world.check_ai_los_with_mode(from, to, EyeRayMode::NoThru);
+
+    assert!(
+        (slice_hit - 700.0).abs() < 1.0,
+        "slice fallback must hit group == 2 ceiling at +700.0, got {slice_hit}"
+    );
+    assert!(
+        (path2_slice_hit - slice_hit).abs() < 1e-3
+            && (world_raw_hit - slice_hit).abs() < 1e-3
+            && (world_seg_hit - slice_hit).abs() < 1e-3,
+        "slice ({slice_hit}), path2_slice ({path2_slice_hit}), world_raw ({world_raw_hit}), and world_seg ({world_seg_hit}) must match"
+    );
+
+    // 2. `group == 2` with `material == 12` and `group == 3` (`swd`) are still skipped by both.
+    let skipped = [
+        WallSegment {
+            material: 12,
+            ..ceiling_seg
+        },
+        WallSegment {
+            start: [-1000.0, 500.0],
+            end: [1000.0, 500.0],
+            group: 3,
+            material: 0,
+            ..ceiling_seg
+        },
+    ];
+    let mut skip_world = CollisionWorld::new();
+    skip_world
+        .raw_ceilings
+        .push(HitPolyPlane::from_wall_segment(&skipped[0]));
+    skip_world
+        .raw_side_walls
+        .push(HitPolyPlane::from_wall_segment(&skipped[1]));
+
+    assert!(check_hit_eyes_no_thru(from, to, &skipped) < 0.0);
+    assert!(skip_world.check_ai_los_with_mode(from, to, EyeRayMode::NoThru) < 0.0);
 }

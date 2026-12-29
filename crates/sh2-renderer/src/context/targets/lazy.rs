@@ -200,7 +200,16 @@ impl RenderContext {
                     &self.hdr_color_view,
                     &self.post_pipeline.ps2_noise_view,
                     &self.post_pipeline.ps2_noise_sampler,
+                    &self.depth_sample_view,
+                    &self.camera_buffer,
                 ));
+                // Force one fresh capture frame before HDR shaders read `hdr.prev_frame_texture`
+                // so toggling HDR ON mid-session never samples uninitialized VRAM (`SH2-469`).
+                self.prev_frame_valid.store(false, Ordering::Relaxed);
+                if self.filter_retain_frozen.load(Ordering::Relaxed) {
+                    self.prev_frame_retain_capture_pending
+                        .store(true, Ordering::Relaxed);
+                }
             }
         }
     }

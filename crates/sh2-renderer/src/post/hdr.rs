@@ -180,6 +180,38 @@ impl HdrOutputPipeline {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 7,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                // Previous-frame `Rgba16Float` scRGB feedback texture for `sh2gfw_Filter_Retain`
+                // (`0x00179b10`) and `sh2gfw_Filter_Blur` (`0x00177440`) / `Dark_Blur` (`0x00177680`).
+                wgpu::BindGroupLayoutEntry {
+                    binding: 8,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
 
@@ -223,6 +255,7 @@ impl HdrOutputPipeline {
     }
 
     /// Creates a bind group targeting `src_view` -> `dst_view`.
+    #[allow(clippy::too_many_arguments)]
     pub fn create_bind_group(
         &self,
         device: &wgpu::Device,
@@ -231,6 +264,9 @@ impl HdrOutputPipeline {
         dst_view: &wgpu::TextureView,
         noise_view: &wgpu::TextureView,
         noise_sampler: &wgpu::Sampler,
+        depth_view: &wgpu::TextureView,
+        camera_buffer: &wgpu::Buffer,
+        prev_frame_hdr_view: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("HDR scRGB Output Bind Group"),
@@ -260,21 +296,39 @@ impl HdrOutputPipeline {
                     binding: 5,
                     resource: wgpu::BindingResource::Sampler(noise_sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: camera_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: wgpu::BindingResource::TextureView(prev_frame_hdr_view),
+                },
             ],
         })
     }
 }
 
-/// Resolution-dependent `Rgba16Float` HDR output target and bind groups (`SH2-97`).
+/// Resolution-dependent `Rgba16Float` HDR output and previous-frame feedback targets (`SH2-97`, `SH2-469`).
 pub struct HdrOutputResources {
     pub output_texture: wgpu::Texture,
     pub output_view: wgpu::TextureView,
+    /// Previous-frame `Rgba16Float` scRGB feedback target for `sh2gfw_Filter_Retain` (`0x00179b10`)
+    /// and `sh2gfw_Filter_Blur` (`0x00177440`) / `Filter_Dark_Blur` (`0x00177680`).
+    /// Allocated lazily alongside `output_texture` so SDR / Vanilla PS2 pays 0 VRAM.
+    pub prev_frame_texture: wgpu::Texture,
+    pub prev_frame_view: wgpu::TextureView,
     pub fog_bind_group: wgpu::BindGroup,
     pub direct_bind_group: wgpu::BindGroup,
 }
 
 impl HdrOutputResources {
-    /// Creates the full-resolution `Rgba16Float` scRGB output texture and fog/direct bind groups.
+    /// Creates the full-resolution `Rgba16Float` scRGB output + previous-frame feedback textures
+    /// and fog/direct bind groups.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         device: &wgpu::Device,
@@ -286,14 +340,17 @@ impl HdrOutputResources {
         hdr_color_view: &wgpu::TextureView,
         noise_view: &wgpu::TextureView,
         noise_sampler: &wgpu::Sampler,
+        depth_view: &wgpu::TextureView,
+        camera_buffer: &wgpu::Buffer,
     ) -> Self {
+        let size = wgpu::Extent3d {
+            width: width.max(1),
+            height: height.max(1),
+            depth_or_array_layers: 1,
+        };
         let output_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("HDR scRGB Output Texture (SH2-97)"),
-            size: wgpu::Extent3d {
-                width: width.max(1),
-                height: height.max(1),
-                depth_or_array_layers: 1,
-            },
+            size,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -304,6 +361,18 @@ impl HdrOutputResources {
             view_formats: &[],
         });
         let output_view = output_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let prev_frame_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("HDR scRGB Previous Frame Feedback Texture (SH2-469)"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let prev_frame_view =
+            prev_frame_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let fog_bind_group = pipeline.create_bind_group(
             device,
             post_buffer,
@@ -311,6 +380,9 @@ impl HdrOutputResources {
             &output_view,
             noise_view,
             noise_sampler,
+            depth_view,
+            camera_buffer,
+            &prev_frame_view,
         );
         let direct_bind_group = pipeline.create_bind_group(
             device,
@@ -319,10 +391,15 @@ impl HdrOutputResources {
             &output_view,
             noise_view,
             noise_sampler,
+            depth_view,
+            camera_buffer,
+            &prev_frame_view,
         );
         Self {
             output_texture,
             output_view,
+            prev_frame_texture,
+            prev_frame_view,
             fog_bind_group,
             direct_bind_group,
         }

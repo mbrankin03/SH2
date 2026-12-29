@@ -124,6 +124,8 @@ impl RenderContext {
                     &self.hdr_color_view,
                     &self.post_pipeline.ps2_noise_view,
                     &self.post_pipeline.ps2_noise_sampler,
+                    &self.depth_sample_view,
+                    &self.camera_buffer,
                 ));
             }
         }

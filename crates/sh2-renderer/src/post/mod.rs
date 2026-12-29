@@ -477,4 +477,6 @@ pub fn evaluate_aces_tonemap_srgb(rgb: [f32; 3]) -> [f32; 3] {
 }
 
 #[cfg(test)]
+mod hdr_post_fx_test;
+#[cfg(test)]
 mod tests;

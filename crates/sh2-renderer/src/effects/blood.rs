@@ -320,13 +320,18 @@ fn pool_spoke_radius(ang_rad: f32, variant: u32) -> f32 {
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Match PS2 `Draw_Character_And_Shadow` (`0x001a0500`, where `EFCTKickPacket` runs BEFORE
-    // `sh2gfw_ShadowControl_Main`): scaling `Cs` by `(1.0 - shadow.r)` yields `(Cd - Cs*As)*(1-s)`
-    // in subtractive mode and `lerp(Cd, Cs, As)*(1-s)` in alpha mode (`SH2-442`).
+    // `sh2gfw_ShadowControl_Main` iff `Check_DrawOrder != 0`, i.e. `shadow.b > 0.5`): since Pass
+    // 1.5/1.5b already darkened `fog_color_view` (`Cd*(1-s)`), scaling fog-faded `Cs` by
+    // `(1.0 - shadow.r)` yields `(Cd - Cs*fog_vis*As)*(1-s)` in subtractive mode and
+    // `lerp(Cd, Cs, As)*(1-s)` in alpha mode (`SH2-442`).
     var shadow_scale = 1.0;
     let s_dims = textureDimensions(screen_shadow_tex);
     if (s_dims.x > 1u && s_dims.y > 1u) {
         let s_coord = clamp(vec2<i32>(in.clip_position.xy), vec2<i32>(0), vec2<i32>(s_dims) - vec2<i32>(1));
-        shadow_scale = clamp(1.0 - textureLoad(screen_shadow_tex, s_coord, 0).r, 0.0, 1.0);
+        let shadow = textureLoad(screen_shadow_tex, s_coord, 0);
+        if (shadow.b > 0.5) {
+            shadow_scale = clamp(1.0 - shadow.r, 0.0, 1.0);
+        }
     }
     if (in.pool_local_and_kind.z >= 1.5) {
         // `SLUS_202.28` `HH_Class_Prefix_Blood_02` (`0x00255130`) -> `sh2_SpecularMappingTEX0`

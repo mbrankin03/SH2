@@ -527,10 +527,13 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     }
 
     // Post-depth-fog `TransparentSortedFogged` / `TransparentSortedFoggedFringe` (`pass_mode == 2u || 4u`, `SH2-192`, `SH2-206`):
-    // Apply Pass 1.5/1.5b screen-space shadow darkening BEFORE depth fog when `apply_to_skeletal`
-    // (`shadow.b > 0.5`, i.e. `Check_DrawOrder == CharacterBeforeShadow`) so transparent hair cards
-    // match shadowed opaque hair caps (`SLUS_202.28` `Draw_Character_And_Shadow` `0x001a0500`, `SH2-442`).
+    // Apply depth fog first, then Pass 1.5/1.5b screen-space shadow darkening AFTER depth fog when
+    // `apply_to_skeletal` (`shadow.b > 0.5`, i.e. `Check_DrawOrder == CharacterBeforeShadow`),
+    // matching Pass 1 opaque hair caps composited onto `fog_color_view` after `FogComputePipeline`
+    // (`SLUS_202.28` `Draw_Character_And_Shadow` `0x001a0500`, `SH2-442`).
     if (pass_mode == 2u || pass_mode == 4u) && shade_mode == 0 {
+        let fog_dist = select(in.view_z, length(in.world_pos - camera.cam_pos.xyz), (fog.curve_type & 0x100u) != 0u);
+        final_rgb = apply_skeletal_depth_fog(final_rgb, fog_dist, env_tint_rgb);
         let s_dims = textureDimensions(screen_shadow_tex);
         if (s_dims.x > 1u && s_dims.y > 1u) {
             let s_coord = clamp(vec2<i32>(in.clip_position.xy), vec2<i32>(0), vec2<i32>(s_dims) - vec2<i32>(1));
@@ -543,8 +546,6 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
                 );
             }
         }
-        let fog_dist = select(in.view_z, length(in.world_pos - camera.cam_pos.xyz), (fog.curve_type & 0x100u) != 0u);
-        final_rgb = apply_skeletal_depth_fog(final_rgb, fog_dist, env_tint_rgb);
     }
 
     return vec4<f32>(final_rgb, out_alpha);

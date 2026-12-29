@@ -6,6 +6,7 @@ mod compute_pass;
 mod main_pass;
 mod mirror_pass;
 mod msaa_pass;
+mod shadow_pass;
 pub(crate) mod skeletal_pass;
 mod water_pass;
 
@@ -392,6 +393,16 @@ impl RenderContext {
             stencil_verts > 0 && !self.pcss_enabled.load(std::sync::atomic::Ordering::Relaxed);
         let shadow_before_character = stencil_active
             && self.shadow_draw_order() == crate::shadow::ShadowDrawOrder::ShadowBeforeCharacter;
+        // 1:1 PS2 `Draw_Character_And_Shadow` (`0x001a0500`): hardware VU1/GS fog is baked into
+        // Pass 1 opaque geometry/characters before `sh2gfw_ShadowControl_Main` (`0x00176ac0`)
+        // darkens the already-fogged framebuffer. Run Pass 1.5/1.5b onto `fog_color_view` right
+        // after `FogComputePipeline` whenever fog is active and `!shadow_before_character`.
+        let shadow_dispatch = shadow_pass::ShadowPassDispatch {
+            shadow_after_fog: self.config.enable_fog && !shadow_before_character,
+            stencil_active,
+            stencil_verts,
+            shadow_before_character,
+        };
 
         // 1. Main HDR Geometry, Skeletal, Decals, Transparent, Effects, and Debug Lines Pass
         self.encode_main_geometry_pass(
@@ -411,129 +422,19 @@ impl RenderContext {
             self.encode_water_surface_pass(encoder, &self.hdr_color_texture, &self.hdr_color_view);
         }
 
-        // 1.5. PS2 / SH2:EE Two-Pass Stencil Shadow Volume + 4-Pass Soft Blur (`0x001767e0`, `0x00175f90`)
-        // Include opaque skeletal meshes in the stencil depth prepass whenever characters were
-        // already rendered in Pass 1b (`!shadow_before_character`), matching the PS2/PC hardware
-        // Z-buffer (`Draw_Character_And_Shadow` `0x001a0500`) so BG/actor shadows behind foreground
-        // characters or FPS hands/weapons never bleed onto them (`SH2-406`).
-        let drop_verts = self
-            .drop_shadow_vertex_count
-            .load(std::sync::atomic::Ordering::Relaxed);
-        let drop_active =
-            drop_verts > 0 && !self.pcss_enabled.load(std::sync::atomic::Ordering::Relaxed);
-
-        if stencil_active {
-            let geo_bg = self.geometry_bind_group();
-            let stencil_skeletal: &[SkeletalDrawItem<'_>] = if shadow_before_character {
-                &[]
-            } else {
-                skeletal_meshes
-            };
-            if self
-                .soft_shadow_blur_enabled
-                .load(std::sync::atomic::Ordering::Relaxed)
-            {
-                let bilateral_bg = if self
-                    .depth_aware_shadow_blur
-                    .load(std::sync::atomic::Ordering::Relaxed)
-                {
-                    Some(&self.shadow_bilateral_bind_group)
-                } else {
-                    None
-                };
-                self.stencil_shadow_pipeline
-                    .encode_soft_stencil_blur_pass_multi(
-                        encoder,
-                        &self.hdr_color_view,
-                        &self.screen_shadow_view,
-                        &self.stencil_depth_view,
-                        &self.shadow_mask_view,
-                        &self.shadow_mask_bind_group,
-                        bilateral_bg,
-                        &self.shadow_blur_pipeline,
-                        self.shadow_composite_mode(),
-                        &geo_bg,
-                        &self.shadow_darken_bind_group,
-                        maps,
-                        stencil_skeletal,
-                        &self.skeletal_bone_bind_groups,
-                        vis_filter.as_ref(),
-                        &self.shadow_volume_buffer,
-                        stencil_verts,
-                        main_frustum.as_ref(),
-                    );
-            } else {
-                self.stencil_shadow_pipeline
-                    .encode_stencil_volume_pass_multi(
-                        encoder,
-                        &self.hdr_color_view,
-                        &self.screen_shadow_view,
-                        &self.stencil_depth_view,
-                        &geo_bg,
-                        &self.shadow_darken_bind_group,
-                        maps,
-                        stencil_skeletal,
-                        &self.skeletal_bone_bind_groups,
-                        vis_filter.as_ref(),
-                        &self.shadow_volume_buffer,
-                        stencil_verts,
-                        main_frustum.as_ref(),
-                    );
-            }
-            self.screen_shadow_dirty
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-        }
-
-        // 1.5b. Single-hit order-independent floor drop shadows (`SLUS_202.28` `0x001a4890`
-        // GS `DATE=1, DATM=0`; SH2:EE `IDirect3DDevice8.cpp:2031-2052`, `SH2-423`).
-        if drop_active {
-            let geo_bg = self.geometry_bind_group();
-            let drop_skeletal: &[SkeletalDrawItem<'_>] = if shadow_before_character {
-                &[]
-            } else {
-                skeletal_meshes
-            };
-            self.stencil_shadow_pipeline.encode_drop_shadow_pass_multi(
+        // 1.5 / 1.5b (pre-fog path): when fog is disabled or `ShadowBeforeCharacter` (`0x000a007d`
+        // / `0x00090016`), composite shadows onto `hdr_color_view` before Pass 1.6 deferred
+        // characters (and before `FogComputePipeline`).
+        if !shadow_dispatch.shadow_after_fog {
+            self.encode_shadow_passes(
                 encoder,
                 &self.hdr_color_view,
-                &self.screen_shadow_view,
-                stencil_active,
-                &self.stencil_depth_view,
-                &self.shadow_mask_view,
-                &self.shadow_mask_bind_group,
-                &geo_bg,
-                &self.shadow_darken_bind_group,
+                shadow_dispatch,
                 maps,
-                drop_skeletal,
-                &self.skeletal_bone_bind_groups,
+                skeletal_meshes,
                 vis_filter.as_ref(),
-                &self.drop_shadow_buffer,
-                drop_verts,
                 main_frustum.as_ref(),
             );
-            self.screen_shadow_dirty
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-        } else if !stencil_active
-            && self
-                .screen_shadow_dirty
-                .swap(false, std::sync::atomic::Ordering::Relaxed)
-        {
-            // Clear stale Pass 1.5/1.5b shadow mask to `0.0` whenever shadows turn off or switch
-            // to `NativePcss` so Pass 2b hair/decals/blood and Contact GTAO never read stale data (`SH2-442`).
-            let _rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Clear Stale Screen Shadow Mask Pass (SH2-442)"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.screen_shadow_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
         }
 
         // 1.6. Deferred skeletal character pass when `Check_DrawOrder` (`0x001a08a0`) returned
@@ -563,9 +464,9 @@ impl RenderContext {
             self.draw_skeletal_meshes(&mut rpass, skeletal_meshes);
         }
 
-        // 2. Volumetric Fog, Post-Fog Transparent, Lens Flares & Post-Processing Compute Passes
-        // (`Spack_All_Draw` `0x001a0630`: `Kari_LensFlare_DrawExec` `0x00186fd0` runs AFTER
-        // character transparent passes and fog, `SH2-275`).
+        // 2. Volumetric Fog, Post-Fog Shadow Composite (`shadow_after_fog`), Post-Fog Transparent,
+        // Lens Flares & Post-Processing Compute Passes (`Spack_All_Draw` `0x001a0630`:
+        // `Kari_LensFlare_DrawExec` `0x00186fd0` runs AFTER character transparent passes and fog).
         self.dispatch_compute_passes(
             encoder,
             maps,
@@ -573,6 +474,7 @@ impl RenderContext {
             vis_filter.as_ref(),
             main_frustum.as_ref(),
             active_mirror,
+            shadow_dispatch,
         );
     }
 }

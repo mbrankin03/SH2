@@ -79,10 +79,19 @@ impl RenderContext {
                     &color_view,
                     &self.screen_shadow_view,
                 );
+                let bind_group_pre_shadow = self.gtao_pipeline.create_bind_group(
+                    &self.device,
+                    &self.camera_buffer,
+                    &self.depth_view,
+                    &self.hdr_color_view,
+                    &color_view,
+                    &self.dummy_shadow_mask_view,
+                );
                 *guard = Some(GtaoTargetResources {
                     color_texture,
                     color_view,
                     bind_group,
+                    bind_group_pre_shadow,
                 });
             }
         }

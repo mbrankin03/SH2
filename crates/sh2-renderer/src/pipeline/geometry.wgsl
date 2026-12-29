@@ -438,19 +438,24 @@ fn fs_opaque_a2c(in: VertexOutput) -> @location(0) vec4<f32> {
 @fragment
 fn fs_transparent_fogged(in: VertexOutput) -> @location(0) vec4<f32> {
     let shaded = shade_geometry_fragment(in);
-    // Apply Pass 1.5/1.5b screen-space stencil & drop shadow darkening before depth fog so
-    // `BatchGroup::Decal` floor decals and `BatchGroup::Transparent` geometry match Pass 1
-    // opaque surfaces (`SLUS_202.28` `Draw_Character_And_Shadow` `0x001a0500`, `SH2-442`).
+    // Sample Pass 1.5/1.5b screen-space stencil & drop shadow mask (`SH2-442`):
+    // - When `shadow.b > 0.5` (`Check_DrawOrder == CharacterBeforeShadow`), Pass 1.5/1.5b
+    //   composited onto `fog_color_view` AFTER `FogComputePipeline` (1:1 PS2
+    //   `Draw_Character_And_Shadow` `0x001a0500` / `sh2gfw_ShadowControl_Main` `0x00176ac0`),
+    //   so apply shadow darkening AFTER depth fog to match Pass 1 opaque geometry.
+    // - When `shadow.b <= 0.5` (`ShadowBeforeCharacter` on `0x000a007d`/`0x00090016`), Pass
+    //   1.5/1.5b composited onto `hdr_color_view` BEFORE `FogComputePipeline`, so apply before fog.
     var lit_rgb = shaded.rgb;
+    var screen_shadow = vec4<f32>(0.0);
     let s_dims = textureDimensions(screen_shadow_tex);
     if (s_dims.x > 1u && s_dims.y > 1u) {
         let s_coord = clamp(vec2<i32>(in.clip_position.xy), vec2<i32>(0), vec2<i32>(s_dims) - vec2<i32>(1));
-        let shadow = textureLoad(screen_shadow_tex, s_coord, 0);
-        if (shadow.r > 0.001) {
+        screen_shadow = textureLoad(screen_shadow_tex, s_coord, 0);
+        if (screen_shadow.r > 0.001 && screen_shadow.b <= 0.5) {
             lit_rgb = select(
-                lit_rgb * (1.0 - shadow.r),
-                max(lit_rgb - vec3<f32>(shadow.r), vec3<f32>(0.0)),
-                shadow.g > 0.5,
+                lit_rgb * (1.0 - screen_shadow.r),
+                max(lit_rgb - vec3<f32>(screen_shadow.r), vec3<f32>(0.0)),
+                screen_shadow.g > 0.5,
             );
         }
     }
@@ -480,6 +485,13 @@ fn fs_transparent_fogged(in: VertexOutput) -> @location(0) vec4<f32> {
     let effective_density = clamp(fog.density * fog.fog_color.a, 0.0, 2.0);
     let fog_factor = clamp(base_curve * effective_density, 0.0, 1.0);
     let coupled_fog_rgb = eval_coupled_fog_rgb();
-    let fogged_rgb = mix(lit_rgb, coupled_fog_rgb, fog_factor);
+    var fogged_rgb = mix(lit_rgb, coupled_fog_rgb, fog_factor);
+    if (screen_shadow.r > 0.001 && screen_shadow.b > 0.5) {
+        fogged_rgb = select(
+            fogged_rgb * (1.0 - screen_shadow.r),
+            max(fogged_rgb - vec3<f32>(screen_shadow.r), vec3<f32>(0.0)),
+            screen_shadow.g > 0.5,
+        );
+    }
     return vec4<f32>(fogged_rgb, shaded.a);
 }

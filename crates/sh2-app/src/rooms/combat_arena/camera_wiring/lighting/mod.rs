@@ -300,11 +300,8 @@ fn sync_shadows_dust_and_clustered(
         outer_cos: spot_uniforms.color_outer[3],
         range_mm: spot_uniforms.fill_and_range[1],
     };
-    let effective_shadow_mode = if has_active_spotlight_cone {
-        video.shadow_quality
-    } else {
-        sh2_core::config::ShadowQualityMode::ClassicPs2Stencil
-    };
+    let effective_shadow_mode =
+        resolve_effective_shadow_mode(video.shadow_quality, has_active_spotlight_cone);
     let sh2ee_shadow_fixes_enabled = enable_sh2ee_world_fixes
         && video.lighting_profile != sh2_core::config::LightingProfile::Ps2Authentic;
     let is_bfw =
@@ -409,4 +406,63 @@ fn sync_shadows_dust_and_clustered(
             spot_uniforms,
         },
     );
+}
+
+/// Resolves the active [`sh2_core::config::ShadowQualityMode`] for the current room lighting state.
+///
+/// Directional PCSS (`NativePcss`) requires an active forward spotlight cone (`outer_cos > 0`).
+/// When the spotlight is off (daytime / lit rooms or FL-OFF), `NativePcss` falls back cleanly to
+/// `EnhancedEditionSoft` (depth-aware bilateral soft stencil/drop shadows) rather than dropping to
+/// blocky `256x256` PS2 blur, while `EnhancedEditionSoft` and `ClassicPs2Stencil` (`Ps2Authentic`)
+/// remain untouched (`SH2-442`).
+pub(crate) fn resolve_effective_shadow_mode(
+    requested: sh2_core::config::ShadowQualityMode,
+    has_active_spotlight_cone: bool,
+) -> sh2_core::config::ShadowQualityMode {
+    match requested {
+        sh2_core::config::ShadowQualityMode::NativePcss if !has_active_spotlight_cone => {
+            sh2_core::config::ShadowQualityMode::EnhancedEditionSoft
+        }
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_effective_shadow_mode;
+    use sh2_core::config::ShadowQualityMode;
+
+    #[test]
+    fn sh2_442_resolve_effective_shadow_mode_matrix() {
+        // ClassicPs2Stencil (`Ps2Authentic`) is always untouched regardless of spotlight state.
+        assert_eq!(
+            resolve_effective_shadow_mode(ShadowQualityMode::ClassicPs2Stencil, true),
+            ShadowQualityMode::ClassicPs2Stencil
+        );
+        assert_eq!(
+            resolve_effective_shadow_mode(ShadowQualityMode::ClassicPs2Stencil, false),
+            ShadowQualityMode::ClassicPs2Stencil
+        );
+
+        // EnhancedEditionSoft preserves depth-aware bilateral blur even when flashlight is OFF.
+        assert_eq!(
+            resolve_effective_shadow_mode(ShadowQualityMode::EnhancedEditionSoft, true),
+            ShadowQualityMode::EnhancedEditionSoft
+        );
+        assert_eq!(
+            resolve_effective_shadow_mode(ShadowQualityMode::EnhancedEditionSoft, false),
+            ShadowQualityMode::EnhancedEditionSoft
+        );
+
+        // NativePcss uses PCSS with an active spotlight cone and falls back to EnhancedEditionSoft
+        // (never blocky 256x256 PS2 blur) when no forward spotlight cone is active.
+        assert_eq!(
+            resolve_effective_shadow_mode(ShadowQualityMode::NativePcss, true),
+            ShadowQualityMode::NativePcss
+        );
+        assert_eq!(
+            resolve_effective_shadow_mode(ShadowQualityMode::NativePcss, false),
+            ShadowQualityMode::EnhancedEditionSoft
+        );
+    }
 }

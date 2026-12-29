@@ -87,13 +87,16 @@ impl TribeCommunicationBus {
         best.map(|(_, alert)| alert)
     }
 
-    /// Decrement active slot TTLs by 1 PS2 30 Hz tick and expire slots `<= 0`
+    /// Decrement active slot TTLs by `ticks` PS2 30 Hz ticks and expire slots `<= 0`
     /// (`enExecTask` `0x001413f0` lines 272–282 / `FUN_004a8d70` `0x004a8d70` lines 6833–6844).
-    pub fn tick(&mut self) {
+    pub fn tick_n(&mut self, ticks: i32) {
+        if ticks <= 0 {
+            return;
+        }
         for slot in &mut self.slots {
             if let Some(alert) = slot {
                 if alert.ttl_ticks > 0 {
-                    alert.ttl_ticks -= 1;
+                    alert.ttl_ticks = alert.ttl_ticks.saturating_sub(ticks);
                     if alert.ttl_ticks < 1 {
                         *slot = None;
                     }
@@ -102,20 +105,35 @@ impl TribeCommunicationBus {
         }
     }
 
-    /// Advance the 30 Hz PS2 tick accumulator by `dt` seconds and call [`Self::tick`] once per
-    /// elapsed 30 Hz tick (`enExecTask` `0x001413f0` / `FUN_004a8d70` `0x004a8d70`).
+    /// Decrement active slot TTLs by 1 PS2 30 Hz tick and expire slots `<= 0`
+    /// (`enExecTask` `0x001413f0` lines 272–282 / `FUN_004a8d70` `0x004a8d70` lines 6833–6844).
+    pub fn tick(&mut self) {
+        self.tick_n(1);
+    }
+
+    /// Advance the 30 Hz PS2 tick accumulator by `dt` seconds and decrement active slot TTLs
+    /// once per elapsed 30 Hz tick in O(1) (`enExecTask` `0x001413f0` / `FUN_004a8d70` `0x004a8d70`).
     ///
-    /// Both binaries decrement `ttl_ticks` by 1 per 30 Hz task frame without multiplying by
-    /// `shGetDT()`; accumulating in `f64` preserves exact wall-clock expiry across 30/60/120/144/240 Hz
-    /// frame intervals. Non-positive or non-finite `dt` values are ignored.
+    /// Both binaries decrement `ttl_ticks` by `1` per 30 Hz task frame without multiplying by
+    /// `shGetDT()` / `FUN_00447830()`; accumulating in `f64` preserves exact wall-clock expiry at
+    /// 30/60/120/144/240 Hz. When `f32` `1.0_f32 / hz` rounds slightly down (e.g., `165 Hz`:
+    /// 55 frames sum to `9.999999683350` -> 9 ticks), expiry occurs 1 frame late. Non-positive or
+    /// non-finite `dt` values are ignored, and huge finite `dt` (e.g., `f32::MAX`) clamps elapsed
+    /// ticks to `i32::MAX` without looping.
     pub fn tick_with_dt(&mut self, dt: f32) {
         if !dt.is_finite() || dt <= 0.0 {
             return;
         }
         self.tick_accum += f64::from(dt) * f64::from(PS2_ENEMY_TICK_HZ);
-        while self.tick_accum >= 1.0 {
-            self.tick_accum -= 1.0;
-            self.tick();
+        let elapsed_f = self.tick_accum.floor();
+        if elapsed_f >= 1.0 {
+            self.tick_accum -= elapsed_f;
+            let elapsed_ticks = if elapsed_f >= f64::from(i32::MAX) {
+                i32::MAX
+            } else {
+                elapsed_f as i32
+            };
+            self.tick_n(elapsed_ticks);
         }
     }
 

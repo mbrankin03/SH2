@@ -9,6 +9,22 @@ use sh2_core::campaign::{CampaignPhase, OverlayMenuKind};
 
 use super::{cutaway, messages};
 
+/// Returns `true` only when a cutaway picture is actively mounted, the screen fade is completely
+/// clear, and no cutaway entry/exit fade transition is in flight.
+///
+/// Mirrors `SLUS_202.28` `EvSubFileLoadAndFadeOut` (`0x001ac780`) / `EvSubPictureDisplay`
+/// (`0x001aca00`) and retail `sh2pc.exe` `FUN_0058ea10` (`0x0058ea10`:
+/// `if (DAT_01f7a948 == 8) { FUN_004a2a50(4); }`) so `carsol.tex` never renders over the 3D scene
+/// before a cutaway opens or during entry/exit fades across all 10 cursor cutaways (`SH2-455`).
+#[must_use]
+pub(super) fn should_render_cutaway_cursor(
+    has_cutaway: bool,
+    fade_is_fully_clear: bool,
+    cutaway_fade_idle: bool,
+) -> bool {
+    has_cutaway && fade_is_fully_clear && cutaway_fade_idle
+}
+
 pub(super) fn render_hud(
     state: &mut AppState,
     encoder: &mut wgpu::CommandEncoder,
@@ -30,6 +46,11 @@ pub(super) fn render_hud(
     } else {
         orch.fade.rgb_u8()
     };
+    let fade_is_fully_clear = orch.fade.is_fully_clear();
+    let cutaway_fade_idle = matches!(
+        orch.cutaway_fade,
+        sh2_core::campaign::state::CutawayFadeState::Idle
+    );
     let phase_snapshot = orch.phase.clone();
     let play_time_secs = orch.play_time_secs;
 
@@ -278,12 +299,20 @@ pub(super) fn render_hud(
         .map(<[(u8, String)]>::to_vec);
     let active_yes_no = state.campaign_messages.active_yes_no_selected();
 
-    let active_elevator = state.sim_core.scenario.active_elevator.clone();
-    let active_puzzle_hud = state.sim_core.scenario.prog_runner.active_puzzle_hud(
-        &state.sim_core.scenario.flags,
-        &state.sim_core.scenario.puzzle_state,
-        &state.sim_core.scenario.inventory_mgr,
-    );
+    let show_cutaway_cursor =
+        should_render_cutaway_cursor(has_cutaway, fade_is_fully_clear, cutaway_fade_idle);
+    let active_elevator = show_cutaway_cursor
+        .then(|| state.sim_core.scenario.active_elevator.clone())
+        .flatten();
+    let active_puzzle_hud = show_cutaway_cursor
+        .then(|| {
+            state.sim_core.scenario.prog_runner.active_puzzle_hud(
+                &state.sim_core.scenario.flags,
+                &state.sim_core.scenario.puzzle_state,
+                &state.sim_core.scenario.inventory_mgr,
+            )
+        })
+        .flatten();
     let has_interactive_overlay = active_elevator.is_some() || active_puzzle_hud.is_some();
 
     if fade_alpha <= 0.005
@@ -305,10 +334,22 @@ pub(super) fn render_hud(
         || active_msg.is_some()
         || fade_alpha > 0.005;
     if needs_hud_pass {
+        let cutaway_cursor_rect = if show_cutaway_cursor && has_interactive_overlay {
+            cutaway::active_cutaway_cursor_rect(
+                state,
+                state.menu_rasterizer.width,
+                state.menu_rasterizer.height,
+            )
+        } else {
+            None
+        };
+        let active_elevator_cursor = active_elevator.as_ref().zip(cutaway_cursor_rect);
+        let active_puzzle_cursor = active_puzzle_hud.as_ref().zip(cutaway_cursor_rect);
+        let has_cursor_overlay = active_elevator_cursor.is_some() || active_puzzle_cursor.is_some();
         if show_red_cross && !has_cutaway {
             crate::ingame_menus::ensure_red_cross_tex_loaded(state);
         }
-        if has_interactive_overlay {
+        if has_cursor_overlay {
             crate::ingame_menus::ensure_carsol_tex_loaded(state);
         }
         let fade_u8 = if fade_alpha > 0.005 {
@@ -325,21 +366,12 @@ pub(super) fn render_hud(
         } else {
             None
         };
-        let carsol_tex = if has_interactive_overlay {
+        let carsol_tex = if has_cursor_overlay {
             state
                 .ingame_menus
                 .cached_map_cursor
                 .as_ref()
                 .map(|(w, h, rgba)| (rgba.as_slice(), *w, *h))
-        } else {
-            None
-        };
-        let cutaway_cursor_rect = if has_cutaway && has_interactive_overlay {
-            cutaway::active_cutaway_cursor_rect(
-                state,
-                state.menu_rasterizer.width,
-                state.menu_rasterizer.height,
-            )
         } else {
             None
         };
@@ -352,26 +384,22 @@ pub(super) fn render_hud(
             h.write_u8(state.ingame_menus.red_cross.alpha_u8());
             h.write_opt_texture(rc_tex);
         }
-        if let Some(ref panel) = active_elevator {
+        if let Some((panel, r)) = active_elevator_cursor {
             h.write_u8(1);
             h.write_str(&format!("{panel:?}"));
             h.write_opt_texture(carsol_tex);
-            if let Some(r) = cutaway_cursor_rect {
-                h.write_u32(r.offset_x.to_bits());
-                h.write_u32(r.offset_y.to_bits());
-                h.write_u32(r.draw_width.to_bits());
-                h.write_u32(r.draw_height.to_bits());
-            }
-        } else if let Some(ref puzzle_hud) = active_puzzle_hud {
+            h.write_u32(r.offset_x.to_bits());
+            h.write_u32(r.offset_y.to_bits());
+            h.write_u32(r.draw_width.to_bits());
+            h.write_u32(r.draw_height.to_bits());
+        } else if let Some((puzzle_hud, r)) = active_puzzle_cursor {
             h.write_u8(2);
             h.write_str(&format!("{puzzle_hud:?}"));
             h.write_opt_texture(carsol_tex);
-            if let Some(r) = cutaway_cursor_rect {
-                h.write_u32(r.offset_x.to_bits());
-                h.write_u32(r.offset_y.to_bits());
-                h.write_u32(r.draw_width.to_bits());
-                h.write_u32(r.draw_height.to_bits());
-            }
+            h.write_u32(r.offset_x.to_bits());
+            h.write_u32(r.offset_y.to_bits());
+            h.write_u32(r.draw_width.to_bits());
+            h.write_u32(r.draw_height.to_bits());
         } else {
             h.write_u8(0);
         }
@@ -408,18 +436,18 @@ pub(super) fn render_hud(
                     .red_cross
                     .draw(rc_tex, &mut state.menu_rasterizer);
             }
-            if let Some(ref panel) = active_elevator {
+            if let Some((panel, r)) = active_elevator_cursor {
                 sh2_ui::draw_elevator_panel_hud(
                     panel,
                     carsol_tex,
-                    cutaway_cursor_rect,
+                    Some(r),
                     &mut state.menu_rasterizer,
                 );
-            } else if let Some(ref puzzle_hud) = active_puzzle_hud {
+            } else if let Some((puzzle_hud, r)) = active_puzzle_cursor {
                 sh2_ui::draw_puzzle_hud(
                     puzzle_hud,
                     carsol_tex,
-                    cutaway_cursor_rect,
+                    Some(r),
                     &mut state.menu_rasterizer,
                 );
             }

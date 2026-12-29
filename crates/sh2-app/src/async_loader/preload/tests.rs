@@ -3,8 +3,8 @@
 use super::*;
 use sh2_core::campaign::resolve_stage_manifest;
 
-fn dummy_prepared(stage_id: u16, room_id: &str) -> PreparedRoomLoad {
-    PreparedRoomLoad {
+fn dummy_prepared(stage_id: u16, room_id: &str) -> Box<PreparedRoomLoad> {
+    Box::new(PreparedRoomLoad {
         manifest: resolve_stage_manifest(stage_id, Some(room_id), false, false),
         quality: WorldTextureQuality::OriginalPs2,
         prefer_sh2ee: false,
@@ -22,7 +22,7 @@ fn dummy_prepared(stage_id: u16, room_id: &str) -> PreparedRoomLoad {
         prepared_pickups: Vec::new(),
         prepared_companion_maria: None,
         prepared_boat: None,
-    }
+    })
 }
 
 #[test]
@@ -33,8 +33,9 @@ fn low_ram_mode_disables_preloader_and_clears_buffered_rooms() {
     preloader.result_rx = rx;
     let gen = preloader.current_generation();
     let key = (18u16, "hp02".to_string());
+    preloader.desired_keys.insert(key.clone());
     preloader.in_flight_keys.insert(key.clone());
-    tx.send(PreloadDone {
+    tx.send(PreloadMessage::Completed {
         generation: gen,
         key: key.clone(),
         estimated_bytes: 1024,
@@ -72,16 +73,17 @@ fn generation_stamp_discards_stale_completions_and_consumes_live_room_once() {
     assert!(live_gen > stale_gen);
 
     let key_live = (18u16, "hp02".to_string());
+    preloader.desired_keys.insert(key_live.clone());
     preloader.in_flight_keys.insert(key_live.clone());
 
-    tx.send(PreloadDone {
+    tx.send(PreloadMessage::Completed {
         generation: stale_gen,
         key: key_stale,
         estimated_bytes: 512,
         prepared: dummy_prepared(18, "hp03"),
     })
     .unwrap();
-    tx.send(PreloadDone {
+    tx.send(PreloadMessage::Completed {
         generation: live_gen,
         key: key_live,
         estimated_bytes: 2048,
@@ -117,8 +119,9 @@ fn preloader_caps_buffered_rooms_at_two_and_evicts_oldest() {
 
     for room in ["hp02", "hp03", "hp04"] {
         let key = (18u16, room.to_string());
+        preloader.desired_keys.insert(key.clone());
         preloader.in_flight_keys.insert(key.clone());
-        tx.send(PreloadDone {
+        tx.send(PreloadMessage::Completed {
             generation: gen,
             key,
             estimated_bytes: 1024,
@@ -137,4 +140,75 @@ fn preloader_caps_buffered_rooms_at_two_and_evicts_oldest() {
     assert!(preloader
         .take_if_ready(18, "hp04", WorldTextureQuality::OriginalPs2, false)
         .is_some());
+}
+
+#[test]
+fn late_completion_outside_desired_keys_cannot_evict_desired_room() {
+    let mut preloader = AdjacentRoomPreloader::new();
+    let (tx, rx) = mpsc::channel();
+    preloader.result_rx = rx;
+    let gen = preloader.current_generation();
+
+    let desired_a = (18u16, "hp02".to_string());
+    let desired_b = (18u16, "hp03".to_string());
+    let dropped_c = (18u16, "hp04".to_string());
+    preloader.desired_keys = [desired_a.clone(), desired_b.clone()].into_iter().collect();
+    preloader.in_flight_keys = [desired_a.clone(), desired_b.clone(), dropped_c.clone()]
+        .into_iter()
+        .collect();
+
+    // First populate both still-desired rooms (fills PRELOAD_MAX_ROOMS = 2).
+    for (key, room) in [(desired_a.clone(), "hp02"), (desired_b.clone(), "hp03")] {
+        tx.send(PreloadMessage::Completed {
+            generation: gen,
+            key,
+            estimated_bytes: 1024,
+            prepared: dummy_prepared(18, room),
+        })
+        .unwrap();
+    }
+    // Late completion for `hp04` arrives after `hp04` left `desired_keys`.
+    tx.send(PreloadMessage::Completed {
+        generation: gen,
+        key: dropped_c.clone(),
+        estimated_bytes: 1024,
+        prepared: dummy_prepared(18, "hp04"),
+    })
+    .unwrap();
+
+    preloader.poll_completions();
+    assert!(!preloader.in_flight_keys.contains(&dropped_c));
+    assert_eq!(preloader.preloaded_len(), 2);
+    assert!(preloader.preloaded_rooms.contains_key(&desired_a));
+    assert!(preloader.preloaded_rooms.contains_key(&desired_b));
+    assert!(!preloader.preloaded_rooms.contains_key(&dropped_c));
+}
+
+#[test]
+fn dropped_or_cancelled_job_clears_in_flight_key_for_retry() {
+    let mut preloader = AdjacentRoomPreloader::new();
+    let (tx, rx) = mpsc::channel();
+    preloader.result_rx = rx;
+    let gen = preloader.current_generation();
+
+    let key = (18u16, "hp05".to_string());
+    preloader.in_flight_keys.insert(key.clone());
+    tx.send(PreloadMessage::Dropped {
+        generation: gen,
+        key: key.clone(),
+    })
+    .unwrap();
+    preloader.poll_completions();
+    assert!(
+        !preloader.in_flight_keys.contains(&key),
+        "dropped/cancelled worker job must release in_flight_keys so future re-entry can retry"
+    );
+}
+
+#[test]
+fn should_preload_adjacent_manifest_skips_outdoor_exits() {
+    let indoor = resolve_stage_manifest(18, Some("hp02"), false, false);
+    let outdoor = resolve_stage_manifest(5, Some("cb54"), false, false);
+    assert!(dispatch::should_preload_adjacent_manifest(&indoor));
+    assert!(!dispatch::should_preload_adjacent_manifest(&outdoor));
 }

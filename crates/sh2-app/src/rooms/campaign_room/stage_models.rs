@@ -75,6 +75,13 @@ impl CampaignStageModelCache {
         self.shared_assets.contains_key(&kind) || self.warm_cache.contains_key(&kind)
     }
 
+    /// Inserts an asynchronously pre-uploaded stage model into active `shared_assets` so frame 1
+    /// hits resident GPU memory even under a tight low-RAM warm budget (`SH2-456`). Any asset
+    /// unused on frame 1 is subsequently moved into `warm_cache` by `sync_active_models`.
+    pub fn insert_active_preloaded_asset(&mut self, kind: StageModelKind, asset: CharacterAsset) {
+        self.shared_assets.insert(kind, Some(asset));
+    }
+
     /// Inserts an asynchronously pre-uploaded stage model into warm storage (`SH2-456`).
     pub fn insert_warm_asset(&mut self, kind: StageModelKind, asset: CharacterAsset) {
         let bytes = asset.estimated_vram_bytes;

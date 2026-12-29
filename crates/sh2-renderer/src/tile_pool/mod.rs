@@ -334,28 +334,6 @@ impl GpuOutdoorTilePool {
         }
     }
 
-    /// Returns a snapshot of the currently resident outdoor texture keys so initial stage-entry
-    /// prep can skip redundant CPU work across sibling `2×2` tiles (`SH2-456`).
-    #[must_use]
-    pub fn has_cached_texture_key(
-        &self,
-        area: OutdoorArea,
-        tex_id: u32,
-        is_packed_atlas: bool,
-    ) -> bool {
-        let key = tex_cache::OutdoorTextureKey::new(
-            area,
-            tex_id,
-            self.texture_quality,
-            self.enable_sh2ee_world_fixes,
-            is_packed_atlas,
-        );
-        self.tex_cache
-            .resident_keys_handle()
-            .read()
-            .is_ok_and(|g| g.contains(&key))
-    }
-
     /// Drains up to `max_uploads_per_frame` completed `.map` + `.cld` tiles from background
     /// workers and uploads their GPU geometry and pre-prepared textures on the render thread.
     ///

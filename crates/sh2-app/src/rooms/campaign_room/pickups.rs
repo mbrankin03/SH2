@@ -71,6 +71,13 @@ impl CampaignPickupCache {
         self.shared_assets.contains_key(&chr_id) || self.warm_cache.contains_key(&chr_id)
     }
 
+    /// Inserts an asynchronously pre-uploaded pickup into active `shared_assets` so frame 1 hits
+    /// resident GPU memory even under a tight low-RAM warm budget (`SH2-456`). Any asset unused on
+    /// frame 1 is subsequently moved into `warm_cache` by `sync_active_pickups`.
+    pub fn insert_active_preloaded_asset(&mut self, chr_id: u16, asset: CharacterAsset) {
+        self.shared_assets.insert(chr_id, Some(asset));
+    }
+
     /// Inserts an asynchronously pre-uploaded pickup into warm storage (pinned if universal consumable).
     pub fn insert_warm_asset(&mut self, chr_id: u16, asset: CharacterAsset) {
         let bytes = asset.estimated_vram_bytes;

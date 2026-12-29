@@ -4,7 +4,7 @@
 //! Scans the active stage's retail `Event_List` (`SLUS_202.28` `EventCheck` `0x001a7ed0` /
 //! `EventExecMove` `0x001aa670`, `sh2pc.exe` `FUN_0048dd70` `0x0048dd70`) for `Move` and
 //! `MovePlusProgram` transitions originating from `current_room_id`, decodes trigger and
-//! destination poses via `event_position_set` (`0x001a94d0`) and `event_result_move_position`
+//! destination poses via `event_position_set` (`0x001a9570`) and `event_result_move_position`
 //! (`0x001a9730`), resolves destination room IDs against retail `.cld` floor footprints (or
 //! outdoor `BlockNumber` grids for building exits), deduplicates by `(dest_stage_id, room_id)`,
 //! and sorts nearest-first by 3D distance to `player_pos_mm`.
@@ -28,7 +28,7 @@ pub struct AdjacentDoorRoom {
     pub dest_stage_id: u16,
     /// Canonical lowercase destination room ID (e.g. `"hp02"`, `"ap11"`, `"cb54"`).
     pub room_id: String,
-    /// World-space trigger anchor `[x, y, z]` in PS2 millimeters (`EventPositionSet` `0x001a94d0`).
+    /// World-space trigger anchor `[x, y, z]` in PS2 millimeters (`EventPositionSet` `0x001a9570`).
     pub trigger_pos_mm: [f32; 3],
     /// World-space landing position `[x, y, z]` in PS2 millimeters (`EventResultMovePosition` `0x001a9730`).
     pub dest_pos_mm: [f32; 3],
@@ -48,7 +48,7 @@ pub struct AdjacentDoorRoom {
 /// Zero-guessing parity:
 /// - Destination stage comes from `EventListEntry::stage_change_mode()` (selector `16`,
 ///   `SLUS_202.28` `EventExecMove` `0x001aa670`), falling back to `stage_id` when `0`.
-/// - Trigger point uses `event_position_set` (`0x001a94d0`).
+/// - Trigger point uses `event_position_set` (`0x001a9570`).
 /// - Landing pose uses `event_result_move_position` (`0x001a9730`).
 #[must_use]
 pub fn adjacent_door_rooms(

@@ -376,6 +376,16 @@ pub(crate) fn apply_prepared_room_load(
         &spawn_ctx,
     );
 
+    // Trim stale previous-room warm entries FIRST, then install the incoming room's freshly
+    // uploaded assets directly into active `shared_assets` so they can never be evicted or dropped
+    // before frame 1 even under `handheld_low_ram_mode` (64 MiB) (`SH2-456`).
+    trim_combined_warm_caches(
+        warm_budget,
+        &mut state.campaign_pickups,
+        &mut state.campaign_stage_props,
+        &mut state.campaign_stage_models,
+        &mut state.enemy_assets,
+    );
     state
         .enemy_assets
         .retain_only_slots(&prepared.needed_enemy_slots);
@@ -391,17 +401,21 @@ pub(crate) fn apply_prepared_room_load(
     }
     for (kind, prep_prop) in prepared.prepared_props {
         let uploaded = prep_prop.upload_to_gpu(&state.render_ctx);
-        state.campaign_stage_props.insert_warm_asset(kind, uploaded);
+        state
+            .campaign_stage_props
+            .insert_active_preloaded_asset(kind, uploaded);
     }
     for (kind, prep_sm) in prepared.prepared_stage_models {
         let uploaded = prep_sm.upload_to_gpu(&state.render_ctx);
         state
             .campaign_stage_models
-            .insert_warm_asset(kind, uploaded);
+            .insert_active_preloaded_asset(kind, uploaded);
     }
     for (chr_id, prep_pickup) in prepared.prepared_pickups {
         let uploaded = prep_pickup.upload_to_gpu(&state.render_ctx);
-        state.campaign_pickups.insert_warm_asset(chr_id, uploaded);
+        state
+            .campaign_pickups
+            .insert_active_preloaded_asset(chr_id, uploaded);
     }
     if !state.active_maria && state.companion_maria.is_none() {
         if let Some(prep_maria) = prepared.prepared_companion_maria {
@@ -414,13 +428,6 @@ pub(crate) fn apply_prepared_room_load(
             state.campaign_boat_asset = Some(prep_boat.upload_to_gpu(&state.render_ctx));
         }
     }
-    trim_combined_warm_caches(
-        warm_budget,
-        &mut state.campaign_pickups,
-        &mut state.campaign_stage_props,
-        &mut state.campaign_stage_models,
-        &mut state.enemy_assets,
-    );
 
     state.active_map_source = ActiveMapSource::Campaign;
     state.cutaway_cache.clear();

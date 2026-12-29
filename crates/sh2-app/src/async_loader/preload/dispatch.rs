@@ -235,6 +235,15 @@ pub(crate) fn dispatch_campaign_room_load(
     }
 }
 
+/// Returns `true` when `manifest` is an eligible indoor target for the background adjacent room
+/// preloader. Outdoor exits (`manifest.is_outdoor`) are skipped so the single indoor worker never
+/// decodes an outdoor tile plus 3 neighbor 4K tiles only to blow the preload budget (`SH2-456`).
+#[inline]
+#[must_use]
+pub(super) const fn should_preload_adjacent_manifest(manifest: &RoomLoadManifest) -> bool {
+    !manifest.is_outdoor
+}
+
 /// Schedules background preloading of the nearest 1–2 adjacent indoor rooms reachable via
 /// `Event_List` doors while in `ActiveGameplay` (`SH2-456`).
 pub(crate) fn update_adjacent_room_preload(
@@ -286,10 +295,13 @@ pub(crate) fn update_adjacent_room_preload(
         return;
     }
     state.async_loader.room_preloader.last_query = Some(query_key);
-    let adjacent = adjacent_door_rooms(cur_stage, &cur_room, player_pos);
+    let adjacent: Vec<_> = adjacent_door_rooms(cur_stage, &cur_room, player_pos)
+        .into_iter()
+        .filter(|a| sh2_core::world::OutdoorArea::from_stage_id(a.dest_stage_id).is_none())
+        .take(PRELOAD_MAX_ROOMS)
+        .collect();
     let desired: Vec<PreloadRoomKey> = adjacent
         .iter()
-        .take(PRELOAD_MAX_ROOMS)
         .map(|a| (a.dest_stage_id, a.room_id.to_ascii_lowercase()))
         .collect();
 
@@ -300,7 +312,7 @@ pub(crate) fn update_adjacent_room_preload(
     let resolver = sh2_assets::AssetPathResolver::resolve();
     let mut shared_loader: Option<Arc<TextureLoader>> = None;
     let mut jobs = Vec::new();
-    for adj in adjacent.into_iter().take(PRELOAD_MAX_ROOMS) {
+    for adj in adjacent {
         let key = (adj.dest_stage_id, adj.room_id.to_ascii_lowercase());
         if state
             .async_loader
@@ -316,6 +328,9 @@ pub(crate) fn update_adjacent_room_preload(
             continue;
         }
         let manifest = resolve_stage_manifest(adj.dest_stage_id, Some(&adj.room_id), false, false);
+        if !should_preload_adjacent_manifest(&manifest) {
+            continue;
+        }
         let (needed_slots, missing_slots, extras) =
             compute_room_prep_specs(state, &manifest, adj.dest_pos_mm, enable_sh2ee_world_fixes);
         let loader = Arc::clone(shared_loader.get_or_insert_with(|| {

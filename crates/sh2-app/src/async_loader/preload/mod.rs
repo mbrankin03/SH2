@@ -54,11 +54,17 @@ pub(super) struct PreloadJob {
     pub cancel: Arc<AtomicBool>,
 }
 
-struct PreloadDone {
-    generation: u64,
-    key: PreloadRoomKey,
-    estimated_bytes: usize,
-    prepared: PreparedRoomLoad,
+enum PreloadMessage {
+    Completed {
+        generation: u64,
+        key: PreloadRoomKey,
+        estimated_bytes: usize,
+        prepared: Box<PreparedRoomLoad>,
+    },
+    Dropped {
+        generation: u64,
+        key: PreloadRoomKey,
+    },
 }
 
 pub(super) struct PreloadedEntry {
@@ -75,11 +81,12 @@ pub(crate) struct AdjacentRoomPreloader {
     policy: WarmCachePolicy,
     budget_bytes: usize,
     touch_seq: u64,
+    pub(super) desired_keys: HashSet<PreloadRoomKey>,
     pub(super) preloaded_rooms: HashMap<PreloadRoomKey, PreloadedEntry>,
     pub(super) in_flight_keys: HashSet<PreloadRoomKey>,
     pub(super) last_query: Option<(u16, String, [u32; 3])>,
     job_tx: Option<Sender<PreloadJob>>,
-    result_rx: Receiver<PreloadDone>,
+    result_rx: Receiver<PreloadMessage>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -101,6 +108,7 @@ impl AdjacentRoomPreloader {
             policy: WarmCachePolicy::default(),
             budget_bytes: warm_cache_budget_bytes(false) / 2,
             touch_seq: 0,
+            desired_keys: HashSet::new(),
             preloaded_rooms: HashMap::new(),
             in_flight_keys: HashSet::new(),
             last_query: None,
@@ -174,37 +182,55 @@ impl AdjacentRoomPreloader {
         self.generation.fetch_add(1, Ordering::AcqRel);
         self.current_cancel.store(true, Ordering::Release);
         self.current_cancel = Arc::new(AtomicBool::new(false));
+        self.desired_keys.clear();
         self.in_flight_keys.clear();
         self.preloaded_rooms.clear();
         self.last_query = None;
         while self.result_rx.try_recv().is_ok() {}
     }
 
-    /// Polls finished preload jobs, discarding stale generations and storing live results within
-    /// `PRELOAD_MAX_ROOMS` and `self.budget_bytes`.
+    /// Polls finished preload jobs, discarding stale generations, cancelled/dropped jobs, and
+    /// late completions no longer in `desired_keys` so dropped rooms can never evict desired ones.
     pub(crate) fn poll_completions(&mut self) {
         let cur_gen = self.current_generation();
-        while let Ok(done) = self.result_rx.try_recv() {
-            if done.generation != cur_gen || !self.enabled {
-                continue;
+        while let Ok(msg) = self.result_rx.try_recv() {
+            match msg {
+                PreloadMessage::Dropped { generation, key } => {
+                    if generation == cur_gen {
+                        self.in_flight_keys.remove(&key);
+                    }
+                }
+                PreloadMessage::Completed {
+                    generation,
+                    key,
+                    estimated_bytes,
+                    prepared,
+                } => {
+                    if generation != cur_gen || !self.enabled {
+                        continue;
+                    }
+                    if !self.in_flight_keys.remove(&key) {
+                        continue;
+                    }
+                    if !self.desired_keys.contains(&key) {
+                        continue;
+                    }
+                    if estimated_bytes > self.budget_bytes {
+                        continue;
+                    }
+                    self.touch_seq = self.touch_seq.wrapping_add(1);
+                    let seq = self.touch_seq;
+                    self.preloaded_rooms.insert(
+                        key,
+                        PreloadedEntry {
+                            prepared: *prepared,
+                            estimated_bytes,
+                            last_touch_seq: seq,
+                        },
+                    );
+                    self.evict_over_budget();
+                }
             }
-            if !self.in_flight_keys.remove(&done.key) {
-                continue;
-            }
-            if done.estimated_bytes > self.budget_bytes {
-                continue;
-            }
-            self.touch_seq = self.touch_seq.wrapping_add(1);
-            let seq = self.touch_seq;
-            self.preloaded_rooms.insert(
-                done.key,
-                PreloadedEntry {
-                    prepared: done.prepared,
-                    estimated_bytes: done.estimated_bytes,
-                    last_touch_seq: seq,
-                },
-            );
-            self.evict_over_budget();
         }
     }
 
@@ -235,35 +261,45 @@ impl AdjacentRoomPreloader {
         if !self.enabled {
             return;
         }
-        self.preloaded_rooms.retain(|k, _| desired_keys.contains(k));
+        self.desired_keys = desired_keys.iter().cloned().collect();
+        self.preloaded_rooms
+            .retain(|k, _| self.desired_keys.contains(k));
         if jobs_to_enqueue.is_empty() {
             return;
         }
-        self.ensure_worker_spawned();
+        if !self.ensure_worker_spawned() {
+            return;
+        }
         let Some(ref tx) = self.job_tx else {
             return;
         };
         for job in jobs_to_enqueue {
-            if self.in_flight_keys.insert(job.key.clone()) {
-                let _ = tx.send(job);
+            if !self.in_flight_keys.contains(&job.key) {
+                let key = job.key.clone();
+                if tx.send(job).is_ok() {
+                    self.in_flight_keys.insert(key);
+                }
             }
         }
     }
 
-    fn ensure_worker_spawned(&mut self) {
+    fn ensure_worker_spawned(&mut self) -> bool {
         if self.worker.is_some() {
-            return;
+            return self.job_tx.is_some();
         }
         let (job_tx, job_rx) = mpsc::channel::<PreloadJob>();
-        let (result_tx, result_rx) = mpsc::channel::<PreloadDone>();
+        let (result_tx, result_rx) = mpsc::channel::<PreloadMessage>();
         let gen = Arc::clone(&self.generation);
-        let handle = std::thread::Builder::new()
+        let Ok(handle) = std::thread::Builder::new()
             .name("sh2-room-preload".to_string())
             .spawn(move || {
                 while let Ok(job) = job_rx.recv() {
-                    if job.generation != gen.load(Ordering::Acquire)
+                    let generation = job.generation;
+                    let key = job.key;
+                    if generation != gen.load(Ordering::Acquire)
                         || job.cancel.load(Ordering::Acquire)
                     {
+                        let _ = result_tx.send(PreloadMessage::Dropped { generation, key });
                         continue;
                     }
                     let Some(prepared) = prepare_room_load_cpu(
@@ -280,20 +316,22 @@ impl AdjacentRoomPreloader {
                         Some(job.indoor_tex_keys),
                         Some(&job.cancel),
                     ) else {
+                        let _ = result_tx.send(PreloadMessage::Dropped { generation, key });
                         continue;
                     };
-                    if job.generation != gen.load(Ordering::Acquire)
+                    if generation != gen.load(Ordering::Acquire)
                         || job.cancel.load(Ordering::Acquire)
                     {
+                        let _ = result_tx.send(PreloadMessage::Dropped { generation, key });
                         continue;
                     }
                     let estimated_bytes = prepared.estimated_bytes();
                     if result_tx
-                        .send(PreloadDone {
-                            generation: job.generation,
-                            key: job.key,
+                        .send(PreloadMessage::Completed {
+                            generation,
+                            key,
                             estimated_bytes,
-                            prepared,
+                            prepared: Box::new(prepared),
                         })
                         .is_err()
                     {
@@ -301,10 +339,14 @@ impl AdjacentRoomPreloader {
                     }
                 }
             })
-            .ok();
+        else {
+            tracing::warn!("[Preload] Failed to spawn sh2-room-preload worker thread");
+            return false;
+        };
         self.job_tx = Some(job_tx);
         self.result_rx = result_rx;
-        self.worker = handle;
+        self.worker = Some(handle);
+        true
     }
 
     fn evict_over_budget(&mut self) {

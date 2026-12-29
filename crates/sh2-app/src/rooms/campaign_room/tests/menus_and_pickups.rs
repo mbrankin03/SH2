@@ -385,6 +385,66 @@ fn test_sh2_220_campaign_pickup_cache_shares_vram_across_instances() {
 }
 
 #[test]
+fn test_sh2_456_incoming_preloaded_prop_survives_tight_warm_budget_trim() {
+    use super::super::pickups::CampaignPickupCache;
+    use super::super::props::CampaignStagePropCache;
+    use super::super::stage_models::CampaignStageModelCache;
+    use crate::assets::{load_character_asset, EnemyAssetCache};
+    use crate::async_loader::warm_cache::trim_combined_warm_caches;
+    use sh2_core::campaign::CampaignStagePropSpawn;
+    use sh2_core::config::WorldTextureQuality;
+
+    let Some(ctx) = sh2_renderer::RenderContext::new_headless(sh2_renderer::RendererConfig {
+        width: 64,
+        height: 64,
+        ..Default::default()
+    }) else {
+        return;
+    };
+    let resolver = AssetPathResolver::resolve();
+    if !resolver.game_root.join("data/chr/item/c1b.mdl").exists() {
+        return;
+    }
+    let prop_asset = load_character_asset(
+        &ctx,
+        "data/chr/item/c1b.mdl",
+        &["data/chr/item/c1b.mdl"],
+        &[],
+        WorldTextureQuality::OriginalPs2,
+    )
+    .expect("load retail c1b.mdl");
+
+    let mut pickups = CampaignPickupCache::new();
+    let mut props = CampaignStagePropCache::new();
+    let mut stage_models = CampaignStageModelCache::new();
+    let mut enemies = EnemyAssetCache::new();
+
+    // Tight 1-byte budget (smaller than any real model, simulating low-RAM pressure).
+    props.set_warm_policy_and_budget(WorldTextureQuality::OriginalPs2, false, 1);
+    trim_combined_warm_caches(1, &mut pickups, &mut props, &mut stage_models, &mut enemies);
+    props.insert_active_preloaded_asset(0x0300, prop_asset);
+    trim_combined_warm_caches(1, &mut pickups, &mut props, &mut stage_models, &mut enemies);
+
+    assert_eq!(
+        props.resident_asset_count(),
+        1,
+        "incoming preloaded prop must stay alive through trim before frame 1"
+    );
+    let spawn = [CampaignStagePropSpawn {
+        kind: 0x0300,
+        instance_id: 0,
+        mdl_rel_path: "data/chr/item/c1b.mdl",
+        position_mm: [0.0, 0.0, 0.0],
+        rotation_rad: [0.0, 0.0, 0.0],
+    }];
+    assert!(
+        !props.sync_active_props(&ctx, &spawn, WorldTextureQuality::OriginalPs2),
+        "frame 1 sync must hit freshly preloaded active prop with zero disk reload"
+    );
+    assert_eq!(props.resident_asset_count(), 1);
+}
+
+#[test]
 fn sh2_421_new_game_resets_locked_or_dead_can_quicksave() {
     use sh2_core::campaign::evaluate_pause_quicksave;
     use sh2_core::combat::WeaponGrip;

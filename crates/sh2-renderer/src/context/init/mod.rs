@@ -487,6 +487,7 @@ impl RenderContext {
             hdr_output_enabled: std::sync::atomic::AtomicBool::new(false),
             soft_shadow_blur_enabled: std::sync::atomic::AtomicBool::new(true),
             depth_aware_shadow_blur: std::sync::atomic::AtomicBool::new(false),
+            drop_shadow_blur_enabled: std::sync::atomic::AtomicBool::new(false),
             screen_shadow_dirty: std::sync::atomic::AtomicBool::new(false),
             last_shadow_blur_opacity: std::sync::atomic::AtomicU32::new(
                 ((shadow::PS2_DEFAULT_ROOM_SHADOW_COLOR as f32) / 128.0).to_bits(),

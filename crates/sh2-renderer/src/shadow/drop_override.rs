@@ -205,6 +205,10 @@ pub struct ResolvedCharacterShadowLight {
     /// Point-light / BG-spotlight far radius in PS2 mm (`param_2[0xe]` in `FUN_005a69f0:1927`),
     /// multiplied by `1.2` (`SHADOW_LIGHT_FAR_MULTIPLIER`) during gameplay point-light extrusion.
     pub point_light_far_mm: Option<f32>,
+    /// `true` when `light_pos_mm` originated from a genuine room point light, BG spotlight, or
+    /// map-level spotlight override (never James's own chest pocket), matching `SLUS_202.28`
+    /// `sh2gfw_set_JmsLIGHT` (`0x00130050:572`) calling `LightDelete(0)` before `Store_ShadowLight`.
+    pub has_valid_point_light: bool,
 }
 
 /// Resolves the active stencil shadow-casting light for a character, enforcing `SLUS_202.28`
@@ -225,6 +229,7 @@ pub fn resolve_character_shadow_light(
         light_pos_mm: Vec3::ZERO,
         parallel_light_dir: None,
         point_light_far_mm: None,
+        has_valid_point_light: false,
     };
 
     // Daytime rooms (`!is_dark_room`) or `shadow_dense == 0` rooms (`ps189`/`ps193`) use
@@ -251,6 +256,7 @@ pub fn resolve_character_shadow_light(
                 light_pos_mm: Vec3::ZERO,
                 parallel_light_dir: Some(direction.normalize_or(Vec3::Y)),
                 point_light_far_mm: None,
+                has_valid_point_light: false,
             },
             ShadowLightOverride::Spotlight {
                 light_type,
@@ -261,6 +267,7 @@ pub fn resolve_character_shadow_light(
                 light_pos_mm: position,
                 parallel_light_dir: None,
                 point_light_far_mm: None,
+                has_valid_point_light: true,
             },
         };
     }
@@ -281,6 +288,7 @@ pub fn resolve_character_shadow_light(
                                 light_pos_mm: Vec3::ZERO,
                                 parallel_light_dir: Some(dir.normalize()),
                                 point_light_far_mm: None,
+                                has_valid_point_light: false,
                             };
                         }
                     }
@@ -296,6 +304,7 @@ pub fn resolve_character_shadow_light(
                                 light_pos_mm: Vec3::from_array(pt.position),
                                 parallel_light_dir: None,
                                 point_light_far_mm: Some(pt.far_dist),
+                                has_valid_point_light: true,
                             };
                         }
                     }
@@ -321,6 +330,7 @@ pub fn resolve_character_shadow_light(
                     light_pos_mm: bg_pos,
                     parallel_light_dir: None,
                     point_light_far_mm: (bg_spot.far_dist > 1.0).then_some(bg_spot.far_dist),
+                    has_valid_point_light: true,
                 };
             }
         }
@@ -333,6 +343,7 @@ pub fn resolve_character_shadow_light(
             light_pos_mm: input.spot_light_pos_mm,
             parallel_light_dir: None,
             point_light_far_mm: None,
+            has_valid_point_light: false,
         };
     }
 
@@ -359,13 +370,29 @@ pub fn resolve_character_shadow_light(
     // 6. Active James flashlight (`jms_spot_on && has_active_spotlight_cone && !ignore_jms_spot`).
     //    - Non-James characters cast from James's flashlight (`type = 0`).
     //    - James casts self-parallel shadow (`Draw_Jms_Shadow` `0x0012fd00:464-485` `uVar6 = 3`).
+    //    - `SLUS_202.28` `sh2gfw_set_JmsLIGHT` (`0x00130050:572`) calls `LightDelete(0)` (removing
+    //      James's own flashlight) before `Store_ShadowLight` -> `Get_ShadowLight` (`0x0012f980`)
+    //      / `sh2pc.exe` `FUN_00509820` (`0x00509820`). Therefore James MUST preserve the nearest
+    //      room point light (never `input.spot_light_pos_mm` in his chest pocket!) so room rules
+    //      that switch him to `type = 5` (e.g. `ru25` `FUN_005ad010`, `ps01` `FUN_005ac920`)
+    //      extrude James and his held rifle (`0x806`) from the room point light (`SH2-445`).
     if input.has_active_spotlight_cone && !ignore_jms_spot {
         if is_james {
-            return ResolvedCharacterShadowLight {
-                caller_shadow_type: 3,
-                light_pos_mm: input.spot_light_pos_mm,
-                parallel_light_dir: None,
-                point_light_far_mm: None,
+            return match nearest_point_light {
+                Some((pt_pos, pt_far)) => ResolvedCharacterShadowLight {
+                    caller_shadow_type: 3,
+                    light_pos_mm: pt_pos,
+                    parallel_light_dir: None,
+                    point_light_far_mm: Some(pt_far),
+                    has_valid_point_light: true,
+                },
+                None => ResolvedCharacterShadowLight {
+                    caller_shadow_type: 3,
+                    light_pos_mm: Vec3::ZERO,
+                    parallel_light_dir: None,
+                    point_light_far_mm: None,
+                    has_valid_point_light: false,
+                },
             };
         }
         return ResolvedCharacterShadowLight {
@@ -373,6 +400,7 @@ pub fn resolve_character_shadow_light(
             light_pos_mm: input.spot_light_pos_mm,
             parallel_light_dir: None,
             point_light_far_mm: None,
+            has_valid_point_light: false,
         };
     }
 
@@ -384,6 +412,7 @@ pub fn resolve_character_shadow_light(
             light_pos_mm: pt_pos,
             parallel_light_dir: None,
             point_light_far_mm: Some(pt_far),
+            has_valid_point_light: true,
         };
     }
 

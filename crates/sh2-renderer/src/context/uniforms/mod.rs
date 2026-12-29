@@ -2,10 +2,11 @@
 
 mod fx_and_water;
 pub(crate) mod room_translations;
+mod shadow_state;
 
 pub(crate) use room_translations::select_map_bind_group_and_frustum;
 
-use crate::{effects, fog, light, pipeline, post, shadow};
+use crate::{effects, fog, light, pipeline, shadow};
 
 use super::RenderContext;
 
@@ -37,82 +38,6 @@ pub fn perspective_rh_reverse_z(
 impl RenderContext {
     pub fn update_camera(&self, view_proj: glam::Mat4, inv_proj: glam::Mat4, cam_pos: glam::Vec3) {
         self.update_camera_with_mode(view_proj, inv_proj, cam_pos, 0.0);
-    }
-
-    /// Sets the dynamic PS2 room clear color (`SLUS_202.28` `kari_sh2setGS_clearcolor` `0x00175930`).
-    pub fn set_room_clear_color(&self, is_night: bool, room_clear_rgba: Option<[u8; 4]>) {
-        let rgba = post::resolve_ps2_room_clear_rgba(is_night, room_clear_rgba);
-        self.clear_color_rgba.store(
-            u32::from_le_bytes(rgba),
-            std::sync::atomic::Ordering::Relaxed,
-        );
-    }
-
-    /// Returns the active `wgpu::Color` for the main scene render pass (`kari_sh2setGS_clearcolor`).
-    #[must_use]
-    pub fn room_clear_color(&self) -> wgpu::Color {
-        let rgba = self
-            .clear_color_rgba
-            .load(std::sync::atomic::Ordering::Relaxed)
-            .to_le_bytes();
-        post::ps2_clear_rgba_to_wgpu(rgba)
-    }
-
-    /// Enables or disables the 4-pass PS2 ping-pong soft stencil shadow blur (`0x001767e0`).
-    pub fn set_soft_shadow_blur_enabled(&self, enabled: bool) {
-        self.soft_shadow_blur_enabled
-            .store(enabled, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// Sets the PS2 GS stencil shadow composite blend mode (`0x00175f90`: `0x8000000052` vs `0x8000000046`).
-    pub fn set_shadow_composite_mode(&self, mode: shadow::ShadowCompositeMode) {
-        let val = match mode {
-            shadow::ShadowCompositeMode::Subtractive => 0u8,
-            shadow::ShadowCompositeMode::Multiplicative => 1u8,
-        };
-        self.shadow_composite_mode
-            .store(val, std::sync::atomic::Ordering::Relaxed);
-        self.sync_shadow_blur_uniforms();
-    }
-
-    /// Returns the active PS2 GS stencil shadow composite blend mode (`0x00175f90`).
-    #[must_use]
-    pub fn shadow_composite_mode(&self) -> shadow::ShadowCompositeMode {
-        let val = self
-            .shadow_composite_mode
-            .load(std::sync::atomic::Ordering::Relaxed);
-        shadow::ShadowCompositeMode::from_filter_param(val as i32)
-    }
-
-    /// Updates the room shadow blur composite opacity (`Get_ShadowColor` `0x00176040`).
-    pub fn set_shadow_blur_opacity(&self, opacity: f32) {
-        self.last_shadow_blur_opacity.store(
-            opacity.clamp(0.0, 1.0).to_bits(),
-            std::sync::atomic::Ordering::Relaxed,
-        );
-        self.sync_shadow_blur_uniforms();
-    }
-
-    /// Sets the PS2 character vs. shadow draw order (`Check_DrawOrder` `0x001a08a0`).
-    pub fn set_shadow_draw_order(&self, order: shadow::ShadowDrawOrder) {
-        self.shadow_draw_order
-            .store(order as u8, std::sync::atomic::Ordering::Relaxed);
-        self.sync_shadow_blur_uniforms();
-    }
-
-    fn sync_shadow_blur_uniforms(&self) {
-        let opacity = f32::from_bits(
-            self.last_shadow_blur_opacity
-                .load(std::sync::atomic::Ordering::Relaxed),
-        );
-        let apply_to_skeletal =
-            self.shadow_draw_order() != shadow::ShadowDrawOrder::ShadowBeforeCharacter;
-        self.shadow_blur_pipeline.update_uniforms_with_flags(
-            &self.queue,
-            opacity,
-            self.shadow_composite_mode(),
-            apply_to_skeletal,
-        );
     }
 
     /// Installs or clears the active stenciled planar mirror specification (`SH2-101`).

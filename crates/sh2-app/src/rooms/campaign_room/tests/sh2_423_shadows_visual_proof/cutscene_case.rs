@@ -383,6 +383,7 @@ pub(super) fn render_cutscene_case(
                         spot_light_dir,
                         point_light_far_mm: resolved_light.point_light_far_mm,
                         is_dark_room,
+                        ..Default::default()
                     },
                 )
             } else {
@@ -409,6 +410,7 @@ pub(super) fn render_cutscene_case(
                         spot_light_dir,
                         point_light_far_mm: resolved_light.point_light_far_mm,
                         is_dark_room,
+                        ..Default::default()
                     },
                 )
             };

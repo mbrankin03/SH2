@@ -56,6 +56,9 @@ fn base_frame_params(stage_id: i16, room_id: i16) -> CasterFrameParams {
         view_pos_mm: Vec3::new(0.0, -1500.0, -2000.0),
         light_pos_mm: Vec3::new(0.0, -1200.0, 0.0),
         spot_light_dir: Vec3::Z,
+        spot_outer_cos: std::f32::consts::FRAC_1_SQRT_2,
+        use_pc_drop_bias: true,
+        cull_behind_hemisphere_force_draw: false,
         drop_light_dir: Vec3::new(-0.1, 1.0, -0.1).normalize(),
         drop_env: DEFAULT_DROP_ENV,
     }
@@ -75,6 +78,8 @@ fn held_weapon_inherits_james_self_spot_dat_01dbbd00_and_extrudes_6000mm() {
         height_range: Some((-700.0, 0.0)),
         stencil_shadow_type: 6, // self-spot (`6..=8`, `FUN_005a69f0:1892-1910`)
         stencil_light_pos_mm: inherited_light,
+        stencil_point_light_far_mm: None,
+        stencil_has_valid_point_light: true,
     };
 
     let mut shadow_off = ShadowOffWork::default();
@@ -124,6 +129,8 @@ fn held_weapon_self_parallel_emits_for_types_1_and_3_and_suppresses_type_2() {
             height_range: Some((-700.0, 0.0)),
             stencil_shadow_type: shadow_type,
             stencil_light_pos_mm: inherited_light,
+            stencil_point_light_far_mm: None,
+            stencil_has_valid_point_light: true,
         };
         let mut shadow_off = ShadowOffWork::default();
         let mut scratch = ShadowVolumeScratch::default();

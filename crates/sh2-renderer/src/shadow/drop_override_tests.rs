@@ -230,3 +230,140 @@ fn resolve_character_shadow_light_suppresses_hp37_flashlight_off_and_preserves_r
     assert_eq!(hp37_nse_on.caller_shadow_type, 0);
     assert_eq!(hp37_nse_on.light_pos_mm, Vec3::new(100.0, -1200.0, 200.0));
 }
+
+#[test]
+fn sh2_445_james_with_flashlight_on_preserves_room_point_light_and_never_uses_chest_pocket() {
+    use crate::shadow::self_shadow::{
+        build_character_shadow_volumes_with_options, CharacterShadowBuildInput,
+        DropShadowBuildOptions,
+    };
+    use crate::shadow::shadow_off::ShadowOffWork;
+    use crate::shadow::volume::{ShadowVolumeScratch, PC_DROP_SHADOW_FLOOR_BIAS_MM};
+    use sh2_assets::formats::kg::{KgBoundingSphere, KgFile, KgPart, KgStrip, KgStripGeometry};
+
+    let chest_pocket = Vec3::new(-19_535.0, -1100.0, 20_289.0);
+
+    // 1. `ru25` (`RU[5]`, `pt[0] = (-20000, -4000, 22000), far = 6500`) with flashlight ON:
+    //    must preserve `pt[0]` (NOT chest pocket!) matching `LightDelete(0)` (`0x00130050:572`).
+    let ru25_env = lookup_draw_env("RU", 25).expect("ru25 DrawEnvData");
+    let ru25_jms = resolve_character_shadow_light(&CharacterShadowLightInput {
+        stage_id: 0xd,
+        room_id: 0x19,
+        chara_id: 0x100,
+        chara_pos_mm: Vec3::new(-19_535.0, -25.0, 20_289.0),
+        demo_id: 0,
+        use_stencil_shadow: true,
+        draw_env: Some(ru25_env),
+        jms_spot_on: true,
+        has_active_spotlight_cone: true,
+        bg_spot_active: false,
+        spot_light_pos_mm: chest_pocket,
+    });
+    assert_eq!(ru25_jms.caller_shadow_type, 3);
+    assert!(ru25_jms.has_valid_point_light);
+    assert_eq!(ru25_jms.point_light_far_mm, Some(6_500.0));
+    assert!((ru25_jms.light_pos_mm - Vec3::new(-20_000.0, -4_000.0, 22_000.0)).length() < 1e-3);
+
+    // 2. `ps01` (`PS[0]`, `pt[0] = (-20597.15, -1600, 21388.4), far = 2000`) with flashlight ON:
+    //    must preserve `pt[0]` so `FUN_005ac920` switching James to mode 5 extrudes from `pt[0]`.
+    let ps01_env = lookup_draw_env("PS", 1).expect("ps01 DrawEnvData");
+    let ps01_chest = Vec3::new(-20_978.0, -1100.0, 21_937.0);
+    let ps01_jms = resolve_character_shadow_light(&CharacterShadowLightInput {
+        stage_id: 0xb,
+        room_id: 0x01,
+        chara_id: 0x100,
+        chara_pos_mm: Vec3::new(-20_978.0, 0.0, 21_937.0),
+        demo_id: 0,
+        use_stencil_shadow: true,
+        draw_env: Some(ps01_env),
+        jms_spot_on: true,
+        has_active_spotlight_cone: true,
+        bg_spot_active: false,
+        spot_light_pos_mm: ps01_chest,
+    });
+    assert_eq!(ps01_jms.caller_shadow_type, 3);
+    assert!(ps01_jms.has_valid_point_light);
+    assert_eq!(ps01_jms.point_light_far_mm, Some(2_000.0));
+    assert!((ps01_jms.light_pos_mm - Vec3::new(-20_597.15, -1_600.0, 21_388.4)).length() < 1e-1);
+
+    // 3. `hp37` (0 room point lights) with flashlight ON: `light_pos_mm == ZERO` &
+    //    `has_valid_point_light == false`; forcing mode 5 in `builder.rs` suppresses to type `9`.
+    let hp37_env = lookup_draw_env("HP", 37).expect("hp37 DrawEnvData");
+    let hp37_jms = resolve_character_shadow_light(&CharacterShadowLightInput {
+        stage_id: 10,
+        room_id: 37,
+        chara_id: 0x100,
+        chara_pos_mm: Vec3::ZERO,
+        demo_id: 0,
+        use_stencil_shadow: true,
+        draw_env: Some(hp37_env),
+        jms_spot_on: true,
+        has_active_spotlight_cone: true,
+        bg_spot_active: false,
+        spot_light_pos_mm: chest_pocket,
+    });
+    assert_eq!(hp37_jms.caller_shadow_type, 3);
+    assert!(!hp37_jms.has_valid_point_light);
+    assert_eq!(hp37_jms.light_pos_mm, Vec3::ZERO);
+
+    let kg = KgFile {
+        header_flags: 0,
+        header_type: 0,
+        parts: vec![KgPart {
+            bone_or_object_id: 0,
+            bounding_sphere: KgBoundingSphere::default(),
+            world_matrix: glam::Mat4::IDENTITY.to_cols_array_2d(),
+            strips: vec![KgStrip {
+                vertex_count: 4,
+                strip_type: 4,
+                bounding_sphere: KgBoundingSphere::default(),
+                geometry: KgStripGeometry::PlanarPolygon {
+                    normal: [0.0, -1.0, 0.0],
+                    vertices: vec![
+                        [-100, -500, -100],
+                        [100, -500, -100],
+                        [100, -500, 100],
+                        [-100, -500, 100],
+                    ],
+                },
+            }],
+        }],
+    };
+    let mut shadow_off = ShadowOffWork::default();
+    let mut scratch = ShadowVolumeScratch::default();
+    let mut stencil_out = Vec::new();
+    let mut drop_out = Vec::new();
+    let res = build_character_shadow_volumes_with_options(
+        &CharacterShadowBuildInput {
+            kg: &kg,
+            bone_matrices: &[glam::Mat4::IDENTITY.to_cols_array_2d()],
+            chara_id: 0x100,
+            sub_id: 0,
+            stage_id: 0xd,
+            room_id: 0x19, // `FUN_005ad010` forces mode 5 without overriding position
+            caller_shadow_type: 3,
+            drama_demo_number: 0,
+            event_progress: 0,
+            jms_spot_on: true,
+            chara_pos_mm: Vec3::ZERO,
+            ground_y_mm: 0.0,
+            view_pos_mm: Vec3::new(0.0, -1500.0, 2000.0),
+            light_pos_mm: Vec3::ZERO,
+            parallel_light_dir: None,
+            drop_light_dir: Vec3::Y,
+            drop_floor_bias_mm: PC_DROP_SHADOW_FLOOR_BIAS_MM,
+        },
+        None,
+        DropShadowBuildOptions {
+            has_valid_point_light: false,
+            ..Default::default()
+        },
+        &mut shadow_off,
+        &mut scratch,
+        &mut stencil_out,
+        &mut drop_out,
+    );
+    assert_eq!(res.effective_shadow_type, 9);
+    assert!(res.all_parts_suppressed);
+    assert!(stencil_out.is_empty());
+}

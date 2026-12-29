@@ -363,6 +363,9 @@ pub struct RenderContext {
     /// True when `ShadowQualityMode::EnhancedEditionSoft` is active (enables depth-aware bilateral
     /// soft shadow composite; `false` in `ClassicPs2Stencil` for 1:1 PS2 4-pass GS blur, `SH2-442`).
     pub depth_aware_shadow_blur: std::sync::atomic::AtomicBool,
+    /// True when the active room's `DropShadowEnv.blur_or_mode != 0` (`SH2-445`), allowing
+    /// `EnhancedEditionSoft` to soften floor drop shadows via the 2-pass bilateral blur.
+    pub drop_shadow_blur_enabled: std::sync::atomic::AtomicBool,
     /// True when `screen_shadow_texture` contains non-zero shadow data from the previous frame and
     /// needs clearing if no stencil or drop shadows run this frame (`SH2-442`).
     pub screen_shadow_dirty: std::sync::atomic::AtomicBool,

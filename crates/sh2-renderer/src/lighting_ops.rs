@@ -51,6 +51,12 @@ impl RenderContext {
             params_offset,
             bytemuck::bytes_of(&params),
         );
+        self.write_shadow_darken_uniforms(opacity);
+    }
+
+    /// Writes `ShadowDarkenUniforms` keeping `update_shadow_config` and `update_shadow_volumes`
+    /// in lockstep (`SH2-442`).
+    pub(crate) fn write_shadow_darken_uniforms(&self, opacity: f32) {
         let apply_to_skeletal =
             if self.shadow_draw_order() == shadow::ShadowDrawOrder::ShadowBeforeCharacter {
                 0.0
@@ -107,18 +113,7 @@ impl RenderContext {
         self.drop_shadow_vertex_count
             .store(dv_count as u32, std::sync::atomic::Ordering::Relaxed);
 
-        let apply_to_skeletal =
-            if self.shadow_draw_order() == shadow::ShadowDrawOrder::ShadowBeforeCharacter {
-                0.0
-            } else {
-                1.0
-            };
-        let darken_u = shadow::ShadowDarkenUniforms {
-            color_opacity: [0.0, 0.0, 0.0, opacity.clamp(0.0, 1.0)],
-            flags: [apply_to_skeletal, 0.0, 0.0, 0.0],
-        };
-        self.queue
-            .write_buffer(&self.shadow_darken_buffer, 0, bytemuck::bytes_of(&darken_u));
+        self.write_shadow_darken_uniforms(opacity);
     }
 
     /// Uploads evaluated 7-sprite lens flare quads (`Lens/lens_flare.c`) for the next frame (`SH2-81`).

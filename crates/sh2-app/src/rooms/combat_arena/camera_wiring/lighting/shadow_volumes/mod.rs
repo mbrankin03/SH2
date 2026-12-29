@@ -93,6 +93,8 @@ pub(super) struct ShadowPassContext<'a> {
     pub has_active_spotlight_cone: bool,
     pub jms_spot_on: bool,
     pub bg_spot_active: bool,
+    pub use_pc_drop_bias: bool,
+    pub cull_behind_hemisphere_force_draw: bool,
     /// `true` only in modern First-Person `HideHeadOnly` mode (never Classic PS2 rail cameras),
     /// excluding James's `.kg1` caster so no disembodied human after-image floats under the eye.
     pub is_fps_hide_head: bool,
@@ -395,6 +397,9 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
     } else {
         sh2shd_get_drop_shadow_env(stage_id, room_id, player_pos.x, player_pos.z)
     };
+    state
+        .render_ctx
+        .set_drop_shadow_blur_enabled(drop_env.blur_or_mode != 0);
 
     let caster_params = CasterFrameParams {
         stage_id,
@@ -412,6 +417,9 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
         view_pos_mm: ctx.cam_eye,
         light_pos_mm,
         spot_light_dir: bg_light_dir,
+        spot_outer_cos: ctx.spot_uniforms.color_outer[3],
+        use_pc_drop_bias: ctx.use_pc_drop_bias,
+        cull_behind_hemisphere_force_draw: ctx.cull_behind_hemisphere_force_draw,
         drop_light_dir,
         drop_env,
     };

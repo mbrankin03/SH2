@@ -16,10 +16,13 @@
 mod bilateral;
 pub mod gs_math;
 
-pub use bilateral::WGSL_BILATERAL_SHADER;
+pub use bilateral::{BilateralSeparableCtx, WGSL_BILATERAL_SHADER};
 pub use gs_math::{
-    evaluate_bilateral_depth_weight, evaluate_ps2_shadow_color, ShadowBlurUniforms,
+    evaluate_bilateral_blur_radius_px, evaluate_bilateral_depth_weight,
+    evaluate_bilateral_spatial_weight, evaluate_ps2_shadow_color, ShadowBlurUniforms,
     ShadowCompositeMode, BILATERAL_DEPTH_MIN_SIGMA_MM, BILATERAL_DEPTH_REL_SIGMA,
+    ENHANCED_BILATERAL_HALF_TAPS, ENHANCED_BILATERAL_MIN_RADIUS_PX,
+    ENHANCED_BILATERAL_RADIUS_HEIGHT_RATIO, ENHANCED_BILATERAL_SIGMA_RATIO,
     GS_SHADOW_ALPHA_MULTIPLICATIVE, GS_SHADOW_ALPHA_SUBTRACTIVE, GS_SHADOW_TEST_MULTIPLICATIVE,
     GS_SHADOW_TEST_SUBTRACTIVE, PS2_DEFAULT_ROOM_SHADOW_COLOR, PS2_GS_NEUTRAL_RGB,
     PS2_SHADOW_BLUR_PASS_COUNT, PS2_SHADOW_WORK_SIZE,
@@ -36,12 +39,18 @@ pub struct ShadowBlurPipeline {
     pub composite_mul_pipeline: wgpu::RenderPipeline,
     /// Full-screen composite pipeline for `ShadowCompositeMode::Subtractive` (`ALPHA_1 = 0x8000000052`).
     pub composite_sub_pipeline: wgpu::RenderPipeline,
-    /// Opt-in depth-aware bilateral composite bind group layout (`EnhancedEditionSoft`, `SH2-442`).
+    /// Opt-in 2-pass separable bilateral blur bind group layout (`EnhancedEditionSoft`, `SH2-445`).
     pub bilateral_bind_group_layout: wgpu::BindGroupLayout,
-    /// Opt-in depth-aware bilateral composite pipeline for `Multiplicative` (`SH2-442`).
+    /// Opt-in horizontal bilateral Gaussian pass pipeline (`SH2-445`).
+    pub bilateral_horiz_pipeline: wgpu::RenderPipeline,
+    /// Opt-in depth-aware bilateral composite pipeline for `Multiplicative` (`SH2-445`).
     pub composite_bilateral_mul_pipeline: wgpu::RenderPipeline,
-    /// Opt-in depth-aware bilateral composite pipeline for `Subtractive` (`SH2-442`).
+    /// Opt-in depth-aware bilateral composite pipeline for `Subtractive` (`SH2-445`).
     pub composite_bilateral_sub_pipeline: wgpu::RenderPipeline,
+    /// Opt-in depth-aware bilateral composite pipeline for floor drop shadows (`SH2-445`).
+    pub composite_bilateral_drop_pipeline: wgpu::RenderPipeline,
+    /// Cached full-resolution intermediate texture for separable H->V bilateral blur (`SH2-445`).
+    pub(super) bilateral_temp: std::sync::Mutex<Option<bilateral::BilateralTempTarget>>,
     /// Bind group layout (`@binding(0)` source texture, `@binding(1)` linear sampler, `@binding(2)` uniforms).
     pub bind_group_layout: wgpu::BindGroupLayout,
     /// Linear clamp sampler matching PS2 GS `TEX1 = 0x60` (`MMAG=1, MMIN=1`).
@@ -229,11 +238,7 @@ impl ShadowBlurPipeline {
             "PS2 Shadow Composite Subtractive (0x8000000052)",
             ShadowCompositeMode::Subtractive,
         );
-        let (
-            bilateral_bind_group_layout,
-            composite_bilateral_mul_pipeline,
-            composite_bilateral_sub_pipeline,
-        ) = bilateral::create_bilateral_pipelines(device, hdr_color_format);
+        let bilateral_pipelines = bilateral::create_bilateral_pipelines(device, hdr_color_format);
 
         let linear_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("PS2 Shadow Blur Bilinear Sampler"),
@@ -303,9 +308,12 @@ impl ShadowBlurPipeline {
             blur_pass_pipeline,
             composite_mul_pipeline,
             composite_sub_pipeline,
-            bilateral_bind_group_layout,
-            composite_bilateral_mul_pipeline,
-            composite_bilateral_sub_pipeline,
+            bilateral_bind_group_layout: bilateral_pipelines.bind_group_layout,
+            bilateral_horiz_pipeline: bilateral_pipelines.horiz_pipeline,
+            composite_bilateral_mul_pipeline: bilateral_pipelines.composite_mul_pipeline,
+            composite_bilateral_sub_pipeline: bilateral_pipelines.composite_sub_pipeline,
+            composite_bilateral_drop_pipeline: bilateral_pipelines.composite_drop_pipeline,
+            bilateral_temp: std::sync::Mutex::new(None),
             bind_group_layout,
             linear_sampler,
             uniform_buffer,

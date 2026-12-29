@@ -17,8 +17,9 @@ use super::super::shadow_env::{
 };
 use super::super::shadow_off::ShadowOffWork;
 use super::super::volume::{
-    extrude_kg1_self_parallel_planar_volume_into, extrude_kg1_stencil_volume_filtered_into,
-    flatten_kg1_drop_shadow_with_plane, ShadowVolumeScratch, ShadowVolumeVertex,
+    extrude_kg1_self_parallel_planar_volume_into, extrude_kg1_stencil_volume_with_spot_cull_into,
+    flatten_kg1_drop_shadow_with_plane, ChrSpotCullContext, ShadowVolumeScratch,
+    ShadowVolumeVertex,
 };
 use super::{
     check_self_para, check_self_spot, sh2shd_calc_light_position_for_self,
@@ -84,6 +85,17 @@ pub struct DropShadowBuildOptions {
     pub demo_frame: f32,
     /// Active spotlight forward direction (for `get_spot_camera_angle` in `sh2shd_renew_shadow_man`).
     pub spot_light_dir: Vec3,
+    /// Active spotlight outer cone cosine (`spot_uniforms.color_outer[3]`) for `FUN_00444960`
+    /// `.kg1` per-part/strip culling (`SH2-445`).
+    pub spot_outer_cos: f32,
+    /// When `true` (`NativeEnhanced` only), rejects `.kg1` parts/strips strictly behind the
+    /// spotlight plane (`proj < -radius`) even when `env.flag == 999` (e.g. `ps97` `0xb:0x61`,
+    /// `SH2-445`). Strictly `false` in `Ps2Authentic` / `EnhancedEdition`.
+    pub cull_behind_hemisphere_when_forced: bool,
+    /// `true` when `input.light_pos_mm` came from a valid room point light, BG spotlight, or
+    /// map override (never James's chest pocket). When `false` and `is_james` enters mode `5`
+    /// without an explicit override, stencil extrusion is suppressed (`effective_type = 9`, `SH2-445`).
+    pub has_valid_point_light: bool,
     /// Point-light far radius in PS2 mm (for `FUN_005a69f0` `light_far * 1.2` extrusion).
     pub point_light_far_mm: Option<f32>,
     /// Whether the active room is dark (`sh2gfw_Get_NightOrDay() != 0`, for `FUN_005abb00`).
@@ -99,6 +111,9 @@ impl Default for DropShadowBuildOptions {
             drop_env: None,
             demo_frame: 0.0,
             spot_light_dir: Vec3::Z,
+            spot_outer_cos: std::f32::consts::FRAC_1_SQRT_2,
+            cull_behind_hemisphere_when_forced: false,
+            has_valid_point_light: true,
             point_light_far_mm: None,
             is_dark_room: true,
         }
@@ -201,6 +216,7 @@ pub fn build_character_shadow_volumes_with_options(
     let mut effective_parallel_dir = input.parallel_light_dir;
     let mut extrude_dist = chr_env.dist_mm;
     let mut point_far_mm = drop_opts.point_light_far_mm;
+    let mut has_valid_point_light = drop_opts.has_valid_point_light || point_far_mm.is_some();
     if is_weapon && check_self_spot(effective_type) {
         // `sh2pc.exe` `FUN_005a69f0:1892-1910`: held weapons (`0x800..=0x80a`) in self-spot
         // modes (`6..=8`) inherit James's resolved `DAT_01dbbd00` light position and `6000.0` mm
@@ -216,13 +232,16 @@ pub fn build_character_shadow_volumes_with_options(
             } => {
                 effective_light_pos = position_mm;
                 effective_parallel_dir = Some(direction);
+                has_valid_point_light = true;
             }
             CharShadowLightOverride::SetLightY(y) => effective_light_pos.y = y,
             CharShadowLightOverride::OffsetLightXy(dx, dy) => {
                 effective_light_pos.x += dx;
                 effective_light_pos.y += dy;
             }
-            CharShadowLightOverride::SetPointFar(far) => point_far_mm = Some(far),
+            CharShadowLightOverride::SetPointFar(far) => {
+                point_far_mm = Some(far);
+            }
         }
     }
 
@@ -283,6 +302,7 @@ pub fn build_character_shadow_volumes_with_options(
                     direction,
                 }) => {
                     effective_light_pos = position_mm;
+                    has_valid_point_light = true;
                     if let Some(d) = direction {
                         effective_parallel_dir = Some(d);
                     }
@@ -364,6 +384,13 @@ pub fn build_character_shadow_volumes_with_options(
         &mut extrude_dist,
     );
 
+    // `SLUS_202.28` `sh2gfw_set_JmsLIGHT` (`0x00130050:572`) calls `LightDelete(0)` before
+    // `Store_ShadowLight`; suppress James (`effective_type = 9`) if room rules switched him to
+    // point-light mode `5` without a valid room point light or explicit override (`SH2-445`).
+    if is_james && effective_type == 5 && !has_valid_point_light {
+        effective_type = 9;
+    }
+
     let mut missing_parallel_dir = false;
     if effective_type == 4 {
         if let Some(dir) = effective_parallel_dir.filter(|d| d.length_squared() > 1e-6) {
@@ -409,12 +436,20 @@ pub fn build_character_shadow_volumes_with_options(
                     stencil_out,
                 );
             } else {
-                extrude_kg1_stencil_volume_filtered_into(
+                let spot_cull = (effective_type == 0).then_some(ChrSpotCullContext {
+                    light_dir: drop_opts.spot_light_dir,
+                    spot_outer_cos: drop_opts.spot_outer_cos,
+                    env_flag: chr_env.flag,
+                    cull_behind_hemisphere_when_forced: drop_opts
+                        .cull_behind_hemisphere_when_forced,
+                });
+                extrude_kg1_stencil_volume_with_spot_cull_into(
                     input.kg,
                     input.bone_matrices,
                     effective_light_pos,
                     extrude_dist,
                     &excluded_parts,
+                    spot_cull,
                     scratch,
                     stencil_out,
                 );

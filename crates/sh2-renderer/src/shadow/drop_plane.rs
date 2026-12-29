@@ -97,6 +97,12 @@ pub fn evaluate_drop_shadow_plane_projection(
         }
     }
     let t = n.dot(plane_origin - wp) / denom;
+    if t < 0.0 {
+        // Vertex sits below the biased floor plane (e.g., planted shoe sole inside the 16 mm
+        // retail PC bias `FUN_005a7560:2193` or over a recessed grate lip in `cc77`, `SH2-445`).
+        // Clamp orthogonally onto the plane instead of projecting backward/upward along `-dir`.
+        return wp + n * n.dot(plane_origin - wp);
+    }
     wp + dir * t
 }
 

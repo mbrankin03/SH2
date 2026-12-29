@@ -50,6 +50,31 @@ fn identity_pose_64() -> Vec<[[f32; 4]; 4]> {
     ]
 }
 
+fn test_caster_params(stage_id: i16, room_id: i16) -> CasterFrameParams {
+    CasterFrameParams {
+        stage_id,
+        room_id,
+        demo_id: 0,
+        demo_frame: 0.0,
+        angela_z_mm: 0.0,
+        event_progress: 0,
+        is_dark_room: true,
+        use_stencil_shadow: true,
+        draw_env: None,
+        jms_spot_on: true,
+        has_active_spotlight_cone: true,
+        bg_spot_active: false,
+        view_pos_mm: Vec3::new(0.0, -1500.0, 2000.0),
+        light_pos_mm: Vec3::new(0.0, -2000.0, 500.0),
+        spot_light_dir: Vec3::Z,
+        spot_outer_cos: std::f32::consts::FRAC_1_SQRT_2,
+        use_pc_drop_bias: false,
+        cull_behind_hemisphere_force_draw: false,
+        drop_light_dir: Vec3::Y,
+        drop_env: DEFAULT_DROP_ENV,
+    }
+}
+
 #[test]
 fn runtime_shadow_pass_applies_bg_env_and_shadow_off_rules() {
     let mut shadow_pass = RuntimeShadowPassState::default();
@@ -67,23 +92,9 @@ fn runtime_shadow_pass_applies_bg_env_and_shadow_off_rules() {
     // - `sh2shd_get_shadow_env_bg` sets `flag = 999`
     // - `sh2shd_shadow_off` suppresses static object 8 in room 0x96
     let params_hp96 = CasterFrameParams {
-        stage_id: 10,
-        room_id: 0x96,
-        demo_id: 0,
-        demo_frame: 0.0,
-        angela_z_mm: 0.0,
-        event_progress: 0,
-        is_dark_room: true,
-        use_stencil_shadow: true,
-        draw_env: None,
-        jms_spot_on: true,
-        has_active_spotlight_cone: true,
-        bg_spot_active: false,
         view_pos_mm: Vec3::new(0.0, -1500.0, -218_000.0),
         light_pos_mm: Vec3::new(500.0, -2000.0, -219_000.0),
-        spot_light_dir: Vec3::Z,
-        drop_light_dir: Vec3::Y,
-        drop_env: DEFAULT_DROP_ENV,
+        ..test_caster_params(10, 0x96)
     };
     let (drop_enabled, bg_env, _) = evaluate_runtime_shadow_pass(
         &mut shadow_pass,
@@ -146,23 +157,10 @@ fn sh2_397_event_progress_propagates_to_ap_room_2a_shadow_env_and_jms_gate() {
     // Stage 9 (Apartments), Room 0x2a, flashlight OFF (`jms_spot_on = false`):
     // - `event_progress < 5` -> `bg_env.flag == 0x29a` and James `shadow_type = 9` (all suppressed)
     let params_early = CasterFrameParams {
-        stage_id: 9,
-        room_id: 0x2a,
-        demo_id: 0,
-        demo_frame: 0.0,
-        angela_z_mm: 0.0,
         event_progress: 4,
-        is_dark_room: true,
-        use_stencil_shadow: true,
-        draw_env: None,
         jms_spot_on: false,
         has_active_spotlight_cone: false,
-        bg_spot_active: false,
-        view_pos_mm: Vec3::new(0.0, -1500.0, 2000.0),
-        light_pos_mm: Vec3::new(0.0, -2000.0, 500.0),
-        spot_light_dir: Vec3::Z,
-        drop_light_dir: Vec3::Y,
-        drop_env: DEFAULT_DROP_ENV,
+        ..test_caster_params(9, 0x2a)
     };
     let (_, bg_early, _) = evaluate_runtime_shadow_pass(
         &mut shadow_pass,
@@ -286,23 +284,12 @@ fn sh2_397_multi_caster_enemy_and_npc_kg1_append_vertices() {
     let mut sp = RuntimeShadowPassState::default();
     let pose = identity_pose_64();
     let params = CasterFrameParams {
-        stage_id: 9,
-        room_id: 0x06,
-        demo_id: 0,
-        demo_frame: 0.0,
-        angela_z_mm: 0.0,
-        event_progress: 0,
-        is_dark_room: true,
-        use_stencil_shadow: true,
-        draw_env: None,
-        jms_spot_on: true,
-        has_active_spotlight_cone: true,
-        bg_spot_active: false,
-        view_pos_mm: Vec3::new(0.0, -1500.0, 2000.0),
         light_pos_mm: Vec3::new(300.0, -1800.0, 1200.0),
-        spot_light_dir: Vec3::Z,
+        // Aim spotlight from `(300, -1800, 1200)` toward the characters around `(±500, 0, 0)`
+        // (`FUN_00444960` now culls `.kg1` casters outside the spotlight cone, `SH2-445`).
+        spot_light_dir: Vec3::new(0.0, 1800.0, -1200.0).normalize(),
         drop_light_dir: Vec3::new(-0.1, 1.0, -0.1).normalize(),
-        drop_env: DEFAULT_DROP_ENV,
+        ..test_caster_params(9, 0x06)
     };
 
     build_world_bone_matrices_col_major(
@@ -420,23 +407,14 @@ fn sh2_406_ps193_drop_only_hp37_flashlight_off_and_ru73_mry_yarinaoshi_a_wiring(
     let ps_pos = Vec3::new(-18_000.0, 0.0, 20_000.0);
     build_world_bone_matrices_col_major(ps_pos, 0.0, &pose, &mut sp.bone_matrices_scratch);
     let ps_params = CasterFrameParams {
-        stage_id: 0xb,
-        room_id: 0xc1,
-        demo_id: 0,
-        demo_frame: 0.0,
-        angela_z_mm: 0.0,
-        event_progress: 0,
-        is_dark_room: true,
         use_stencil_shadow: sh2gfw_use_stencil_shadow(true, ps193_env.shadow_dense),
         draw_env: Some(ps193_env),
         jms_spot_on: false,
         has_active_spotlight_cone: false,
-        bg_spot_active: false,
         view_pos_mm: ps_pos + Vec3::new(0.0, -1500.0, 1500.0),
         light_pos_mm: ps_pos + Vec3::new(0.0, -1200.0, 0.0),
-        spot_light_dir: Vec3::Z,
         drop_light_dir: sh2shd_drop_shadow_light_dir(0),
-        drop_env: DEFAULT_DROP_ENV,
+        ..test_caster_params(0xb, 0xc1)
     };
     let (drop_enabled, _, _) = evaluate_runtime_shadow_pass(
         &mut sp,
@@ -494,23 +472,16 @@ fn sh2_406_ps193_drop_only_hp37_flashlight_off_and_ru73_mry_yarinaoshi_a_wiring(
     sp.drop_verts_scratch.clear();
     sp.stencil_verts_scratch.clear();
     let ru73_params = CasterFrameParams {
-        stage_id: 0xd,
-        room_id: 73,
         demo_id: 0x58,
         demo_frame: 120.0,
-        angela_z_mm: 0.0,
-        event_progress: 0,
         is_dark_room: false,
         use_stencil_shadow: false,
-        draw_env: None,
         jms_spot_on: false,
         has_active_spotlight_cone: false,
-        bg_spot_active: false,
         view_pos_mm: Vec3::new(0.0, -17_000.0, 2000.0),
         light_pos_mm: Vec3::ZERO,
-        spot_light_dir: Vec3::Z,
         drop_light_dir: sh2shd_drop_shadow_light_dir(0x58),
-        drop_env: DEFAULT_DROP_ENV,
+        ..test_caster_params(0xd, 73)
     };
     let _ = append_character_caster(
         &kg,
@@ -539,23 +510,13 @@ fn sh2_406_ps193_drop_only_hp37_flashlight_off_and_ru73_mry_yarinaoshi_a_wiring(
 #[test]
 fn gameplay_secondary_caster_allowlist_obeys_fun_005a7ac0() {
     let base = CasterFrameParams {
-        stage_id: 0xb,
-        room_id: 0xbd,
-        demo_id: 0,
-        demo_frame: 0.0,
-        angela_z_mm: 0.0,
-        event_progress: 0,
-        is_dark_room: true,
         use_stencil_shadow: false,
-        draw_env: None,
         jms_spot_on: false,
         has_active_spotlight_cone: false,
-        bg_spot_active: false,
         view_pos_mm: Vec3::ZERO,
         light_pos_mm: Vec3::ZERO,
-        spot_light_dir: Vec3::Z,
         drop_light_dir: sh2shd_drop_shadow_light_dir(0),
-        drop_env: DEFAULT_DROP_ENV,
+        ..test_caster_params(0xb, 0xbd)
     };
     // Drop-shadow gameplay Meat Locker `(0xb, 0xbd)` and `(0xb, 0xc1)`:
     // allow only `0x101`, `0x205`, and `0x800..=0x80a` (`FUN_005a7ac0:2365-2392`).

@@ -196,6 +196,7 @@ impl RenderContext {
         });
         self.shadow_mask_view = shadow_mask_view;
         self.shadow_mask_texture = shadow_mask_texture;
+        self.shadow_blur_pipeline.invalidate_bilateral_temp();
         self.shadow_bilateral_bind_group = self.shadow_blur_pipeline.create_bilateral_bind_group(
             &self.device,
             &self.shadow_mask_view,

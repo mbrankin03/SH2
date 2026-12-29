@@ -1,12 +1,21 @@
-// Opt-in Depth-Aware Bilateral Soft Stencil Shadow Composite Shader (`EnhancedEditionSoft`, `SH2-442`).
+// Opt-in 2-Pass Separable (H+V) Depth-Aware Bilateral Gaussian Soft Shadow Blur
+// (`EnhancedEditionSoft`, `SH2-442`, `SH2-445`).
 //
 // Strictly inactive in `ClassicPs2Stencil` (`Ps2Authentic`), which executes the exact 1:1 PS2
 // 4-pass 256x256 GS ping-pong filter (`SLUS_202.28` `shdw_shadow_filter_main` `0x001767e0`).
 //
-// Samples the full-resolution extracted binary stencil mask (`mask_tex`) and Reverse-Z depth buffer
-// (`depth_tex`) with a 13-tap resolution-scaled bilateral disk kernel so soft shadow penumbras
-// smooth cleanly at 1440p/4K without bleeding dark halos across foreground character silhouettes
-// or bright background wall edges.
+// Radius is scaled proportionally to viewport height with NO 12 px cap:
+//   radius_px = max(2.0, dims.y * 4.0 / 256.0)
+// matching the 4-pass 256x256 half-texel bilinear support half-width of `0x001767e0`
+// (`1.5625%` of viewport height: `33.75 px` at 4K `2160p`, `16.875 px` at `1080p`).
+// Each pass evaluates 33 symmetric depth-aware Gaussian taps (`k = -16..=16`,
+// `sigma = 0.4 * radius_px`) so soft shadow penumbras remain smooth at 1440p/4K without
+// bleeding across foreground character silhouettes or sky pixels.
+
+const BILATERAL_RADIUS_HEIGHT_RATIO: f32 = 4.0 / 256.0;
+const BILATERAL_MIN_RADIUS_PX: f32 = 2.0;
+const BILATERAL_SIGMA_RATIO: f32 = 0.4;
+const BILATERAL_HALF_TAPS: i32 = 16;
 
 struct CameraUniforms {
     view_proj: mat4x4<f32>,
@@ -52,81 +61,92 @@ fn linear_view_z_mm(depth_ndc: f32) -> f32 {
     return abs(p.z / denom);
 }
 
-fn sample_bilateral_tap(
-    center_px: vec2<i32>,
-    offset_px: vec2<i32>,
-    max_coord: vec2<i32>,
-    z_center: f32,
-    inv_sigma_z: f32,
-    spatial_w: f32,
-) -> vec2<f32> {
-    let coord = clamp(center_px + offset_px, vec2<i32>(0), max_coord);
-    let tap_depth = textureLoad(depth_tex, coord, 0).r;
-    if (tap_depth <= 1e-6) {
-        return vec2<f32>(0.0, 0.0);
+fn bilateral_blur_1d(center_px: vec2<i32>, axis: vec2<i32>, dims: vec2<u32>) -> f32 {
+    let max_coord = vec2<i32>(dims) - vec2<i32>(1);
+    let center_depth = textureLoad(depth_tex, center_px, 0).r;
+    if (center_depth <= 1e-6) {
+        return 0.0;
     }
-    let z_tap = linear_view_z_mm(tap_depth);
-    let dz = (z_tap - z_center) * inv_sigma_z;
-    let w = spatial_w * exp(-dz * dz);
-    let m = textureLoad(mask_tex, coord, 0).r;
-    return vec2<f32>(m * w, w);
+
+    let z_center = linear_view_z_mm(center_depth);
+    let rel_sigma = max(u_blur.composite_flags.z, 0.005);
+    let min_sigma = max(u_blur.composite_flags.w, 10.0);
+    let inv_sigma_z = 1.0 / max(min_sigma, z_center * rel_sigma);
+
+    let radius_px = max(f32(dims.y) * BILATERAL_RADIUS_HEIGHT_RATIO, BILATERAL_MIN_RADIUS_PX);
+    let sigma_px = max(radius_px * BILATERAL_SIGMA_RATIO, 1.0);
+    let inv_two_sigma_sq = 0.5 / (sigma_px * sigma_px);
+    let step_px = radius_px / f32(BILATERAL_HALF_TAPS);
+
+    var sum_m = textureLoad(mask_tex, center_px, 0).r;
+    var sum_w = 1.0;
+
+    for (var k: i32 = 1; k <= BILATERAL_HALF_TAPS; k = k + 1) {
+        let offset_f = f32(k) * step_px;
+        let offset_i = max(1, i32(round(offset_f)));
+        let spatial_w = exp(-offset_f * offset_f * inv_two_sigma_sq);
+
+        let coord_p = clamp(center_px + axis * offset_i, vec2<i32>(0), max_coord);
+        let depth_p = textureLoad(depth_tex, coord_p, 0).r;
+        if (depth_p > 1e-6) {
+            let dz_p = (linear_view_z_mm(depth_p) - z_center) * inv_sigma_z;
+            let w_p = spatial_w * exp(-dz_p * dz_p);
+            sum_m = sum_m + textureLoad(mask_tex, coord_p, 0).r * w_p;
+            sum_w = sum_w + w_p;
+        }
+
+        let coord_n = clamp(center_px - axis * offset_i, vec2<i32>(0), max_coord);
+        let depth_n = textureLoad(depth_tex, coord_n, 0).r;
+        if (depth_n > 1e-6) {
+            let dz_n = (linear_view_z_mm(depth_n) - z_center) * inv_sigma_z;
+            let w_n = spatial_w * exp(-dz_n * dz_n);
+            sum_m = sum_m + textureLoad(mask_tex, coord_n, 0).r * w_n;
+            sum_w = sum_w + w_n;
+        }
+    }
+
+    return sum_m / max(sum_w, 1e-4);
 }
 
+// Pass 1: Horizontal depth-aware bilateral Gaussian blur -> intermediate full-res texture.
+@fragment
+fn fs_bilateral_horiz(in: VsOut) -> @location(0) vec4<f32> {
+    let dims = textureDimensions(mask_tex);
+    let max_coord = vec2<i32>(dims) - vec2<i32>(1);
+    let center_px = clamp(vec2<i32>(in.pos.xy), vec2<i32>(0), max_coord);
+    let m = bilateral_blur_1d(center_px, vec2<i32>(1, 0), dims);
+    return vec4<f32>(m, m, m, 1.0);
+}
+
+// Pass 2 (Stencil): Vertical depth-aware bilateral Gaussian blur + MRT composite.
 @fragment
 fn fs_composite_bilateral(in: VsOut) -> CompositeOut {
     let dims = textureDimensions(mask_tex);
     let max_coord = vec2<i32>(dims) - vec2<i32>(1);
     let center_px = clamp(vec2<i32>(in.pos.xy), vec2<i32>(0), max_coord);
-    let center_depth = textureLoad(depth_tex, center_px, 0).r;
-
-    var mask = 0.0;
-    if (center_depth > 1e-6) {
-        let z_center = linear_view_z_mm(center_depth);
-        let rel_sigma = max(u_blur.composite_flags.z, 0.005);
-        let min_sigma = max(u_blur.composite_flags.w, 10.0);
-        let sigma_z = max(min_sigma, z_center * rel_sigma);
-        let inv_sigma_z = 1.0 / sigma_z;
-
-        // Resolution-scaled blur radius (~0.55% of viewport height, clamped to [2, 12] px)
-        // keeps soft penumbra angular width consistent from 720p to 4K (`native-upgrade`).
-        let radius = clamp(f32(dims.y) * 0.0055, 2.0, 12.0);
-        let r_inner = max(1.0, radius * 0.5);
-        let r_diag_in = i32(round(r_inner * 0.70710678));
-        let r_axis = i32(round(radius));
-        let r_diag = i32(round(radius * 0.70710678));
-
-        var sum_m = textureLoad(mask_tex, center_px, 0).r;
-        var sum_w = 1.0;
-
-        // Inner ring (4 diagonal taps, spatial weight ~0.66)
-        let w_in = 0.66;
-        let t0 = sample_bilateral_tap(center_px, vec2<i32>( r_diag_in,  r_diag_in), max_coord, z_center, inv_sigma_z, w_in);
-        let t1 = sample_bilateral_tap(center_px, vec2<i32>(-r_diag_in,  r_diag_in), max_coord, z_center, inv_sigma_z, w_in);
-        let t2 = sample_bilateral_tap(center_px, vec2<i32>( r_diag_in, -r_diag_in), max_coord, z_center, inv_sigma_z, w_in);
-        let t3 = sample_bilateral_tap(center_px, vec2<i32>(-r_diag_in, -r_diag_in), max_coord, z_center, inv_sigma_z, w_in);
-        sum_m = sum_m + t0.x + t1.x + t2.x + t3.x;
-        sum_w = sum_w + t0.y + t1.y + t2.y + t3.y;
-
-        // Outer ring (8 cardinal + diagonal taps, spatial weight ~0.28)
-        let w_out = 0.28;
-        let o0 = sample_bilateral_tap(center_px, vec2<i32>( r_axis,       0), max_coord, z_center, inv_sigma_z, w_out);
-        let o1 = sample_bilateral_tap(center_px, vec2<i32>(-r_axis,       0), max_coord, z_center, inv_sigma_z, w_out);
-        let o2 = sample_bilateral_tap(center_px, vec2<i32>(      0,  r_axis), max_coord, z_center, inv_sigma_z, w_out);
-        let o3 = sample_bilateral_tap(center_px, vec2<i32>(      0, -r_axis), max_coord, z_center, inv_sigma_z, w_out);
-        let o4 = sample_bilateral_tap(center_px, vec2<i32>( r_diag,  r_diag), max_coord, z_center, inv_sigma_z, w_out);
-        let o5 = sample_bilateral_tap(center_px, vec2<i32>(-r_diag,  r_diag), max_coord, z_center, inv_sigma_z, w_out);
-        let o6 = sample_bilateral_tap(center_px, vec2<i32>( r_diag, -r_diag), max_coord, z_center, inv_sigma_z, w_out);
-        let o7 = sample_bilateral_tap(center_px, vec2<i32>(-r_diag, -r_diag), max_coord, z_center, inv_sigma_z, w_out);
-        sum_m = sum_m + o0.x + o1.x + o2.x + o3.x + o4.x + o5.x + o6.x + o7.x;
-        sum_w = sum_w + o0.y + o1.y + o2.y + o3.y + o4.y + o5.y + o6.y + o7.y;
-
-        mask = sum_m / max(sum_w, 1e-4);
-    }
+    let mask = bilateral_blur_1d(center_px, vec2<i32>(0, 1), dims);
 
     let a = clamp(mask * u_blur.params.z, 0.0, 1.0);
     let is_sub = select(0.0, u_blur.composite_flags.x, a > 0.001);
     var out: CompositeOut;
     out.hdr = vec4<f32>(a, a, a, a);
     out.screen_shadow = vec4<f32>(a, is_sub, u_blur.composite_flags.y, 1.0);
+    return out;
+}
+
+// Pass 2 (Drop Shadow when `blur_or_mode != 0` under `EnhancedEditionSoft`, `SH2-445`):
+// Uses per-vertex `DropShadowEnv` alpha already baked into the mask (never multiplied by
+// `u_blur.params.z` stencil opacity).
+@fragment
+fn fs_composite_bilateral_drop(in: VsOut) -> CompositeOut {
+    let dims = textureDimensions(mask_tex);
+    let max_coord = vec2<i32>(dims) - vec2<i32>(1);
+    let center_px = clamp(vec2<i32>(in.pos.xy), vec2<i32>(0), max_coord);
+    let mask = bilateral_blur_1d(center_px, vec2<i32>(0, 1), dims);
+
+    let a = clamp(mask, 0.0, 1.0);
+    var out: CompositeOut;
+    out.hdr = vec4<f32>(0.0, 0.0, 0.0, a);
+    out.screen_shadow = vec4<f32>(a, 0.0, u_blur.composite_flags.y, 1.0);
     return out;
 }

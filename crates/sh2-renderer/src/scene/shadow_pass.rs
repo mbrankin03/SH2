@@ -54,14 +54,17 @@ impl RenderContext {
                 .soft_shadow_blur_enabled
                 .load(std::sync::atomic::Ordering::Relaxed)
             {
-                let bilateral_bg = if self
+                let bilateral_ctx = self
                     .depth_aware_shadow_blur
                     .load(std::sync::atomic::Ordering::Relaxed)
-                {
-                    Some(&self.shadow_bilateral_bind_group)
-                } else {
-                    None
-                };
+                    .then(|| crate::shadow::BilateralSeparableCtx {
+                        device: &self.device,
+                        src_bind_group: &self.shadow_bilateral_bind_group,
+                        depth_view: &self.depth_sample_view,
+                        camera_buffer: &self.camera_buffer,
+                        width: self.config.width,
+                        height: self.config.height,
+                    });
                 self.stencil_shadow_pipeline.encode_soft_stencil_blur_pass(
                     encoder,
                     target_color_view,
@@ -69,7 +72,7 @@ impl RenderContext {
                     &self.depth_view,
                     &self.shadow_mask_view,
                     &self.shadow_mask_bind_group,
-                    bilateral_bg,
+                    bilateral_ctx.as_ref(),
                     &self.shadow_blur_pipeline,
                     self.shadow_composite_mode(),
                     &geo_bg,
@@ -96,6 +99,20 @@ impl RenderContext {
         // 1.5b. Single-hit order-independent floor drop shadows (`SLUS_202.28` `0x001a4890`
         // GS `DATE=1, DATM=0`; SH2:EE `IDirect3DDevice8.cpp:2031-2052`, `SH2-423`, `SH2-444`).
         if drop_active {
+            let bilateral_drop_ctx = (self
+                .depth_aware_shadow_blur
+                .load(std::sync::atomic::Ordering::Relaxed)
+                && self
+                    .drop_shadow_blur_enabled
+                    .load(std::sync::atomic::Ordering::Relaxed))
+            .then(|| crate::shadow::BilateralSeparableCtx {
+                device: &self.device,
+                src_bind_group: &self.shadow_bilateral_bind_group,
+                depth_view: &self.depth_sample_view,
+                camera_buffer: &self.camera_buffer,
+                width: self.config.width,
+                height: self.config.height,
+            });
             let geo_bg = self.geometry_bind_group();
             self.stencil_shadow_pipeline.encode_drop_shadow_pass(
                 encoder,
@@ -105,6 +122,9 @@ impl RenderContext {
                 &self.depth_view,
                 &self.shadow_mask_view,
                 &self.shadow_mask_bind_group,
+                bilateral_drop_ctx
+                    .as_ref()
+                    .map(|ctx| (&self.shadow_blur_pipeline, ctx)),
                 &geo_bg,
                 &self.shadow_darken_bind_group,
                 &self.drop_shadow_buffer,

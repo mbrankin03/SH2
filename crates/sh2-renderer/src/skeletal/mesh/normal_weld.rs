@@ -1,10 +1,12 @@
-//! Pure opaque co-located strip-seam normal welder for skeletal character meshes (`SH2-415`).
+//! Pure opaque co-located strip- & UV-seam normal welder for skeletal character meshes (`SH2-415`, `SH2-445`).
 //!
 //! Team Silent's triangle-strip exporter splits opaque character surfaces (for example
-//! `hhh_jms.mdl` `prim#8` along the back centerline of James's hair) into duplicate co-located
-//! vertices sharing position, UV, and primary bone while keeping slightly quantized/divergent
-//! `i16` compressed normals. Averaging those matching opaque strip-seam normals removes visible
-//! lighting discontinuities across both Vanilla and Enhanced render modes while preserving:
+//! `hhh_jms.mdl` `prim#8` along the back centerline of James's hair, and `hll_jms.mdl` across
+//! the 27 cross-primitive `prim[2]` head / `prim[27]` neck UV-seam pairs plus 126 intra-`prim[2]`
+//! UV-seam pairs) into duplicate co-located vertices sharing position and primary bone while
+//! keeping slightly quantized/divergent `i16` compressed normals. Averaging those matching opaque
+//! smooth seam normals across UV seams removes visible lighting/TBN discontinuities across both
+//! Vanilla and Enhanced render modes while preserving:
 //! - Hard architectural/armor creases (`>= 45°`, e.g. Pyramid Head `red.mdl` helmet `>= 49.8°`),
 //! - Hair part creases, shoes, and flashlight brackets,
 //! - All transparent `tprim` hair/eyelash cards (`pr.is_transparent == true`).
@@ -57,13 +59,6 @@ fn dist_sq3(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 #[inline]
-fn dist_sq2(a: [f32; 2], b: [f32; 2]) -> f32 {
-    let du = a[0] - b[0];
-    let dv = a[1] - b[1];
-    du * du + dv * dv
-}
-
-#[inline]
 fn cell_key(pos: [f32; 3]) -> (i32, i32, i32) {
     (
         (pos[0] / GRID_CELL_MM).floor() as i32,
@@ -72,11 +67,14 @@ fn cell_key(pos: [f32; 3]) -> (i32, i32, i32) {
     )
 }
 
-/// Computes order-independent welded bind-space normals for opaque strip seams in `model`.
+/// Computes order-independent welded bind-space normals for opaque strip & UV seams in `model`.
 ///
 /// Only vertices referenced by at least one non-degenerate triangle in an opaque primitive
-/// (`!pr.is_transparent`) are eligible for welding. Transparent `tprim` vertices retain their
-/// exact original normals verbatim.
+/// (`!pr.is_transparent`) sharing primary bone (`bone_indices[0]`), co-located within
+/// `sqrt(SEAM_WELD_MAX_POS_DIST_SQ_MM2)` (`0.1 mm`), and with normal dot product
+/// `>= SEAM_WELD_MIN_NORMAL_DOT` (`cos(45°)`) are eligible for welding — allowing smooth
+/// cross-primitive UV-seam normals (e.g. `hll_jms.mdl` `prim[2]` <-> `prim[27]` neck seam,
+/// `SH2-445`) to weld while preserving hard creases (`>= 45°`) and all transparent `tprim` cards.
 ///
 /// Units: positions in PS2 world mm (`hll_jms.mdl` / `hhh_jms.mdl` bind space), normals unit length.
 #[must_use]
@@ -132,7 +130,6 @@ pub fn compute_welded_opaque_normals(model: &ModelFile) -> Vec<[f32; 3]> {
             continue;
         }
         let pi = model.vertices.positions[i];
-        let uvi = model.vertices.uvs[i];
         let bi = model.vertices.bone_indices[i][0];
         let (cx, cy, cz) = cell_key(pi);
 
@@ -154,9 +151,6 @@ pub fn compute_welded_opaque_normals(model: &ModelFile) -> Vec<[f32; 3]> {
                         }
                         if dist_sq3(pi, model.vertices.positions[j]) > SEAM_WELD_MAX_POS_DIST_SQ_MM2
                         {
-                            continue;
-                        }
-                        if dist_sq2(uvi, model.vertices.uvs[j]) > SEAM_WELD_MAX_UV_DIST_SQ {
                             continue;
                         }
                         let nj = unit_normals[j];
@@ -294,10 +288,38 @@ mod tests {
     }
 
     #[test]
-    fn skips_transparent_tprim_and_mismatched_bone_or_uv() {
+    fn welds_across_uv_seam_while_preserving_tprim_and_mismatched_bone() {
         let angle_20 = 20.0_f32.to_radians();
         let n_a = [0.0, 0.0, 1.0];
         let n_b = [angle_20.sin(), 0.0, angle_20.cos()];
+        let expected = normalize_or_zero([n_a[0] + n_b[0], n_a[1] + n_b[1], n_a[2] + n_b[2]]);
+
+        // Cross-UV-seam opaque vertices sharing position & bone must weld (`SH2-445`).
+        let uv_seam = make_single_prim_model(
+            vec![
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 0.0],
+                [1.0, 1.0, 0.0],
+                [2.0, 0.0, 0.0],
+            ],
+            vec![n_a, n_a, n_a, n_b, n_b, n_b],
+            vec![
+                [0.1, 0.1],
+                [0.2, 0.1],
+                [0.1, 0.2],
+                [0.85, 0.75],
+                [0.95, 0.75],
+                [0.85, 0.85],
+            ],
+            vec![[0, 0, 0, 0]; 6],
+            false,
+        );
+        let welded_uv = compute_welded_opaque_normals(&uv_seam);
+        assert!(dist_sq3(welded_uv[0], expected) < 1e-10);
+        assert!(dist_sq3(welded_uv[3], expected) < 1e-10);
+
         let tprim_model = make_single_prim_model(
             vec![
                 [0.0, 0.0, 0.0],

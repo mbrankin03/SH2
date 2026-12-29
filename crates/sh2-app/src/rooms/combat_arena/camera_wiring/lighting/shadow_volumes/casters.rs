@@ -15,7 +15,7 @@ use sh2_renderer::shadow::{
     resolve_gameplay_drop_shadow_override, sh2shd_get_demo_jms_shadow_env,
     CharacterShadowBuildInput, CharacterShadowBuildResult, CharacterShadowLightInput,
     DropShadowBuildOptions, DropShadowEnv, ShadowOffWork, ShadowVolumeScratch, ShadowVolumeVertex,
-    DROP_SHADOW_FLOOR_BIAS_MM,
+    DROP_SHADOW_FLOOR_BIAS_MM, PC_DROP_SHADOW_FLOOR_BIAS_MM,
 };
 
 use crate::state::AppState;
@@ -94,6 +94,9 @@ pub(super) struct CasterFrameParams {
     pub view_pos_mm: Vec3,
     pub light_pos_mm: Vec3,
     pub spot_light_dir: Vec3,
+    pub spot_outer_cos: f32,
+    pub use_pc_drop_bias: bool,
+    pub cull_behind_hemisphere_force_draw: bool,
     pub drop_light_dir: Vec3,
     pub drop_env: DropShadowEnv,
 }
@@ -101,8 +104,9 @@ pub(super) struct CasterFrameParams {
 /// Cached parent James shadow parameters inherited by held weapon actors (`0x800..=0x80a`):
 /// - Drop-shadow floor plane, light dir, `(high_y, low_y)`, and distance fade
 ///   (`sh2pc.exe` `FUN_005a7560:2228-2252`, `FUN_005aa620:4195-4203`),
-/// - Stencil resolved `effective_shadow_type` and self-spot / self-parallel light position
-///   `DAT_01dbbd00` (`sh2pc.exe` `FUN_005a69f0:1892-1908, 2033-2044`, `SH2-444`).
+/// - Stencil resolved `effective_shadow_type`, self-spot / self-parallel light position
+///   `DAT_01dbbd00`, and point-light far distance (`sh2pc.exe` `FUN_005a69f0:1892-1908, 2033-2044`,
+///   `SH2-444`, `SH2-445`).
 #[derive(Clone, Copy)]
 pub(super) struct InheritedJmsShadow {
     pub ground_y_mm: f32,
@@ -112,6 +116,8 @@ pub(super) struct InheritedJmsShadow {
     pub height_range: Option<(f32, f32)>,
     pub stencil_shadow_type: i16,
     pub stencil_light_pos_mm: Vec3,
+    pub stencil_point_light_far_mm: Option<f32>,
+    pub stencil_has_valid_point_light: bool,
 }
 
 /// Evaluates [`build_character_shadow_volumes_with_options`] for a single character caster
@@ -199,6 +205,15 @@ pub(super) fn append_character_caster_with_parent(
     // `demo_id = 0x58` in `ru73`: `ground_y = -15995.0`, `target_y = -16011.0`) and gameplay
     // rooms (including `ps189`/`ps193` straight-down drop shadows). Held weapons (`0x800..=0x80a`)
     // inherit James's plane matrix, `(high_y, low_y)`, and distance fade (`FUN_005a7560:2228-2252`).
+    // Prototype-vs-retail drift: `SLUS_202.28` `0x001a4eb0:1525` used `10.0 mm`, whereas retail PC
+    // `sh2pc.exe` `FUN_005a7560:2193` uses `16.0 mm` (`PC_DROP_SHADOW_FLOOR_BIAS_MM`, fixing `cc77`
+    // floor-lip Z-clipping under Enhanced profiles while keeping strict PS2 `10.0 mm` in
+    // `Ps2Authentic`, `SH2-445`).
+    let drop_floor_bias_mm = if params.use_pc_drop_bias {
+        PC_DROP_SHADOW_FLOOR_BIAS_MM
+    } else {
+        DROP_SHADOW_FLOOR_BIAS_MM
+    };
     let (drop_ground_y, drop_light_dir, drop_opts) = if is_weapon {
         if let Some(jms) = parent_jms {
             (
@@ -211,7 +226,10 @@ pub(super) fn append_character_caster_with_parent(
                     drop_env: Some(params.drop_env),
                     demo_frame: params.demo_frame,
                     spot_light_dir: params.spot_light_dir,
-                    point_light_far_mm: resolved_light.point_light_far_mm,
+                    spot_outer_cos: params.spot_outer_cos,
+                    cull_behind_hemisphere_when_forced: params.cull_behind_hemisphere_force_draw,
+                    has_valid_point_light: jms.stencil_has_valid_point_light,
+                    point_light_far_mm: jms.stencil_point_light_far_mm,
                     is_dark_room: params.is_dark_room,
                 },
             )
@@ -224,6 +242,9 @@ pub(super) fn append_character_caster_with_parent(
                     drop_env: Some(params.drop_env),
                     demo_frame: params.demo_frame,
                     spot_light_dir: params.spot_light_dir,
+                    spot_outer_cos: params.spot_outer_cos,
+                    cull_behind_hemisphere_when_forced: params.cull_behind_hemisphere_force_draw,
+                    has_valid_point_light: resolved_light.has_valid_point_light,
                     point_light_far_mm: resolved_light.point_light_far_mm,
                     is_dark_room: params.is_dark_room,
                     ..Default::default()
@@ -252,7 +273,7 @@ pub(super) fn append_character_caster_with_parent(
         };
         let target_pt = Vec3::new(
             chara_pos_mm.x,
-            drop_override.ground_y_mm - DROP_SHADOW_FLOOR_BIAS_MM,
+            drop_override.ground_y_mm - drop_floor_bias_mm,
             chara_pos_mm.z,
         );
         let alpha_scale =
@@ -267,6 +288,9 @@ pub(super) fn append_character_caster_with_parent(
                 drop_env: Some(params.drop_env),
                 demo_frame: params.demo_frame,
                 spot_light_dir: params.spot_light_dir,
+                spot_outer_cos: params.spot_outer_cos,
+                cull_behind_hemisphere_when_forced: params.cull_behind_hemisphere_force_draw,
+                has_valid_point_light: resolved_light.has_valid_point_light,
                 point_light_far_mm: resolved_light.point_light_far_mm,
                 is_dark_room: params.is_dark_room,
             },
@@ -302,7 +326,7 @@ pub(super) fn append_character_caster_with_parent(
         light_pos_mm: weapon_light_pos,
         parallel_light_dir: resolved_light.parallel_light_dir,
         drop_light_dir,
-        drop_floor_bias_mm: DROP_SHADOW_FLOOR_BIAS_MM,
+        drop_floor_bias_mm,
     };
     let result = build_character_shadow_volumes_with_options(
         &input,
@@ -322,6 +346,8 @@ pub(super) fn append_character_caster_with_parent(
             height_range: compute_drop_shadow_height_range(chara_id, bone_matrices, params.demo_id),
             stencil_shadow_type: result.effective_shadow_type,
             stencil_light_pos_mm: result.effective_light_pos_mm,
+            stencil_point_light_far_mm: resolved_light.point_light_far_mm,
+            stencil_has_valid_point_light: resolved_light.has_valid_point_light,
         })
     } else {
         None

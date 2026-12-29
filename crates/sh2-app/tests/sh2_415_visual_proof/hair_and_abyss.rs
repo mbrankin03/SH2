@@ -192,7 +192,6 @@ fn sh2_415_retail_normal_weld_welds_hhh_jms_and_preserves_red_helmet_and_tprim()
             }
             if d3_sq(red.vertices.positions[i], red.vertices.positions[j])
                 > SEAM_WELD_MAX_POS_DIST_SQ_MM2
-                || d2_sq(red.vertices.uvs[i], red.vertices.uvs[j]) > SEAM_WELD_MAX_UV_DIST_SQ
             {
                 continue;
             }

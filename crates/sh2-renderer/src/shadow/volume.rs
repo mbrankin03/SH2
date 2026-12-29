@@ -17,7 +17,10 @@ pub use super::drop_plane::{
     PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR,
 };
 
-/// Maximum simultaneous character `.kg1` shadow casters per frame (`sh2pc.exe` `0x5aad70`).
+use super::bg_extrude::{
+    part_passes_bg_spot_cull, strip_passes_bg_spot_cull, BG_SPOT_CULL_PULLBACK_MM,
+    SHADOW_ENV_FLAG_FORCE_DRAW, SHADOW_ENV_FLAG_SUPPRESS,
+};
 pub const MAX_KG1_SHADOW_CASTERS: usize = 4;
 
 /// Default background `.kg2` shadow volume extrusion distance in PS2 world mm (`6000.0` mm),
@@ -75,6 +78,25 @@ impl QuantizedPos {
     }
 }
 
+/// Spotlight frustum/hemisphere culling context for character `.kg1` stencil extrusion,
+/// matching `sh2pc.exe` `FUN_00444960` (`0x00444960`, `sh2pc_00440000.c:2008-2146`) (`SH2-445`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChrSpotCullContext {
+    /// Active spotlight forward direction (normalized).
+    pub light_dir: Vec3,
+    /// Spotlight outer cone cosine (`spot_uniforms.color_outer[3]`, clamped to `[0.05, 0.999]`).
+    pub spot_outer_cos: f32,
+    /// Active `ShadowEnvEntry.flag` (`0`, `666`, or `999` from `FUN_005aaf60`).
+    pub env_flag: i16,
+    /// When `true` (`NativeEnhanced` only; strictly `false` in `Ps2Authentic`/`EnhancedEdition`),
+    /// still rejects bounding spheres/triangles strictly behind the spotlight plane
+    /// (`delta.dot(light_dir) + radius < 0.0`) even when `env_flag == 999` (e.g. `ps97` `0xb:0x61`,
+    /// where Abstract Daddy sits behind James while he faces away; `SH2-445`).
+    pub cull_behind_hemisphere_when_forced: bool,
+}
+
+/// Maximum simultaneous character `.kg1` shadow casters per frame (`sh2pc.exe` `0x5aad70`).
+/// [`extrude_kg2_stencil_volume_into`], avoiding per-part `HashMap` allocations (`SH2-182`).
 /// Reusable CPU scratch storage for [`extrude_kg1_stencil_volume_filtered_into`] and
 /// [`extrude_kg2_stencil_volume_into`], avoiding per-part `HashMap` allocations (`SH2-182`).
 #[derive(Default)]
@@ -130,10 +152,55 @@ pub fn extrude_kg1_stencil_volume_filtered_into(
     scratch: &mut ShadowVolumeScratch,
     out: &mut Vec<ShadowVolumeVertex>,
 ) {
+    extrude_kg1_stencil_volume_with_spot_cull_into(
+        kg,
+        bone_matrices,
+        light_pos,
+        extrude_dist_mm,
+        excluded_parts,
+        None,
+        scratch,
+        out,
+    );
+}
+
+/// Spotlight-culled variant of [`extrude_kg1_stencil_volume_filtered_into`] implementing
+/// `sh2pc.exe` `FUN_00444960` (`0x00444960`, `sh2pc_00440000.c:2008-2146`) per-part (2D XZ
+/// range `5000 + R` + expanded cone) and per-strip (front hemisphere `proj >= 0`, 3D range
+/// `5000 + R`, expanded cone) culling for `.kg1` characters in spotlight mode (`type == 0`).
+///
+/// When `env_flag == 999` (`SHADOW_ENV_FLAG_FORCE_DRAW`), strict retail `FUN_00444960:2109`
+/// bypasses culling; only when `cull_behind_hemisphere_when_forced` is `true` (`NativeEnhanced`
+/// only) are parts/strips strictly behind the spotlight plane (`proj < -radius`) rejected (`SH2-445`).
+#[allow(clippy::too_many_arguments)]
+pub fn extrude_kg1_stencil_volume_with_spot_cull_into(
+    kg: &KgFile,
+    bone_matrices: &[[[f32; 4]; 4]],
+    light_pos: Vec3,
+    extrude_dist_mm: f32,
+    excluded_parts: &[u16],
+    spot_cull: Option<ChrSpotCullContext>,
+    scratch: &mut ShadowVolumeScratch,
+    out: &mut Vec<ShadowVolumeVertex>,
+) {
     if !extrude_dist_mm.is_finite() || extrude_dist_mm <= 0.0 {
         return;
     }
     let dist = extrude_dist_mm;
+    let cull_setup = spot_cull.and_then(|ctx| {
+        if ctx.env_flag == SHADOW_ENV_FLAG_SUPPRESS {
+            return None;
+        }
+        let light_dir = ctx.light_dir.normalize_or(Vec3::Z);
+        let pullback_xz = Vec3::new(light_dir.x, 0.0, light_dir.z).normalize_or_zero();
+        let cull_light_pos = light_pos - pullback_xz * BG_SPOT_CULL_PULLBACK_MM;
+        let cos_outer = ctx.spot_outer_cos.clamp(0.05, 0.999);
+        let sin_outer = (1.0 - cos_outer * cos_outer).max(1e-4).sqrt();
+        Some((ctx, light_dir, cull_light_pos, cos_outer, sin_outer))
+    });
+    if spot_cull.is_some_and(|c| c.env_flag == SHADOW_ENV_FLAG_SUPPRESS) {
+        return;
+    }
 
     for part in &kg.parts {
         if excluded_parts.contains(&part.bone_or_object_id) {
@@ -144,7 +211,64 @@ pub fn extrude_kg1_stencil_volume_filtered_into(
             .get(bone_idx)
             .map(Mat4::from_cols_array_2d)
             .unwrap_or(Mat4::IDENTITY);
-        extrude_part_triangles(part, mat, light_pos, dist, |_| true, scratch, out);
+        if let Some((ctx, light_dir, cull_light_pos, cos_outer, sin_outer)) = cull_setup {
+            let force_draw = ctx.env_flag == SHADOW_ENV_FLAG_FORCE_DRAW;
+            if !force_draw {
+                if !part_passes_bg_spot_cull(
+                    part.bounding_sphere,
+                    mat,
+                    cull_light_pos,
+                    light_dir,
+                    cos_outer,
+                    sin_outer,
+                ) {
+                    continue;
+                }
+            } else if ctx.cull_behind_hemisphere_when_forced && part.bounding_sphere.radius > 0 {
+                let c = mat.transform_point3(Vec3::new(
+                    part.bounding_sphere.cx as f32,
+                    part.bounding_sphere.cy as f32,
+                    part.bounding_sphere.cz as f32,
+                ));
+                if (c - cull_light_pos).dot(light_dir) < -(part.bounding_sphere.radius as f32) {
+                    continue;
+                }
+            }
+        }
+        extrude_part_triangles(
+            part,
+            mat,
+            light_pos,
+            dist,
+            |strip| {
+                let Some((ctx, light_dir, cull_light_pos, cos_outer, sin_outer)) = cull_setup
+                else {
+                    return true;
+                };
+                if ctx.env_flag == SHADOW_ENV_FLAG_FORCE_DRAW {
+                    if ctx.cull_behind_hemisphere_when_forced && strip.bounding_sphere.radius > 0 {
+                        let c = mat.transform_point3(Vec3::new(
+                            strip.bounding_sphere.cx as f32,
+                            strip.bounding_sphere.cy as f32,
+                            strip.bounding_sphere.cz as f32,
+                        ));
+                        return (c - cull_light_pos).dot(light_dir)
+                            >= -(strip.bounding_sphere.radius as f32);
+                    }
+                    return true;
+                }
+                strip_passes_bg_spot_cull(
+                    strip.bounding_sphere,
+                    mat,
+                    cull_light_pos,
+                    light_dir,
+                    cos_outer,
+                    sin_outer,
+                )
+            },
+            scratch,
+            out,
+        );
     }
 }
 

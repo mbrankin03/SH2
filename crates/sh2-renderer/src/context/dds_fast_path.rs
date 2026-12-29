@@ -317,8 +317,10 @@ pub fn prepare_map_texture_from_map_tex_with_policy(
         if tex.data.len() >= level0_len {
             if let Ok(rgba0) = decode_dxt(&tex.data[..level0_len], w0 as usize, h0 as usize, 5) {
                 let expected0 = (w0 as usize) * (h0 as usize) * 4;
-                // Skip `KIND_DXT4` (SH2:EE grimy glass) whose alpha stores roughness rather than
-                // cutout opacity (`SH2-103`) so it is never treated as a cutout atlas.
+                // `tex.kind != MapTexture::KIND_DXT4` only prevents the `512` cutout-atlas cap
+                // (SH2:EE grimy glass stores roughness in alpha, `SH2-103`); the fallback
+                // `generate_mipmap_chain_rgba(rgba0, w0, h0)` call below still runs its own
+                // `px[3] < 4` Castano check in `sh2-assets/src/formats/texture/mipmap.rs:121`.
                 let has_cutout = tex.kind != MapTexture::KIND_DXT4
                     && rgba0.len() >= expected0
                     && rgba0[..expected0]

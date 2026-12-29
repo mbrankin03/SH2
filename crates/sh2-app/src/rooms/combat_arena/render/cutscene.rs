@@ -59,6 +59,7 @@ pub(super) fn step_cutscene_player(
     {
         let is_campaign = state.campaign_orchestrator.is_some();
         let subs_enabled = state.menu_ctrl.options_menu.original_config.game.subtitles;
+        let enable_sh2ee_world_fixes = state.configured_sh2ee_world_fixes();
         #[cfg(feature = "dev-tools")]
         let (dev_fast_forward, resynced_voice_this_frame) = {
             let is_ff = state
@@ -97,6 +98,7 @@ pub(super) fn step_cutscene_player(
         let mut finished_handoff = None;
         let mut closet_gunshot_ray: Option<(glam::Vec3, glam::Vec3)> = None;
         let mut clock_push_se_to_play: Option<u32> = None;
+        let mut play_closet_bonus_audio = false;
         let mut demo_is_active = false;
 
         if let Some(ref mut session) = state.drama_demo_session {
@@ -137,6 +139,16 @@ pub(super) fn step_cutscene_player(
             {
                 session.clock_push_se_fired = true;
                 clock_push_se_to_play = Some(0x3e84);
+            }
+            // SH2:EE `PlayWavSound.cpp:334..339` (`ClosetRoomEnhanced` + `ClosetCutsceneBonusAudio`):
+            // trigger `sankaku_toujyou_2.wav` once past frame `1900.0` in `demo_no == 14`, strictly
+            // gated on `enable_sh2ee_world_fixes` (`SH2-474`).
+            if enable_sh2ee_world_fixes
+                && session.player.closet_door.bonus_audio_triggered
+                && !session.closet_bonus_audio_played
+            {
+                session.closet_bonus_audio_played = true;
+                play_closet_bonus_audio = true;
             }
             // Fire mid-cutscene stage hooks (e.g. `stg_ovservation.c` `0x005a0936..0x005a0955`:
             // sets `flag(517)` / `flag_620 |= 0x20` once `tenbou` passes frame `1400.0`, switching
@@ -227,6 +239,20 @@ pub(super) fn step_cutscene_player(
                 &mut pool_actions,
             );
             crate::audio_dispatch::dispatch_se_pool_actions(state, &pool_actions);
+        }
+        if play_closet_bonus_audio {
+            if let (Some(ref mut eng), Some(ref bank)) =
+                (&mut state.audio_engine, &state.audio_bank)
+            {
+                if let Some(ref wav) = bank.closet_bonus_audio {
+                    if let Err(err) = eng.play_sfx_2d(wav, 1.0) {
+                        tracing::warn!(
+                            "[Cutscene Audio] Failed to play closet bonus audio (sankaku_toujyou_2.wav): {}",
+                            err
+                        );
+                    }
+                }
+            }
         }
         if let Some((demo_no, afs_idx, seek_secs, preloaded)) = voice_to_play {
             let loaded_on_demand = preloaded.is_none();
@@ -346,6 +372,8 @@ fn apply_director_voice_resync_on_resume(state: &mut AppState) {
                 .closet_gunshot_tracker
                 .sync_for_scrub(session.player.scene_frame);
             session.clock_push_se_fired = session.player.scene_frame > 30.0;
+            session.closet_bonus_audio_played =
+                session.player.scene_frame > sh2_core::CLOSET_BONUS_AUDIO_TRIGGER_FRAME;
         }
     }
     match pending_sync {

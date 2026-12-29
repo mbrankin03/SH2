@@ -432,16 +432,37 @@ fn test_drama_demo_player_end_to_end_sh2_105_with_retail_sankaku1_and_papa_agl()
         CutsceneWidescreenMode::UltrawideHorPlusSmartCull,
     );
 
+    // Strict Vanilla PS2/PC default (`enable_sh2ee_world_fixes == false`): replacement door and
+    // SH2:EE bonus audio (`sankaku_toujyou_2.wav`) must both stay disabled (`SH2-474`).
+    assert!(!closet_player.enable_sh2ee_world_fixes);
+    for frame in [300.0_f32, 800.0, 1950.0] {
+        closet_player.seek_to_frame(frame, true);
+        assert_eq!(
+            closet_player.atmosphere.time_of_day_preset,
+            TIME_OF_DAY_CLOSET_DARKENED
+        );
+        if frame == 300.0 {
+            assert!(closet_player.special_fx.dof_active);
+        }
+        assert!(
+            !closet_player.closet_door.render_replacement_door,
+            "Vanilla mode must never enable b_doo.glb replacement at frame {frame}"
+        );
+        assert!(
+            !closet_player.closet_door.bonus_audio_triggered,
+            "Vanilla mode must never trigger bonus audio at frame {frame}"
+        );
+    }
+
+    // SH2:EE mode (`enable_sh2ee_world_fixes == true`): b_doo.glb window and bonus audio trigger.
+    closet_player.set_sh2ee_world_fixes(true);
     closet_player.seek_to_frame(300.0, true);
-    assert_eq!(
-        closet_player.atmosphere.time_of_day_preset,
-        TIME_OF_DAY_CLOSET_DARKENED
-    );
-    assert!(closet_player.special_fx.dof_active);
     assert!(closet_player.closet_door.render_replacement_door);
+    assert!(!closet_player.closet_door.bonus_audio_triggered);
 
     closet_player.seek_to_frame(800.0, true);
     assert!(!closet_player.closet_door.render_replacement_door);
+    assert!(!closet_player.closet_door.bonus_audio_triggered);
 
     closet_player.seek_to_frame(1950.0, true);
     assert!(closet_player.closet_door.render_replacement_door);
@@ -450,6 +471,9 @@ fn test_drama_demo_player_end_to_end_sh2_105_with_retail_sankaku1_and_papa_agl()
     // 2. Labyrinth Abstract Daddy / Angela (`papa_agl`, `demo_no = 68`)
     let papa_info = find_drama_demo_by_id("papa_agl").expect("papa_agl in catalog");
     let papa_path = format!("{root}/{}", papa_info.dds_path);
+    if !std::path::Path::new(&papa_path).exists() {
+        return;
+    }
     let papa_dds = parse_demo_dds(&std::fs::read(&papa_path).unwrap()).unwrap();
     let mut papa_player = DramaDemoPlayer::new_with_widescreen(
         *papa_info,
@@ -461,13 +485,29 @@ fn test_drama_demo_player_end_to_end_sh2_105_with_retail_sankaku1_and_papa_agl()
     // Frame 100 is inside Ramp 1 (1.0..=191.0, 400.0 -> 30.0) before the doorway shot
     papa_player.seek_to_frame(100.0, true);
     assert!(papa_player.special_fx.raw_motion_blur_factor > 150.0);
-    assert!(!papa_player.piston_array.fix_state.doorway_piston_culled);
+    assert!(!papa_player.piston_fix.doorway_piston_culled);
 
-    // Scrub to the end of papa_agl after Angela opens the exit door (`CameraX == 20278.414`)
+    // Scrub to the end of papa_agl after Angela opens the exit door (`CameraX == 20278.414`),
+    // and feed `piston_fix.doorway_piston_culled` into the live `StageModelManager` pipeline.
     papa_player.seek_to_frame((papa_player.total_frames() - 10) as f32, true);
-    assert!(papa_player.piston_array.fix_state.doorway_piston_culled);
+    assert!(papa_player.piston_fix.doorway_piston_culled);
+    let mut stage_models = sh2_core::events::stagemdl::StageModelManager::new();
+    let flags = sh2_core::events::EventFlags::new();
+    let _ = stage_models.tick(&sh2_core::events::stagemdl::StageModelTickInput {
+        stage_id: 35,
+        dt_secs: 0.0,
+        flags: &flags,
+        enable_sh2ee_fixes: true,
+        sixty_fps_mode: true,
+        room_id: Some(0x8a),
+        camera_pos_mm: None,
+        player_pos_mm: None,
+        retract_doorway_piston: papa_player.piston_fix.doorway_piston_culled,
+    });
     assert!(
-        (papa_player.piston_array.phases[DOORWAY_PISTON_INDEX] - PISTON_DOORWAY_PROP_OFFSET).abs()
+        (stage_models.abstract_daddy_piston_phases[DOORWAY_PISTON_INDEX]
+            - PISTON_DOORWAY_PROP_OFFSET)
+            .abs()
             < 1e-6
     );
     assert_eq!(

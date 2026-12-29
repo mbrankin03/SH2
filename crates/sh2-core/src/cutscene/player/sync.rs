@@ -103,14 +103,6 @@ impl DramaDemoPlayer {
         self.maria_fog_counters =
             evaluate_meeting_maria_fog_counters(self.info.demo_no, self.scene_frame);
 
-        if self.piston_fix.doorway_piston_culled
-            && !self.piston_array.fix_state.doorway_piston_culled
-        {
-            self.piston_array.fix_state = self.piston_fix;
-            self.piston_array
-                .step(0.0, self.info.demo_no, self.current_state.camera_pos[0]);
-        }
-
         let resolved_room_id = resolve_cutscene_room_id(self.info.demo_no, self.info.stage_name);
         self.atmosphere = AtmosphereGradingEvaluation::evaluate(AtmosphereEvalInput {
             room_id: resolved_room_id,
@@ -132,14 +124,26 @@ impl DramaDemoPlayer {
             enemies_remaining: 1,
             flesh_lips_death_substate: None,
         });
-        self.closet_door = ClosetDoorReplacementState::evaluate(
-            resolved_room_id,
-            self.info.demo_no,
-            self.scene_frame,
-            true,
-        );
+        self.sync_closet_door();
 
         self.sync_actors_from_state();
+    }
+
+    pub(super) fn sync_closet_door(&mut self) {
+        if self.enable_sh2ee_world_fixes {
+            let resolved_room_id =
+                resolve_cutscene_room_id(self.info.demo_no, self.info.stage_name);
+            self.closet_door = ClosetDoorReplacementState::evaluate(
+                resolved_room_id,
+                self.info.demo_no,
+                self.scene_frame,
+                self.enable_sh2ee_world_fixes,
+            );
+        } else {
+            // Strict Vanilla PS2/PC parity: render only native `b_doo_pos` (`b_doo.mdl`) and never
+            // trigger SH2:EE `sankaku_toujyou_2.wav` (`PlayWavSound.cpp:334`, `SH2-474`).
+            self.closet_door = ClosetDoorReplacementState::default();
+        }
     }
 
     fn sync_actors_from_state(&mut self) {

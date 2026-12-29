@@ -8,7 +8,7 @@ use sh2_assets::formats::demo::{
 use super::super::atmosphere::AtmosphereGradingEvaluation;
 use super::super::catalog::DramaDemoPlayInfo;
 use super::super::culling::ShotActorVisibility;
-use super::super::piston_kinematics::{ClosetDoorReplacementState, PistonArrayRuntime};
+use super::super::piston_kinematics::ClosetDoorReplacementState;
 use super::super::special_fx::{SpecialFxEvaluation, SPECIAL_FX_REFERENCE_HEIGHT};
 use super::super::stage_fixes::{
     evaluate_eddie_laura_cutscene, ClosetCutsceneFixState, EddieLauraCutsceneState,
@@ -132,7 +132,6 @@ impl DramaDemoPlayer {
             maria_fog_counters: (false, false),
             atmosphere: AtmosphereGradingEvaluation::default(),
             special_fx: SpecialFxEvaluation::default(),
-            piston_array: PistonArrayRuntime::new(),
             closet_door: ClosetDoorReplacementState::default(),
             camera,
             current_state: init_state,
@@ -143,7 +142,8 @@ impl DramaDemoPlayer {
         player
     }
 
-    /// Updates whether SH2:EE cutscene continuity fixes (e.g. `EddieLauraCutscene.cpp`) are active.
+    /// Updates whether SH2:EE cutscene parity fixes (e.g. `EddieLauraCutscene.cpp`,
+    /// `ClosetCutscene.cpp` `b_doo.glb`, `PlayWavSound.cpp` bonus audio) are active.
     pub fn set_sh2ee_world_fixes(&mut self, enabled: bool) {
         self.enable_sh2ee_world_fixes = enabled;
         self.eddie_laura_fix = evaluate_eddie_laura_cutscene(
@@ -152,6 +152,7 @@ impl DramaDemoPlayer {
             self.total_frames() as f32,
             enabled,
         );
+        self.sync_closet_door();
     }
 
     /// Updates the active viewport aspect ratio (`width / height`) and widescreen mode,
@@ -456,13 +457,6 @@ impl DramaDemoPlayer {
         }
 
         self.current_state = sampled;
-        if PistonArrayRuntime::is_piston_room_active(0, self.info.demo_no) {
-            self.piston_array.step(
-                effective_dt,
-                self.info.demo_no,
-                self.current_state.camera_pos[0],
-            );
-        }
         self.sync_camera_and_actors();
         self.last_df_hook = df_hook;
         df_hook
@@ -492,7 +486,6 @@ impl DramaDemoPlayer {
                 .sample_at(self.scene_frame, self.info.offset_x, self.info.offset_z);
         self.current_state = sampled;
         self.piston_fix = PistonRoomFixState::default();
-        self.piston_array = PistonArrayRuntime::new();
         self.sync_camera_and_actors();
     }
 

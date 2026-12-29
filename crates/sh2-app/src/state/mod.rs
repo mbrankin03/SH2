@@ -446,6 +446,7 @@ pub(crate) struct AppState {
     pub sh2ee_ty3_glb: Option<sh2_renderer::GlbGpuModel>,
     pub sh2ee_mon_glb: Option<sh2_renderer::GlbGpuModel>,
     pub sh2ee_dmr_glb: Option<sh2_renderer::GlbGpuModel>,
+    pub sh2ee_b_doo_glb: Option<sh2_renderer::GlbGpuModel>,
 }
 
 #[cfg(test)]

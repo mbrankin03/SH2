@@ -59,6 +59,7 @@ impl AppState {
         self.sh2ee_ty3_glb = None;
         self.sh2ee_mon_glb = None;
         self.sh2ee_dmr_glb = None;
+        self.sh2ee_b_doo_glb = None;
         self.campaign_orchestrator = None;
         self.campaign_loaded_room = None;
         self.campaign_pending_input = CampaignTickInput::default();

@@ -65,6 +65,12 @@ pub(super) fn submit_scene_draw(state: &mut AppState, is_in_game: bool, player_p
         let skinned_enemies = &state.skinned_enemies_scratch[..state.skinned_enemies_count];
 
         if cutscene_active {
+            let skip_native_closet_door = state.sh2ee_b_doo_glb.is_some()
+                && state.configured_sh2ee_world_fixes()
+                && state
+                    .drama_demo_session
+                    .as_ref()
+                    .is_some_and(|s| s.player.closet_door.render_replacement_door);
             if let Some(ref session) = state.drama_demo_session {
                 for (actor, asset_opt) in session
                     .player
@@ -73,6 +79,13 @@ pub(super) fn submit_scene_draw(state: &mut AppState, is_in_game: bool, player_p
                     .zip(session.actor_assets.iter())
                 {
                     if !actor.visible {
+                        continue;
+                    }
+                    if skip_native_closet_door
+                        && actor
+                            .anim_info
+                            .is_some_and(|info| info.mdl_path.ends_with("b_doo.mdl"))
+                    {
                         continue;
                     }
                     if let Some(ref asset) = asset_opt {

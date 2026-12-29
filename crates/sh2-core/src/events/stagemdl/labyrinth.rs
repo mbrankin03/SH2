@@ -441,17 +441,32 @@ pub(super) fn tick_stage34_labyrinth_w(
 }
 
 /// Advances Stage 35 (`labyrinth_e`, `ps97`) Abstract Daddy 24-bone wall pistons (`0x051f`, `cda.mdl`,
-/// `sh2pc.exe` `0x005814a3..0x0058156b`).
+/// `sh2pc.exe` `0x005814a3..0x0058156b`), optionally applying the SH2:EE `Patches/PistonRoom.cpp`
+/// (`0x005814d9`) `+2.50f` phase replacement on bone `1` (`PistonList[1]`, `0x01d83574`) when
+/// `input.enable_sh2ee_fixes && input.retract_doorway_piston`.
 pub(super) fn tick_stage35_labyrinth_e(
     mgr: &mut StageModelManager,
+    input: &StageModelTickInput<'_>,
     dt: f32,
     out: &mut StageModelTickOutput,
 ) {
     let mut overrides = Vec::with_capacity(24);
     for (i, phase) in mgr.abstract_daddy_piston_phases.iter_mut().enumerate() {
-        *phase = (*phase
-            + dt * ABSTRACT_DADDY_PISTON_SPEEDS[i] * ABSTRACT_DADDY_PISTON_SPEED_SCALE)
-            .rem_euclid(TAU);
+        let delta = dt * ABSTRACT_DADDY_PISTON_SPEEDS[i] * ABSTRACT_DADDY_PISTON_SPEED_SCALE;
+        if input.enable_sh2ee_fixes
+            && input.retract_doorway_piston
+            && i == crate::cutscene::DOORWAY_PISTON_INDEX
+        {
+            // SH2:EE `Patches/PistonRoom.cpp:50..56` hooks `0x005814d9`
+            // (`fadd dword ptr [esi*4 + 0x01d83570]`) and replaces the previous phase addend
+            // with `0x40200000` (`+2.50f`) on `PistonList[1]` (`0x01d83574`, bone `1`), yielding
+            // `phase[1] = wrap(2.50 + dt * speed[1] * 3.0)` before `fsin(phase) + 1.0`.
+            // (In `PistonRoom.cpp:42..59`, `ConditionVal` is cleared on `esi != 1`; latching via
+            // `PistonRoomFixState::doorway_piston_culled` keeps bone `1` retracted post-trigger.)
+            *phase = (crate::cutscene::PISTON_DOORWAY_PROP_OFFSET + delta).rem_euclid(TAU);
+        } else {
+            *phase = (*phase + delta).rem_euclid(TAU);
+        }
         let disp = (phase.sin() + 1.0) * ABSTRACT_DADDY_PISTON_AMPLITUDE_MM;
         let translation_mm = match ABSTRACT_DADDY_PISTON_DIRS[i] {
             0 => [disp, 0.0, 0.0],

@@ -200,6 +200,11 @@ pub struct StageModelTickInput<'a> {
     /// Optional player (James) world position in PS2 mm (`*(sh2jms + 0x1c..=0x24)` in retail PC
     /// `sh2pc.exe` `0x0043f6b8..0x0043f732` for Rooftop Ending stairwell collapse Flags `503`/`504`).
     pub player_pos_mm: Option<[f32; 3]>,
+    /// When `true` alongside `enable_sh2ee_fixes`, applies the SH2:EE `PistonRoom.cpp`
+    /// (`Patches/PistonRoom.cpp:35..64`, `0x005814d9`) `+2.50f` (`PISTON_DOORWAY_PROP_OFFSET`)
+    /// phase replacement to doorway wall piston bone `1` (`PistonList[1]` at `0x01d83574`)
+    /// during `CS_PS_ANGELA_BOSS_FINISH` (`demo_no == 68`) after `CameraX == 20278.414f`.
+    pub retract_doorway_piston: bool,
 }
 
 /// Per-room world-space translation override emitted by `stagemdl.c`

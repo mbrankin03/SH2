@@ -128,6 +128,9 @@ pub struct CampaignTickInput {
     /// Current playback frame of the active `.dds` `DramaDemoPlayer` (`0x01f7a7b8`), used for
     /// mid-cutscene stage hooks such as `tenbou`'s `1400.0` BGM switch (`sh2pc.exe` `0x005a0936`).
     pub drama_demo_frame: Option<f32>,
+    /// `true` when `DramaDemoPlayer::piston_fix.doorway_piston_culled` is latched during
+    /// `CS_PS_ANGELA_BOSS_FINISH` (`demo_no == 68`, `PistonRoom.cpp:35..58`, `SH2-474`).
+    pub retract_doorway_piston: bool,
     /// Set to `true` when the active `.bik` FMV finished playing this frame.
     pub fmv_finished: bool,
     /// Set to `true` when the player confirmed exit from `GameOver` or `EndingCredits`.

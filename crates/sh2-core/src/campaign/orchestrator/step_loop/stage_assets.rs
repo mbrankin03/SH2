@@ -46,6 +46,7 @@ impl CampaignOrchestrator {
         sim: &mut SimulationCore,
         enable_sh2ee_world_fixes: bool,
         drama_demo_frame: Option<f32>,
+        retract_doorway_piston: bool,
         stage_runtime_ran: bool,
         effects: &mut CampaignEffects,
     ) {
@@ -154,6 +155,7 @@ impl CampaignOrchestrator {
                 room_id: Some(numeric_room),
                 camera_pos_mm: Some(camera_eye_mm),
                 player_pos_mm: Some(sim.scenario.player_position.to_array()),
+                retract_doorway_piston,
             });
             effects.active_stage_models = mdl_out.instances;
             effects.room_translations = mdl_out.room_translations;

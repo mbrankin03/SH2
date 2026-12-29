@@ -348,6 +348,7 @@ impl CampaignOrchestrator {
             sim,
             input.enable_sh2ee_world_fixes,
             input.drama_demo_frame,
+            input.retract_doorway_piston,
             stage_runtime_ran,
             effects,
         );

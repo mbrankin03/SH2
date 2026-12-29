@@ -132,6 +132,11 @@ pub(super) fn tick_and_render_3d(
                 .map(|s| s.player.msg_frame.max(s.player.scene_frame))
         })
         .flatten();
+    tick_input.retract_doorway_piston = in_drama_demo
+        && state
+            .drama_demo_session
+            .as_ref()
+            .is_some_and(|s| s.player.piston_fix.doorway_piston_culled);
     let was_fmv = matches!(
         state.campaign_orchestrator.as_ref().map(|o| &o.phase),
         Some(CampaignPhase::FmvPlayback { .. })

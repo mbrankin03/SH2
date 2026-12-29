@@ -1,25 +1,24 @@
 //! Abstract Daddy 24-Piston Array Kinematics (`0x00581320..0x005815B0`, `PistonList` at `0x01D83570`),
 //! Wood Side Rm 307 `b_doo` Closet Door Model Replacement (`ClosetRoomEnhanced`), and Bonus Audio
-//! Trigger (`sankaku_toujyou_2.wav`) (`SH2-105`).
+//! Trigger (`sankaku_toujyou_2.wav`) (`SH2-105`, `SH2-474`).
 //!
-//! # Ground Truth (`SLUS_202.28`, `sh2pc.exe`, `PistonRoom.cpp`, & `ClosetCutscene.cpp`)
-//! 1. **Abstract Daddy 24-Piston Array (`R_LAB_BOTTOM_D = 0x89` / `R_LAB_TOP_H = 0x8A`, `0x00581320..0x005815B0`)**:
-//!    - Maintains 24 piston phase floats (`PistonList[0..24]` at `0x01D83570..0x01D835D0`).
-//!    - Each frame (`0x005814B4`), advances `phase[i] = wrap(phase[i] + dt_sec * speed[i] * 0.5, 0..TAU)`
-//!      using the 24-entry speed table at `0x008D0518` and computes sinusoidal extension
-//!      `disp = (cos(phase[i]) + 1.0) * amplitude` along the piston's axis direction (`0x008D0578[i]` in `{+X, -X, +Z, -Z}`).
+//! # Ground Truth (`SLUS_202.28`, `sh2pc.exe`, `PistonRoom.cpp`, `ClosetCutscene.cpp`, & `PlayWavSound.cpp`)
+//! 1. **Abstract Daddy 24-Piston Array (`R_LAB_BOTTOM_D = 0x89` / `R_LAB_TOP_H = 0x8A`, `0x005814a3..0x0058156b`)**:
+//!    - At runtime, `cda.mdl` (`0x051f`) is driven exclusively by `events::stagemdl::labyrinth::tick_stage35_labyrinth_e`
+//!      (using retail `sh2pc.exe` `0x0062ede0 = 3.0f`, `0x0071d390 = 212.5f`, `0x004482e0 = fsin`, and
+//!      `PistonRoom.cpp:50..56` hooked at `0x005814d9` replacing `fadd [esi*4+0x01d83570]` with `fadd 2.50f`).
+//!      `DramaDemoPlayer` no longer stores a duplicate [`PistonArrayRuntime`] (`SH2-474`).
 //!    - During `CS_PS_ANGELA_BOSS_FINISH` (`demo_no = 68`, `0x44`), once `CameraX == 20278.414f` (`0x469E6CD4`,
-//!      when Angela opens the door to leave the piston room), `PistonRoom.cpp:35..58` latches `ConditionVal = 1`
-//!      and adds `+2.50f` (`0x40200000`) to `PistonList[1]` (`0x01D83574`) so piston #1 stays retracted inside
-//!      its wall housing instead of clipping through the open doorway.
-//! 2. **Wood Side Rm 307 Closet Door Model Replacement (`b_doo` / `ClosetRoomEnhanced` in `ClosetCutscene.cpp:118..155`)**:
+//!      when Angela opens the door to leave the piston room), `PistonRoom.cpp:35..58` triggers the `+2.50f`
+//!      (`0x40200000`) phase replacement on `PistonList[1]` (`0x01D83574`, bone `1`).
+//! 2. **Wood Side Rm 307 Closet Door Model Replacement (`b_doo.glb` / `ClosetRoomEnhanced` in `ClosetCutscene.cpp:258..269`)**:
 //!    - Replaces `kClosetModelTable` in `R_APT_E_RM_307` (`0x13`) / `CS_APT_RPT_CLOSET` (`0x0E`) / `CS_APT_RPT_FIGHT` (`0x13`)
-//!      with the animated closet doors model (`b_doo.mdl`) transformed by `CLOSET_DOOR_WORLD_MATRIX` (`closetXForm`),
-//!      visible when `scene_frame < 359.5 || scene_frame > 1695.0` and hidden during `359.5..=1695.0` while James
-//!      looks out from inside the closet.
-//! 3. **Closet Cutscene Bonus Audio (`ClosetCutsceneBonusAudio` in `ClosetCutscene.cpp:249..267`)**:
-//!    - When enabled and `demo_no == 14` (`CS_APT_RPT_CLOSET`) reaches `scene_frame > 1900.0`, plays
-//!      `"data/sound/adx/amb/sankaku_toujyou_2.wav"` once per cutscene session.
+//!      with `sh2e/model/b_doo.glb` transformed by `CLOSET_DOOR_WORLD_MATRIX` (`closetXForm`),
+//!      visible when `scene_frame < 359.5 || scene_frame > 1695.0` (`Common/Settings.h:238..239`).
+//! 3. **Closet Cutscene Bonus Audio (`ClosetCutsceneBonusAudio` in `PlayWavSound.cpp:37,334..339`, `Common/Settings.h:16`)**:
+//!    - When `enable_sh2ee_world_fixes` is active (`ClosetRoomEnhanced` + `ClosetCutsceneBonusAudio`) and
+//!      `demo_no == 14` (`CS_APT_RPT_CLOSET`) reaches `scene_frame > 1900.0`, plays
+//!      `sh2e/sound/extra/sankaku_toujyou_2.wav` (loaded into `MenuAudioBank::closet_bonus_audio`) once per cutscene session.
 
 use std::f32::consts::TAU;
 
@@ -192,28 +191,34 @@ impl PistonArrayRuntime {
 // Wood Side Rm 307 `b_doo` Closet Door Replacement & Bonus Audio (`ClosetCutscene.cpp`)
 // ---------------------------------------------------------------------------
 
-/// Cutscene frame (`359.5f` in `ClosetCutscene.cpp:150`) at which the replacement 3D closet door
-/// (`b_doo.mdl`) hides when switching to the interior closet POV.
+/// Cutscene frame (`359.5f` in `Common/Settings.h:238`, used in `ClosetCutscene.cpp:269`) at which
+/// the replacement 3D closet door (`b_doo.glb`) hides when switching to the interior closet POV.
 pub const CLOSET_DOOR_HIDE_START_FRAME: f32 = 359.5;
 
-/// Cutscene frame (`1695.0f` in `ClosetCutscene.cpp:150`) after which the replacement 3D closet door
-/// (`b_doo.mdl`) reappears when switching back to the exterior Room 307 camera.
+/// Cutscene frame (`1695.0f` in `Common/Settings.h:239`, used in `ClosetCutscene.cpp:269`) after which
+/// the replacement 3D closet door (`b_doo.glb`) reappears when switching back to the exterior Room 307 camera.
 pub const CLOSET_DOOR_HIDE_END_FRAME: f32 = 1695.0;
 
-/// Cutscene frame (`1900.0f` in `ClosetCutscene.cpp:259`) at which the optional bonus audio cue
-/// (`data/sound/adx/amb/sankaku_toujyou_2.wav`) is triggered in `CS_APT_RPT_CLOSET` (`demo_no = 14`).
+/// Cutscene frame (`1900.0f` in `PlayWavSound.cpp:334`) at which the optional bonus audio cue
+/// (`sh2e/sound/extra/sankaku_toujyou_2.wav`, `PlayWavSound.cpp:37`) is triggered in `CS_APT_RPT_CLOSET` (`demo_no = 14`).
 pub const CLOSET_BONUS_AUDIO_TRIGGER_FRAME: f32 = 1900.0;
 
-/// Relative path to the Pyramid Head closet cutscene bonus audio file (`ClosetCutscene.cpp:262`).
+/// Legacy relative path constant for the Pyramid Head closet cutscene bonus audio file.
+/// Runtime SH2:EE loading reads `sh2e/sound/extra/sankaku_toujyou_2.wav` (`PlayWavSound.cpp:37`)
+/// via `MenuAudioBank::closet_bonus_audio`.
 pub const CLOSET_BONUS_AUDIO_WAV_PATH: &str = "data/sound/adx/amb/sankaku_toujyou_2.wav";
 
-/// Exact 4x4 row-major world transformation matrix (`closetXForm` in `ClosetCutscene.cpp:128`)
-/// positioning the replacement `b_doo.mdl` closet door in Wood Side Apartments Room 307 (`R_APT_E_RM_307`).
+/// Exact 4x4 `D3DXMATRIX` rows (`closetXForm` in `ClosetCutscene.cpp:258..261`) positioning the
+/// replacement `sh2e/model/b_doo.glb` closet door in Wood Side Apartments Room 307 (`R_APT_E_RM_307`).
+///
+/// Because `D3DXMATRIX` multiplies row vectors (`v_row * M`), passing these 4 rows directly to
+/// `glam::Mat4::from_cols_array_2d(&CLOSET_DOOR_WORLD_MATRIX)` yields the exact column-vector
+/// equivalent (`M^T * v_col`).
 pub const CLOSET_DOOR_WORLD_MATRIX: [[f32; 4]; 4] = [
-    [-0.999_675, 0.000_000, 0.025_510, -21_059.994],
-    [-0.025_510, 0.000_240, -0.999_675, -550.000_55],
-    [-0.000_006, -1.000_000, -0.000_240, -101_184.02],
-    [0.000_000, 0.000_000, 0.000_000, 1.000_000],
+    [-0.999_675, 0.000_000, 0.025_510, 0.000_000],
+    [-0.025_510, 0.000_240, -0.999_675, 0.000_000],
+    [-0.000_006, -1.000_000, -0.000_240, 0.000_000],
+    [-21_059.994, -550.000_55, -101_184.02, 1.000_000],
 ];
 
 /// Evaluated state for the Wood Side Room 307 `b_doo` closet door model replacement and bonus audio (`ClosetCutscene.cpp`).

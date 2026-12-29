@@ -9,22 +9,6 @@ use sh2_core::campaign::{CampaignPhase, OverlayMenuKind};
 
 use super::{cutaway, messages};
 
-/// Returns `true` only when a cutaway picture is actively mounted, the screen fade is completely
-/// clear, and no cutaway entry/exit fade transition is in flight.
-///
-/// Mirrors `SLUS_202.28` `EvSubFileLoadAndFadeOut` (`0x001ac780`) / `EvSubPictureDisplay`
-/// (`0x001aca00`) and retail `sh2pc.exe` `FUN_0058ea10` (`0x0058ea10`:
-/// `if (DAT_01f7a948 == 8) { FUN_004a2a50(4); }`) so `carsol.tex` never renders over the 3D scene
-/// before a cutaway opens or during entry/exit fades across all 10 cursor cutaways (`SH2-455`).
-#[must_use]
-pub(super) fn should_render_cutaway_cursor(
-    has_cutaway: bool,
-    fade_is_fully_clear: bool,
-    cutaway_fade_idle: bool,
-) -> bool {
-    has_cutaway && fade_is_fully_clear && cutaway_fade_idle
-}
-
 pub(super) fn render_hud(
     state: &mut AppState,
     encoder: &mut wgpu::CommandEncoder,
@@ -299,8 +283,12 @@ pub(super) fn render_hud(
         .map(<[(u8, String)]>::to_vec);
     let active_yes_no = state.campaign_messages.active_yes_no_selected();
 
-    let show_cutaway_cursor =
-        should_render_cutaway_cursor(has_cutaway, fade_is_fully_clear, cutaway_fade_idle);
+    let show_cutaway_cursor = cutaway::should_render_cutaway_cursor(
+        has_cutaway,
+        fade_is_fully_clear,
+        cutaway_fade_idle,
+        drama_fade_alpha,
+    );
     let active_elevator = show_cutaway_cursor
         .then(|| state.sim_core.scenario.active_elevator.clone())
         .flatten();
@@ -343,8 +331,16 @@ pub(super) fn render_hud(
         } else {
             None
         };
-        let active_elevator_cursor = active_elevator.as_ref().zip(cutaway_cursor_rect);
-        let active_puzzle_cursor = active_puzzle_hud.as_ref().zip(cutaway_cursor_rect);
+        let active_elevator_cursor = cutaway::resolve_cutaway_cursor(
+            show_cutaway_cursor,
+            active_elevator.as_ref(),
+            cutaway_cursor_rect,
+        );
+        let active_puzzle_cursor = cutaway::resolve_cutaway_cursor(
+            show_cutaway_cursor,
+            active_puzzle_hud.as_ref(),
+            cutaway_cursor_rect,
+        );
         let has_cursor_overlay = active_elevator_cursor.is_some() || active_puzzle_cursor.is_some();
         if show_red_cross && !has_cutaway {
             crate::ingame_menus::ensure_red_cross_tex_loaded(state);

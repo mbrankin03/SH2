@@ -23,8 +23,7 @@ use sh2_renderer::light::{
 use sh2_renderer::{MapDrawItem, RenderContext, RendererConfig};
 use sh2_ui::{draw_elevator_panel_hud, TextRasterizer};
 
-use super::super::cutaway::render_cutaway_frame_into_rasterizer;
-use super::super::hud::should_render_cutaway_cursor;
+use super::super::cutaway::{render_cutaway_frame_into_rasterizer, should_render_cutaway_cursor};
 use super::harness::{readback_ldr, save_preview_png_in_env_dir};
 use crate::assets::MapTierAssets;
 use crate::rooms::cutaway_cache::CutawayLruCache;
@@ -269,7 +268,7 @@ fn sh2_455_hp01_wall_map_and_hp158_cutaway_visual_proof() {
         ElevatorFloor::Floor1,
         true,
     );
-    if should_render_cutaway_cursor(true, true, true) {
+    if should_render_cutaway_cursor(true, true, true, 0.0) {
         draw_elevator_panel_hud(&panel, carsol_ref, Some(rect), &mut rast);
     }
     save_preview_png_in_env_dir(

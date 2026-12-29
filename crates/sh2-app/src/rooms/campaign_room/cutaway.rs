@@ -172,6 +172,36 @@ pub(crate) fn render_cutaway_frame_into_rasterizer(
     )
 }
 
+/// Returns `true` only when a cutaway picture is actively mounted, the screen fade is completely
+/// clear, no cutaway entry/exit fade transition is in flight, and no drama cutscene fade is active.
+///
+/// Mirrors `SLUS_202.28` `EvSubFileLoadAndFadeOut` (`0x001ac780`) / `EvSubPictureDisplay`
+/// (`0x001aca00`) and retail `sh2pc.exe` `FUN_0058ea10` (`0x0058ea10`:
+/// `if (DAT_01f7a948 == 8) { FUN_004a2a50(4); }`) so `carsol.tex` never renders over the 3D scene
+/// before a cutaway opens or during entry/exit/drama fades across all 10 cursor cutaways (`SH2-455`).
+#[must_use]
+pub(super) fn should_render_cutaway_cursor(
+    has_cutaway: bool,
+    fade_is_fully_clear: bool,
+    cutaway_fade_idle: bool,
+    drama_fade_alpha: f32,
+) -> bool {
+    has_cutaway && fade_is_fully_clear && cutaway_fade_idle && drama_fade_alpha <= 0.005
+}
+
+/// Pairs an active cutaway cursor snapshot with its explicit `CutawayCursorRect`, preventing
+/// fallback to `CutawayCursorRect::for_ps2_4x3_viewport` when no cutaway surface rect exists.
+#[must_use]
+pub(super) fn resolve_cutaway_cursor<T>(
+    show_cutaway_cursor: bool,
+    active: Option<&T>,
+    cutaway_cursor_rect: Option<sh2_ui::CutawayCursorRect>,
+) -> Option<(&T, sh2_ui::CutawayCursorRect)> {
+    show_cutaway_cursor
+        .then_some(active)?
+        .zip(cutaway_cursor_rect)
+}
+
 /// Returns the active native cutaway's `512×512` projection rect scaled into `(hud_w, hud_h)`
 /// so `sh2-ui::puzzle_hud` positions `carsol.tex` pixel-locked to the underlying cutaway (`SH2-350`).
 #[must_use]

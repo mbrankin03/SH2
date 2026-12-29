@@ -5,7 +5,7 @@
 //! `EvSubPictureDisplay` (`0x001aca00`), and `sh2pc.exe` `FUN_0058ea10` (`0x0058ea10`:
 //! `if (DAT_01f7a948 == 8) { FUN_004a2a50(4); }`).
 
-use super::super::hud::should_render_cutaway_cursor;
+use super::super::cutaway::{resolve_cutaway_cursor, should_render_cutaway_cursor};
 use sh2_core::campaign::state::CutawayFadeState;
 use sh2_core::campaign::{
     CampaignOrchestrator, CampaignPhase, CampaignTickInput, ScreenFadeState, PS2_DEFAULT_FADE_SPEED,
@@ -20,19 +20,24 @@ use sh2_ui::{draw_elevator_panel_hud, draw_puzzle_hud, CutawayCursorRect, TextRa
 #[test]
 fn cutaway_cursor_gate_rejects_every_unsettled_phase() {
     // 1. Entry fade-out (`FadingOutToCutaway`): cutaway picture cleared while 3D scene fades out.
-    assert!(!should_render_cutaway_cursor(false, false, false));
-    assert!(!should_render_cutaway_cursor(false, true, false));
-    assert!(!should_render_cutaway_cursor(false, true, true));
+    assert!(!should_render_cutaway_cursor(false, false, false, 0.0));
+    assert!(!should_render_cutaway_cursor(false, true, false, 0.0));
+    assert!(!should_render_cutaway_cursor(false, true, true, 0.0));
 
     // 2. Fade-in to cutaway (`has_cutaway = true`, `fade.is_fully_clear() = false`).
-    assert!(!should_render_cutaway_cursor(true, false, true));
+    assert!(!should_render_cutaway_cursor(true, false, true, 0.0));
 
     // 3. Exit fade-out (`FadingOutToGameplay`, `cutaway_fade_idle = false`).
-    assert!(!should_render_cutaway_cursor(true, true, false));
-    assert!(!should_render_cutaway_cursor(true, false, false));
+    assert!(!should_render_cutaway_cursor(true, true, false, 0.0));
+    assert!(!should_render_cutaway_cursor(true, false, false, 0.0));
 
-    // 4. Settled cutaway (`DAT_01f7a948 == 8`): picture mounted, fade clear, cutaway_fade idle.
-    assert!(should_render_cutaway_cursor(true, true, true));
+    // 4. Active drama cutscene fade (`drama_fade_alpha > 0.005`).
+    assert!(!should_render_cutaway_cursor(true, true, true, 0.01));
+    assert!(!should_render_cutaway_cursor(true, true, true, 1.0));
+
+    // 5. Settled cutaway (`DAT_01f7a948 == 8`): picture mounted, fade clear, cutaway_fade idle.
+    assert!(should_render_cutaway_cursor(true, true, true, 0.0));
+    assert!(should_render_cutaway_cursor(true, true, true, 0.005));
 }
 
 #[test]
@@ -83,6 +88,7 @@ fn hospital_otherworld_elevator_fade_lifecycle_gates_cursor_until_settled() {
             sim.scenario.cutaway_overlay.active_picture().is_some(),
             orch.fade.is_fully_clear(),
             matches!(orch.cutaway_fade, CutawayFadeState::Idle),
+            0.0,
         ),
         "Cursor MUST stay hidden on FadingOutToCutaway (hp158 regression)"
     );
@@ -97,7 +103,7 @@ fn hospital_otherworld_elevator_fade_lifecycle_gates_cursor_until_settled() {
         if has_cut && !clear {
             saw_fade_in = true;
             assert!(
-                !should_render_cutaway_cursor(has_cut, clear, idle),
+                !should_render_cutaway_cursor(has_cut, clear, idle, 0.0),
                 "Cursor MUST stay hidden during cutaway fade-in"
             );
         }
@@ -114,6 +120,7 @@ fn hospital_otherworld_elevator_fade_lifecycle_gates_cursor_until_settled() {
         true,
         orch.fade.is_fully_clear(),
         matches!(orch.cutaway_fade, CutawayFadeState::Idle),
+        0.0,
     ));
 
     // Cancel exits via FadingOutToGameplay — cursor must hide immediately.
@@ -130,6 +137,7 @@ fn hospital_otherworld_elevator_fade_lifecycle_gates_cursor_until_settled() {
         sim.scenario.cutaway_overlay.active_picture().is_some(),
         orch.fade.is_fully_clear(),
         matches!(orch.cutaway_fade, CutawayFadeState::Idle),
+        0.0,
     ));
 }
 
@@ -141,7 +149,8 @@ fn cursor_requires_explicit_rect_and_draws_for_all_ten_cursor_cutaways_when_sett
     assert!(!should_render_cutaway_cursor(
         true,
         fade.is_fully_clear(),
-        true
+        true,
+        0.0,
     ));
 
     // Synthetic 256x128 opaque white carsol sheet to verify draw output with Some(rect).
@@ -160,16 +169,22 @@ fn cursor_requires_explicit_rect_and_draws_for_all_ten_cursor_cutaways_when_sett
         MultiFloorElevatorPanel::new(ElevatorKind::HotelEmployee, ElevatorFloor::Floor2, false),
     ];
     for panel in &elevators {
+        assert_eq!(
+            resolve_cutaway_cursor(true, Some(panel), None),
+            None,
+            "resolve_cutaway_cursor must reject missing rect for elevator {:?}",
+            panel.kind
+        );
         let mut rast = TextRasterizer::new(640, 480);
-        // Simulate hud.rs guard: only draw when `cutaway_cursor_rect` is `Some(rect)`.
-        let opt_rect: Option<CutawayCursorRect> = Some(rect);
-        if should_render_cutaway_cursor(true, true, true) {
-            if let Some(r) = opt_rect {
-                draw_elevator_panel_hud(panel, Some((&carsol_rgba, 256, 128)), Some(r), &mut rast);
-            }
-        }
+        let (p, r) = resolve_cutaway_cursor(
+            should_render_cutaway_cursor(true, true, true, 0.0),
+            Some(panel),
+            Some(rect),
+        )
+        .expect("settled elevator cutaway with rect must resolve cursor");
+        draw_elevator_panel_hud(p, Some((&carsol_rgba, 256, 128)), Some(r), &mut rast);
         assert!(
-            rast.pixels.as_chunks::<4>().0.iter().any(|p| p[3] > 0),
+            rast.pixels.as_chunks::<4>().0.iter().any(|px| px[3] > 0),
             "Settled elevator {:?} cutaway must draw carsol pointer with Some(rect)",
             panel.kind
         );
@@ -210,14 +225,14 @@ fn cursor_requires_explicit_rect_and_draws_for_all_ten_cursor_cutaways_when_sett
     ];
     for snap in &puzzles {
         let mut rast_none = TextRasterizer::new(640, 480);
-        let missing_rect: Option<CutawayCursorRect> = None;
-        if let Some(r) = missing_rect {
-            draw_puzzle_hud(
-                snap,
-                Some((&carsol_rgba, 256, 128)),
-                Some(r),
-                &mut rast_none,
-            );
+        let resolved_none = resolve_cutaway_cursor(
+            should_render_cutaway_cursor(true, true, true, 0.0),
+            Some(snap),
+            None,
+        );
+        assert_eq!(resolved_none, None);
+        if let Some((s, r)) = resolved_none {
+            draw_puzzle_hud(s, Some((&carsol_rgba, 256, 128)), Some(r), &mut rast_none);
         }
         assert!(
             rast_none
@@ -230,14 +245,13 @@ fn cursor_requires_explicit_rect_and_draws_for_all_ten_cursor_cutaways_when_sett
         );
 
         let mut rast_some = TextRasterizer::new(640, 480);
-        if should_render_cutaway_cursor(true, true, true) {
-            draw_puzzle_hud(
-                snap,
-                Some((&carsol_rgba, 256, 128)),
-                Some(rect),
-                &mut rast_some,
-            );
-        }
+        let (s, r) = resolve_cutaway_cursor(
+            should_render_cutaway_cursor(true, true, true, 0.0),
+            Some(snap),
+            Some(rect),
+        )
+        .expect("settled puzzle cutaway with rect must resolve cursor");
+        draw_puzzle_hud(s, Some((&carsol_rgba, 256, 128)), Some(r), &mut rast_some);
         assert!(
             rast_some.pixels.as_chunks::<4>().0.iter().any(|p| p[3] > 0),
             "Settled puzzle {snap:?} cutaway must draw carsol pointer with Some(rect)"

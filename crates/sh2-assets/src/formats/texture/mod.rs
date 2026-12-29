@@ -48,24 +48,24 @@ pub const TEX_MAGIC: u32 = 0x19990901;
 pub const TEX_MAGIC_BYTES: [u8; 4] = [0x01, 0x09, 0x99, 0x19];
 
 /// World `.map` texture IDs excluded by default from 4K AI (`realesr-general-wdn-x4v3`) albedo
-/// and normal-map overrides so readable in-world floorplans and wall signage fall back to crisp
-/// retail/SH2:EE sources (`SH2-455`, `SH2-203`, `SH2-225`).
+/// and normal-map overrides so smudgy AI-upscaled floorplans fall back to authentic retail/SH2:EE
+/// sources (`SH2-455`, `SH2-203`, `SH2-225`).
 ///
 /// Each ID was verified against retail `data/` and `sh2e/` `.map` files + `mods/sh2_4k_textures/`:
 /// - `6239` (`bg/hp/hp01.map`) — Brookhaven Hospital lobby `Information` board & 1F/2F/3F/B1F wall floorplans (AI-upscaled, smudgy).
-/// - `3609` (`bg/hp/hp150.map`, `sh2e/bg/hp/hp.map`) — Brookhaven Hospital Otherworld atlas (plastic sheeting/grime decals + red square; included per `SH2-455`).
 /// - `2003` (`bg/ap/ap22.map`) — Wood Side Apartments 1F/2F/3F wall floorplans (AI-upscaled, smudgy).
 /// - `1929` (`bg/ap/ap108.map`) — Blue Creek Apartments 1F/2F/3F wall floorplans (AI-upscaled, smudgy).
-/// - `5063` (`bg/ps/ps19.map`) — Toluca Prison chalkboard schedule + paper notice + 1F/B1F wall floorplan (`text_textures_manifest.json`).
-/// - `5529` (`bg/rr/rr29.map`) — Lakeview Hotel `FIRE HOSE / EXTINGUISHER` + 1F wall floorplan (`text_textures_manifest.json`).
-/// - `5897` (`bg/ru/ru29.map`) — Otherworld Hotel `FIRE HOSE / EXTINGUISHER` + `INFORMATION` 1F floorplan (`text_textures_manifest.json`).
-/// - `5542` (`bg/rr/rr33.map`) — Lakeview Hotel `DANGER ELECTRIC HIGH VOLTAGE` + 1F floorplan (`text_textures_manifest.json`).
-/// - `4341` (`bg2/ma/ma41.map`) — Baldwin Mansion `DO NOT USE` + 1F/2F floorplan (`text_textures_manifest.json`).
+///
+/// Intentionally NOT in this default denylist:
+/// - `3609` (`bg/hp/hp150.map`, `sh2e/bg/hp/hp.map`) — plastic sheeting/grime decals + red square
+///   atlas, NOT a wall floorplan (confirmed visually in `data/` and `sh2e/`).
+/// - `5063` (`ps19.map`), `5529` (`rr29.map`), `5897` (`ru29.map`), `5542` (`rr33.map`), `4341`
+///   (`ma41.map`) — already carry crisp `2048x2048` `lanczos4_bounded_cas` upscales from `SH2-203`
+///   in `mods/sh2_4k_textures/manifest.json`.
 ///
 /// Note: `OriginalPs2` / Vanilla mode never invokes 4K override loaders, so this denylist has zero
 /// effect on the strict Vanilla PS2/PC baseline.
-pub const DEFAULT_EXCLUDED_WALL_MAP_TIDS: &[u32] =
-    &[6239, 3609, 2003, 1929, 5063, 5529, 5897, 5542, 4341];
+pub const DEFAULT_EXCLUDED_WALL_MAP_TIDS: &[u32] = &[6239, 2003, 1929];
 
 /// Decoded RGBA8 image surface.
 #[derive(Debug, Clone)]

@@ -8,6 +8,8 @@ use crate::retail_bridge::packet::{
     RETAIL_MIRROR_SCHEMA_VERSION,
 };
 
+mod frame0_deadband;
+
 use super::{
     compare_frame, parse_golden_trace_jsonl, retail_input_to_gamepad_snapshot,
     run_headless_trace_diff, strict_vanilla_parity_config, validate_vanilla_parity_config,
@@ -15,7 +17,7 @@ use super::{
     TraceDiffTolerances, TraceEnvironmentInfo, TraceSubsystem,
 };
 
-fn sample_snapshot(frame_idx: u64, pos_mm: [f32; 3], yaw_rad: f32) -> MirroredSnapshot {
+pub(super) fn sample_snapshot(frame_idx: u64, pos_mm: [f32; 3], yaw_rad: f32) -> MirroredSnapshot {
     MirroredSnapshot {
         frame_idx,
         elapsed_ms: frame_idx * 16,
@@ -70,7 +72,7 @@ fn sample_snapshot(frame_idx: u64, pos_mm: [f32; 3], yaw_rad: f32) -> MirroredSn
     }
 }
 
-fn sample_header(sh2ee_loaded: bool) -> GoldenTraceHeader {
+pub(super) fn sample_header(sh2ee_loaded: bool) -> GoldenTraceHeader {
     GoldenTraceHeader {
         record_type: "header".to_string(),
         schema_version: RETAIL_MIRROR_SCHEMA_VERSION,
@@ -443,82 +445,4 @@ fn headless_trace_diff_skips_staggered_loading_frames_and_resyncs_on_ev4() {
         report.first_divergence
     );
     assert!(report.max_pos_err_mm < 1.0);
-}
-
-fn build_ob01_idle_trace(eye_dx: f32) -> GoldenTraceFile {
-    let pos = [19_349.363_f32, -69.841, -564.964];
-    let yaw = -2.459_293_4_f32;
-    let frames = (0..20)
-        .map(|i| {
-            let mut f = sample_snapshot(6573 + i, pos, yaw);
-            f.stage_id = 3;
-            f.room_id = 2;
-            f.event_index = 4;
-            f.camera.eye_mm = [pos[0] + eye_dx, -4_570.0, -16_552.0];
-            f.camera.target_mm = [pos[0] + eye_dx, -4_236.462_4, -14_580.008];
-            f.camera.fov = 0.0;
-            f
-        })
-        .collect();
-    GoldenTraceFile {
-        header: sample_header(false),
-        frames,
-    }
-}
-
-#[test]
-fn frame0_deadband_seed_holds_eye_across_20_idle_ticks() {
-    if !sh2_assets::AssetPathResolver::resolve()
-        .data_dir
-        .join("bg/ob/ob01.cam")
-        .exists()
-    {
-        return;
-    }
-    let mut tol = TraceDiffTolerances::simulation_core_headless();
-    tol.check_room_id = false;
-    // Inside `vcRenewalCamData` (`0x0019c840` / `0x0051c100`) 50.0 mm deadband: holds < 0.01 mm.
-    let report = run_headless_trace_diff(
-        &build_ob01_idle_trace(50.0),
-        "ob01_deadband_50mm",
-        &strict_vanilla_parity_config(),
-        &tol,
-    )
-    .expect("in-deadband replay must succeed");
-    assert!(
-        report.max_cam_eye_err_mm < 0.01,
-        "expected seeded deadband eye to hold < 0.01 mm over 20 idle ticks, got {:.4} mm",
-        report.max_cam_eye_err_mm
-    );
-}
-
-#[test]
-fn frame0_offset_beyond_deadband_still_triggers_camera_eye_divergence() {
-    if !sh2_assets::AssetPathResolver::resolve()
-        .data_dir
-        .join("bg/ob/ob01.cam")
-        .exists()
-    {
-        return;
-    }
-    let mut tol = TraceDiffTolerances::simulation_core_headless();
-    tol.check_room_id = false;
-    // Beyond deadband (`51.0 mm` > `50.013 mm` stall radius at x=19399): must NOT be masked.
-    let report = run_headless_trace_diff(
-        &build_ob01_idle_trace(51.0),
-        "ob01_beyond_deadband",
-        &strict_vanilla_parity_config(),
-        &tol,
-    )
-    .expect("beyond-deadband replay must succeed");
-    let first = report
-        .first_divergence
-        .expect("beyond-deadband offset must diverge on Frame 0");
-    assert_eq!(first.frame_idx, 6573);
-    assert_eq!(first.subsystem, TraceSubsystem::CameraEye);
-    assert!(
-        first.delta.unwrap_or(0.0) >= 50.9,
-        "expected unmasked Frame-0 CameraEye delta ~51.0 mm, got {:?}",
-        first.delta
-    );
 }

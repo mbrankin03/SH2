@@ -144,50 +144,75 @@ pub const ROLL_ANG_LIM_GAIN: f32 = 18.849_556;
 pub const UNRESTRICTED_YAW_LIMIT_RAD: f32 = 17.451_548;
 
 /// Scaled XZ arrival deadband passed by `vcRenewalCamData` (`SLUS_202.28` `0x0019c840`,
-/// `view/vc_main.c:3419`: `0x3dcccccd` = `0.1f`; retail `sh2pc.exe` `FUN_0051c100` `0x0051c100`,
-/// `sh2pc_00510000.c:8924`: `(float10)0.1`).
+/// `view/vc_main.c:3420`: `0x3dcccccd` = `0.1f`; retail `sh2pc.exe` `FUN_0051c100` `0x0051c100`,
+/// `sh2pc_00510000.c:8921`: `(float10)0.1`).
 pub const VC_RENEWAL_CAM_DIST_OFS_SCALED: f32 = 0.1;
 
 /// World-mm divisor applied to camera XZ (and `SLUS_202.28` Y) coordinates before
 /// `vwRenewalXZVelocityToTargetPos` (`SLUS_202.28` `vcRenewalCamData` `0x0019c840`,
-/// `view/vc_main.c:3421-3424`: `/ 500.0`; retail `sh2pc.exe` `FUN_0051c100` `0x0051c100`,
-/// `sh2pc_00510000.c:8898-8899`: `* 0.002`).
+/// `view/vc_main.c:3422-3423` for Y-axis `/ 500.0`, MIPS asm `0x0019c8d4..0x0019c908` for XZ;
+/// retail `sh2pc.exe` `FUN_0051c100` `0x0051c100`, `sh2pc_00510000.c:8895-8896`: `* 0.002`).
 pub const VC_RENEWAL_CAM_POS_SCALE_MM: f32 = 500.0;
 
 /// Proportional XZ braking gain multiplier (`accel_xz * 0.4`) passed by `vcRenewalCamData`
-/// (`SLUS_202.28` `0x0019c840`, `view/vc_main.c:3419`; retail `sh2pc.exe` `FUN_0051c100`
-/// `0x0051c100`, `sh2pc_00510000.c:8924`).
+/// (`SLUS_202.28` `0x0019c840`, `view/vc_main.c:3420`; retail `sh2pc.exe` `FUN_0051c100`
+/// `0x0051c100`, `sh2pc_00510000.c:8921`).
 pub const VC_RENEWAL_CAM_LIM_GAIN_FACTOR: f32 = 0.4;
 
 /// Lateral velocity damping deceleration (`0x45bb8000` = `6000.0` mm/s²) passed by
-/// `vcRenewalCamData` (`SLUS_202.28` `0x0019c840`, `view/vc_main.c:3419`; retail `sh2pc.exe`
+/// `vcRenewalCamData` (`SLUS_202.28` `0x0019c840`, `view/vc_main.c:3420`; retail `sh2pc.exe`
 /// `FUN_0051c100` `0x0051c100`, `sh2pc_00510000.c:8880`).
 pub const VC_RENEWAL_CAM_SIDE_DEC: f32 = 6000.0;
+
+/// Returns half of one IEEE-754 `f32` ULP at `|v|`, or `0.0` when `v` is non-finite, zero,
+/// or `|v|.next_up()` overflows to infinity (e.g., `f32::MAX`).
+///
+/// Shared by [`vc_renewal_xz_stall_radius_mm`] and headless trace replay (`sh2-debug`) so
+/// single-tick `f32` fixed-point rounding bounds have a single source of truth.
+#[must_use]
+pub fn f32_half_ulp(v: f32) -> f32 {
+    let abs = v.abs();
+    if !abs.is_finite() || abs == 0.0 {
+        return 0.0;
+    }
+    let next = abs.next_up();
+    if !next.is_finite() {
+        return 0.0;
+    }
+    0.5 * (next - abs)
+}
 
 /// Returns the maximum XZ offset (PS2 world mm) from `cam_tgt_pos` at which `vcRenewalCamData`
 /// (`SLUS_202.28` `0x0019c840` / `sh2pc.exe` `FUN_0051c100` `0x0051c100`) produces zero motion on a
 /// single `dt`-second tick from rest:
 /// - Base arrival deadband: `VC_RENEWAL_CAM_DIST_OFS_SCALED * VC_RENEWAL_CAM_POS_SCALE_MM` (`50.0` mm).
-/// - Single-tick IEEE-754 `f32` fixed-point margin: when `(dist_xz / 500.0 - 0.1) * (accel_xz * 0.4) * dt`
-///   is at most `0.5 * ulp(max(|eye.x|, |eye.z|))`, adding the velocity step rounds back to `eye`.
+/// - Conservative isotropic single-tick IEEE-754 `f32` fixed-point margin using
+///   `max(|eye.x|, |eye.z|)`: when `(dist_xz / 500.0 - 0.1) * (accel_xz * 0.4) * dt` is at most
+///   `0.5 * ulp(max(|eye.x|, |eye.z|))`, adding the velocity step rounds back to `eye`.
 ///   At `ob01` (`eye.x = 19399.375`, `CAM_MV_PRM_OUTDOOR.accel_xz = 5625.0`, `dt = 1/60`),
-///   `half_ulp = 2^-10 = 0.0009765625` mm yields `50.013021` mm (retail stops at `+50.011719` mm).
+///   `half_ulp = 2^-10 = 0.0009765625` mm yields `50.013020` mm in `f32` (retail stops at
+///   `+50.011719` mm).
+/// - Returns `0.0` if `eye_mm.x` or `eye_mm.z` is non-finite (never mask `NaN`/`inf`), and returns
+///   the exact base `50.0` mm deadband if `accel_xz * 0.4 * dt` is zero, negative, non-finite, or
+///   subnormal (or if the ULP margin overflows `f32`).
 #[must_use]
 pub fn vc_renewal_xz_stall_radius_mm(eye_mm: Vec3, accel_xz: f32, dt: f32) -> f32 {
+    if !eye_mm.x.is_finite() || !eye_mm.z.is_finite() {
+        return 0.0;
+    }
     let deadband_mm = VC_RENEWAL_CAM_DIST_OFS_SCALED * VC_RENEWAL_CAM_POS_SCALE_MM;
-    let max_coord = eye_mm.x.abs().max(eye_mm.z.abs());
-    let half_ulp = if max_coord.is_finite() && max_coord > 0.0 {
-        0.5 * (max_coord.next_up() - max_coord)
-    } else {
-        0.0
-    };
     let lim_gain = accel_xz * VC_RENEWAL_CAM_LIM_GAIN_FACTOR;
-    let ulp_stall_mm = if lim_gain > 0.0 && dt > 0.0 {
-        VC_RENEWAL_CAM_POS_SCALE_MM * half_ulp / (lim_gain * dt)
+    let denom = lim_gain * dt;
+    if !denom.is_finite() || denom <= f32::MIN_POSITIVE {
+        return deadband_mm;
+    }
+    let half_ulp = f32_half_ulp(eye_mm.x.abs().max(eye_mm.z.abs()));
+    let ulp_stall_mm = (VC_RENEWAL_CAM_POS_SCALE_MM * half_ulp) / denom;
+    if ulp_stall_mm.is_finite() {
+        deadband_mm + ulp_stall_mm
     } else {
-        0.0
-    };
-    deadband_mm + ulp_stall_mm
+        deadband_mm
+    }
 }
 
 /// Normalizes `angle` (radians) into `[-PI, PI)` (`SLUS_202.28` `shAngleRegulate` `0x0016e970`).

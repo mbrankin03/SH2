@@ -1,5 +1,6 @@
 //! Golden-vector unit tests and retail `.cam` asset integration tests for `SH2-133`.
 
+mod deadband_seed;
 mod ob01_rail;
 mod retail_and_exec;
 

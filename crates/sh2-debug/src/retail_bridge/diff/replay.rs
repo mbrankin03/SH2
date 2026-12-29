@@ -266,19 +266,22 @@ pub fn run_headless_trace_diff(
 /// Seeds `sim.camera`'s Frame-0 eye position from `retail_eye` strictly when it lies within
 /// `vcRenewalCamData`'s XZ arrival deadband (`SLUS_202.28` `0x0019c840` / `sh2pc.exe` `FUN_0051c100`
 /// `0x0051c100`: `0.1 / 0.002 = 50.0` mm plus single-tick IEEE-754 `f32` ULP stall margin) and
-/// matches `ideal_eye.y` within half an `f32` ULP. Larger offsets are left unseeded so genuine
-/// Frame-0 camera bugs still fail loud.
-fn seed_frame0_camera_if_within_deadband(sim: &mut SimulationCore, retail_eye: Vec3) {
-    if !retail_eye.is_finite() {
+/// matches `ideal_eye.y` within half an `f32` ULP.
+///
+/// Bails out for `SelfView` (where `vcRenewalCamData` skips the deadband under `VC_WARP_CAM_F`
+/// `0x04` at `view/vc_main.c:3417` / `sh2pc_00510000.c:8861-8873` and `step/mod.rs` forces
+/// `warp_cam = true`) and for non-finite `retail_eye` or `ideal_eye`. Larger offsets are left
+/// unseeded so genuine Frame-0 camera bugs still fail loud.
+pub(super) fn seed_frame0_camera_if_within_deadband(sim: &mut SimulationCore, retail_eye: Vec3) {
+    if sim.camera.mv_type == sh2_core::camera::CameraMovementType::SelfView {
         return;
     }
     let ideal_eye = sim.camera.curr_snapshot.eye;
-    let max_y = ideal_eye.y.abs().max(retail_eye.y.abs());
-    let half_ulp_y = if max_y.is_finite() && max_y > 0.0 {
-        0.5 * (max_y.next_up() - max_y)
-    } else {
-        0.0
-    };
+    if !retail_eye.is_finite() || !ideal_eye.is_finite() {
+        return;
+    }
+    let half_ulp_y =
+        sh2_core::camera::kinematics::f32_half_ulp(ideal_eye.y.abs().max(retail_eye.y.abs()));
     if (retail_eye.y - ideal_eye.y).abs() > half_ulp_y {
         return;
     }

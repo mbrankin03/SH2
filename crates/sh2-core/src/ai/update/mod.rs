@@ -382,7 +382,7 @@ impl AiSubsystem {
                     };
                     let desired_pos = enemy.position();
                     let resolved_pos = if enemy.should_snap_to_floor() {
-                        world.resolve_character_movement_with_timer(
+                        world.resolve_enemy_movement_with_timer(
                             enemy.prev_position,
                             desired_pos,
                             &col_cfg,

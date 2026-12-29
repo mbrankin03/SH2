@@ -20,9 +20,10 @@ use crate::types::{EventListEntry, EventResultKind};
 use super::cutscene_handoff::{TENBOU_POST_POS, TENBOU_POST_YAW};
 
 /// Verified post-mirror spawn in Stage 2 (`stg_toilet.c` / `er01.map`, `AUTO_STAGE_DEMO_RULES`;
-/// `sh2pc.exe` `0x008e7f34` loaded at `0x005a1684`, yaw `-FRAC_PI_2` = `0xbfc90fdb` at `0x005a167f`).
+/// `sh2pc.exe` `0x008e7f34`, `imm32` operand at `0x005a1684`, `push` opcode `0x68` at `0x005a1683`).
 const STAGE2_RESTROOM_POS: [f32; 3] = [-19_606.6, 0.0, 20_429.55];
-/// Verified post-mirror facing yaw in Stage 2 (`sh2pc.exe` `0x005a167f`: `push 0xbfc90fdb` = `-FRAC_PI_2`).
+/// Verified post-mirror facing yaw in Stage 2 (`sh2pc.exe` `push` opcode `0x68` at `0x005a167e`,
+/// `imm32` operand `0xbfc90fdb` = `-FRAC_PI_2` at `0x005a167f`).
 const STAGE2_RESTROOM_YAW: f32 = -std::f32::consts::FRAC_PI_2;
 
 /// Returns `(event_list, ev_pos)` for any retail stage `1..=58` from `stages_act1` / `stages_act2`.

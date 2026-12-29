@@ -35,6 +35,14 @@ impl CollisionWorld {
     /// Resolve lateral wall & static BG column collisions while threading and decrementing the
     /// actor's persistent `post_flag_timer` (`chara + 0x104` / `sh2pc +0xf0`) once per multi-hit
     /// `clMakeWallHitCollectVector` (`SLUS_202.28` `0x001341a0` / `sh2pc.exe` `0x005254f0`) call.
+    ///
+    /// Notes on 1:1 semantics:
+    /// - Uses `chara_type = 1`; Pass 4 pinch suppression checks `chara_type == 1 || chara_type == 2`
+    ///   so player (`1`) and enemy/NPC (`2`) behave identically.
+    /// - Each loop iteration invokes `check_bg_to_chara` once, mirroring `clMakeWallHitCollectVector`
+    ///   decrementing `chara + 0x104` on every multi-hit call (zero decrement on 0 or 1 hit). In
+    ///   `clCollectCharaALL` (`0x00132e20`), `clCheckBg2Chara` runs twice per outer iteration across
+    ///   up to 5 iterations.
     pub fn resolve_wall_pushback_with_timer(
         &self,
         pos: &mut Vec3,
@@ -96,13 +104,25 @@ impl CollisionWorld {
     /// 2. 1:1 `clCheckBg2Chara` lateral wall & BG column pushback and sliding.
     ///
     /// Preserves `desired_pos.y` unchanged so hovering actors stay aloft while `.cld` perimeter
-    /// walls contain them inside the arena.
+    /// walls contain them inside the arena. Pass 4 pinch suppression treats `chara_type == 1` and
+    /// `chara_type == 2` identically.
     pub fn resolve_character_movement_walls_only_with_timer(
         &self,
         current_pos: Vec3,
         desired_pos: Vec3,
         config: &CollisionConfig,
         post_flag_timer: &mut i32,
+    ) -> Vec3 {
+        self.resolve_walls_only_inner(current_pos, desired_pos, config, post_flag_timer, 1)
+    }
+
+    fn resolve_walls_only_inner(
+        &self,
+        current_pos: Vec3,
+        desired_pos: Vec3,
+        config: &CollisionConfig,
+        post_flag_timer: &mut i32,
+        chara_type: i32,
     ) -> Vec3 {
         let mut pos = desired_pos;
 
@@ -172,7 +192,7 @@ impl CollisionWorld {
                 move_angle,
                 cur_pos: pos,
                 prev_pos: current_pos,
-                chara_type: 1,
+                chara_type,
                 post_flag_timer: *post_flag_timer,
                 fps: CL_SIM_FPS_HZ,
             };
@@ -200,14 +220,17 @@ impl CollisionWorld {
         self.resolve_character_movement_with_timer(current_pos, desired_pos, config, &mut timer)
     }
 
-    /// Full kinematic collision update for character position with persistent `post_flag_timer`:
+    /// Full kinematic collision update for playable/companion characters (James & Maria) with
+    /// persistent `post_flag_timer`:
     /// 1. Continuous anti-tunneling sweep against walls in active `SpatialGrid` cells.
     /// 2. 1:1 `clCheckBg2Chara` lateral wall & BG column pushback and sliding (clamping to
     ///    `500.0 / fps` while `post_flag_timer != 0` and decrementing once per multi-hit call).
     /// 3. Vertical floor height snapping and step traversal; when dropping by more than
-    ///    [`CL_FREEFALL_THRESHOLD_MM`] (`100.0` mm), arms `*post_flag_timer = 60` (`fps as i32`)
-    ///    matching `SCFreefallSwitch(chara, 1)` (`SLUS_202.28` `0x0011e870` / `sh2pc.exe`
-    ///    `0x00538ab0`) -> `clMakeWallHitCollectVector` (`0x001341a0` / `0x005254f0`).
+    ///    `CL_FREEFALL_THRESHOLD_MM` (`100.0` mm), arms `*post_flag_timer = 60` (`fps as i32`)
+    ///    after pushback (matching `PlayerSetHeight` `0x00107aa0` / `MariaSetHeight` running
+    ///    after `clCollectCharaPosition`, so the clamp engages on the next multi-hit contact)
+    ///    per `SCFreefallSwitch(chara, 1)` (`SLUS_202.28` `0x0011e870` / `sh2pc.exe` `0x00538ab0`)
+    ///    -> `clMakeWallHitCollectVector` (`0x001341a0` / `0x005254f0`).
     pub fn resolve_character_movement_with_timer(
         &self,
         current_pos: Vec3,
@@ -215,11 +238,54 @@ impl CollisionWorld {
         config: &CollisionConfig,
         post_flag_timer: &mut i32,
     ) -> Vec3 {
-        let mut pos = self.resolve_character_movement_walls_only_with_timer(
+        self.resolve_character_movement_inner(
             current_pos,
             desired_pos,
             config,
             post_flag_timer,
+            true,
+            1,
+        )
+    }
+
+    /// Full kinematic collision update for grounded **enemies** (`chara_type = 2`).
+    ///
+    /// Threads and decrements `post_flag_timer` through `clMakeWallHitCollectVector` (`0x001341a0`
+    /// / `0x005254f0`) but **never** arms freefall `post_flag_timer = 60`, because zero enemy
+    /// functions in `SLUS_202.28`, `SLPM_123.45`, or `sh2pc.exe` call `SCFreefallSwitch`
+    /// (`0x0011e870` / `0x00538ab0`; `en_red.c:921` sets `0x10000` on global `_DAT_01126440`).
+    pub fn resolve_enemy_movement_with_timer(
+        &self,
+        current_pos: Vec3,
+        desired_pos: Vec3,
+        config: &CollisionConfig,
+        post_flag_timer: &mut i32,
+    ) -> Vec3 {
+        self.resolve_character_movement_inner(
+            current_pos,
+            desired_pos,
+            config,
+            post_flag_timer,
+            false,
+            2,
+        )
+    }
+
+    fn resolve_character_movement_inner(
+        &self,
+        current_pos: Vec3,
+        desired_pos: Vec3,
+        config: &CollisionConfig,
+        post_flag_timer: &mut i32,
+        arm_freefall: bool,
+        chara_type: i32,
+    ) -> Vec3 {
+        let mut pos = self.resolve_walls_only_inner(
+            current_pos,
+            desired_pos,
+            config,
+            post_flag_timer,
+            chara_type,
         );
 
         // 3. Sample floor height (`PlayerSetHeight` `0x00107aa0`: `[-250.0, +1500.0]` mm probe)
@@ -230,7 +296,7 @@ impl CollisionWorld {
             config.max_step_up,
             PLAYER_HEIGHT_RAY_DOWN_NORMAL,
         ) {
-            if floor_y > current_pos.y + CL_FREEFALL_THRESHOLD_MM {
+            if arm_freefall && floor_y > current_pos.y + CL_FREEFALL_THRESHOLD_MM {
                 *post_flag_timer = CL_SIM_FPS_HZ as i32;
             }
             pos.y = floor_y;

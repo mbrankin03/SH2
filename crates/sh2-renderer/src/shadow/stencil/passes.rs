@@ -56,7 +56,6 @@ impl StencilShadowPipeline {
                 (volume_vertex_count as usize * std::mem::size_of::<ShadowVolumeVertex>()) as u64;
             rpass.set_pipeline(&self.volume_stencil_pipeline);
             rpass.set_bind_group(0, camera_bind_group, &[]);
-            rpass.set_bind_group(1, darken_bind_group, &[]);
             rpass.set_vertex_buffer(0, volume_buffer.slice(0..byte_len));
             rpass.draw(0..volume_vertex_count, 0..1);
         }
@@ -124,7 +123,7 @@ impl StencilShadowPipeline {
         blur_pipeline: &blur::ShadowBlurPipeline,
         composite_mode: blur::ShadowCompositeMode,
         camera_bind_group: &wgpu::BindGroup,
-        darken_bind_group: &wgpu::BindGroup,
+        _darken_bind_group: &wgpu::BindGroup,
         volume_buffer: &wgpu::Buffer,
         volume_vertex_count: u32,
     ) {
@@ -156,7 +155,6 @@ impl StencilShadowPipeline {
                 (volume_vertex_count as usize * std::mem::size_of::<ShadowVolumeVertex>()) as u64;
             rpass.set_pipeline(&self.volume_stencil_pipeline);
             rpass.set_bind_group(0, camera_bind_group, &[]);
-            rpass.set_bind_group(1, darken_bind_group, &[]);
             rpass.set_vertex_buffer(0, volume_buffer.slice(0..byte_len));
             rpass.draw(0..volume_vertex_count, 0..1);
         }
@@ -272,7 +270,6 @@ impl StencilShadowPipeline {
                 (drop_vertex_count as usize * std::mem::size_of::<ShadowVolumeVertex>()) as u64;
             rpass.set_pipeline(&self.drop_mask_pipeline);
             rpass.set_bind_group(0, camera_bind_group, &[]);
-            rpass.set_bind_group(1, darken_bind_group, &[]);
             rpass.set_vertex_buffer(0, drop_buffer.slice(0..byte_len));
             rpass.draw(0..drop_vertex_count, 0..1);
         }

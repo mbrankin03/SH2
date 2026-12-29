@@ -140,10 +140,16 @@ impl Default for ModernCameraFrame {
             near_clip: STANDARD_NEAR_CLIP_UNITS,
             player_visibility: PlayerMeshVisibility::FullBody,
             reticle: OtsReticleState::Hidden,
-            aim_origin: Vec3::new(0.0, -700.0, 0.0),
+            aim_origin: Vec3::new(0.0, crate::combat::FALLBACK_WEAPON_CHEST_Y_OFFSET_MM, 0.0),
             aim_dir: Vec3::Z,
             aim_convergence_point: None,
-            flashlight_origin: Vec3::new(0.0, -700.0, 45.0),
+            // `45.0` mm forward projection matches `ots.rs:383` (`native-upgrade` estimate;
+            // bind-pose pocket Z is `46.44` mm per `timing.rs:133`).
+            flashlight_origin: Vec3::new(
+                0.0,
+                crate::combat::FALLBACK_WEAPON_CHEST_Y_OFFSET_MM,
+                45.0,
+            ),
             flashlight_dir: Vec3::Z,
         }
     }

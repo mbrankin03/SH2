@@ -135,10 +135,9 @@ fn fs_darken_mrt() -> DarkenOut {
             source: wgpu::ShaderSource::Wgsl(Self::WGSL_DARKEN_QUAD_SHADER.into()),
         });
 
-        let darken_bind_group_layout_ref = &darken_bind_group_layout;
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Stencil Shadow Pipeline Layout"),
-            bind_group_layouts: &[camera_bind_group_layout, darken_bind_group_layout_ref],
+            bind_group_layouts: &[camera_bind_group_layout],
             push_constant_ranges: &[],
         });
 

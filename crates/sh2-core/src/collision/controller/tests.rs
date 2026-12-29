@@ -345,6 +345,18 @@ fn test_resolve_character_movement_arms_post_flag_timer_only_above_freefall_thre
     );
     assert_eq!(p_drop.y, 250.0);
     assert_eq!(timer, 60);
+
+    // Grounded enemies never call `SCFreefallSwitch` (`0x0011e870` / `0x00538ab0`) in
+    // `SLUS_202.28`, `SLPM_123.45`, or `sh2pc.exe`, so dropping > 100.0 mm must NOT arm `60`.
+    let mut enemy_timer = 0;
+    let p_enemy = world_drop.resolve_enemy_movement_with_timer(
+        Vec3::ZERO,
+        Vec3::ZERO,
+        &config,
+        &mut enemy_timer,
+    );
+    assert_eq!(p_enemy.y, 250.0);
+    assert_eq!(enemy_timer, 0);
 }
 
 #[test]

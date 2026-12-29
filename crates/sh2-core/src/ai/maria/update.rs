@@ -281,6 +281,9 @@ impl MariaCompanionController {
                 radius: MARIA_COL_RADIUS_MM,
                 ..CollisionConfig::default()
             };
+            // Note: original `MariaSetHeight` (`m3_maria_sub.c:1765` / `sh2pc_00520000.c:6150`)
+            // compared `maria.pos.y + 100.0` against James's floor global (`_DAT_003c7f04` /
+            // `DAT_01fb7c98`) rather than Maria's `_DAT_011b6b54`; here we use Maria's `floor_y`.
             desired_pos = world.resolve_character_movement_with_timer(
                 self.position,
                 desired_pos,

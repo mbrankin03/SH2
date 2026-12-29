@@ -289,7 +289,8 @@ impl ModernCameraRig {
                 PlayerMeshVisibility::FullBody
             },
             reticle: OtsReticleState::Hidden,
-            aim_origin: player_pos + Vec3::new(0.0, -700.0, 0.0),
+            aim_origin: player_pos
+                + Vec3::new(0.0, crate::combat::FALLBACK_WEAPON_CHEST_Y_OFFSET_MM, 0.0),
             aim_dir: fwd,
             aim_convergence_point: None,
             flashlight_origin: crate::timing::FlashlightSweepState::compute_pocket_origin(

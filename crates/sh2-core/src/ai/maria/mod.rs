@@ -187,6 +187,10 @@ pub struct MariaCompanionController {
     /// Persistent post-freefall pushback clamp counter (`chara + 0x104` / `sh2pc +0xf0`)
     /// armed by `MariaSetHeight` (`Chacter/m3_maria_sub.c:1765`, `sh2pc_00520000.c:6152`) and
     /// decremented by `clMakeWallHitCollectVector` (`0x001341a0` / `0x005254f0`).
+    ///
+    /// Intentional quirk fix vs original binaries: `MariaSetHeight` compares `maria.pos.y + 100.0`
+    /// against James's floor-height global (`_DAT_003c7f04` / `DAT_01fb7c98`) instead of Maria's
+    /// own `_DAT_011b6b54`; here we compare against Maria's own sampled `floor_y`.
     pub post_flag_timer: i32,
 }
 

@@ -393,6 +393,7 @@ impl CombatController {
                             self.start_hyper_spray(true);
                         } else {
                             self.active_attack = None;
+                            self.shot_discharged = false; // `upper_attack` `0x0021ef50` L1392
                             self.hyper_spray_sfx_played = false;
                             self.mode = if ready_held {
                                 CombatMode::Ready
@@ -435,6 +436,7 @@ impl CombatController {
                             self.start_firearm_shot();
                         } else {
                             self.combo_requested = false;
+                            self.shot_discharged = false; // `upper_attack` `0x0021ef50` L1392; `0x00120cf0` L470 / `0x005439b0` L2643
                             self.mode = if ready_held {
                                 CombatMode::Ready
                             } else {

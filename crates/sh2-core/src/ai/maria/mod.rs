@@ -178,8 +178,14 @@ pub struct MariaCompanionController {
     pub walk_distance: f32,
     /// Run threshold (`2000.0` mm, `mar_main_close_to` `0x00224bd0:683`).
     pub run_distance: f32,
-    /// Panic/Alert enemy proximity threshold (`1500.0` mm; approximates `DAT_011b6e3a` from
-    /// `shBattleCheckTargetChara` in `MariaUpdateStatusInitial` `0x00226cd0:1875-1876`).
+    /// Panic/Alert enemy proximity threshold (`1500.0` mm).
+    ///
+    /// Note: this `1500.0` mm radius is an uncited approximation that differs semantically from
+    /// `DAT_011b6e3a` (`m3_maria_sub.c:1870`), which copies `DAT_003c8400` populated by
+    /// `shBattleAroundTargetEnemy()` (`m3_play.c:4919`, `sh_character_status.c:134-149`,
+    /// distance-agnostic scan around Maria; retail PC: `DAT_01fb0f4d = DAT_01fb8104` at
+    /// `sh2pc_00520000.c:6222`, from `FUN_00542660()` in `sh2pc_00530000.c:1502`). Line `1869`
+    /// (`shBattleCheckTargetChara`) populates `DAT_011b6e3b`, not `DAT_011b6e3a`.
     pub panic_distance: f32,
     pub anim: CreatureAnimationController,
     /// Queued `(attack_id, effective_damage)` records emitted by [`Self::receive_damage`] for

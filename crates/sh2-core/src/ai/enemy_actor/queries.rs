@@ -110,6 +110,9 @@ impl EnemyActor {
     /// parallel FSM state matches that drift into phantom attacks or dropped hits).
     /// `RoomInsect` (`en_insect.c`) never dispatches direct attacks (`active_attack_id() == None`),
     /// so `is_attacking()` is `false` even in `InsectState::Attack`.
+    /// Note: `is_grappling_player` is only raised inside active `GrappleSession`s (where the
+    /// grappling enemy holds an active grab/hug ID), so `is_attacking()` stays `true` during
+    /// grapples even if an external caller sets `is_grappling_player` directly.
     pub fn is_attacking(&self) -> bool {
         self.is_grappling_player || self.active_attack_id().is_some()
     }
@@ -118,9 +121,6 @@ impl EnemyActor {
     /// actively swinging), used by [`crate::ai::AiSubsystem`] to detect swing initiations and call
     /// `enAttackStart` (`0x00142830`) -> `shBattleAttackHitCheckInit` (`0x00123130`).
     pub(crate) fn attack_swing_token(&self) -> Option<(u32, u8, u8)> {
-        if self.is_dead() {
-            return None;
-        }
         let atk_id = self.active_attack_id()?;
         let (sub, extra) = match &self.controller {
             ActiveEnemy::LyingFigure(e) => (e.sub_state, 0),
@@ -134,7 +134,9 @@ impl EnemyActor {
             ActiveEnemy::Eddie(e) => (e.sub_state, e.ammo),
             ActiveEnemy::TwinPyramidHead(e) => (e.sub_state, e.spin_loops_remaining),
             ActiveEnemy::MaryBoss(e) => (e.sub_state, 0),
-            ActiveEnemy::RoomInsect(_) => (0, 0),
+            ActiveEnemy::RoomInsect(_) => {
+                unreachable!("RoomInsect never produces an active_attack_id() (en_insect.c)")
+            }
         };
         Some((atk_id, sub, extra))
     }

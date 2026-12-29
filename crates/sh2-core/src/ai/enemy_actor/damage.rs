@@ -230,9 +230,13 @@ impl EnemyActor {
     /// Transition the inner regular-enemy controller into its `en*CtrlConfuse` state on Hyper
     /// Spray hit (`enCheckSpray` `0x001425a0`: `en_scu.c:1297`, `en_mkn.c:1196`, `en_nse.c:604`).
     ///
-    /// Boss Hyper Spray `Confuse` transitions (`en_pap.c:258`, `en_red.c:300`, `en_oni.c:369`,
-    /// `en_ike.c`, `en_edb.c`, `en_bos.c`) are handled exclusively by
-    /// [`super::boss_damage::try_receive_boss_hyper_spray`] before this helper is called.
+    /// Boss Hyper Spray handling lives exclusively in
+    /// [`super::boss_damage::try_receive_boss_hyper_spray`] before this helper is called: only
+    /// Abstract Daddy (`en_pap.c:261`), Pyramid Head (`en_red.c:300`), and Twin Pyramid Head
+    /// (`en_oni.c:369`) enter `Confuse`; Flesh Lips kills outright (`en_ike.c:840-846`), Eddie
+    /// slows (`0x3f000000` = `0.5`) and ends phase 1 at `spray_power > 1` (`en_edb.c:1810-1816`),
+    /// and Mary Boss has no `enCheckSpray`/`enGetSprayPower` in `SLUS_202.28` (Green Phase 1 kill
+    /// is `sh2pc.exe` `0x004b4d90`).
     ///
     /// Returns `true` if the species has a dedicated `Confuse` state, or `false` otherwise.
     fn apply_confuse_state(&mut self) -> bool {

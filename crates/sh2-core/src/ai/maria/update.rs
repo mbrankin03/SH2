@@ -115,11 +115,14 @@ impl MariaCompanionController {
         }
         let enemy_nearby = nearest_enemy_dist_sq.sqrt() < self.panic_distance;
 
-        // Phase 1: Select Main State (`MariaUpdateStatusExecPhase1` `SLUS_202.28` `0x00226e40:1901-1934`
+        // Phase 1: Select Main State (`MariaUpdateStatusExecPhase1` `SLUS_202.28` `0x00226e40:1901-1933`
         // / `sh2pc.exe` `FUN_0052bc80` `0x0052bc80`).
         // Priority order:
         // 1. `Damaged` hold (`DAT_011b6e35` / `DAT_011b6e3d`)
-        // 2. `CloseTo` (`dist > 1000.0 || !has_los`)
+        // 2. `CloseTo` (`dist > 1000.0 || !has_los`; retail PC `FUN_0052bc80` `0x0052bca3..0x0052bcba`
+        //    also uses `>` `1000.0` via `test ah, 0x41; jp`, plus `NaN` entering `CloseTo`, gates on
+        //    `DAT_01fb0f50 >> 8 >= 3` vs `SLUS` `>= 2`, and checks `DAT_01fb0d7e` stand override
+        //    and `DAT_01fb0d7c` main state `7`)
         // 3. `Recover` (`399 < fatigue`; retail PC `FUN_0052bc80` also checks `hp_pct < 50.0`)
         // 4. `Alert` (`enemy_nearby && idle_timer >= 6.0`)
         // 5. `Discover` (`_DAT_011b6e04` — unmodeled; `mar_main_discover` `0x00224d60` is a no-op)
@@ -215,7 +218,8 @@ impl MariaCompanionController {
             }
             MariaSubState::Afraid => {
                 // `mar_sub_afraid` (`SLUS_202.28` `0x002251a0:899-912` / `sh2pc.exe` `FUN_0052ab20`
-                // `0x0052ab20`) + `mar_timer_set(2)` (`0x00224a00:616-621`).
+                // `0x0052ab20`) + `mar_timer_set(2)` (`0x00224a00:621-626`). Retail PC `FUN_0052ab20`
+                // (`sh2pc_00520000.c:5811-5813`) also zeroes `_DAT_01fb0f20` when `DAT_01fb7dac == 0x46`.
                 self.idle_timer += dt;
                 self.move_timer = 0.0;
                 self.relax_timer = 0.0;

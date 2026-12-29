@@ -131,6 +131,9 @@ pub struct CampaignTickInput {
     /// `true` when `DramaDemoPlayer::piston_fix.doorway_piston_culled` is latched during
     /// `CS_PS_ANGELA_BOSS_FINISH` (`demo_no == 68`, `PistonRoom.cpp:35..58`, `SH2-474`).
     pub retract_doorway_piston: bool,
+    /// Active cutscene delta time in seconds for Stage 35 (`ps97` `cda.mdl` pistons), so walls
+    /// keep animating during `CS_PS_ANGELA_BOSS_FINISH` while non-Stage-35 props stay frozen (`SH2-474`).
+    pub drama_demo_dt_secs: Option<f32>,
     /// Set to `true` when the active `.bik` FMV finished playing this frame.
     pub fmv_finished: bool,
     /// Set to `true` when the player confirmed exit from `GameOver` or `EndingCredits`.

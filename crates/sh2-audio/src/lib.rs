@@ -72,6 +72,17 @@ pub use dsp_resample::{
 pub use engine::{
     radio_driver_to_volume_pan, AudioEngine, AudioError, RADIO_STATIC_SDDATA_INDICES,
 };
+pub use kira::sound::static_sound::StaticSoundHandle as Sfx2dHandle;
+
+/// Immediately stops a 2D `StaticSoundHandle` (e.g. `StopWavSoundBuffer(ClosetCutsceneID)` in
+/// SH2:EE `Patches/PlayWavSound.cpp:345`, `SH2-474`).
+pub fn stop_sfx_2d_immediate(mut handle: Sfx2dHandle) {
+    handle.stop(kira::tween::Tween {
+        duration: std::time::Duration::ZERO,
+        easing: kira::tween::Easing::Linear,
+        start_time: kira::StartTime::Immediate,
+    });
+}
 pub use hrtf::{
     angles_from_azimuth_elevation, compute_listener_spherical_angles,
     compute_woodworth_itd_seconds, BinauralHrtfProcessor, HrtfSphericalAngles, HEAD_RADIUS_METERS,

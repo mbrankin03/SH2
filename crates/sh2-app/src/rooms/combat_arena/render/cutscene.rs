@@ -8,6 +8,18 @@ use sh2_core::{
     drama_demo_catalog_position_for_stage, CutsceneCameraSnapshot, CutsceneSequenceStep,
 };
 
+#[path = "cutscene_helpers.rs"]
+mod helpers;
+#[cfg(test)]
+#[path = "cutscene_tests.rs"]
+mod tests;
+
+#[cfg(feature = "dev-tools")]
+use helpers::apply_director_voice_resync_on_resume;
+use helpers::{
+    evaluate_closet_bonus_audio_action, should_sync_piston_retraction_now, ClosetBonusAudioAction,
+};
+
 /// Returns `true` when `step_cutscene_player` should mirror the active `.dds` player actor's
 /// root transform into `sim_core.scenario.player_position` during playback.
 ///
@@ -98,11 +110,14 @@ pub(super) fn step_cutscene_player(
         let mut finished_handoff = None;
         let mut closet_gunshot_ray: Option<(glam::Vec3, glam::Vec3)> = None;
         let mut clock_push_se_to_play: Option<u32> = None;
-        let mut play_closet_bonus_audio = false;
+        let mut start_closet_bonus_audio = false;
+        let mut sync_piston_retraction_now = false;
+        let has_b_doo_glb = state.sh2ee_b_doo_glb.is_some();
         let mut demo_is_active = false;
 
         if let Some(ref mut session) = state.drama_demo_session {
             demo_is_active = true;
+            let was_piston_culled = session.player.piston_fix.doorway_piston_culled;
             let mode = session.player.widescreen_mode;
             session.player.set_viewport_dimensions(
                 state.surface_config.width as f32,
@@ -112,6 +127,11 @@ pub(super) fn step_cutscene_player(
             session
                 .player
                 .tick_with_voice_sync(dt.as_secs_f32(), subs_enabled, voice_pos_secs);
+            sync_piston_retraction_now = should_sync_piston_retraction_now(
+                was_piston_culled,
+                session.player.piston_fix.doorway_piston_culled,
+                enable_sh2ee_world_fixes,
+            );
             // Fire Stage 9 `ev_prog[1]` (`0x005990ca..0x005990fe`, table `0x008e0f60`) 8-shot
             // closet handgun muzzle flash (`FUN_00545bc0` -> `FUN_004f0200` + `FUN_0050a2f0`).
             if session
@@ -140,15 +160,23 @@ pub(super) fn step_cutscene_player(
                 session.clock_push_se_fired = true;
                 clock_push_se_to_play = Some(0x3e84);
             }
-            // SH2:EE `PlayWavSound.cpp:334..339` (`ClosetRoomEnhanced` + `ClosetCutsceneBonusAudio`):
-            // trigger `sankaku_toujyou_2.wav` once past frame `1900.0` in `demo_no == 14`, strictly
-            // gated on `enable_sh2ee_world_fixes` (`SH2-474`).
-            if enable_sh2ee_world_fixes
-                && session.player.closet_door.bonus_audio_triggered
-                && !session.closet_bonus_audio_played
-            {
-                session.closet_bonus_audio_played = true;
-                play_closet_bonus_audio = true;
+            // SH2:EE `PlayWavSound.cpp:321..346` (`ClosetRoomEnhanced` + `ClosetCutsceneBonusAudio`):
+            // trigger `sankaku_toujyou_2.wav` once past frame `1900.0` in `demo_no == 14` ONLY when
+            // `enable_sh2ee_world_fixes` and `b_doo.glb` are active; stop immediately otherwise.
+            match evaluate_closet_bonus_audio_action(
+                enable_sh2ee_world_fixes,
+                has_b_doo_glb,
+                session.player.closet_door.bonus_audio_triggered,
+                session.closet_bonus_audio_played,
+            ) {
+                ClosetBonusAudioAction::Start => {
+                    session.closet_bonus_audio_played = true;
+                    start_closet_bonus_audio = true;
+                }
+                ClosetBonusAudioAction::Stop => {
+                    session.stop_closet_bonus_audio();
+                }
+                ClosetBonusAudioAction::None => {}
             }
             // Fire mid-cutscene stage hooks (e.g. `stg_ovservation.c` `0x005a0936..0x005a0955`:
             // sets `flag(517)` / `flag_620 |= 0x20` once `tenbou` passes frame `1400.0`, switching
@@ -240,16 +268,47 @@ pub(super) fn step_cutscene_player(
             );
             crate::audio_dispatch::dispatch_se_pool_actions(state, &pool_actions);
         }
-        if play_closet_bonus_audio {
+        if sync_piston_retraction_now {
+            if let Some(ref mut orch) = state.campaign_orchestrator {
+                if state.sim_core.scenario.current_stage == 35 {
+                    let out =
+                        orch.stage_models
+                            .tick(&sh2_core::events::stagemdl::StageModelTickInput {
+                                stage_id: 35,
+                                dt_secs: 0.0,
+                                flags: &state.sim_core.scenario.flags,
+                                enable_sh2ee_fixes: true,
+                                sixty_fps_mode: true,
+                                room_id: None,
+                                camera_pos_mm: None,
+                                player_pos_mm: None,
+                                retract_doorway_piston: true,
+                            });
+                    let _ = state.campaign_stage_models.sync_active_models(
+                        &state.render_ctx,
+                        &out.instances,
+                        state.target_texture_quality(),
+                    );
+                }
+            }
+        }
+        if start_closet_bonus_audio {
             if let (Some(ref mut eng), Some(ref bank)) =
                 (&mut state.audio_engine, &state.audio_bank)
             {
                 if let Some(ref wav) = bank.closet_bonus_audio {
-                    if let Err(err) = eng.play_sfx_2d(wav, 1.0) {
-                        tracing::warn!(
-                            "[Cutscene Audio] Failed to play closet bonus audio (sankaku_toujyou_2.wav): {}",
-                            err
-                        );
+                    match eng.play_sfx_2d(wav, 1.0) {
+                        Ok(handle) => {
+                            if let Some(ref mut session) = state.drama_demo_session {
+                                session.closet_bonus_audio_handle = Some(handle);
+                            }
+                        }
+                        Err(err) => {
+                            tracing::warn!(
+                                "[Cutscene Audio] Failed to play closet bonus audio (sankaku_toujyou_2.wav): {}",
+                                err
+                            );
+                        }
                     }
                 }
             }
@@ -355,107 +414,4 @@ pub(super) fn step_cutscene_player(
     }
 
     cutscene_camera_override
-}
-
-/// Resynchronizes the active `voice.afs` cutscene audio stream when resuming from a Director
-/// Inspector timeline step or scrub (`SH2-89`).
-#[cfg(feature = "dev-tools")]
-fn apply_director_voice_resync_on_resume(state: &mut AppState) {
-    let pending_sync = state
-        .drama_demo_session
-        .as_ref()
-        .and_then(|s| state.photo_mode.director.take_pending_voice_sync(&s.player));
-
-    if pending_sync.is_some() {
-        if let Some(ref mut session) = state.drama_demo_session {
-            session
-                .closet_gunshot_tracker
-                .sync_for_scrub(session.player.scene_frame);
-            session.clock_push_se_fired = session.player.scene_frame > 30.0;
-            session.closet_bonus_audio_played =
-                session.player.scene_frame > sh2_core::CLOSET_BONUS_AUDIO_TRIGGER_FRAME;
-        }
-    }
-    match pending_sync {
-        None | Some(sh2_debug::DirectorVoiceSync::NoVoiceStream) => {
-            if let Some(ref mut eng) = state.audio_engine {
-                eng.resume_voice();
-            }
-        }
-        Some(sh2_debug::DirectorVoiceSync::StopBeforeStreamStart) => {
-            if let Some(ref mut eng) = state.audio_engine {
-                eng.stop_voice(Duration::ZERO);
-            }
-            if let Some(ref mut session) = state.drama_demo_session {
-                session.player.voice_started = false;
-                session.player.pending_voice_trigger = false;
-                session.player.pending_voice_stop = false;
-            }
-        }
-        Some(sh2_debug::DirectorVoiceSync::SeekToSeconds(target_secs)) => {
-            let sought_live_handle = state
-                .audio_engine
-                .as_mut()
-                .is_some_and(|eng| eng.seek_voice(target_secs));
-            if sought_live_handle {
-                if let Some(ref mut eng) = state.audio_engine {
-                    eng.resume_voice();
-                }
-            } else {
-                let start_info = state.drama_demo_session.as_mut().and_then(|session| {
-                    let afs_idx = session.player.info.voice_afs_index()?;
-                    Some((
-                        session.player.info.demo_no,
-                        afs_idx,
-                        session.preloaded_voice_wav.take(),
-                    ))
-                });
-                if let Some((demo_no, afs_idx, preloaded)) = start_info {
-                    let loaded_on_demand = preloaded.is_none();
-                    let wav_opt = preloaded.or_else(|| {
-                        load_cutscene_voice_wav_for_source(
-                            afs_idx,
-                            state.bgm_manager.audio_pack_source,
-                        )
-                    });
-                    if let Some(wav) = wav_opt {
-                        if let Some(ref mut eng) = state.audio_engine {
-                            if let Err(e) = eng.play_cutscene_voice_at(&wav, target_secs) {
-                                tracing::warn!(
-                                    "[Cutscene Voice] Failed to seek-start DramaDemo #{} voice.afs[{}] at {:.2}s: {}",
-                                    demo_no,
-                                    afs_idx,
-                                    target_secs,
-                                    e
-                                );
-                            }
-                        }
-                        if loaded_on_demand {
-                            state.last_frame = std::time::Instant::now();
-                        }
-                    }
-                }
-            }
-            if let Some(ref mut session) = state.drama_demo_session {
-                session.player.voice_started = true;
-                session.player.pending_voice_trigger = false;
-                session.player.pending_voice_stop = false;
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::should_mirror_demo_actor_to_sim_player;
-
-    #[test]
-    fn sh2_354_campaign_cutscenes_never_mirror_demo_actor_root_into_sim_player() {
-        // Retail `SLUS_202.28` `DramaDemoInit` (`0x001b1130`) / `sh2pc.exe` Stage 7 `ev_prog[12]`
-        // (`0x0059b130`): Campaign cutscenes leave gameplay James (`0x1fb7c80`) untouched unless
-        // `CharaSetPos` (`post_pos: Some`) is explicitly invoked on exit.
-        assert!(!should_mirror_demo_actor_to_sim_player(true));
-        // Standalone Debug Cutscene Viewer (non-Campaign) still mirrors the demo actor pose.
-        assert!(should_mirror_demo_actor_to_sim_player(false));
-    }
 }

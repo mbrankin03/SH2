@@ -1,27 +1,21 @@
-//! Integration tests for `SH2-105`:
-//! - Wood Side Rm 307 closet cutscene slat darkening (`TimeOfDay = 15`), DoF blur (`ap18_ap21_Closet`),
-//!   flashlight suppression, `b_doo` door replacement (`closetXForm`), and bonus audio trigger (`ClosetCutscene.cpp` & `SpecialFX.cpp`).
-//! - Abstract Daddy 24-piston array kinematics (`0x01D83570..0x01D835D0`), `PistonList[1]` `+2.50` housing retraction latch,
-//!   Flesh Lips death/cutscene motion blur, and universal PS2 motion blur / DoF scaling (`PistonRoom.cpp` & `SpecialFX.cpp`).
-//! - Lakeview Hotel Room 312 pre-VHS sunset grading (`RGB(255, 255, 227)` + zero fog density), Leave/Maria ending
-//!   graveyard tree lighting (`mode = 2` + `RGB(125, 135, 150)` horizon fog), and Final Boss draw distance (`TreeLighting.cpp` & `FinalBossRoomFix.cpp`).
+//! Integration tests for `SH2-105` & `SH2-474` (Room 307 closet grading/DoF/`b_doo.glb`/bonus audio,
+//! `CLOSET_DOOR_WORLD_MATRIX` golden vectors, boss motion blur/DoF, Room 312 sunset, Final Boss).
 
 use sh2_assets::formats::demo::parse_demo_dds;
 use sh2_core::{
     evaluate_eddie_boss_death_blur, evaluate_mary_boss_blur_factor, find_drama_demo_by_id,
     AtmosphereEvalInput, AtmosphereGradingEvaluation, ClosetDoorReplacementState, DramaDemoPlayer,
-    FinalBossRoomFixState, PistonArrayRuntime, PistonAxisDir, ScreenTransitionState,
-    SpecialFxEvalInput, SpecialFxEvaluation, TreeLightingMode, CLOSET_BLURRED_BARS_HIDE_CAM_X,
-    CLOSET_BONUS_AUDIO_TRIGGER_FRAME, CLOSET_BONUS_AUDIO_WAV_PATH, CLOSET_DARKENED_AMBIENT_SCALE,
-    CLOSET_DISABLE_FLASHLIGHT_CAM_X, CLOSET_DOOR_HIDE_END_FRAME, CLOSET_DOOR_HIDE_START_FRAME,
-    CLOSET_DOOR_WORLD_MATRIX, CS_APT_RPT_CLOSET_DEMO_NO, CS_END_LEAVE_LETTER_DEMO_NO,
-    CS_END_MARIA_LETTER_DEMO_NO, CS_HSP_BOSS_FINISH_DEMO_NO, CS_INTRO_BATHROOM_DEMO_NO,
-    CS_PS_ANGELA_BOSS_FINISH_DEMO_NO, CS_PS_ANGELA_BOSS_START_DEMO_NO, CS_PS_MARIA_MEET_DEMO_NO,
-    CS_TUNNEL_RADIO_DEMO_NO, DOORWAY_PISTON_INDEX, FLESH_LIPS_CUTSCENE_MOTION_BLUR_FACTOR,
+    FinalBossRoomFixState, ScreenTransitionState, SpecialFxEvalInput, SpecialFxEvaluation,
+    TreeLightingMode, CLOSET_BLURRED_BARS_HIDE_CAM_X, CLOSET_BONUS_AUDIO_TRIGGER_FRAME,
+    CLOSET_BONUS_AUDIO_WAV_PATH, CLOSET_DARKENED_AMBIENT_SCALE, CLOSET_DISABLE_FLASHLIGHT_CAM_X,
+    CLOSET_DOOR_HIDE_END_FRAME, CLOSET_DOOR_HIDE_START_FRAME, CLOSET_DOOR_WORLD_MATRIX,
+    CS_APT_RPT_CLOSET_DEMO_NO, CS_END_LEAVE_LETTER_DEMO_NO, CS_END_MARIA_LETTER_DEMO_NO,
+    CS_HSP_BOSS_FINISH_DEMO_NO, CS_INTRO_BATHROOM_DEMO_NO, CS_PS_ANGELA_BOSS_FINISH_DEMO_NO,
+    CS_PS_ANGELA_BOSS_START_DEMO_NO, CS_PS_MARIA_MEET_DEMO_NO, CS_TUNNEL_RADIO_DEMO_NO,
+    DOORWAY_PISTON_INDEX, FLESH_LIPS_CUTSCENE_MOTION_BLUR_FACTOR,
     FLESH_LIPS_DEATH_MOTION_BLUR_FACTOR, HOTEL_ROOM_312_SUNSET_TINT_RGB,
-    MARIA_ENDING_HORIZON_FOG_RGB, PISTON_ARRAY_COUNT, PISTON_AXIS_DIR_TABLE,
-    PISTON_DOORWAY_PROP_OFFSET, PISTON_ROOM_DOOR_OPEN_CAM_X, PISTON_SPEED_TABLE,
-    PS2_MOTION_BLUR_SCALE, R_APT_E_RM_307_ID, R_FINAL_BOSS_RM_ID, R_HTL_RM_312_ID, R_LAB_TOP_H_ID,
+    MARIA_ENDING_HORIZON_FOG_RGB, PISTON_DOORWAY_PROP_OFFSET, PS2_MOTION_BLUR_SCALE,
+    R_APT_E_RM_307_ID, R_FINAL_BOSS_RM_ID, R_HTL_RM_312_ID, R_LAB_TOP_H_ID,
     TIME_OF_DAY_APARTMENT_DAY, TIME_OF_DAY_CLOSET_DARKENED,
 };
 use sh2_core::{CutsceneWidescreenMode, STANDARD_16X9_ASPECT, ULTRAWIDE_21X9_ASPECT};
@@ -106,47 +100,32 @@ fn test_wood_side_rm_307_closet_cutscene_grading_dof_door_and_audio() {
     assert!(door_after_with_audio.bonus_audio_triggered);
     assert_eq!(
         CLOSET_BONUS_AUDIO_WAV_PATH,
-        "data/sound/adx/amb/sankaku_toujyou_2.wav"
+        "sh2e/sound/extra/sankaku_toujyou_2.wav"
     );
 }
 
 #[test]
-fn test_abstract_daddy_24_piston_array_kinematics_and_doorway_retraction_latch() {
-    assert_eq!(PISTON_SPEED_TABLE.len(), PISTON_ARRAY_COUNT);
-    assert_eq!(PISTON_AXIS_DIR_TABLE.len(), PISTON_ARRAY_COUNT);
-    assert_eq!(PISTON_AXIS_DIR_TABLE[0], PistonAxisDir::PosZ);
-    assert_eq!(
-        PISTON_AXIS_DIR_TABLE[DOORWAY_PISTON_INDEX],
-        PistonAxisDir::PosX
-    );
-
-    let mut pistons = PistonArrayRuntime::new();
-    let initial_phases = pistons.phases;
-
-    // 1. Before Angela opens the door (CameraX != 20278.414), all 24 pistons oscillate along their axes
-    pistons.step(0.5, CS_PS_ANGELA_BOSS_FINISH_DEMO_NO, 19_500.0);
-    assert!(!pistons.fix_state.doorway_piston_culled);
-    for (&phase, &init_phase) in pistons.phases.iter().zip(&initial_phases) {
-        assert!((phase - init_phase).abs() > 1e-4);
+fn test_closet_door_world_matrix_matches_d3dx_row_vector_golden_vectors() {
+    let m = glam::Mat4::from_cols_array_2d(&CLOSET_DOOR_WORLD_MATRIX);
+    let r = CLOSET_DOOR_WORLD_MATRIX;
+    let samples = [
+        [1.0_f32, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [123.4, -567.8, 910.11, 1.0],
+    ];
+    for v in samples {
+        // Explicit `D3DXMATRIX` row-vector product `v_row * closetXForm` (`ClosetCutscene.cpp:258..261`).
+        let d3d = glam::Vec4::new(
+            v[0] * r[0][0] + v[1] * r[1][0] + v[2] * r[2][0] + v[3] * r[3][0],
+            v[0] * r[0][1] + v[1] * r[1][1] + v[2] * r[2][1] + v[3] * r[3][1],
+            v[0] * r[0][2] + v[1] * r[1][2] + v[2] * r[2][2] + v[3] * r[3][2],
+            v[0] * r[0][3] + v[1] * r[1][3] + v[2] * r[2][3] + v[3] * r[3][3],
+        );
+        let glam_res = m * glam::Vec4::from_array(v);
+        assert!((glam_res - d3d).abs().max_element() < 1e-4, "v={v:?}");
     }
-
-    // 2. When CameraX hits 20278.414 (`0x469E6CD4`), PistonList[1] latches at +2.50 (`0x40200000`)
-    pistons.step(
-        0.5,
-        CS_PS_ANGELA_BOSS_FINISH_DEMO_NO,
-        PISTON_ROOM_DOOR_OPEN_CAM_X,
-    );
-    assert!(pistons.fix_state.doorway_piston_culled);
-    assert!((pistons.phases[DOORWAY_PISTON_INDEX] - PISTON_DOORWAY_PROP_OFFSET).abs() < 1e-6);
-    let latched_disp_1 = pistons.displacements[DOORWAY_PISTON_INDEX];
-
-    // 3. Subsequent camera cuts keep PistonList[1] retracted at +2.50 while pistons 0 and 2..24 keep moving
-    let prev_phase_0 = pistons.phases[0];
-    pistons.step(0.5, CS_PS_ANGELA_BOSS_FINISH_DEMO_NO, 18_200.0);
-    assert!(pistons.fix_state.doorway_piston_culled);
-    assert!((pistons.phases[DOORWAY_PISTON_INDEX] - PISTON_DOORWAY_PROP_OFFSET).abs() < 1e-6);
-    assert_eq!(pistons.displacements[DOORWAY_PISTON_INDEX], latched_disp_1);
-    assert!((pistons.phases[0] - prev_phase_0).abs() > 1e-4);
 }
 
 #[test]

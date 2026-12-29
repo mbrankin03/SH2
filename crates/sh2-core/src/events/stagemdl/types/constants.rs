@@ -36,16 +36,20 @@ pub const MODEL_KIND_MARIA_RESTING: u16 = 0x0106;
 /// Model kind ID for Abstract Daddy room 24-bone wall pistons (`sh2pc.exe` `0x005814a5`, `data/chr/item/cda.mdl`).
 pub const MODEL_KIND_ABSTRACT_DADDY_PISTONS: u16 = 0x051f;
 
+/// Number of animated wall pistons in `cda.mdl` (`sh2pc.exe` `0x00581568`, `cmp esi, 0x18`, `0x01d83570..0x01d835d0`).
+pub const ABSTRACT_DADDY_PISTON_COUNT: usize = 24;
 /// Abstract Daddy wall pistons (`cda.mdl`) world position in `ps97` (`ACT2_LABYRINTH_E_MODEL_LIST`
 /// `sh2pc.exe` `0x008d0010`).
 pub const ABSTRACT_DADDY_PISTONS_POS_MM: [f32; 3] = [20_000.0, -1_000.0, 60_000.0];
-/// Per-bone angular velocity table for `cda.mdl`'s 24 pistons (`sh2pc.exe` `0x008d0518`, `0x005814cc`).
-pub const ABSTRACT_DADDY_PISTON_SPEEDS: [f32; 24] = [
-    0.8462, 0.4614, 0.8548, 0.9873, 0.7685, 0.8462, 0.5648, 0.8747, 0.2136, 0.9875, 0.2469, 0.6745,
-    0.4435, 0.6874, 0.7897, 0.6878, 0.4549, 0.1577, 0.6549, 0.5265, 0.9847, 0.5487, 0.7845, 0.4871,
+/// Per-bone angular velocity table for `cda.mdl`'s 24 pistons (`sh2pc.exe` `0x008d0518`, `0x005814cc`),
+/// exact 6-decimal IEEE-754 floats extracted from retail `sh2pc.exe`.
+pub const ABSTRACT_DADDY_PISTON_SPEEDS: [f32; ABSTRACT_DADDY_PISTON_COUNT] = [
+    0.846_213, 0.461_351, 0.854_768, 0.987_341, 0.768_454, 0.846_245, 0.564_845, 0.874_651,
+    0.213_578, 0.987_544, 0.246_870, 0.674_534, 0.443_547, 0.687_412, 0.789_654, 0.687_840,
+    0.454_878, 0.157_684, 0.654_875, 0.526_464, 0.984_671, 0.548_721, 0.784_525, 0.487_146,
 ];
 /// Per-bone piston thrust axis/direction (`0=+X, 1=-X, 2=+Z, 3=-Z`, `sh2pc.exe` `0x008d0578`).
-pub const ABSTRACT_DADDY_PISTON_DIRS: [u8; 24] = [
+pub const ABSTRACT_DADDY_PISTON_DIRS: [u8; ABSTRACT_DADDY_PISTON_COUNT] = [
     2, 0, 0, 0, 1, 0, 0, 1, 2, 2, 1, 1, 3, 3, 3, 0, 1, 3, 3, 1, 2, 2, 1, 1,
 ];
 /// Piston angular speed scale (`3.0`, `sh2pc.exe` `0x0062ede0` at `0x005814d3`).

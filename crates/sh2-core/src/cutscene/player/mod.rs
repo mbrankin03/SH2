@@ -13,6 +13,7 @@ use super::widescreen::{CutsceneBorderMode, CutsceneWidescreenMode};
 
 mod actor;
 mod playback;
+mod queries;
 mod sync;
 mod voice_sync;
 

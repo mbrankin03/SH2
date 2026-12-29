@@ -7,10 +7,46 @@ mod debug_lines;
 #[cfg(feature = "dev-tools")]
 use debug_lines::append_combat_hitbox_debug_lines;
 
+#[cfg(test)]
+mod tests;
+
 use super::visibility::sync_map_geo_visibility_overrides;
 use crate::state::AppState;
+use sh2_core::events::stagemdl::MODEL_KIND_ABSTRACT_DADDY_PISTONS;
+use sh2_core::{CS_APT_RPT_CLOSET_DEMO_NO, MODEL_KIND_CLOSET_DOOR};
 use sh2_ui::menu::TestRoomKind;
 use smallvec::SmallVec;
+
+/// Returns `true` when native `b_doo_pos` (`0x040C`, `b_doo.mdl`) should be skipped because
+/// optional `sh2e/model/b_doo.glb` is actively replacing it during `CS_APT_RPT_CLOSET` (`SH2-474`).
+#[inline]
+#[must_use]
+pub(crate) fn should_skip_native_closet_door(
+    enable_sh2ee_world_fixes: bool,
+    has_b_doo_glb: bool,
+    demo_no: u16,
+    render_replacement_door: bool,
+    actor_kind_id: Option<u16>,
+    actor_mdl_path: Option<&str>,
+) -> bool {
+    enable_sh2ee_world_fixes
+        && has_b_doo_glb
+        && demo_no == CS_APT_RPT_CLOSET_DEMO_NO
+        && render_replacement_door
+        && (actor_kind_id == Some(MODEL_KIND_CLOSET_DOOR)
+            || actor_mdl_path.is_some_and(|p| p.to_ascii_lowercase().ends_with("b_doo.mdl")))
+}
+
+/// Returns `true` when a `StageModelManager` prop should render during an active Campaign
+/// `DramaDemo` (currently Stage 35 `cda.mdl` `0x051f` wall pistons when not owned by `.dds`).
+#[inline]
+#[must_use]
+pub(crate) const fn should_collect_stage_model_in_cutscene(
+    model_kind_id: u16,
+    actor_owns_kind: bool,
+) -> bool {
+    model_kind_id == MODEL_KIND_ABSTRACT_DADDY_PISTONS && !actor_owns_kind
+}
 
 pub(super) fn submit_scene_draw(state: &mut AppState, is_in_game: bool, player_pos: glam::Vec3) {
     if !is_in_game {
@@ -65,12 +101,8 @@ pub(super) fn submit_scene_draw(state: &mut AppState, is_in_game: bool, player_p
         let skinned_enemies = &state.skinned_enemies_scratch[..state.skinned_enemies_count];
 
         if cutscene_active {
-            let skip_native_closet_door = state.sh2ee_b_doo_glb.is_some()
-                && state.configured_sh2ee_world_fixes()
-                && state
-                    .drama_demo_session
-                    .as_ref()
-                    .is_some_and(|s| s.player.closet_door.render_replacement_door);
+            let has_b_doo_glb = state.sh2ee_b_doo_glb.is_some();
+            let enable_sh2ee_world_fixes = state.configured_sh2ee_world_fixes();
             if let Some(ref session) = state.drama_demo_session {
                 for (actor, asset_opt) in session
                     .player
@@ -81,11 +113,14 @@ pub(super) fn submit_scene_draw(state: &mut AppState, is_in_game: bool, player_p
                     if !actor.visible {
                         continue;
                     }
-                    if skip_native_closet_door
-                        && actor
-                            .anim_info
-                            .is_some_and(|info| info.mdl_path.ends_with("b_doo.mdl"))
-                    {
+                    if should_skip_native_closet_door(
+                        enable_sh2ee_world_fixes,
+                        has_b_doo_glb,
+                        session.player.info.demo_no,
+                        session.player.closet_door.render_replacement_door,
+                        actor.anim_info.map(|info| info.kind_id),
+                        actor.anim_info.map(|info| info.mdl_path),
+                    ) {
                         continue;
                     }
                     if let Some(ref asset) = asset_opt {
@@ -110,6 +145,17 @@ pub(super) fn submit_scene_draw(state: &mut AppState, is_in_game: bool, player_p
                                 .actors
                                 .iter()
                                 .any(|a| a.anim_info.is_some_and(|info| info.kind_id == kind))
+                        },
+                    );
+                    state.campaign_stage_models.collect_draw_items_matching(
+                        &mut cutscene_draw,
+                        |kind| {
+                            let actor_owns_kind = session
+                                .player
+                                .actors
+                                .iter()
+                                .any(|a| a.anim_info.is_some_and(|info| info.kind_id == kind));
+                            should_collect_stage_model_in_cutscene(kind, actor_owns_kind)
                         },
                     );
                 }
@@ -393,114 +439,5 @@ fn should_use_outdoor_tile_pool(
             block_no != 0 && is_block_resident(block_no)
         }
         _ => false,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::should_use_outdoor_tile_pool;
-    use crate::state::ActiveMapSource;
-    use sh2_core::world::OutdoorArea;
-
-    #[test]
-    fn sh2_196_outdoor_tile_pool_stays_enabled_during_matching_campaign_drama_demo() {
-        assert!(should_use_outdoor_tile_pool(
-            true,
-            Some("ca11"),
-            ActiveMapSource::Campaign,
-            Some(OutdoorArea::Ca),
-            4,
-            |b| b == 11,
-        ));
-        assert!(should_use_outdoor_tile_pool(
-            true,
-            Some("cb54"),
-            ActiveMapSource::Campaign,
-            Some(OutdoorArea::Cb),
-            4,
-            |b| b == 54,
-        ));
-        assert!(!should_use_outdoor_tile_pool(
-            true,
-            Some("er01"),
-            ActiveMapSource::Campaign,
-            Some(OutdoorArea::Ca),
-            4,
-            |_| true,
-        ));
-        assert!(!should_use_outdoor_tile_pool(
-            true,
-            Some("ca11"),
-            ActiveMapSource::Campaign,
-            Some(OutdoorArea::Cb),
-            4,
-            |_| true,
-        ));
-        assert!(!should_use_outdoor_tile_pool(
-            true,
-            Some("ca11"),
-            ActiveMapSource::Campaign,
-            Some(OutdoorArea::Ca),
-            0,
-            |_| true,
-        ));
-        assert!(!should_use_outdoor_tile_pool(
-            true,
-            Some("ca11"),
-            ActiveMapSource::TestRoom(sh2_ui::menu::TestRoomKind::CombatArena),
-            Some(OutdoorArea::Ca),
-            4,
-            |_| true,
-        ));
-        assert!(should_use_outdoor_tile_pool(
-            false,
-            None,
-            ActiveMapSource::Campaign,
-            Some(OutdoorArea::Ca),
-            4,
-            |_| false,
-        ));
-    }
-
-    #[test]
-    fn sh2_411_outdoor_tile_pool_disabled_when_cutscene_block_not_resident() {
-        // Reproduces `note_20261226_143553`: only `cb64` is resident in `OutdoorArea::Cb` while
-        // `first_battle` (`saisho.dds`) plays on `cb54` — must return `false` so `session.stage_gpu_map`
-        // (`cb54.map`) renders instead of an empty grey fog void.
-        assert!(!should_use_outdoor_tile_pool(
-            true,
-            Some("cb54"),
-            ActiveMapSource::Campaign,
-            Some(OutdoorArea::Cb),
-            1,
-            |b| b == 64,
-        ));
-        // Once `cb54` IS resident in the pool, multi-tile pool rendering stays enabled.
-        assert!(should_use_outdoor_tile_pool(
-            true,
-            Some("cb54"),
-            ActiveMapSource::Campaign,
-            Some(OutdoorArea::Cb),
-            2,
-            |b| b == 54 || b == 55,
-        ));
-        // Same residency guard for Forest Trail (`ca04` resident vs `ca11` graveyard cutscene)
-        // and Town West (`cc76` resident vs `cc07` Rosewater Park cutscene).
-        assert!(!should_use_outdoor_tile_pool(
-            true,
-            Some("ca11"),
-            ActiveMapSource::Campaign,
-            Some(OutdoorArea::Ca),
-            1,
-            |b| b == 4,
-        ));
-        assert!(!should_use_outdoor_tile_pool(
-            true,
-            Some("cc07"),
-            ActiveMapSource::Campaign,
-            Some(OutdoorArea::Cc),
-            1,
-            |b| b == 76,
-        ));
     }
 }

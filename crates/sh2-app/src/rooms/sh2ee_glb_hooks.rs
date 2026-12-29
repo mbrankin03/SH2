@@ -2,15 +2,17 @@
 //! - `sh2e/model/ty3.glb` (`Patches/CockroachesReplacement.cpp` in `R_BUG_RM = 0x65`)
 //! - `sh2e/model/mon.glb` (`Patches/DogRoomEnhanced.cpp` in `R_END_DOG_RM = 0xBD`)
 //! - `sh2e/model/dmr.glb` (`Patches/MariaCutsceneReplacement.cpp` in `R_HTL_ALT_RPT_BOSS_RM = 0xAC`)
-//! - `sh2e/model/b_doo.glb` (`Patches/ClosetCutscene.cpp:258..290` in `R_APT_E_RM_307 = 0x13`).
+//! - `sh2e/model/b_doo.glb` (`Patches/ClosetCutscene.cpp:258..290` in `R_APT_E_RM_307 = 0x13`
+//!   during active `CS_APT_RPT_CLOSET = 14`; rendered in post-scene `encode_glb_overlays` without
+//!   shadow/mirror integration, matching `dmr.glb`).
 
 use glam::Mat4;
 use sh2_assets::formats::parse_glb;
 use sh2_assets::AssetPathResolver;
 use sh2_core::{
-    cutscene::evaluate_maria_cutscene_replacement, evaluate_roach_jiggle,
-    ClosetDoorReplacementState, DogRoomLeversRenderCmd, DogRoomLeversState,
-    DOG_ROOM_PRELOAD_EVENT_INDEX, R_APT_E_RM_307_ID, R_BUG_RM_ID, R_END_DOG_RM_ID,
+    cutscene::evaluate_maria_cutscene_replacement, evaluate_roach_jiggle, DogRoomLeversRenderCmd,
+    DogRoomLeversState, CS_APT_RPT_CLOSET_DEMO_NO, DOG_ROOM_PRELOAD_EVENT_INDEX, R_APT_E_RM_307_ID,
+    R_BUG_RM_ID, R_END_DOG_RM_ID,
 };
 use sh2_renderer::GlbGpuModel;
 
@@ -105,6 +107,23 @@ pub(crate) fn preload_room_glb_models(
     } else {
         state.sh2ee_b_doo_glb = None;
     }
+}
+
+/// Returns `true` only during active `CS_APT_RPT_CLOSET` (`demo_no == 14`) replacement windows
+/// when `enable_sh2ee_world_fixes` is active and `sh2e/model/b_doo.glb` is resident
+/// (`ClosetCutscene.cpp:269,299..337`; never renders frozen during non-cutscene Room 307 gameplay).
+#[inline]
+#[must_use]
+pub(crate) const fn is_b_doo_glb_overlay_active(
+    enable_sh2ee_world_fixes: bool,
+    has_b_doo_glb: bool,
+    active_demo_no: Option<u16>,
+    render_replacement_door: bool,
+) -> bool {
+    enable_sh2ee_world_fixes
+        && has_b_doo_glb
+        && matches!(active_demo_no, Some(CS_APT_RPT_CLOSET_DEMO_NO))
+        && render_replacement_door
 }
 
 /// Updates and renders active SH2:EE `.glb` overlays for the current campaign room,
@@ -224,30 +243,30 @@ pub(crate) fn render_room_glb_replacements(state: &mut AppState, dt_sec: f32) {
         false
     };
 
-    let b_doo_state = state
-        .drama_demo_session
-        .as_ref()
-        .map(|s| s.player.closet_door)
-        .unwrap_or_else(|| {
-            ClosetDoorReplacementState::evaluate(
-                room_id,
-                active_demo_no,
-                cutscene_ticks,
-                enable_fixes,
-            )
-        });
-    let b_doo_active = if b_doo_state.render_replacement_door {
-        if let Some(ref b_doo) = state.sh2ee_b_doo_glb {
-            // `CLOSET_DOOR_WORLD_MATRIX` stores `ClosetCutscene.cpp:258..261` `D3DXMATRIX` rows,
-            // which map directly to `glam::Mat4` columns for column-vector multiplication.
-            let closet_xform = Mat4::from_cols_array_2d(&b_doo_state.world_matrix);
-            b_doo.update_skin_matrices(
-                &state.render_ctx.queue,
-                closet_xform,
-                cutscene_ticks / sh2_core::CUTSCENE_NATIVE_FPS,
-                false,
-            );
-            true
+    let b_doo_active = if let Some(ref session) = state.drama_demo_session {
+        let door_state = session.player.closet_door;
+        if is_b_doo_glb_overlay_active(
+            enable_fixes,
+            state.sh2ee_b_doo_glb.is_some(),
+            Some(session.player.info.demo_no),
+            door_state.render_replacement_door,
+        ) {
+            if let Some(ref b_doo) = state.sh2ee_b_doo_glb {
+                // `CLOSET_DOOR_WORLD_MATRIX` stores `ClosetCutscene.cpp:258..261` `D3DXMATRIX` rows,
+                // which map directly to `glam::Mat4` columns for column-vector multiplication.
+                // Note: renders in post-scene `encode_glb_overlays` without shadow/mirror integration
+                // (same as `dmr.glb`).
+                let closet_xform = Mat4::from_cols_array_2d(&door_state.world_matrix);
+                b_doo.update_skin_matrices(
+                    &state.render_ctx.queue,
+                    closet_xform,
+                    cutscene_ticks / sh2_core::CUTSCENE_NATIVE_FPS,
+                    false,
+                );
+                true
+            } else {
+                false
+            }
         } else {
             false
         }

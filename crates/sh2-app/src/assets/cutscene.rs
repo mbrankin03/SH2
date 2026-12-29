@@ -40,8 +40,11 @@ pub(crate) struct ActiveDramaDemoSession {
     pub clock_push_se_fired: bool,
     /// One-shot guard for SH2:EE `PlayWavSound.cpp:334..339` (`demo_no == 14`, `scene_frame > 1900.0`):
     /// plays `MenuAudioBank::closet_bonus_audio` (`sankaku_toujyou_2.wav`) once when
-    /// `enable_sh2ee_world_fixes` is active (`SH2-474`).
+    /// `enable_sh2ee_world_fixes` and `sh2e/model/b_doo.glb` are active (`SH2-474`).
     pub closet_bonus_audio_played: bool,
+    /// Active playback handle for `sankaku_toujyou_2.wav`, stopped immediately on toggle-off,
+    /// scrub backward, or session drop (`StopWavSoundBuffer(ClosetCutsceneID)`, `PlayWavSound.cpp:345`).
+    pub closet_bonus_audio_handle: Option<sh2_audio::Sfx2dHandle>,
     /// Cached world-space `(muzzle_pos_mm, muzzle_dir)` from `i_handgun_pos` bone 0 (`FUN_00545bc0`).
     pub cached_handgun_muzzle_ray: Option<(glam::Vec3, glam::Vec3)>,
     /// Cached world-space `(pocket_pos_mm, pocket_dir)` from `hhh_jms_pos` bone 3
@@ -52,6 +55,14 @@ pub(crate) struct ActiveDramaDemoSession {
 }
 
 impl ActiveDramaDemoSession {
+    /// Immediately stops `sankaku_toujyou_2.wav` (`PlayWavSound.cpp:345`) and clears the one-shot flag.
+    pub fn stop_closet_bonus_audio(&mut self) {
+        if let Some(handle) = self.closet_bonus_audio_handle.take() {
+            sh2_audio::stop_sfx_2d_immediate(handle);
+        }
+        self.closet_bonus_audio_played = false;
+    }
+
     /// Reloads cutscene actor textures and stage `.map` geometry/textures on demand when
     /// `WorldTextureQuality` or `enable_sh2ee_world_fixes` changes mid-cutscene (`SH2-181`, `SH2-270`).
     pub fn reload_for_quality(
@@ -265,10 +276,19 @@ pub(crate) fn open_drama_demo_session(
         closet_gunshot_tracker: sh2_core::ClosetGunshotTracker::default(),
         clock_push_se_fired: false,
         closet_bonus_audio_played: false,
+        closet_bonus_audio_handle: None,
         cached_handgun_muzzle_ray: None,
         cached_james_chest_light: None,
         catalog_index: idx,
     })
+}
+
+impl Drop for ActiveDramaDemoSession {
+    fn drop(&mut self) {
+        // Ensure `sankaku_toujyou_2.wav` never leaks past cutscene exit, skip, or forced teardown
+        // (`PlayWavSound.cpp:342..346`).
+        self.stop_closet_bonus_audio();
+    }
 }
 
 /// Decodes a cutscene voice track (`voice.afs` entry `afs_index` = `stream_no - 60000` per

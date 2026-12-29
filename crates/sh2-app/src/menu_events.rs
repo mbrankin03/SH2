@@ -1,5 +1,8 @@
 //! Menu navigation, pause screen routing, and live options configuration application.
 
+#[path = "menu_events_sync.rs"]
+mod sync;
+
 use winit::keyboard::KeyCode;
 
 use crate::state::AppState;
@@ -438,6 +441,20 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
         session
             .player
             .set_widescreen_config(viewport_aspect, cfg.video.cutscene_widescreen_mode);
+        session
+            .player
+            .set_sh2ee_world_fixes(cfg.game.enable_sh2ee_world_fixes);
+        if !cfg.game.enable_sh2ee_world_fixes {
+            session.stop_closet_bonus_audio();
+        }
+    }
+    if let Some(room_id) = state
+        .campaign_loaded_room
+        .as_ref()
+        .map(|(m, _)| sh2_core::fog::room_id_from_stage_code(&m.room_id))
+    {
+        let resolver = sh2_assets::AssetPathResolver::resolve();
+        crate::rooms::sh2ee_glb_hooks::preload_room_glb_models(state, &resolver, room_id, 0);
     }
     state
         .sim_core
@@ -450,34 +467,7 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     state.sync_cursor_grab_for_camera();
 
     // 4. Collision wireframe (`SH2-253`), Ending Tracker HUD (`SH2-74`), Playtest Debug Overlay & Developer Console visibility sync (`SH2-201`)
-    state.debug_collision_overlay = cfg.debug.show_collision_wireframe;
-    state.ending_tracker_mode = cfg.debug.ending_tracker_mode;
-    if state.ending_tracker_mode == sh2_core::config::EndingTrackerMode::Off {
-        state.ending_tracker_surface = None;
-    } else if let Some(ref mut surf) = state.ending_tracker_surface {
-        surf.last_refresh = None;
-    }
-    #[cfg(feature = "dev-tools")]
-    {
-        state
-            .playtest_overlay
-            .set_enabled(cfg.debug.show_playtest_overlay);
-        if !cfg.debug.show_playtest_overlay {
-            state.playtest_overlay_surface = None;
-        }
-        let dev_enabled = cfg.debug.enable_dev_console || state.cli_force_dev_console;
-        state.dev_console.set_enabled(dev_enabled);
-        if !dev_enabled {
-            state.dev_console_surface = None;
-            state.rosetta_tuner.active = false;
-            state.dev_assists.reset_to_vanilla();
-        }
-        crate::dev_console_hud::sync_dev_assists_to_combat(
-            dev_enabled,
-            &state.dev_assists,
-            &mut state.combat_arena,
-        );
-    }
+    sync::sync_debug_overlays_and_dev_console(state, &cfg);
     tracing::info!(
         "[Options] Synced Controls & Camera: Mode={:?}, Cycle={:?}, Shoulder={:?}, Reticle={:?}, FpsFov={}°, Sway={}",
         cfg.controls.default_camera_mode,
@@ -497,19 +487,5 @@ pub(crate) fn present_mode_for_vsync(vsync: bool) -> wgpu::PresentMode {
         wgpu::PresentMode::AutoVsync
     } else {
         wgpu::PresentMode::AutoNoVsync
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::present_mode_for_vsync;
-
-    #[test]
-    fn present_mode_for_vsync_maps_both_states() {
-        assert_eq!(present_mode_for_vsync(true), wgpu::PresentMode::AutoVsync);
-        assert_eq!(
-            present_mode_for_vsync(false),
-            wgpu::PresentMode::AutoNoVsync
-        );
     }
 }

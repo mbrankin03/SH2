@@ -205,6 +205,14 @@ impl AppState {
             && target_fixes != enable_sh2ee_world_fixes;
         if target_q == quality && !fixes_changed {
             self.loaded_sh2ee_world_fixes = enable_sh2ee_world_fixes;
+            if let Some(ref mut session) = self.drama_demo_session {
+                session
+                    .player
+                    .set_sh2ee_world_fixes(enable_sh2ee_world_fixes);
+                if !enable_sh2ee_world_fixes {
+                    session.stop_closet_bonus_audio();
+                }
+            }
             return;
         }
         self.purge_warm_caches_for_policy(quality, enable_sh2ee_world_fixes);

@@ -346,10 +346,13 @@ impl CampaignOrchestrator {
 
         self.sync_resident_stage_assets(
             sim,
-            input.enable_sh2ee_world_fixes,
-            input.drama_demo_frame,
-            input.retract_doorway_piston,
-            stage_runtime_ran,
+            stage_assets::ResidentStageSyncArgs {
+                enable_sh2ee_world_fixes: input.enable_sh2ee_world_fixes,
+                drama_demo_frame: input.drama_demo_frame,
+                retract_doorway_piston: input.retract_doorway_piston,
+                drama_demo_dt_secs: input.drama_demo_dt_secs,
+                stage_runtime_ran,
+            },
             effects,
         );
         effects.fade_alpha = self.fade.black_alpha();

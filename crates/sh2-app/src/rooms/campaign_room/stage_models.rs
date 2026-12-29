@@ -327,8 +327,17 @@ impl CampaignStageModelCache {
         &'a self,
         out: &mut impl Extend<sh2_renderer::SkeletalDrawItem<'a>>,
     ) {
+        self.collect_draw_items_matching(out, |_| true);
+    }
+
+    /// Collects GPU draw items for visible animated stage models whose `model_kind_id` matches `predicate`.
+    pub fn collect_draw_items_matching<'a>(
+        &'a self,
+        out: &mut impl Extend<sh2_renderer::SkeletalDrawItem<'a>>,
+        predicate: impl Fn(u16) -> bool,
+    ) {
         for model in &self.active_models {
-            if !model.visible {
+            if !model.visible || !predicate(model.model_kind_id) {
                 continue;
             }
             if let (Some(Some(shared)), Some(inst)) = (

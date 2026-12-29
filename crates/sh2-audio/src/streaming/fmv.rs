@@ -5,7 +5,7 @@
 //! 3-copy PCM spike and startup hitch while guaranteeing `ffmpeg` child termination on stop/drop.
 
 use std::convert::Infallible;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -36,6 +36,8 @@ const FMV_CALLBACK_BATCH: usize = 64;
 /// reader thread, and the real-time Kira [`Sound`] callback (`SH2-180`).
 #[derive(Debug)]
 pub struct StreamingFmvControl {
+    sample_rate: u32,
+    frames_consumed: AtomicU64,
     volume: AtomicU32,
     paused: AtomicBool,
     stop_requested: AtomicBool,
@@ -46,8 +48,10 @@ pub struct StreamingFmvControl {
 }
 
 impl StreamingFmvControl {
-    fn new(volume: f32) -> Arc<Self> {
+    fn new(sample_rate: u32, volume: f32) -> Arc<Self> {
         Arc::new(Self {
+            sample_rate,
+            frames_consumed: AtomicU64::new(0),
             volume: AtomicU32::new(volume.max(0.0).to_bits()),
             paused: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
@@ -83,6 +87,19 @@ impl StreamingFmvControl {
     #[must_use]
     pub fn is_finished(&self) -> bool {
         self.finished.load(Ordering::Acquire)
+    }
+
+    /// Returns elapsed FMV audio playback time in seconds from stereo source frames popped by
+    /// the audio callback (`SLUS_202.28` `MovieMain` `0x002877b0` / `sh2pc.exe` `_BinkWait@4`
+    /// `0x0056fc76`, IAT `0x024a707a`), or `None` when finished or `sample_rate == 0`.
+    /// Freezes while paused and keeps advancing while muted (`volume == 0.0`).
+    #[inline]
+    #[must_use]
+    pub fn elapsed_secs(&self) -> Option<f64> {
+        if self.is_finished() || self.sample_rate == 0 {
+            return None;
+        }
+        Some(self.frames_consumed.load(Ordering::Acquire) as f64 / self.sample_rate as f64)
     }
 
     #[inline]
@@ -125,6 +142,13 @@ impl StreamingFmvHandle {
     #[must_use]
     pub fn is_finished(&self) -> bool {
         self.control.is_finished()
+    }
+
+    /// Returns elapsed FMV audio playback time in seconds, or `None` once finished.
+    #[inline]
+    #[must_use]
+    pub fn elapsed_secs(&self) -> Option<f64> {
+        self.control.elapsed_secs()
     }
 }
 
@@ -199,7 +223,7 @@ impl SoundData for StreamingFmvSoundData {
     type Handle = StreamingFmvHandle;
 
     fn into_sound(self) -> Result<(Box<dyn Sound>, Self::Handle), Self::Error> {
-        let control = StreamingFmvControl::new(self.volume);
+        let control = StreamingFmvControl::new(self.sample_rate, self.volume);
         let ringbuffer = Arc::new(AudioRingBuffer::with_capacity(FMV_STREAM_RINGBUFFER_FRAMES));
 
         let worker_rb = Arc::clone(&ringbuffer);
@@ -256,6 +280,7 @@ impl SoundData for StreamingFmvSoundData {
             curr_frame: Frame::ZERO,
             has_started: false,
             sample_phase: 0.0,
+            frames_consumed: 0,
             is_finished: false,
         };
 
@@ -280,6 +305,7 @@ struct StreamingFmvSound {
     curr_frame: Frame,
     has_started: bool,
     sample_phase: f64,
+    frames_consumed: u64,
     is_finished: bool,
 }
 
@@ -304,6 +330,7 @@ impl StreamingFmvSound {
         self.prev_frame = self.curr_frame;
         self.curr_frame = self.local_batch[self.batch_cursor];
         self.batch_cursor += 1;
+        self.frames_consumed += 1;
         true
     }
 
@@ -371,11 +398,19 @@ impl Sound for StreamingFmvSound {
             } else {
                 if self.control.eof_reached.load(Ordering::Acquire) {
                     self.finish_now();
+                } else {
+                    self.control
+                        .frames_consumed
+                        .store(self.frames_consumed, Ordering::Release);
                 }
                 self.sample_phase = 0.0;
                 return Frame::ZERO;
             }
         }
+
+        self.control
+            .frames_consumed
+            .store(self.frames_consumed, Ordering::Release);
 
         let frac = self.sample_phase as f32;
         let l = self.prev_frame.left + (self.curr_frame.left - self.prev_frame.left) * frac;
@@ -388,3 +423,7 @@ impl Sound for StreamingFmvSound {
         self.is_finished
     }
 }
+
+#[cfg(test)]
+#[path = "fmv_tests.rs"]
+mod tests;

@@ -330,6 +330,20 @@ impl AudioEngine {
             || self.active_fmv_handle.is_some()
     }
 
+    /// Returns elapsed playback time in seconds for the active FMV audio stream, or `None` once
+    /// playback finishes or when no stream is active (`SLUS_202.28` `MovieMain` `0x002877b0` /
+    /// `sh2pc.exe` `_BinkWait@4` `0x0056fc76`, IAT `0x024a707a`).
+    #[must_use]
+    pub fn fmv_audio_elapsed_secs(&self) -> Option<f64> {
+        if let Some(ref stream) = self.active_fmv_stream {
+            return stream.elapsed_secs();
+        }
+        self.active_fmv_handle.as_ref().and_then(|h| {
+            (!matches!(h.state(), PlaybackState::Stopped | PlaybackState::Stopping))
+                .then(|| h.position())
+        })
+    }
+
     /// Stops currently playing background music (streaming or static) with a fade out.
     pub fn stop_bgm(&mut self, fade_out: Duration) {
         if let Some(stream_handle) = self.active_bgm_stream.take() {

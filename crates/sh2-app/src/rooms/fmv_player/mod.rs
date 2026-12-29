@@ -136,7 +136,7 @@ pub(crate) struct ActiveFmvSession {
     pub gpu_surface: GpuYuvVideoSurface,
     #[allow(dead_code)]
     pub is_hd_source: bool,
-    pub frame_accumulator_sec: f32,
+    pub fallback_clock_sec: f64,
     /// Source path and audio track index so theater loops/restarts can re-open the stream (`SH2-180`).
     pub audio_source: Option<(PathBuf, usize)>,
     /// Cutscene paired background music `(path, is_aix, retail_volume, fade)` to re-open on restart (`SH2-180`).

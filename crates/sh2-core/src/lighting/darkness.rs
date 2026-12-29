@@ -385,14 +385,16 @@ pub const fn evaluate_room_darkness(input: &RoomDarknessInput) -> RoomDarknessMo
         }
     };
 
-    // Retail PC `sh2pc.exe` `FUN_0050ab80` (`0x0050b054..0x0050b0c0`) Labyrinth FL-OFF override
-    // (absent in `SLUS_202.28` `Programed_Light_Set` `0x0028eaf0`, so strictly omitted in
-    // `LightingProfile::Ps2Authentic`): suppresses camera fill by `0.01f` (`0x006a7910`) and
-    // scales `s_flash_level` by `8.0f` (`DAT_008a0038`) in `ru41`/`ru45`/`ru49`/`ru57`.
+    // Retail PC `sh2pc.exe` `FUN_0050ab80` (`0x0050b054..0x0050b0c0`) Otherworld Hotel FL-OFF
+    // override (absent in `SLUS_202.28` `Programed_Light_Set` `0x0028eaf0`): suppresses camera
+    // fill by `0.01f` (`0x006a7910`) and scales `s_flash_level` by `8.0f` (`DAT_008a0038`) in
+    // `ru41`/`ru45`/`ru49`/`ru57`. Strictly scoped to retail PC `LightingProfile::EnhancedEdition`
+    // (which pairs it with `sh2pc.exe` `FUN_0050dd00` `+0.3` character `trim_add`); omitted in
+    // both `Ps2Authentic` and `NativeEnhanced` so PS2-baseline characters and walls stay matched (`SH2-442`).
     let ru_fl_off_override = !input.flashlight_on
         && input.is_dark_room
         && base_flash_level > 0.0
-        && !matches!(input.lighting_profile, LightingProfile::Ps2Authentic)
+        && matches!(input.lighting_profile, LightingProfile::EnhancedEdition)
         && is_ru_fl_off_boost_map(input.packed_map_id);
 
     let (flash_level, camera_fill_k) = if ru_fl_off_override {

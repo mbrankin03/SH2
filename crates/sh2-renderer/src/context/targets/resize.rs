@@ -42,6 +42,27 @@ impl RenderContext {
         self.prev_frame_view = prev_frame_view;
         self.prev_frame_valid.store(false, Ordering::Relaxed);
 
+        // Reallocate full-resolution Pass 1.5/1.5b screen-space shadow factor texture BEFORE
+        // rebuilding GTAO, geometry, skeletal, and blood bind groups (`SH2-442`).
+        let screen_shadow_texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Pass 1.5/1.5b Screen-Space Shadow Factor Texture (SH2-442)"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: shadow::ShadowBlurPipeline::WORK_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        self.screen_shadow_view =
+            screen_shadow_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.screen_shadow_texture = screen_shadow_texture;
+        self.screen_shadow_dirty.store(false, Ordering::Relaxed);
+
         // Reallocate lazy 4x MSAA targets only if currently allocated (`SH2-433`).
         self.resize_msaa_if_allocated(width, height);
 
@@ -56,11 +77,21 @@ impl RenderContext {
                     &self.depth_view,
                     &self.hdr_color_view,
                     &color_view,
+                    &self.screen_shadow_view,
+                );
+                let bind_group_pre_shadow = self.gtao_pipeline.create_bind_group(
+                    &self.device,
+                    &self.camera_buffer,
+                    &self.depth_view,
+                    &self.hdr_color_view,
+                    &color_view,
+                    &self.dummy_shadow_mask_view,
                 );
                 *guard = Some(GtaoTargetResources {
                     color_texture,
                     color_view,
                     bind_group,
+                    bind_group_pre_shadow,
                 });
             }
         }
@@ -164,6 +195,53 @@ impl RenderContext {
         });
         self.shadow_mask_view = shadow_mask_view;
         self.shadow_mask_texture = shadow_mask_texture;
+        self.shadow_bilateral_bind_group = self.shadow_blur_pipeline.create_bilateral_bind_group(
+            &self.device,
+            &self.shadow_mask_view,
+            &self.depth_view,
+            &self.camera_buffer,
+        );
+
+        // Rebuild geometry, skeletal, and blood bind groups referencing the resized `screen_shadow_view`.
+        {
+            let pcss_guard = self.pcss_shadow_target.read().ok();
+            let pcss_view = pcss_guard
+                .as_deref()
+                .and_then(|g| g.as_ref())
+                .map_or(&self.dummy_depth_view, |t| &t.view);
+            let atlas_guard = self.shadow_atlas_target.read().ok();
+            let atlas_view = atlas_guard
+                .as_deref()
+                .and_then(|g| g.as_ref())
+                .map_or(&self.dummy_depth_view, |t| &t.view);
+            self.rebuild_shadow_geometry_bind_groups_with_views(pcss_view, atlas_view);
+        }
+        self.blood_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Effect2 Blood Bind Group"),
+            layout: &self.blood_pipeline.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.camera_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&self.blood_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.fog_noise_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: self.fog_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&self.screen_shadow_view),
+                },
+            ],
+        });
 
         let (fog_bind_group, post_bind_group_fog, post_bind_group_direct) = {
             let atlas_guard = self.shadow_atlas_target.read().ok();

@@ -13,10 +13,13 @@
 //!   bilinear ping-pong blur (`shdw_StencilBuf2Work` `0x00176550` -> 3× `shdw_Work2Work` `0x001766a0`
 //!   with alternating UV flips to cancel half-texel drift) followed by `shdw_Composite_Shadow` (`0x001761e0`).
 
+mod bilateral;
 pub mod gs_math;
 
+pub use bilateral::WGSL_BILATERAL_SHADER;
 pub use gs_math::{
-    evaluate_ps2_shadow_color, ShadowBlurUniforms, ShadowCompositeMode,
+    evaluate_bilateral_depth_weight, evaluate_ps2_shadow_color, ShadowBlurUniforms,
+    ShadowCompositeMode, BILATERAL_DEPTH_MIN_SIGMA_MM, BILATERAL_DEPTH_REL_SIGMA,
     GS_SHADOW_ALPHA_MULTIPLICATIVE, GS_SHADOW_ALPHA_SUBTRACTIVE, GS_SHADOW_TEST_MULTIPLICATIVE,
     GS_SHADOW_TEST_SUBTRACTIVE, PS2_DEFAULT_ROOM_SHADOW_COLOR, PS2_GS_NEUTRAL_RGB,
     PS2_SHADOW_BLUR_PASS_COUNT, PS2_SHADOW_WORK_SIZE,
@@ -33,6 +36,12 @@ pub struct ShadowBlurPipeline {
     pub composite_mul_pipeline: wgpu::RenderPipeline,
     /// Full-screen composite pipeline for `ShadowCompositeMode::Subtractive` (`ALPHA_1 = 0x8000000052`).
     pub composite_sub_pipeline: wgpu::RenderPipeline,
+    /// Opt-in depth-aware bilateral composite bind group layout (`EnhancedEditionSoft`, `SH2-442`).
+    pub bilateral_bind_group_layout: wgpu::BindGroupLayout,
+    /// Opt-in depth-aware bilateral composite pipeline for `Multiplicative` (`SH2-442`).
+    pub composite_bilateral_mul_pipeline: wgpu::RenderPipeline,
+    /// Opt-in depth-aware bilateral composite pipeline for `Subtractive` (`SH2-442`).
+    pub composite_bilateral_sub_pipeline: wgpu::RenderPipeline,
     /// Bind group layout (`@binding(0)` source texture, `@binding(1)` linear sampler, `@binding(2)` uniforms).
     pub bind_group_layout: wgpu::BindGroupLayout,
     /// Linear clamp sampler matching PS2 GS `TEX1 = 0x60` (`MMAG=1, MMIN=1`).
@@ -190,11 +199,18 @@ impl ShadowBlurPipeline {
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some("fs_composite"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: hdr_color_format,
-                        blend: Some(mode.wgpu_blend_state()),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
+                    targets: &[
+                        Some(wgpu::ColorTargetState {
+                            format: hdr_color_format,
+                            blend: Some(mode.wgpu_blend_state()),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
+                        Some(wgpu::ColorTargetState {
+                            format: Self::WORK_FORMAT,
+                            blend: Some(wgpu::BlendState::REPLACE),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
+                    ],
                     compilation_options: Default::default(),
                 }),
                 primitive: wgpu::PrimitiveState::default(),
@@ -213,6 +229,11 @@ impl ShadowBlurPipeline {
             "PS2 Shadow Composite Subtractive (0x8000000052)",
             ShadowCompositeMode::Subtractive,
         );
+        let (
+            bilateral_bind_group_layout,
+            composite_bilateral_mul_pipeline,
+            composite_bilateral_sub_pipeline,
+        ) = bilateral::create_bilateral_pipelines(device, hdr_color_format);
 
         let linear_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("PS2 Shadow Blur Bilinear Sampler"),
@@ -282,6 +303,9 @@ impl ShadowBlurPipeline {
             blur_pass_pipeline,
             composite_mul_pipeline,
             composite_sub_pipeline,
+            bilateral_bind_group_layout,
+            composite_bilateral_mul_pipeline,
+            composite_bilateral_sub_pipeline,
             bind_group_layout,
             linear_sampler,
             uniform_buffer,
@@ -294,8 +318,25 @@ impl ShadowBlurPipeline {
         }
     }
 
-    /// Updates the blur uniforms for the current frame (`shadow_opacity` in `0.0..=1.0`).
+    /// Updates the blur uniforms for the current frame (`shadow_opacity` in `0.0..=1.0`,
+    /// composite mode, and `Check_DrawOrder` skeletal shadow eligibility `apply_to_skeletal`).
     pub fn update_uniforms(&self, queue: &wgpu::Queue, shadow_opacity: f32) {
+        self.update_uniforms_with_flags(
+            queue,
+            shadow_opacity,
+            ShadowCompositeMode::Multiplicative,
+            true,
+        );
+    }
+
+    /// Updates blur opacity and MRT `screen_shadow` composite flags (`SH2-442`).
+    pub fn update_uniforms_with_flags(
+        &self,
+        queue: &wgpu::Queue,
+        shadow_opacity: f32,
+        mode: ShadowCompositeMode,
+        apply_to_skeletal: bool,
+    ) {
         let u = ShadowBlurUniforms {
             params: [
                 0.5 / (PS2_SHADOW_WORK_SIZE as f32),
@@ -303,24 +344,36 @@ impl ShadowBlurPipeline {
                 shadow_opacity.clamp(0.0, 1.0),
                 1.0,
             ],
+            composite_flags: [
+                if mode == ShadowCompositeMode::Subtractive {
+                    1.0
+                } else {
+                    0.0
+                },
+                if apply_to_skeletal { 1.0 } else { 0.0 },
+                BILATERAL_DEPTH_REL_SIGMA,
+                BILATERAL_DEPTH_MIN_SIGMA_MM,
+            ],
         };
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&u));
     }
 
     /// Encodes the 4-pass ping-pong screen-space blur (`shdw_shadow_filter_main` `0x001767e0`)
-    /// and composites the softened shadow mask onto `hdr_color_view` (`shdw_Composite_Shadow` `0x001761e0`).
+    /// and composites the softened shadow mask onto `hdr_color_view` (`shdw_Composite_Shadow` `0x001761e0`)
+    /// while populating `screen_shadow_view` for Pass 2b cohesion (`SH2-442`).
     ///
     /// Pass sequence:
     /// 1. `src_mask_bind_group` (full-res extracted stencil mask) -> `work_view_a` (256×256)
     /// 2. `work_view_a` -> `work_view_b`
     /// 3. `work_view_b` -> `work_view_a`
     /// 4. `work_view_a` -> `work_view_b`
-    /// 5. `work_view_b` -> `hdr_color_view` with `mode` (`0x8000000052` or `0x8000000046`)
+    /// 5. `work_view_b` -> `hdr_color_view` + `screen_shadow_view` with `mode` (`0x8000000052` or `0x8000000046`)
     pub fn encode_blur_and_composite(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         src_mask_bind_group: &wgpu::BindGroup,
         hdr_color_view: &wgpu::TextureView,
+        screen_shadow_view: &wgpu::TextureView,
         mode: ShadowCompositeMode,
     ) {
         let passes: [(&wgpu::BindGroup, &wgpu::TextureView, &str); PS2_SHADOW_BLUR_PASS_COUNT] = [
@@ -374,14 +427,24 @@ impl ShadowBlurPipeline {
 
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("PS2 Shadow Composite Pass (shdw_Composite_Shadow)"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: hdr_color_view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
+            color_attachments: &[
+                Some(wgpu::RenderPassColorAttachment {
+                    view: hdr_color_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                }),
+                Some(wgpu::RenderPassColorAttachment {
+                    view: screen_shadow_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                }),
+            ],
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,

@@ -127,6 +127,17 @@ impl ContactGtaoPipeline {
                     },
                     count: None,
                 },
+                // 5: Pass 1.5/1.5b screen-space shadow factor (`SH2-442`)
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
 
@@ -164,8 +175,8 @@ impl ContactGtaoPipeline {
         }
     }
 
-    /// Creates a bind group wiring `camera_buffer`, `depth_view`, `hdr_color_view` (read), and
-    /// `gtao_color_view` (write).
+    /// Creates a bind group wiring `camera_buffer`, `depth_view`, `hdr_color_view` (read),
+    /// `gtao_color_view` (write), and `screen_shadow_view` (read, `SH2-442`).
     pub fn create_bind_group(
         &self,
         device: &wgpu::Device,
@@ -173,6 +184,7 @@ impl ContactGtaoPipeline {
         depth_view: &wgpu::TextureView,
         hdr_color_view: &wgpu::TextureView,
         gtao_color_view: &wgpu::TextureView,
+        screen_shadow_view: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Contact GTAO Bind Group"),
@@ -197,6 +209,10 @@ impl ContactGtaoPipeline {
                 wgpu::BindGroupEntry {
                     binding: 4,
                     resource: wgpu::BindingResource::TextureView(gtao_color_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(screen_shadow_view),
                 },
             ],
         })

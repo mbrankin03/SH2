@@ -29,6 +29,7 @@ struct ContactGtaoUniforms {
 @group(0) @binding(2) var depth_tex: texture_2d<f32>;
 @group(0) @binding(3) var color_in: texture_2d<f32>;
 @group(0) @binding(4) var color_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(5) var screen_shadow_tex: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
 const HALF_PI: f32 = 1.57079633;
@@ -198,7 +199,17 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     // Normalize by accumulated projected-normal weight `weight_sum` (Jimenez et al. 2016 GTAO
     // `native-upgrade`), preventing unoccluded grazing character silhouettes (`proj_n_len < 1`)
     // from falsely darkening into a black rim/halo against bright fog (`SH2-405`).
+    // Attenuate GTAO strength by `(1.0 - shadow_alpha)` so Contact GTAO never double-darkens
+    // crevices already darkened by Pass 1.5/1.5b stencil or drop shadows (`SH2-442`).
+    // When `shadow_after_fog` runs Pass 1.5/1.5b after `FogComputePipeline`, the 1x1 zero
+    // fallback texture is bound (`s_dims <= 1`) so GTAO skips stale previous-frame shadows.
     let visibility = clamp(visibility_sum / max(1e-4, weight_sum), 0.0, 1.0);
-    let ao_factor = mix(1.0, pow(visibility, power), strength * dist_fade);
+    let s_dims = textureDimensions(screen_shadow_tex);
+    var shadow_alpha = 0.0;
+    if (s_dims.x > 1u && s_dims.y > 1u) {
+        shadow_alpha = textureLoad(screen_shadow_tex, pixel, 0).r;
+    }
+    let shadow_attenuation = clamp(1.0 - shadow_alpha, 0.0, 1.0);
+    let ao_factor = mix(1.0, pow(visibility, power), strength * dist_fade * shadow_attenuation);
     textureStore(color_out, pixel, vec4<f32>(original_color.rgb * ao_factor, original_color.a));
 }

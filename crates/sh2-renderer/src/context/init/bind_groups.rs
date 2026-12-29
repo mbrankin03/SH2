@@ -62,39 +62,47 @@ pub(super) fn create_initial_bind_groups(
     fog_particle_pipeline: &fog::FogParticlePipeline,
     screen_fog_pipeline: &fog::ScreenFogPipeline,
 ) -> InitialBindGroups {
-    let create_geometry_bind_group = |label: &'static str, cam_buf: &wgpu::Buffer| {
-        Arc::new(RenderContext::create_geometry_bind_group_with_views(
-            device,
-            geometry_pipeline,
-            label,
-            cam_buf,
-            &buffers.spotlight_buffer,
-            &buffers.pcss_shadow_buffer,
-            &textures.dummy_depth_view,
-            &textures.specular_sphere_view,
-            &textures.specular_sphere_sampler,
-            &buffers.fog_buffer,
-            &buffers.cluster_uniform_buffer,
-            &buffers.cluster_lights_buffer,
-            &buffers.cluster_grid_buffer,
-            &buffers.shadow_atlas_uniform_buffer,
-            &textures.dummy_depth_view,
-            &buffers.cluster_light_indices_buffer,
-        ))
-    };
-    let geometry_bind_group =
-        create_geometry_bind_group("Geometry Bind Group", &buffers.camera_buffer);
+    let create_geometry_bind_group =
+        |label: &'static str, cam_buf: &wgpu::Buffer, screen_shadow_view: &wgpu::TextureView| {
+            Arc::new(RenderContext::create_geometry_bind_group_with_views(
+                device,
+                geometry_pipeline,
+                label,
+                cam_buf,
+                &buffers.spotlight_buffer,
+                &buffers.pcss_shadow_buffer,
+                &textures.dummy_depth_view,
+                &textures.specular_sphere_view,
+                &textures.specular_sphere_sampler,
+                &buffers.fog_buffer,
+                &buffers.cluster_uniform_buffer,
+                &buffers.cluster_lights_buffer,
+                &buffers.cluster_grid_buffer,
+                &buffers.shadow_atlas_uniform_buffer,
+                &textures.dummy_depth_view,
+                &buffers.cluster_light_indices_buffer,
+                screen_shadow_view,
+            ))
+        };
+    let geometry_bind_group = create_geometry_bind_group(
+        "Geometry Bind Group",
+        &buffers.camera_buffer,
+        &textures.screen_shadow_view,
+    );
     let water_geometry_bind_group = create_geometry_bind_group(
         "Water Reflection Geometry Bind Group",
         &buffers.water_camera_buffer,
+        &textures.dummy_shadow_mask_view,
     );
     let mirror_geometry_bind_group = create_geometry_bind_group(
         "Planar Mirror Geometry Bind Group",
         &buffers.mirror_camera_buffer,
+        &textures.dummy_shadow_mask_view,
     );
     let mirror_decal_geometry_bind_group = create_geometry_bind_group(
         "Planar Mirror Decal Clip Geometry Bind Group",
         &buffers.mirror_decal_camera_buffer,
+        &textures.screen_shadow_view,
     );
     let shifted_map_geometry_bind_group =
         Arc::new(RenderContext::create_geometry_bind_group_with_views(
@@ -114,6 +122,7 @@ pub(super) fn create_initial_bind_groups(
             &buffers.shadow_atlas_uniform_buffer,
             &textures.dummy_depth_view,
             &buffers.cluster_light_indices_buffer,
+            &textures.screen_shadow_view,
         ));
 
     let spotlight_shadow_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -317,34 +326,44 @@ pub(super) fn create_initial_bind_groups(
             &buffers.mirror_camera_buffer,
         );
 
-    let make_blood_bg = |label: &str, cam_buf: &wgpu::Buffer| {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some(label),
-            layout: &blood_pipeline.bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: cam_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&textures.blood_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&textures.fog_noise_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: buffers.fog_buffer.as_entire_binding(),
-                },
-            ],
-        })
-    };
-    let blood_bind_group = make_blood_bg("Effect2 Blood Bind Group", &buffers.camera_buffer);
+    let make_blood_bg =
+        |label: &str, cam_buf: &wgpu::Buffer, screen_shadow_view: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &blood_pipeline.bind_group_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: cam_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&textures.blood_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&textures.fog_noise_sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: buffers.fog_buffer.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(screen_shadow_view),
+                    },
+                ],
+            })
+        };
+    let blood_bind_group = make_blood_bg(
+        "Effect2 Blood Bind Group",
+        &buffers.camera_buffer,
+        &textures.screen_shadow_view,
+    );
     let mirror_blood_bind_group = make_blood_bg(
         "Mirror Effect2 Blood Bind Group",
         &buffers.mirror_camera_buffer,
+        &textures.dummy_shadow_mask_view,
     );
 
     let make_fog_particle_bg = |label: &str, cam_buf: &wgpu::Buffer| {
@@ -428,6 +447,7 @@ pub(super) fn create_initial_bind_groups(
             &buffers.shadow_atlas_uniform_buffer,
             &textures.dummy_depth_view,
             &buffers.cluster_light_indices_buffer,
+            &textures.screen_shadow_view,
         ));
         skeletal_light_buffers.push(buf);
         skeletal_light_bind_groups.push(bg);

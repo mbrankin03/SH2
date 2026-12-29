@@ -4,6 +4,7 @@
 
 struct BlurUniforms {
     params: vec4<f32>,
+    composite_flags: vec4<f32>,
 };
 
 @group(0) @binding(0) var src_tex: texture_2d<f32>;
@@ -13,6 +14,11 @@ struct BlurUniforms {
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
     @location(0) uv: vec2<f32>,
+};
+
+struct CompositeOut {
+    @location(0) hdr: vec4<f32>,
+    @location(1) screen_shadow: vec4<f32>,
 };
 
 @vertex
@@ -43,10 +49,15 @@ fn fs_blur(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(m, m, m, m);
 }
 
-// `shdw_Composite_Shadow` (0x001761e0) -> RGB/Alpha scaled by room shadow density.
+// `shdw_Composite_Shadow` (0x001761e0) -> RGB/Alpha scaled by room shadow density, plus MRT
+// screen-space shadow factor for Pass 2b hair/decal/blood cohesion & Contact GTAO (`SH2-442`).
 @fragment
-fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
+fn fs_composite(in: VsOut) -> CompositeOut {
     let mask = textureSample(src_tex, src_sampler, in.uv).r;
     let a = clamp(mask * u_blur.params.z, 0.0, 1.0);
-    return vec4<f32>(a, a, a, a);
+    let is_sub = select(0.0, u_blur.composite_flags.x, a > 0.001);
+    var out: CompositeOut;
+    out.hdr = vec4<f32>(a, a, a, a);
+    out.screen_shadow = vec4<f32>(a, is_sub, u_blur.composite_flags.y, 1.0);
+    return out;
 }

@@ -16,11 +16,15 @@ pub struct TextureTarget {
     pub view: wgpu::TextureView,
 }
 
-/// Lazily allocated Contact GTAO intermediate HDR target and compute bind group (`SH2-102`, `SH2-295`).
+/// Lazily allocated Contact GTAO intermediate HDR target and compute bind groups (`SH2-102`, `SH2-295`).
 pub struct GtaoTargetResources {
     pub color_texture: wgpu::Texture,
     pub color_view: wgpu::TextureView,
+    /// Bind group sampling live `screen_shadow_view` (used when Pass 1.5/1.5b ran pre-fog).
     pub bind_group: wgpu::BindGroup,
+    /// Bind group sampling 1x1 zero `dummy_shadow_mask_view` (used when `shadow_after_fog`
+    /// runs Pass 1.5/1.5b after `FogComputePipeline` so GTAO never reads 1-frame stale shadows).
+    pub bind_group_pre_shadow: wgpu::BindGroup,
 }
 
 impl RenderContext {
@@ -226,6 +230,7 @@ impl RenderContext {
         shadow_atlas_uniform_buf: &wgpu::Buffer,
         shadow_atlas_depth_view: &wgpu::TextureView,
         cluster_light_indices_buf: &wgpu::Buffer,
+        screen_shadow_view: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
@@ -282,6 +287,10 @@ impl RenderContext {
                 wgpu::BindGroupEntry {
                     binding: 12,
                     resource: cluster_light_indices_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 13,
+                    resource: wgpu::BindingResource::TextureView(screen_shadow_view),
                 },
             ],
         })

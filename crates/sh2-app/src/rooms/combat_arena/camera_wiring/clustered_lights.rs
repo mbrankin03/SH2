@@ -216,9 +216,11 @@ pub(crate) fn build_clustered_light_inputs_with_profile(
     } else if let Some(env) = draw_env {
         // 3. Secondary `DrawEnvData` BG spotlight (`bg_spot_mode != 0xff`, e.g. `ap30`, `ru05`, `ru09`),
         // gated 1:1 by `is_bg_spot_active_for_room` (`sh2pc.exe` `FUN_0047c910` `0x0047c910` +
-        // `stg_apart_e2f` `0x0059bae0`, `SH2-374`) so `ap30` Room 205's mannequin fake spotlight is
-        // suppressed once James picks up the flashlight.
-        if bg_spot_active {
+        // `stg_apart_e2f` `0x0059bae0`, `SH2-374`). Per `SLUS_202.28` `sh2gfw_LightSet_ForBG`
+        // (`0x0017daf0`) / `sh2gde_CheckSpot_JmsOrBG` (`0x00175700`) and `sh2pc.exe` `FUN_0047b3c0`
+        // (`0x0047b3c0`), BG `.map` geometry only has 1 spotlight slot: never upload `env.bg_spotlight`
+        // as a second BG spotlight when James's flashlight is already the active primary spotlight (`SH2-442`).
+        if bg_spot_active && !is_james_chest_flashlight {
             if let Some(bg) = env.bg_spotlight {
                 let same_as_primary = has_active_spotlight_cone
                     && (glam::Vec3::from_array(bg.position)
@@ -339,5 +341,30 @@ mod tests {
             er_lights.is_empty(),
             "er01 BG clustered lights must exclude DrawEnvData::point_lights"
         );
+    }
+
+    #[test]
+    fn sh2_442_no_double_bg_spotlight_when_james_flashlight_active() {
+        // Per `SLUS_202.28` `sh2gfw_LightSet_ForBG` (`0x0017daf0`) & `sh2pc.exe` `FUN_0047b3c0`
+        // (`0x0047b3c0`), BG `.map` geometry has only 1 spotlight slot: when James's chest
+        // flashlight is active (`is_james_chest_flashlight == true`), permanent `ru05`/`ru09`
+        // and `ap30` `DrawEnvData::bg_spotlight` entries must NOT be uploaded as a second BG spot.
+        let spot_u = SpotlightUniforms {
+            position: [1000.0, -1200.0, 2000.0, 1.0],
+            color_outer: [1.05, 1.05, 1.05, 0.707],
+            ..Default::default()
+        };
+        for (stage, room) in [("RU", 5), ("RU", 9), ("AP", 30)] {
+            let env = sh2_core::lighting::lookup_draw_env(stage, room).expect("room draw_env");
+            assert!(env.bg_spotlight.is_some());
+            let lights =
+                build_clustered_light_inputs(&spot_u, Some(env), None, true, true, true, 0.5, true);
+            assert_eq!(
+                lights.len(),
+                1,
+                "{stage}{room:02} must have only Hero Slot 0 (James flashlight) when FL is ON"
+            );
+            assert!(lights[0].is_primary_flashlight);
+        }
     }
 }

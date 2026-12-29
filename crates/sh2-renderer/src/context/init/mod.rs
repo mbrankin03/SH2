@@ -237,6 +237,13 @@ impl RenderContext {
             &screen_fog_pipeline,
         );
 
+        let shadow_bilateral_bind_group = shadow_blur_pipeline.create_bilateral_bind_group(
+            &device,
+            &textures.shadow_mask_view,
+            &depth_view,
+            &buffers.camera_buffer,
+        );
+
         let (fog_bind_group, post_bind_group_fog, post_bind_group_direct) =
             Self::create_compute_bind_groups(
                 &device,
@@ -367,6 +374,11 @@ impl RenderContext {
             shadow_mask_texture: textures.shadow_mask_texture,
             shadow_mask_view: textures.shadow_mask_view,
             shadow_mask_bind_group: textures.shadow_mask_bind_group,
+            screen_shadow_texture: textures.screen_shadow_texture,
+            screen_shadow_view: textures.screen_shadow_view,
+            dummy_shadow_mask_texture: textures.dummy_shadow_mask_texture,
+            dummy_shadow_mask_view: textures.dummy_shadow_mask_view,
+            shadow_bilateral_bind_group,
             fog_noise_texture: textures.fog_noise_texture,
             fog_noise_view: textures.fog_noise_view,
             fog_noise_sampler: textures.fog_noise_sampler,
@@ -466,6 +478,11 @@ impl RenderContext {
             smaa_quality: std::sync::atomic::AtomicU8::new(post::SmaaQuality::Off as u8),
             hdr_output_enabled: std::sync::atomic::AtomicBool::new(false),
             soft_shadow_blur_enabled: std::sync::atomic::AtomicBool::new(true),
+            depth_aware_shadow_blur: std::sync::atomic::AtomicBool::new(false),
+            screen_shadow_dirty: std::sync::atomic::AtomicBool::new(false),
+            last_shadow_blur_opacity: std::sync::atomic::AtomicU32::new(
+                ((shadow::PS2_DEFAULT_ROOM_SHADOW_COLOR as f32) / 128.0).to_bits(),
+            ),
             shadow_composite_mode: std::sync::atomic::AtomicU8::new(1),
             shadow_draw_order: std::sync::atomic::AtomicU8::new(
                 shadow::ShadowDrawOrder::CharacterBeforeShadow as u8,

@@ -13,6 +13,7 @@ impl StencilShadowPipeline {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         hdr_color_view: &wgpu::TextureView,
+        screen_shadow_view: &wgpu::TextureView,
         stencil_depth_view: &wgpu::TextureView,
         camera_bind_group: &wgpu::BindGroup,
         darken_bind_group: &wgpu::BindGroup,
@@ -32,6 +33,7 @@ impl StencilShadowPipeline {
         self.encode_stencil_volume_pass_multi(
             encoder,
             hdr_color_view,
+            screen_shadow_view,
             stencil_depth_view,
             camera_bind_group,
             darken_bind_group,
@@ -47,12 +49,14 @@ impl StencilShadowPipeline {
 
     /// Multi-tile variant of [`Self::encode_stencil_volume_pass`] (`SH2-183`), also priming
     /// `stencil_depth_view` with opaque skeletal meshes (`SH2-406`) when `skeletal_meshes` is
-    /// non-empty (`Check_DrawOrder == CharacterBeforeShadow`).
+    /// non-empty (`Check_DrawOrder == CharacterBeforeShadow`), and populating `screen_shadow_view`
+    /// for Pass 2b cohesion (`SH2-442`).
     #[allow(clippy::too_many_arguments)]
     pub fn encode_stencil_volume_pass_multi(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         hdr_color_view: &wgpu::TextureView,
+        screen_shadow_view: &wgpu::TextureView,
         stencil_depth_view: &wgpu::TextureView,
         camera_bind_group: &wgpu::BindGroup,
         darken_bind_group: &wgpu::BindGroup,
@@ -112,18 +116,28 @@ impl StencilShadowPipeline {
             rpass.draw(0..volume_vertex_count, 0..1);
         }
 
-        // Pass B: Full-screen darkening quad where stencil != 0
+        // Pass B: Full-screen darkening quad where stencil != 0 + MRT `screen_shadow_view` (`SH2-442`)
         {
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("PS2 Stencil Shadow Darkening Quad Pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: hdr_color_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
+                color_attachments: &[
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: hdr_color_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: screen_shadow_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                ],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: stencil_depth_view,
                     depth_ops: Some(wgpu::Operations {
@@ -140,8 +154,7 @@ impl StencilShadowPipeline {
             });
 
             rpass.set_pipeline(&self.darken_quad_pipeline);
-            rpass.set_bind_group(0, camera_bind_group, &[]);
-            rpass.set_bind_group(1, darken_bind_group, &[]);
+            rpass.set_bind_group(0, darken_bind_group, &[]);
             rpass.set_stencil_reference(0);
             rpass.draw(0..3, 0..1);
         }
@@ -249,9 +262,11 @@ impl StencilShadowPipeline {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         hdr_color_view: &wgpu::TextureView,
+        screen_shadow_view: &wgpu::TextureView,
         stencil_depth_view: &wgpu::TextureView,
         mask_view: &wgpu::TextureView,
         mask_bind_group: &wgpu::BindGroup,
+        bilateral_bind_group: Option<&wgpu::BindGroup>,
         blur_pipeline: &blur::ShadowBlurPipeline,
         composite_mode: blur::ShadowCompositeMode,
         camera_bind_group: &wgpu::BindGroup,
@@ -272,9 +287,11 @@ impl StencilShadowPipeline {
         self.encode_soft_stencil_blur_pass_multi(
             encoder,
             hdr_color_view,
+            screen_shadow_view,
             stencil_depth_view,
             mask_view,
             mask_bind_group,
+            bilateral_bind_group,
             blur_pipeline,
             composite_mode,
             camera_bind_group,
@@ -291,15 +308,19 @@ impl StencilShadowPipeline {
 
     /// Multi-tile variant of [`Self::encode_soft_stencil_blur_pass`] (`SH2-183`), also priming
     /// `stencil_depth_view` with opaque skeletal meshes (`SH2-406`) when `skeletal_meshes` is
-    /// non-empty (`Check_DrawOrder == CharacterBeforeShadow`).
+    /// non-empty (`Check_DrawOrder == CharacterBeforeShadow`). When `bilateral_bind_group` is
+    /// `Some`, executes the opt-in depth-aware bilateral soft composite (`EnhancedEditionSoft`);
+    /// when `None`, executes the exact 1:1 PS2 4-pass 256×256 GS filter (`ClassicPs2Stencil`, `SH2-442`).
     #[allow(clippy::too_many_arguments)]
     pub fn encode_soft_stencil_blur_pass_multi(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         hdr_color_view: &wgpu::TextureView,
+        screen_shadow_view: &wgpu::TextureView,
         stencil_depth_view: &wgpu::TextureView,
         mask_view: &wgpu::TextureView,
         mask_bind_group: &wgpu::BindGroup,
+        bilateral_bind_group: Option<&wgpu::BindGroup>,
         blur_pipeline: &blur::ShadowBlurPipeline,
         composite_mode: blur::ShadowCompositeMode,
         camera_bind_group: &wgpu::BindGroup,
@@ -391,13 +412,25 @@ impl StencilShadowPipeline {
             rpass.draw(0..3, 0..1);
         }
 
-        // Pass C: 4-pass ping-pong bilinear blur + dual GS composite (`0x001767e0` + `0x00175f90`)
-        blur_pipeline.encode_blur_and_composite(
-            encoder,
-            mask_bind_group,
-            hdr_color_view,
-            composite_mode,
-        );
+        // Pass C: Depth-aware bilateral composite (`EnhancedEditionSoft`, `SH2-442`) OR exact 1:1
+        // PS2 4-pass ping-pong bilinear blur + dual GS composite (`0x001767e0` + `0x00175f90`).
+        if let Some(bilateral_bg) = bilateral_bind_group {
+            blur_pipeline.encode_bilateral_composite(
+                encoder,
+                bilateral_bg,
+                hdr_color_view,
+                screen_shadow_view,
+                composite_mode,
+            );
+        } else {
+            blur_pipeline.encode_blur_and_composite(
+                encoder,
+                mask_bind_group,
+                hdr_color_view,
+                screen_shadow_view,
+                composite_mode,
+            );
+        }
     }
 
     /// Encodes single-hit order-independent floor drop shadows (`SLUS_202.28` `0x001a4890`
@@ -412,6 +445,8 @@ impl StencilShadowPipeline {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         hdr_color_view: &wgpu::TextureView,
+        screen_shadow_view: &wgpu::TextureView,
+        preserve_screen_shadow: bool,
         stencil_depth_view: &wgpu::TextureView,
         mask_view: &wgpu::TextureView,
         mask_bind_group: &wgpu::BindGroup,
@@ -493,18 +528,33 @@ impl StencilShadowPipeline {
             rpass.draw(0..drop_vertex_count, 0..1);
         }
 
-        // Pass C: Single fullscreen composite onto HDR scene color target
+        // Pass C: Single fullscreen composite onto HDR scene color target + MRT `screen_shadow_view` (`SH2-442`)
         {
+            let shadow_load_op = if preserve_screen_shadow {
+                wgpu::LoadOp::Load
+            } else {
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+            };
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("PS2 Drop Shadow Single-Hit Composite Pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: hdr_color_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
+                color_attachments: &[
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: hdr_color_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: screen_shadow_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: shadow_load_op,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                ],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,

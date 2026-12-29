@@ -62,8 +62,10 @@ impl RenderContext {
         }
     }
 
-    /// Dispatches the Volumetric Fog, post-fog map Transparent pass, water, skeletal hair,
-    /// 3D fog particles, screen fog, and ACES/PS2 Post-Processing compute passes.
+    /// Dispatches the Volumetric Fog, post-fog shadow composite (`shadow_after_fog`), post-fog
+    /// map Transparent pass, water, skeletal hair, 3D fog particles, screen fog, and ACES/PS2
+    /// Post-Processing compute passes.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn dispatch_compute_passes(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -72,6 +74,7 @@ impl RenderContext {
         vis_filter: Option<&MapPartVisibilityFilter>,
         main_frustum: Option<&Frustum>,
         active_mirror: Option<PlanarMirrorSpec>,
+        shadow_dispatch: super::shadow_pass::ShadowPassDispatch,
     ) {
         let workgroups_x = self.config.width.div_ceil(16);
         let workgroups_y = self.config.height.div_ceil(16);
@@ -79,6 +82,9 @@ impl RenderContext {
         // Subtle grime Contact GTAO (`native-upgrade`, `SH2-102`): runs immediately BEFORE
         // `FogComputePipeline` so crevice darkening naturally fades into distance fog and sits
         // beneath PS2 film grain. Skipped completely in `Ps2Authentic` / `Sh2ee`.
+        // When `shadow_after_fog` is true, Pass 1.5/1.5b has not written `screen_shadow_view`
+        // for this frame yet, so bind `bind_group_pre_shadow` (1x1 zero fallback) to avoid
+        // 1-frame stale shadow ghosting during camera motion (`SH2-442`).
         if self
             .contact_gtao_enabled
             .load(std::sync::atomic::Ordering::Relaxed)
@@ -86,13 +92,18 @@ impl RenderContext {
             self.ensure_gtao_allocated();
             if let Ok(gtao_guard) = self.gtao_resources.read() {
                 if let Some(ref gtao) = *gtao_guard {
+                    let gtao_bg = if shadow_dispatch.shadow_after_fog {
+                        &gtao.bind_group_pre_shadow
+                    } else {
+                        &gtao.bind_group
+                    };
                     {
                         let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                             label: Some("Contact GTAO Compute Pass (SH2-102)"),
                             timestamp_writes: None,
                         });
                         cpass.set_pipeline(&self.gtao_pipeline.pipeline);
-                        cpass.set_bind_group(0, &gtao.bind_group, &[]);
+                        cpass.set_bind_group(0, gtao_bg, &[]);
                         cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
                     }
                     encoder.copy_texture_to_texture(
@@ -128,6 +139,22 @@ impl RenderContext {
                 cpass.set_pipeline(&self.fog_pipeline.pipeline);
                 cpass.set_bind_group(0, &*fog_bg, &[]);
                 cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+            }
+
+            // 1:1 PS2 Shadow-After-Fog Order (`SLUS_202.28` `Draw_Character_And_Shadow` `0x001a0500`,
+            // `sh2gfw_ShadowControl_Main` `0x00176ac0`): darken the already-fogged `fog_color_view`
+            // and populate `screen_shadow_view` before Pass 2b decals/transparent/hair/blood so
+            // dense distance fog never washes out stencil or drop shadows (`SH2-442`).
+            if shadow_dispatch.shadow_after_fog {
+                self.encode_shadow_passes(
+                    encoder,
+                    &self.fog_color_view,
+                    shadow_dispatch,
+                    maps,
+                    skeletal_meshes,
+                    vis_filter,
+                    main_frustum,
+                );
             }
 
             // Merged depth-attached post-fog pass group (`fog_color_view` + `depth_view`, `SH2-296`):

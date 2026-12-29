@@ -68,8 +68,8 @@ impl AppConfig {
     /// - `outdoor_streaming_mode = OutdoorStreamingMode::ClassicPs2LoadBg2x2`
     /// - `texture_quality = WorldTextureQuality::Sh2eeHd`
     /// - `shadow_quality = ShadowQualityMode::EnhancedEditionSoft`
-    /// - `clustered_lighting = false`, `contact_gtao = false`, `volumetric_light = false`,
-    ///   `enable_water_reflections = false`
+    /// - `clustered_lighting = false`, `enable_spark_flash_lights = false`,
+    ///   `contact_gtao = false`, `volumetric_light = false`, `enable_water_reflections = false`
     ///
     /// Strict 1:1 [`EnhancedPreset::Ps2Authentic`] is never altered unless the player explicitly
     /// enables this profile.
@@ -80,6 +80,7 @@ impl AppConfig {
         self.video.texture_quality = WorldTextureQuality::Sh2eeHd;
         self.video.shadow_quality = ShadowQualityMode::EnhancedEditionSoft;
         self.video.clustered_lighting = false;
+        self.video.enable_spark_flash_lights = false;
         self.video.contact_gtao = false;
         self.video.volumetric_light = false;
         self.video.enable_water_reflections = false;

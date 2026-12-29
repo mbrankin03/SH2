@@ -360,10 +360,12 @@ impl OptionsMenu {
             )),
             41 => Some((
                 "Bullet Spark Flash Lights",
-                Cow::Borrowed(if v.enable_spark_flash_lights {
+                Cow::Borrowed(if !v.enable_spark_flash_lights {
+                    "OFF (PS2 1:1)"
+                } else if v.clustered_lighting {
                     "ON (Native)"
                 } else {
-                    "OFF (PS2 1:1)"
+                    "ON (Needs Clustered)"
                 }),
             )),
             _ => None,

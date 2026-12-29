@@ -154,7 +154,9 @@ impl OptionsMenu {
                     };
                 }
             }
-            // Live-applied via `original_config` in `campaign_room/tick.rs` -> `set_mode()` on Save.
+            // Live-applied via `original_config` on the first unpaused frame after closing Options:
+            // `campaign_room/tick.rs:248-256` -> `step_campaign_orchestrator_if_unpaused()`
+            // (`campaign_room/mod.rs:49`, calling `orch.outdoor_streamer.set_mode()`).
             40 => {
                 v.outdoor_streaming_mode = if forward {
                     v.outdoor_streaming_mode.next()
@@ -162,7 +164,9 @@ impl OptionsMenu {
                     v.outdoor_streaming_mode.prev()
                 };
             }
-            // Live-applied via `original_config` in `combat_step.rs` & `clustered_lights.rs` on Save.
+            // Live-applied via `original_config` in `combat_step.rs` & `clustered_lights.rs`
+            // (both `combat_arena` and `campaign_room`). Requires `clustered_lighting == true`
+            // to emit micro-point lights (`clustered_lights.rs:25-29`).
             41 => {
                 v.enable_spark_flash_lights = !v.enable_spark_flash_lights;
             }

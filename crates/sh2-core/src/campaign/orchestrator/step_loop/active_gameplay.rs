@@ -14,13 +14,15 @@ use super::super::CampaignOrchestrator;
 impl CampaignOrchestrator {
     /// Steps `CampaignPhase::ActiveGameplay`, including stage audio/runtime, scripted event
     /// camera overrides, `.cam` `RoadType::Event` / warp `Effect` handoffs, and phase outcomes.
+    ///
+    /// Returns `true` iff `tick_stage_runtime` ran during this frame.
     pub(super) fn step_active_gameplay(
         &mut self,
         sim: &mut SimulationCore,
         input: &CampaignTickInput,
         dt_sec: f32,
         effects: &mut CampaignEffects,
-    ) {
+    ) -> bool {
         let outcome = run_active_gameplay(
             sim,
             &mut self.event_engine,
@@ -36,7 +38,8 @@ impl CampaignOrchestrator {
             dt_sec,
             effects,
         );
-        if matches!(outcome, GameplayStepOutcome::Continue) {
+        let stage_runtime_ran = matches!(outcome, GameplayStepOutcome::Continue);
+        if stage_runtime_ran {
             let mut numeric_room = room_name_for_stage_pos(
                 sim.scenario.current_stage,
                 sim.scenario.player_position.to_array(),
@@ -169,5 +172,6 @@ impl CampaignOrchestrator {
                 self.trigger_ending(ending_stage);
             }
         }
+        stage_runtime_ran
     }
 }

@@ -3,6 +3,8 @@
 
 mod active_gameplay;
 mod stage_assets;
+#[cfg(test)]
+mod tests;
 
 use crate::events::stages_act1::{act1_eval_bgm_control_with_demo_no, act1_stage_descriptor};
 use crate::simulation::SimulationCore;
@@ -65,14 +67,16 @@ impl CampaignOrchestrator {
         effects.active_stage_props.clear();
         effects.map_visibility_filter = None;
         effects.active_stage_models.clear();
+        effects.room_translations.clear();
         effects.room_fake_spot = None;
         effects.maria_connect_sync = None;
         effects.boat_state = None;
         effects.allow_gameplay_sim = false;
 
+        let mut stage_runtime_ran = false;
         match &mut self.phase {
             CampaignPhase::ActiveGameplay => {
-                self.step_active_gameplay(sim, input, dt_sec, effects);
+                stage_runtime_ran = self.step_active_gameplay(sim, input, dt_sec, effects);
             }
             &mut CampaignPhase::OverlayMenu(kind) => {
                 if kind.advances_game_timer() && dt_sec > 0.0 {
@@ -83,7 +87,7 @@ impl CampaignOrchestrator {
                     // using an item from Inventory returns to `ActiveGameplay` and evaluates the
                     // queued `item_use_id` against the current stage's `Event_List`.
                     self.phase = CampaignPhase::ActiveGameplay;
-                    self.step_active_gameplay(sim, input, dt_sec, effects);
+                    stage_runtime_ran = self.step_active_gameplay(sim, input, dt_sec, effects);
                 } else if input.overlay_toggle == Some(kind) || input.cancel_pressed {
                     if kind == OverlayMenuKind::Save {
                         if self.fade.is_fully_clear() {
@@ -235,6 +239,9 @@ impl CampaignOrchestrator {
                         &req,
                         effects,
                     );
+                    if connect_step == ConnectStep::RoomInit {
+                        self.sync_stage_models_for_room_init(sim);
+                    }
                     self.finish_connect_outcome(outcome, effects, |next_step, _| {
                         CampaignPhase::RoomLoading {
                             target,
@@ -294,6 +301,9 @@ impl CampaignOrchestrator {
                             &req,
                             effects,
                         );
+                        if connect_step == ConnectStep::RoomInit {
+                            self.sync_stage_models_for_room_init(sim);
+                        }
                         self.finish_connect_outcome(outcome, effects, |next_step, ls_active| {
                             CampaignPhase::DoorTransition {
                                 command,
@@ -338,6 +348,7 @@ impl CampaignOrchestrator {
             sim,
             input.enable_sh2ee_world_fixes,
             input.drama_demo_frame,
+            stage_runtime_ran,
             effects,
         );
         effects.fade_alpha = self.fade.black_alpha();
@@ -409,77 +420,5 @@ impl CampaignOrchestrator {
             );
             self.phase = CampaignPhase::ActiveGameplay;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::config::{ActionDifficulty, OutdoorStreamingMode, RiddleDifficulty};
-    use crate::scenario::ScenarioKind;
-
-    fn test_orchestrator() -> CampaignOrchestrator {
-        CampaignOrchestrator::new_game(
-            ScenarioKind::LetterFromSilentHeaven,
-            ActionDifficulty::Normal,
-            RiddleDifficulty::Normal,
-            OutdoorStreamingMode::default(),
-            false,
-        )
-    }
-
-    #[test]
-    fn sh2_335_tick_save_menu_fade_completes_red_fade_in_and_black_exit_fade_out() {
-        let mut orch = test_orchestrator();
-        orch.phase = CampaignPhase::OverlayMenu(OverlayMenuKind::Save);
-        orch.fade
-            .start_fade_in_colored(FadeColor::Red, SAVE_FADE_IN_RED_DURATION_SECS, false);
-        assert!(!orch.fade.is_fully_clear());
-        assert_eq!(orch.fade.rgb_u8(), [255, 0, 0]);
-
-        // Zero/negative dt is a no-op.
-        let alpha_before = orch.fade.black_alpha();
-        orch.tick_save_menu_fade(0.0);
-        assert_eq!(orch.fade.black_alpha(), alpha_before);
-
-        // Advance 1.5s red fade-in to completion in 60 Hz steps.
-        for _ in 0..95 {
-            orch.tick_save_menu_fade(1.0 / 60.0);
-        }
-        assert!(
-            orch.fade.is_fully_clear(),
-            "1.5s red fade-in must clear so Save UI input unlocks"
-        );
-        assert_eq!(
-            orch.phase,
-            CampaignPhase::OverlayMenu(OverlayMenuKind::Save)
-        );
-
-        // Begin exit fade-out (`SaveMenuFadeOut`) and verify it reaches `ActiveGameplay`
-        // with `player_locked = false` and starts the 1.2s black return fade-in.
-        orch.active_save_point_name_id = Some(2);
-        orch.player_locked = true;
-        orch.begin_save_menu_exit();
-        assert_eq!(orch.phase, CampaignPhase::SaveMenuFadeOut);
-
-        for _ in 0..95 {
-            orch.tick_save_menu_fade(1.0 / 60.0);
-        }
-        assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
-        assert!(!orch.player_locked);
-        assert_eq!(orch.active_save_point_name_id, None);
-        assert_eq!(orch.fade.rgb_u8(), [0, 0, 0]);
-        assert!(!orch.fade.is_fully_clear());
-    }
-
-    #[test]
-    fn sh2_335_tick_save_menu_fade_is_noop_outside_save_phases() {
-        let mut orch = test_orchestrator();
-        orch.phase = CampaignPhase::ActiveGameplay;
-        orch.fade
-            .start_fade_in_colored(FadeColor::Black, 1.2, false);
-        let alpha_before = orch.fade.black_alpha();
-        orch.tick_save_menu_fade(0.5);
-        assert_eq!(orch.fade.black_alpha(), alpha_before);
     }
 }

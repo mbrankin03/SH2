@@ -10,21 +10,43 @@ use super::super::super::boat_state::{
 };
 use super::super::super::io::CampaignEffects;
 use super::super::super::npc_spawns::evaluate_stage_room_npcs_into;
+use super::super::super::prop_transform::sh2ee_floor_clip_pickup_target_y_mm;
 use super::super::super::room_name::room_name_for_stage_pos;
 use super::super::super::stage_props::evaluate_stage_model_props_for_room_into;
 use super::super::super::stage_runtime::evaluate_map_visibility_filter;
 use super::super::super::state::CampaignPhase;
 use super::super::CampaignOrchestrator;
+use crate::events::stagemdl::StageModelTickInput;
 
 impl CampaignOrchestrator {
+    /// Runs `StageModelManager::on_room_init` (`sh2pc.exe` `0x00582a97..0x00582b66`) for the
+    /// destination stage/room immediately after `connectMain` executes `ConnectStep::RoomInit`.
+    pub(super) fn sync_stage_models_for_room_init(&mut self, sim: &mut SimulationCore) {
+        let mut numeric_room = room_name_for_stage_pos(
+            sim.scenario.current_stage,
+            sim.scenario.player_position.to_array(),
+        );
+        if numeric_room == 0 {
+            numeric_room = crate::fog::room_id_from_stage_code(&sim.scenario.current_room) as u16;
+        }
+        self.stage_models.on_room_init(
+            sim.scenario.current_stage,
+            numeric_room,
+            &mut sim.scenario.flags,
+        );
+    }
+
     /// Keeps stage-resident NPCs (`EvRoomInit` `CharaSet` `0x0048f810`), `Model_List` props
-    /// (`ConnectCharaWorkAdminOut` `0x001cafe0`), uncollected room pickups, and Stage 38 Toluca
-    /// Lake rowboat state synchronized across active phases (`SLUS_202.28` `PlayableMain` `0x0020b3c0`).
+    /// (`ConnectCharaWorkAdminOut` `0x001cafe0`), uncollected room pickups, `stagemdl.c` animated
+    /// stage models + `FUN_0047d260` room translations (frozen at `dt = 0.0` outside
+    /// `ActiveGameplay`), and Stage 38 Toluca Lake rowboat state synchronized across active phases
+    /// (`SLUS_202.28` `PlayableMain` `0x0020b3c0`).
     pub(super) fn sync_resident_stage_assets(
         &mut self,
         sim: &mut SimulationCore,
         enable_sh2ee_world_fixes: bool,
         drama_demo_frame: Option<f32>,
+        stage_runtime_ran: bool,
         effects: &mut CampaignEffects,
     ) {
         let keep_stage_assets_resident = match self.phase {
@@ -91,7 +113,49 @@ impl CampaignOrchestrator {
                     sim.scenario.player_position.to_array(),
                     &mut effects.active_room_pickups,
                 );
+                if enable_sh2ee_world_fixes {
+                    for pickup in &mut effects.active_room_pickups {
+                        if let Some(target_y) = sh2ee_floor_clip_pickup_target_y_mm(
+                            sim.scenario.current_stage,
+                            pickup.flag_id,
+                            pickup.chr_id,
+                            pickup.position_mm[1],
+                            true,
+                        ) {
+                            pickup.position_mm[1] = target_y;
+                        }
+                    }
+                }
             }
+        }
+
+        // Preserve frozen `active_stage_models` (`b_ell.mdl`, `cub.mdl`, `fan.mdl`, etc.) and
+        // `room_translations` (`FUN_0047d260`, e.g. `ps67..=ps69` at `-45600.0 mm`) across all
+        // resident fade/overlay phases without advancing animations, RNG, audio, or flags.
+        if !stage_runtime_ran {
+            let mut numeric_room = current_room_name.unwrap_or_else(|| {
+                room_name_for_stage_pos(
+                    sim.scenario.current_stage,
+                    sim.scenario.player_position.to_array(),
+                )
+            });
+            if numeric_room == 0 {
+                numeric_room =
+                    crate::fog::room_id_from_stage_code(&sim.scenario.current_room) as u16;
+            }
+            let camera_eye_mm = sim.active_camera_snapshot(1.0).eye.to_array();
+            let mut frozen_models = self.stage_models.clone();
+            let mdl_out = frozen_models.tick(&StageModelTickInput {
+                stage_id: sim.scenario.current_stage,
+                dt_secs: 0.0,
+                flags: &sim.scenario.flags,
+                enable_sh2ee_fixes: enable_sh2ee_world_fixes,
+                sixty_fps_mode: true,
+                room_id: Some(numeric_room),
+                camera_pos_mm: Some(camera_eye_mm),
+            });
+            effects.active_stage_models = mdl_out.instances;
+            effects.room_translations = mdl_out.room_translations;
         }
 
         // Stage 38 Toluca Lake rowboat render/lifecycle sync (`sh2pc.exe` `0x0057e5d0`/`0x0057db50`/`0x0057dc70`).

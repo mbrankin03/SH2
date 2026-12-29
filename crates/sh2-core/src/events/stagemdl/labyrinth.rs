@@ -34,6 +34,54 @@ fn next_rand_f(state: &mut u32) -> f32 {
     (next_rand_i(state) as f32) * (1.0 / 2_147_483_648.0)
 }
 
+impl StageModelManager {
+    /// Applies Stage `Data::room_init_fn` (`sh2pc.exe` `0x00582a97..0x00582b66`) resets and
+    /// post-arrival latches to stage-placed model state.
+    ///
+    /// For Stage 34 (`stage_labyrinth_w`) Room `0x78` (`ps66`):
+    /// - Zeroes all 10 DWORD elevator globals (`0x01d835dc`, `0x01d835e4`,
+    ///   `0x01d835f4..=0x01d83600` including `0x01d83600`, and `0x01d83610..=0x01d8361c`)
+    ///   and clears companion room translations `0xb0043..=0xb0045` (`ps67..=ps69`) via
+    ///   `FUN_0047d2f0`.
+    /// - When `flag(314)` (`FLAG_LABYRINTH_ELEVATOR_OPEN`, `0x01f7aa04 & 0x04000000`) is set,
+    ///   sets `flag(653)` (`FLAG_LABYRINTH_ELEVATOR_PAUSE`, `0x01f7aa30 |= 0x2000`),
+    ///   `open_wait_secs = 2.0f` (`0x40000000`), `cabin_y_mm = -45600.0f` (`0xc7322000`), and
+    ///   `gate_offset_mm = 450.0f` (`0x43e10000`).
+    pub fn on_room_init(
+        &mut self,
+        stage_id: u16,
+        room_id: u16,
+        flags: &mut crate::events::EventFlags,
+    ) {
+        if stage_id == 34 && room_id == 0x78 {
+            let el = &mut self.labyrinth_elevator;
+            el.audio_speed_frame_mm = 0.0;
+            el.accel_dist_mm = 0.0;
+            el.shake_xz_mm = [0.0, 0.0];
+            el.cabin_y_mm = 0.0;
+            el.gate_offset_mm = 0.0;
+            el.gate_velocity_mm_per_sec = 0.0;
+            el.close_wait_secs = 0.0;
+            el.open_wait_secs = 0.0;
+            el.descending = false;
+            el.audio_fade_secs = 0.0;
+            if flags.get(FLAG_LABYRINTH_ELEVATOR_OPEN) {
+                flags.set(FLAG_LABYRINTH_ELEVATOR_PAUSE, true);
+                el.open_wait_secs = LABYRINTH_ELEVATOR_GATE_WAIT_SECS;
+                el.cabin_y_mm = LABYRINTH_ELEVATOR_BOTTOM_Y_MM;
+                el.gate_offset_mm = LABYRINTH_ELEVATOR_GATE_TRAVEL_MM;
+                el.gate_open_ratio = 1.0;
+                el.gate_target_open = true;
+                el.arrived = true;
+            } else {
+                el.gate_open_ratio = 0.0;
+                el.gate_target_open = false;
+                el.arrived = false;
+            }
+        }
+    }
+}
+
 /// Advances Stage 34 (`labyrinth_w`) animated stage models: Elevator Gate (`0x0530`),
 /// Rotating Cube (`0x0522`), and Spinning Fan (`0x0523`).
 pub(super) fn tick_stage34_labyrinth_w(
@@ -42,6 +90,7 @@ pub(super) fn tick_stage34_labyrinth_w(
     dt: f32,
     out: &mut StageModelTickOutput,
 ) {
+    let frozen = dt <= 0.0;
     // SH2:EE `LabyrinthElevatorVolumeFix` (`Patches/LabyrinthElevatorVolumeFix.cpp:24, 65`):
     // Uses 1/60 s (60 FPS) vs 1/30 s (30 FPS) frame time for audio fade and full `1.0`
     // volume instead of vanilla `0.8`, while physical gate & cabin motion uses real `dt`.
@@ -76,7 +125,7 @@ pub(super) fn tick_stage34_labyrinth_w(
     let el = &mut mgr.labyrinth_elevator;
     let mut emitted_loop_fade = false;
 
-    if !paused {
+    if !paused && !frozen {
         let mut gate_sliding = false;
         if f_open {
             if el.open_wait_secs == 0.0 {
@@ -181,11 +230,11 @@ pub(super) fn tick_stage34_labyrinth_w(
     // - On arrival (`cabin_y_mm < -45600.0`), clamps to `-45600.0`, raises `flag(314)` (and `29`
     //   if `28` is set), stops `0x4654`, and restores `DAT_0079b830 = 1` (`can_quicksave`).
     let el = &mut mgr.labyrinth_elevator;
-    if f_open {
+    if !frozen && f_open {
         el.cabin_y_mm = LABYRINTH_ELEVATOR_BOTTOM_Y_MM;
         el.descending = false;
         el.shake_xz_mm = [0.0, 0.0];
-    } else if f_closed_ready || el.descending {
+    } else if !frozen && (f_closed_ready || el.descending) {
         el.descending = true;
         el.audio_fade_secs += audio_fade_dt;
         let max_frame_mm = audio_fade_dt * LABYRINTH_ELEVATOR_SPEED_MM_PER_SEC;
@@ -292,7 +341,7 @@ pub(super) fn tick_stage34_labyrinth_w(
     // while bones `0` (`-gate_offset_z`) and `1` (`+gate_offset_z`) vibrate when closed/moving.
     let gate_offset_z = el.gate_open_ratio * travel;
     let max_frame_mm = audio_fade_dt * LABYRINTH_ELEVATOR_SPEED_MM_PER_SEC;
-    let gate_jitter_amp = if max_frame_mm > 0.0 && el.gate_offset_mm != travel {
+    let gate_jitter_amp = if !frozen && max_frame_mm > 0.0 && el.gate_offset_mm != travel {
         (el.audio_speed_frame_mm * LABYRINTH_ELEVATOR_GATE_JITTER_SCALE) / max_frame_mm
     } else {
         0.0

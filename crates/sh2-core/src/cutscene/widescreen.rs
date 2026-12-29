@@ -7,9 +7,10 @@
 //!   - Authored for a `4:3` (`640x448` PS2 / `640x480` PC) frame:
 //!     $$\text{scr\_z} = \text{plane} \times 1.14702 \times \text{demo\_fov\_scale}$$
 //!     $$\text{fov\_y} = 2 \arctan\left(\frac{224.0}{\text{scr\_z}}\right)$$
-//!   - Values `< 50.0` (e.g. zero-initialized `camera_plane == 0.0` prior to the first camera
-//!     plane key) fall back defensively to [`DEMO_SCREEN_SY`] (`448.0`, matching
-//!     `PS2_DEFAULT_PROJECTION_SCR_Z` in `SLUS_202.28` `vcSetProjectionValue` `0x0019db98`).
+//!   - Non-finite results or values below the defensive floor [`sh2_assets::formats::demo::MIN_VALID_SCR_Z`]
+//!     (`50.0`, distinct from `vcSetProjectionValue`'s `param_1 == 0.0` check) fall back to
+//!     [`DEMO_SCREEN_SY`] (`448.0`, matching `PS2_DEFAULT_PROJECTION_SCR_Z` in `SLUS_202.28`
+//!     `vcSetProjectionValue` `0x0019db80` / `0x0019db98`, `view/vc_main.c:4104`).
 //! - **SH2:EE `ReduceCutsceneFOV` (`WidescreenFixesPack/WidescreenFixesPack.cpp:161-163`,
 //!   `native-upgrade`)**:
 //!   - Multiplies `scr_z` by `1.125` at `16:9` to zoom in slightly and hide off-screen actors parked
@@ -24,7 +25,7 @@
 //!     actors parked outside the `4:3` frame are automatically culled in the widescreen side margins.
 
 use serde::{Deserialize, Serialize};
-use sh2_assets::formats::demo::{DEMO_SCREEN_SY, DEMO_SCR_Z_SCALE};
+use sh2_assets::formats::demo::{clamp_demo_scr_z, raw_demo_scr_z, DEMO_SCREEN_SY};
 
 /// Original authored 4:3 aspect ratio (`4.0 / 3.0 = 1.3333334`, math-derived PS2/PC reference frame).
 pub const AUTHORED_4X3_ASPECT: f32 = 4.0 / 3.0;
@@ -106,7 +107,10 @@ impl CutsceneWidescreenMode {
 /// letterbox framing (`SH2-286`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum CutsceneBorderMode {
-    /// Always render original PS2 cutscene letterbox borders (`f0 = 0.395, f1 = 0.605`, Vanilla PS2 default).
+    /// Always render original PS2 cutscene letterbox borders (`DramaDemoFade` `0x001b3390`,
+    /// `Event/demoview.c:1067-1077`: Q12 bars `0xf000..0xf400` and `0x0c00..0x1000`, i.e.,
+    /// `1024/8192 = 12.5%` per edge; Vanilla PS2 default). Note: `f0 = 0.395, f1 = 0.605` are
+    /// SH2:EE `WidescreenFixesPack` values, not PS2 `DramaDemoFade`.
     #[default]
     Enabled,
     /// Automatically hides top/bottom `4:3` letterbox bars when `viewport_aspect > 4.0 / 3.0`
@@ -175,23 +179,22 @@ pub fn compute_widescreen_scr_z(
     viewport_aspect: f32,
     mode: CutsceneWidescreenMode,
 ) -> f32 {
-    let scale = if demo_fov_scale > 0.0 {
-        demo_fov_scale
-    } else {
-        1.0
-    };
-    let mut scr_z = camera_plane * DEMO_SCR_Z_SCALE * scale;
+    let mut scr_z = raw_demo_scr_z(camera_plane, demo_fov_scale);
     if mode == CutsceneWidescreenMode::Sh2eeZoom16x9 {
-        let clamped_aspect = viewport_aspect.clamp(AUTHORED_4X3_ASPECT, STANDARD_16X9_ASPECT);
+        let clamped_aspect = if viewport_aspect.is_finite() {
+            viewport_aspect.clamp(AUTHORED_4X3_ASPECT, STANDARD_16X9_ASPECT)
+        } else {
+            AUTHORED_4X3_ASPECT
+        };
         let t =
             (clamped_aspect - AUTHORED_4X3_ASPECT) / (STANDARD_16X9_ASPECT - AUTHORED_4X3_ASPECT);
         let zoom = 1.0 + (SH2EE_16X9_SCR_Z_ZOOM - 1.0) * t.clamp(0.0, 1.0);
+        // Apply `Sh2eeZoom16x9` zoom before `clamp_demo_scr_z` so `46.0 <= base_scr_z < 50.0`
+        // at 16:9 scales above `MIN_VALID_SCR_Z` (`>= 51.75`) instead of snapping to `448.0`,
+        // preserving prior `demo/widescreen.rs` ordering.
         scr_z *= zoom;
     }
-    if scr_z < 50.0 {
-        scr_z = DEMO_SCREEN_SY;
-    }
-    scr_z
+    clamp_demo_scr_z(scr_z)
 }
 
 /// Computes aspect-aware vertical field-of-view in radians (`fov_y`) from `camera_plane`,
@@ -318,6 +321,54 @@ mod tests {
         );
         let expected_zoom_fov = 2.0 * (DEMO_SCREEN_SY * 0.5 / z_zoom_16_9).atan();
         assert!((fov_zoom - expected_zoom_fov).abs() < 1e-6);
+
+        // 5. Non-finite inputs fall back cleanly to DEMO_SCREEN_SY / unzoomed 4:3 aspect.
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(
+                compute_widescreen_scr_z(
+                    bad,
+                    1.0,
+                    STANDARD_16X9_ASPECT,
+                    CutsceneWidescreenMode::Sh2eeZoom16x9,
+                ),
+                DEMO_SCREEN_SY
+            );
+            assert!(
+                (compute_widescreen_scr_z(
+                    plane,
+                    bad,
+                    STANDARD_16X9_ASPECT,
+                    CutsceneWidescreenMode::Pillarbox4x3,
+                ) - z_4_3)
+                    .abs()
+                    < 1e-5
+            );
+            assert!(
+                (compute_widescreen_scr_z(plane, 1.0, bad, CutsceneWidescreenMode::Sh2eeZoom16x9,)
+                    - z_4_3)
+                    .abs()
+                    < 1e-5
+            );
+        }
+
+        // 6. Zoom-before-fallback ordering: `46.0 <= base_scr_z < 50.0` zooms above floor at 16:9.
+        let edge_plane = 46.0 / sh2_assets::formats::demo::DEMO_SCR_Z_SCALE;
+        assert_eq!(
+            compute_widescreen_scr_z(
+                edge_plane,
+                1.0,
+                AUTHORED_4X3_ASPECT,
+                CutsceneWidescreenMode::Sh2eeZoom16x9,
+            ),
+            DEMO_SCREEN_SY
+        );
+        let edge_zoomed = compute_widescreen_scr_z(
+            edge_plane,
+            1.0,
+            STANDARD_16X9_ASPECT,
+            CutsceneWidescreenMode::Sh2eeZoom16x9,
+        );
+        assert!((edge_zoomed - 46.0 * SH2EE_16X9_SCR_Z_ZOOM).abs() < 1e-4);
     }
 
     #[test]

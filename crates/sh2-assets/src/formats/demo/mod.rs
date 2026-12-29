@@ -47,6 +47,39 @@ pub const DEMO_SCREEN_SY: f32 = 448.0;
 /// Retail `DdsPlay` camera projection scale factor (`0x6b06ac` in `sh2pc.exe` = `1.14702`).
 pub const DEMO_SCR_Z_SCALE: f32 = 1.147_02;
 
+/// Defensive lower floor (`50.0`) below which degenerate `camera_plane` values fall back to
+/// [`DEMO_SCREEN_SY`] (`448.0`).
+///
+/// Distinct from the binary fallback itself: `SLUS_202.28` `vcSetProjectionValue` (`0x0019db80`,
+/// `0x0019db98` `448.0f`) checks `param_1 == 0.0` only (`view/vc_main.c:4104`); `50.0` is a
+/// defensive `non-binary` floor preserved from the prior `demo/widescreen.rs` implementation.
+pub const MIN_VALID_SCR_Z: f32 = 50.0;
+
+/// Computes the unzoomed 1:1 PS2/PC projection focal distance `camera_plane * DEMO_SCR_Z_SCALE * scale`
+/// (`DdsPlay` in `SLUS_202.28` `0x001b1980` `Event/demoview.c`, `sh2pc.exe` `0x004a17b1` /
+/// `0x006b06ac`), normalizing non-finite or non-positive `demo_fov_scale` to `1.0`.
+#[inline]
+pub fn raw_demo_scr_z(camera_plane: f32, demo_fov_scale: f32) -> f32 {
+    let scale = if demo_fov_scale.is_finite() && demo_fov_scale > 0.0 {
+        demo_fov_scale
+    } else {
+        1.0
+    };
+    camera_plane * DEMO_SCR_Z_SCALE * scale
+}
+
+/// Normalizes a computed projection focal distance `scr_z`, falling back to [`DEMO_SCREEN_SY`]
+/// (`448.0`, `vcSetProjectionValue` `0x0019db80` / `0x0019db98`) when non-finite (`NaN`/`±Inf`)
+/// or below [`MIN_VALID_SCR_Z`] (`50.0`).
+#[inline]
+pub fn clamp_demo_scr_z(scr_z: f32) -> f32 {
+    if !scr_z.is_finite() || scr_z < MIN_VALID_SCR_Z {
+        DEMO_SCREEN_SY
+    } else {
+        scr_z
+    }
+}
+
 /// Unpacks a custom 16-bit half-float (`u16` little-endian) into an IEEE-754 `f32`,
 /// matching `DdsReadFloat2` (`0x001b0dd0` in `SLUS_202.28`, `0x49fbe0` in `sh2pc.exe`).
 ///

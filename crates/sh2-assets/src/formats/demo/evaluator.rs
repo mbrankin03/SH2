@@ -1,8 +1,8 @@
 //! Stateful `.dds` keyframe evaluator (`DdsPlay` / `DramaDemoInit` / `DramaDemoSkipLast`) (`SH2-63`).
 
 use super::{
-    dds_rotation_to_interest, DemoCameraOp, DemoCharOp, DemoDdsFile, DemoLightKind, DemoLightOp,
-    DEMO_MAX_CHARS, DEMO_MAX_LIGHTS, DEMO_SCREEN_SY, DEMO_SCR_Z_SCALE,
+    clamp_demo_scr_z, dds_rotation_to_interest, raw_demo_scr_z, DemoCameraOp, DemoCharOp,
+    DemoDdsFile, DemoLightKind, DemoLightOp, DEMO_MAX_CHARS, DEMO_MAX_LIGHTS, DEMO_SCREEN_SY,
 };
 
 /// Evaluates state of a single dynamic light at a keyframe (`SceneLight` in `DdsPlayLight`).
@@ -182,22 +182,14 @@ impl DemoKeyframeState {
     ///
     /// $$\text{scr\_z} = \text{camera\_plane} \times 1.14702 \times \text{demo\_fov\_scale}$$
     ///
-    /// Values `< 50.0` (e.g. zero-initialized `camera_plane == 0.0` prior to the first camera
-    /// plane key) fall back defensively to [`DEMO_SCREEN_SY`] (`448.0`, matching
-    /// `PS2_DEFAULT_PROJECTION_SCR_Z` in `SLUS_202.28` `vcSetProjectionValue` `0x0019db98`).
+    /// Non-finite (`NaN`/`±Inf`) or non-positive `demo_fov_scale` values normalize to `1.0` via
+    /// [`raw_demo_scr_z`]. Non-finite results or values below the defensive floor
+    /// [`super::MIN_VALID_SCR_Z`] (`50.0`, distinct from `vcSetProjectionValue`'s `param_1 == 0.0`
+    /// check in `SLUS_202.28` `0x0019db80`) fall back to [`DEMO_SCREEN_SY`] (`448.0`,
+    /// `vcSetProjectionValue` `0x0019db80` / `0x0019db98`) via [`clamp_demo_scr_z`].
     #[inline]
     pub fn native_scr_z(&self, demo_fov_scale: f32) -> f32 {
-        let scale = if demo_fov_scale > 0.0 {
-            demo_fov_scale
-        } else {
-            1.0
-        };
-        let scr_z = self.camera_plane * DEMO_SCR_Z_SCALE * scale;
-        if scr_z < 50.0 {
-            DEMO_SCREEN_SY
-        } else {
-            scr_z
-        }
+        clamp_demo_scr_z(raw_demo_scr_z(self.camera_plane, demo_fov_scale))
     }
 
     /// Computes the native 1:1 PS2/PC vertical field-of-view in radians (`fov_y`) for the

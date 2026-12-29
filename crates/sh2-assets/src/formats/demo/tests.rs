@@ -84,3 +84,62 @@ fn test_demo_keyframe_state_default_is_zero_initialized() {
     assert_eq!(state.char_positions, [[0.0; 3]; DEMO_MAX_CHARS]);
     assert_eq!(state.char_visible, [false; DEMO_MAX_CHARS]);
 }
+
+#[test]
+fn test_native_scr_z_and_vertical_fov_nominal_and_edge_cases() {
+    let default_fov = 2.0 * (DEMO_SCREEN_SY * 0.5 / DEMO_SCREEN_SY).atan();
+
+    // Nominal DdsPlay projection: scr_z = plane * 1.14702 * demo_fov_scale
+    let state = DemoKeyframeState {
+        camera_plane: 320.0,
+        ..Default::default()
+    };
+    let expected_scr_z = 320.0 * DEMO_SCR_Z_SCALE * 1.25;
+    assert!((state.native_scr_z(1.25) - expected_scr_z).abs() < 1e-4);
+    let expected_fov = 2.0 * (DEMO_SCREEN_SY * 0.5 / expected_scr_z).atan();
+    assert!((state.native_vertical_fov_radians(1.25) - expected_fov).abs() < 1e-6);
+
+    // Non-positive or non-finite demo_fov_scale normalizes to 1.0
+    let unscaled_scr_z = 320.0 * DEMO_SCR_Z_SCALE;
+    for bad_scale in [0.0, -1.5, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        assert!(
+            (state.native_scr_z(bad_scale) - unscaled_scr_z).abs() < 1e-4,
+            "unexpected scr_z for scale {bad_scale}"
+        );
+        let expected_unscaled_fov = 2.0 * (DEMO_SCREEN_SY * 0.5 / unscaled_scr_z).atan();
+        assert!(
+            (state.native_vertical_fov_radians(bad_scale) - expected_unscaled_fov).abs() < 1e-6
+        );
+    }
+
+    // Zero, sub-floor (< MIN_VALID_SCR_Z), negative, and non-finite camera_plane fall back to 448.0
+    for bad_plane in [
+        0.0,
+        -100.0,
+        40.0,
+        (MIN_VALID_SCR_Z - 0.1) / DEMO_SCR_Z_SCALE,
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+    ] {
+        let degenerate = DemoKeyframeState {
+            camera_plane: bad_plane,
+            ..Default::default()
+        };
+        assert_eq!(
+            degenerate.native_scr_z(1.0),
+            DEMO_SCREEN_SY,
+            "unexpected scr_z for camera_plane {bad_plane}"
+        );
+        let fov = degenerate.native_vertical_fov_radians(1.0);
+        assert!(fov.is_finite());
+        assert!((fov - default_fov).abs() < 1e-6);
+    }
+
+    // Boundary just at MIN_VALID_SCR_Z stays un-clamped
+    let boundary = DemoKeyframeState {
+        camera_plane: MIN_VALID_SCR_Z / DEMO_SCR_Z_SCALE,
+        ..Default::default()
+    };
+    assert!((boundary.native_scr_z(1.0) - MIN_VALID_SCR_Z).abs() < 1e-4);
+}

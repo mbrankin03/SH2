@@ -55,10 +55,10 @@ pub use cls::{
     CLS_MAGIC_A, CLS_MAGIC_B, CLS_MAGIC_PROTO, MAX_FACIAL_CLUSTERS,
 };
 pub use demo::{
-    dds_f16_to_f32, dds_rotation_to_interest, parse_demo_dds, DemoCameraOp, DemoCharOp,
-    DemoDdsEvaluator, DemoDdsFile, DemoDdsHeader, DemoFrameRecord, DemoKeyframeState,
-    DemoLightKind, DemoLightOp, DemoLightState, DEMO_DDS_MAGIC, DEMO_MAX_CHARS, DEMO_MAX_LIGHTS,
-    DEMO_SCREEN_SY, DEMO_SCR_Z_SCALE,
+    clamp_demo_scr_z, dds_f16_to_f32, dds_rotation_to_interest, parse_demo_dds, raw_demo_scr_z,
+    DemoCameraOp, DemoCharOp, DemoDdsEvaluator, DemoDdsFile, DemoDdsHeader, DemoFrameRecord,
+    DemoKeyframeState, DemoLightKind, DemoLightOp, DemoLightState, DEMO_DDS_MAGIC, DEMO_MAX_CHARS,
+    DEMO_MAX_LIGHTS, DEMO_SCREEN_SY, DEMO_SCR_Z_SCALE, MIN_VALID_SCR_Z,
 };
 pub use dxt::{decode_dds_file, decode_dxt, encode_dds_rgba, encode_dxt_rgba};
 pub use fcl::{

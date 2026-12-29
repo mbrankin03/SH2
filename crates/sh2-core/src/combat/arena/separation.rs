@@ -63,11 +63,13 @@ pub(crate) fn enemy_collision_weight(enemy: &EnemyActor) -> i32 {
 /// Returns `true` when `enemy` participates in grounded standing character-to-character cylinder
 /// separation.
 ///
-/// Excludes dead, lying/downed (`enSetHitColumn` `flag & 0x20`, `SLUS_202.28` `0x001440c0`),
-/// ceiling/hovering (`flag & 0x40`, including `FleshLips` `+400.0` at `en_common.c:2249-2252`,
-/// `Mandarin` `+500.0` at `en_common.c:2276-2279`, and hovering `MaryBoss`), `Creeper`, and
-/// `RoomInsect`. Under-grate `Mandarin` actors are separated separately in
-/// [`CombatArena::resolve_mandarin_separations`].
+/// Excludes dead, lying/downed (note: `enSetHitColumn` `flag & 0x20` at `en_common.c:2295-2300` is
+/// the symmetric `[pos.y - radius, pos.y + radius]` column branch, not set by lying/downed
+/// enemies), hovering `MaryBoss` (`'\v'`, `en_bos.c:51` `0x402`, `+400.0` inside `!(flag & 0x40)`
+/// at `en_common.c:2253-2256`), ceiling/under-grate `flag & 0x40` actors (`FleshLips` `en_ike.c:67`
+/// `0x42`, no `+400.0` offset at `en_common.c:2287-2290`; `Mandarin` `'\n'`, `en_arm.c:57` `0x8442`,
+/// `+500.0` at `en_common.c:2283-2286`), `Creeper`, and `RoomInsect`. Under-grate `Mandarin` actors
+/// are separated separately in [`CombatArena::resolve_mandarin_separations`].
 #[inline]
 fn participates_in_chara_separation(enemy: &EnemyActor) -> bool {
     !(enemy.is_dead()
@@ -91,7 +93,7 @@ fn participates_in_chara_separation(enemy: &EnemyActor) -> bool {
 ///   James/Maria `move_col` in `PlayerSetColumn_SetTarget` `SLUS_202.28` `0x00107d40` / `sh2pc.exe`
 ///   `0x0052f110`, rather than `enSetHitColumn`'s weapon-hit `ep.y`).
 /// - `y_top`: `ep.y - sz.height` with no `800.0` floor, matching `enSetHitColumn` (`SLUS_202.28`
-///   `0x001440c0`, `Enemy/en_common.c:2249-2258` / `sh2pc.exe` `FUN_004a9680` `0x004a9680`,
+///   `0x001440c0`, `Enemy/en_common.c:2257-2259` / `sh2pc.exe` `FUN_004a9680` `0x004a9680`,
 ///   `sh2pc_004a0000.c:7170-7176`).
 #[inline]
 pub(crate) fn enemy_separation_column(enemy: &EnemyActor) -> CollisionColumn {

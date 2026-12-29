@@ -2,11 +2,13 @@
 
 use std::sync::{Arc, RwLock};
 
-use crate::{effects, fog, pipeline, post, shadow, skeletal};
+use crate::{effects, pipeline, post, shadow, skeletal};
 
 mod adapter;
 mod bind_groups;
 mod samplers;
+mod shadow_pipelines;
+mod water_pipelines;
 
 pub use adapter::{select_memory_hints, select_required_device_features};
 
@@ -119,102 +121,52 @@ impl RenderContext {
             scene_depth_format,
             &geometry_pipeline.bind_group_layout,
         );
-        let fog_pipeline = fog::FogComputePipeline::new(&device);
-        let screen_fog_pipeline = fog::ScreenFogPipeline::new(&device, Self::HDR_FORMAT);
-        let fog_particle_pipeline =
-            fog::FogParticlePipeline::new(&device, Self::HDR_FORMAT, scene_depth_format);
-        let spotlight_shadow_pipeline =
-            fog::SpotlightShadowPipeline::new(&device, Self::DEPTH_FORMAT);
-        let pcss_shadow_pipeline = shadow::PcssShadowPipeline::new(
+        let shadow_pipelines::ShadowAndFogPipelines {
+            fog_pipeline,
+            screen_fog_pipeline,
+            fog_particle_pipeline,
+            spotlight_shadow_pipeline,
+            pcss_shadow_pipeline,
+            shadow_atlas_pipeline,
+            clustered_light_pipeline,
+            shadow_blur_pipeline,
+            stencil_shadow_pipeline,
+        } = shadow_pipelines::create_shadow_and_fog_pipelines(
             &device,
-            Self::DEPTH_FORMAT,
-            &skeletal_pipeline.bone_bind_group_layout,
-        );
-        let shadow_atlas_pipeline = shadow::ShadowAtlasPipeline::new(
-            &device,
-            Self::DEPTH_FORMAT,
-            &skeletal_pipeline.bone_bind_group_layout,
-        );
-        let clustered_light_pipeline = crate::light::ClusteredLightPipeline::new(&device);
-        let shadow_darken_bind_group_layout =
-            shadow::StencilShadowPipeline::create_darken_bind_group_layout(&device);
-        let shadow_blur_pipeline = shadow::ShadowBlurPipeline::new(
-            &device,
-            Self::HDR_FORMAT,
-            scene_depth_format,
-            &shadow_darken_bind_group_layout,
-        );
-        shadow_blur_pipeline.update_uniforms(
             &queue,
-            (shadow::PS2_DEFAULT_ROOM_SHADOW_COLOR as f32) / 128.0,
-        );
-        let stencil_shadow_pipeline = shadow::StencilShadowPipeline::new(
-            &device,
             Self::HDR_FORMAT,
+            Self::DEPTH_FORMAT,
             scene_depth_format,
             &geometry_pipeline.bind_group_layout,
-            &shadow_blur_pipeline.bind_group_layout,
-            shadow_darken_bind_group_layout,
+            &skeletal_pipeline.bone_bind_group_layout,
         );
         let textures = create_initial_textures(&device, &queue, config, &shadow_blur_pipeline);
-        let lens_flare_pipeline = effects::LensFlarePipeline::new(&device, Self::HDR_FORMAT);
-        let spray_mist_pipeline =
-            effects::SprayMistPipeline::new(&device, Self::HDR_FORMAT, scene_depth_format);
-        let water_utility_textures = crate::water::WaterUtilityTextures::new(&device, &queue);
-        let water_pipeline = crate::water::LakeWaterPipeline::new(
-            &device,
-            Self::HDR_FORMAT,
-            scene_depth_format,
-            &textures.dummy_hdr_color_view,
-            &depth_sample_view,
-            &water_utility_textures,
-        );
-        let forest_water_pipeline = crate::water::ForestPondWaterPipeline::new(
-            &device,
-            Self::HDR_FORMAT,
-            scene_depth_format,
-            &water_pipeline.reflection_view,
-            &textures.dummy_hdr_color_view,
-            &depth_sample_view,
-            &water_utility_textures,
-        );
-        let toluca_water_pipeline = crate::water::ForestPondWaterPipeline::new_with_grid(
-            &device,
-            Self::HDR_FORMAT,
-            scene_depth_format,
-            &water_pipeline.reflection_view,
-            &textures.dummy_hdr_color_view,
-            &depth_sample_view,
-            &water_utility_textures,
-            sh2_core::effects::LAKE_WATER_GRID_NX,
-            sh2_core::effects::LAKE_WATER_GRID_NZ,
-        );
-        let indoor_water_pipeline = crate::water::IndoorWaterPipeline::new(
+        let water_pipelines::WaterPipelines {
+            water_utility_textures,
+            water_pipeline,
+            forest_water_pipeline,
+            toluca_water_pipeline,
+            indoor_water_pipeline,
+            mirror_pipeline,
+        } = water_pipelines::create_water_and_mirror_pipelines(
             &device,
             &queue,
             Self::HDR_FORMAT,
             scene_depth_format,
             &textures.dummy_hdr_color_view,
             &depth_sample_view,
-            &water_utility_textures,
-        );
-        let mirror_pipeline = crate::mirror::PlanarMirrorPipeline::new_with_msaa(
-            &device,
-            &queue,
-            Self::HDR_FORMAT,
-            scene_depth_format,
             &geometry_pipeline.bind_group_layout,
             msaa4x_supported,
             msaa8x_supported,
         );
-        let dust_pipeline =
-            effects::DustParticlePipeline::new(&device, Self::HDR_FORMAT, scene_depth_format);
-        let billboard_fx_pipeline =
-            effects::BillboardFxPipeline::new(&device, Self::HDR_FORMAT, scene_depth_format);
-        let rain_pipeline =
-            effects::RainParticlePipeline::new(&device, Self::HDR_FORMAT, scene_depth_format);
-        let blood_pipeline =
-            effects::BloodEffectPipeline::new(&device, Self::HDR_FORMAT, scene_depth_format);
+        let water_pipelines::FxPipelines {
+            lens_flare_pipeline,
+            spray_mist_pipeline,
+            dust_pipeline,
+            billboard_fx_pipeline,
+            rain_pipeline,
+            blood_pipeline,
+        } = water_pipelines::create_fx_pipelines(&device, Self::HDR_FORMAT, scene_depth_format);
         let gtao_pipeline = post::ContactGtaoPipeline::new(&device, &queue);
         let smaa_pipeline = post::SmaaPipeline::new(&device, &queue);
         let post_pipeline = post::PostProcessPipeline::new(&device, &queue);
@@ -543,50 +495,4 @@ impl RenderContext {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::Ordering;
-
-    #[test]
-    fn headless_render_context_defaults_to_strict_vanilla_ps2() {
-        let Some(ctx) = RenderContext::new_headless(RendererConfig::default()) else {
-            return;
-        };
-        assert!(
-            !ctx.pcss_enabled.load(Ordering::Relaxed),
-            "pcss_enabled must default to false for strict Vanilla PS2 parity"
-        );
-        assert!(
-            !ctx.clustered_lighting_enabled.load(Ordering::Relaxed),
-            "clustered_lighting_enabled must default to false for strict Vanilla PS2 parity"
-        );
-        assert!(
-            !ctx.volumetric_god_rays_enabled.load(Ordering::Relaxed),
-            "volumetric_god_rays_enabled must default to false for strict Vanilla PS2 parity"
-        );
-        assert!(
-            !ctx.contact_gtao_enabled.load(Ordering::Relaxed),
-            "contact_gtao_enabled must default to false for strict Vanilla PS2 parity"
-        );
-        assert_eq!(
-            ctx.smaa_quality(),
-            crate::post::SmaaQuality::Off,
-            "smaa_quality must default to Off for strict Vanilla PS2 parity"
-        );
-        assert_eq!(
-            ctx.msaa_sample_count(),
-            1,
-            "msaa_sample_count must default to 1 for strict Vanilla PS2 parity"
-        );
-        assert!(
-            !ctx.is_msaa_allocated(),
-            "MSAA targets must remain unallocated (0 VRAM) when sample_count == 1"
-        );
-        assert!(
-            !ctx.is_hdr_output_enabled(),
-            "hdr_output_enabled must default to false for strict Vanilla PS2 parity"
-        );
-        assert!(!ctx.lake_water_enabled.load(Ordering::Relaxed));
-        assert!(!ctx.water_reflection_pass_enabled.load(Ordering::Relaxed));
-    }
-}
+mod tests;

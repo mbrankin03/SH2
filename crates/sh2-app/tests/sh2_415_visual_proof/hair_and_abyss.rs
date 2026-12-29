@@ -15,14 +15,14 @@ use sh2_renderer::light::SpotlightUniforms;
 use sh2_renderer::skeletal::{
     compute_welded_opaque_normals, SEAM_WELD_MAX_POS_DIST_SQ_MM2, SEAM_WELD_MIN_NORMAL_DOT,
 };
-
-/// Local same-UV epsilon (`(0.001)^2`) for `SH2-415` regression assertions on non-UV-split pairs.
-const TEST_SAME_UV_EPS_SQ: f32 = 1e-6;
 use sh2_renderer::{
     GpuSkeletalMesh, RenderContext, RendererConfig, SkeletalDrawItem, SkeletalVertex,
 };
 
 use super::{build_model_texture_bgs, proof_out_dir, readback_ldr_rgba, save_png};
+
+/// Local same-UV epsilon (`(0.001)^2`) for `SH2-415` regression assertions on non-UV-split pairs.
+const TEST_SAME_UV_EPS_SQ: f32 = 1e-6;
 
 fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]

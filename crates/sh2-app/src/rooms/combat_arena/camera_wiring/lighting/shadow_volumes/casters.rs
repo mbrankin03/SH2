@@ -234,6 +234,9 @@ pub(super) fn append_character_caster_with_parent(
                 },
             )
         } else {
+            // Standalone weapon fallback (only reachable when no James caster ran earlier in the
+            // frame to populate `parent_jms`); uses the weapon's own resolved light & range instead
+            // of inheriting James's `far * 1.2` (`FUN_005a69f0:1892-1908`).
             (
                 ground_y_mm,
                 params.drop_light_dir,

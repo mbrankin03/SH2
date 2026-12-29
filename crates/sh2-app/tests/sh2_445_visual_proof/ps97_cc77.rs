@@ -7,7 +7,8 @@
 //! - `cc77` (`note_20261229_132103`): Drop shadow orthogonal `t >= 0` clamp, `16 mm` PC bias
 //!   (`sh2pc.exe` `FUN_005a7560:2193`), and `EnhancedEditionSoft` softening
 //!   (`DEFAULT_DROP_ENV.blur_or_mode != 0`), preserving `D3DRS_FOGENABLE = 0` shadow-after-fog
-//!   parity (`sh2pc.exe` `0x00440000:2441`, `SLUS_202.28` `0x001a0500`, `SH2-442`).
+//!   parity (`sh2pc.exe` `FUN_00445380` `0x00445380`, `sh2pc_00440000.c:2441`, `SLUS_202.28`
+//!   `0x001a0500`, `SH2-442`).
 
 use glam::{Mat4, Vec3};
 use sh2_assets::AssetPathResolver;
@@ -39,7 +40,7 @@ fn setup_cam(ctx: &RenderContext, eye: Vec3, target: Vec3, w: u32, h: u32, fov_d
 }
 
 #[test]
-fn sh2_445_ps97_abstract_daddy_and_cc77_fogged_drop_shadow_proof() {
+fn sh2_445_ps97_abstract_daddy_and_cc77_grounded_drop_shadow_proof() {
     let resolver = AssetPathResolver::resolve();
     if !resolver.data_dir.join("bg/ps/ps97.map").exists()
         || !resolver.data_dir.join("bg/cc/cc77.map").exists()

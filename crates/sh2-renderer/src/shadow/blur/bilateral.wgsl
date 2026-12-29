@@ -87,6 +87,8 @@ fn bilateral_blur_1d(center_px: vec2<i32>, axis: vec2<i32>, dims: vec2<u32>) -> 
     var sum_m = textureLoad(mask_tex, center_px, 0).r;
     var sum_w = 1.0;
 
+    // `textureLoad` avoids linear filtering on `Depth32Float` (not guaranteed without optional
+    // `float32-filterable`), keeping strict per-texel Reverse-Z edge-stopping at ~2.1 px 4K stride.
     for (var k: i32 = 1; k <= BILATERAL_HALF_TAPS; k = k + 1) {
         let offset_f = f32(k) * step_px;
         let offset_i = max(1, i32(round(offset_f)));

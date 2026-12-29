@@ -175,8 +175,10 @@ pub const ENHANCED_BILATERAL_MIN_RADIUS_PX: f32 = 2.0;
 /// so at `|offset| == radius`, spatial weight decays to `exp(-0.5 * 2.5^2) ≈ 0.044`; `SH2-445`).
 pub const ENHANCED_BILATERAL_SIGMA_RATIO: f32 = 0.4;
 
-/// Half-tap count per axis for the 2-pass separable H+V bilateral Gaussian blur (`33` taps/axis,
-/// keeping spacing `~2.1 px` at 4K `2160p` and `~1.05 px` at `1080p`; `SH2-445`).
+/// Half-tap count per axis for the 2-pass separable H+V bilateral Gaussian blur (`33` taps/axis;
+/// `native-upgrade` / `math-derived` sampling budget with no PS2/PC binary counterpart, keeping
+/// stride `33.75 / 16 ≈ 2.1 px` at 4K `2160p` and `16.875 / 16 ≈ 1.05 px` at `1080p`; strictly
+/// inactive in `ClassicPs2Stencil` / `Ps2Authentic`, `SH2-445`).
 pub const ENHANCED_BILATERAL_HALF_TAPS: i32 = 16;
 
 /// Computes the resolution-proportional separable bilateral blur radius in pixels with no hard

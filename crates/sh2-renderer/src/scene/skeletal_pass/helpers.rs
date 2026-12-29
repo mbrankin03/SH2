@@ -1,10 +1,10 @@
 use crate::light::jms_spot::{
-    GUN_LIGHT_DIRECTIONAL_COLOR, GUN_LIGHT_JMS_BASE_OFFSET, ITEM_0516_PARALLEL_COLOR,
-    ITEM_0516_PARALLEL_DIR, JMS_BOUNCE_LIGHT_SCALE, REVERSE_LIGHT_ROOM_Z_MIRROR,
+    GUN_LIGHT_DIRECTIONAL_COLOR, GUN_LIGHT_JMS_BASE_OFFSET, JMS_BOUNCE_LIGHT_SCALE,
+    REVERSE_LIGHT_ROOM_Z_MIRROR,
 };
 use crate::light::{
     CharacterLightPool, CharacterLightType, SpotlightUniforms, CHARACTER_POOL_LINEAR_SCALE,
-    MODEL3_LIGHT_ENV_RADIUS_MM, PS2_DEFAULT_FLASHLIGHT_FAR_MM, PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
+    MODEL3_LIGHT_ENV_RADIUS_MM,
 };
 use crate::skeletal::{SortedTransparentRun, TransparentSortScratch};
 use crate::SkeletalDrawItem;
@@ -299,94 +299,14 @@ pub(crate) fn apply_character_light_pool_for_actor(
                 }
                 CharacterLightActorKind::UncollectedFlashlightProp
                 | CharacterLightActorKind::Other => {
-                    // `sh2gfw_set_OtherLIGHT` (`0x00130710`) / `sh2gfw_set_OtherOtherLIGHT`
-                    // (`0x001303b0`): Wood Side Rm 205 item `0x516` (`mne.mdl`) receives fixed
-                    // parallel light `(0, -0.1788, -0.9839)` color `(1, 1, 1)` before pickup.
-                    if actor_kind == CharacterLightActorKind::UncollectedFlashlightProp
-                        && !ctx.has_flashlight
-                    {
-                        scratch_pool.set_parallel(
-                            1,
-                            glam::Vec3::from_array(ITEM_0516_PARALLEL_DIR),
-                            glam::Vec3::from_array(ITEM_0516_PARALLEL_COLOR),
-                        );
-                    } else {
-                        scratch_pool.delete(1);
-                    }
-
-                    // Slot 0 spotlight: BG spot > raw pocket flashlight (+ directional gun flash) > `.dds` demo spot.
-                    if let Some(bg) = ctx.bg_spot {
-                        scratch_pool.set_spot(
-                            0,
-                            bg.position,
-                            bg.direction,
-                            bg.color,
-                            bg.outer_cos,
-                            (bg.near_mm, bg.far_mm),
-                        );
-                    } else if let Some(fl) = ctx.james_flashlight {
-                        if gun_active || ctx.fake_spot_num >= 0 {
-                            let col = fl.color
-                                + if gun_active {
-                                    gun_rgb
-                                } else {
-                                    glam::Vec3::ZERO
-                                };
-                            scratch_pool.set_spot(
-                                0,
-                                fl.position,
-                                fl.direction,
-                                col,
-                                fl.outer_cos,
-                                (fl.near_mm, fl.far_mm),
-                            );
-                        } else if let Some(demo) = ctx.demo_spot {
-                            scratch_pool.set_spot(
-                                0,
-                                demo.position,
-                                demo.direction,
-                                demo.color,
-                                demo.outer_cos,
-                                (demo.near_mm, demo.far_mm),
-                            );
-                        } else {
-                            scratch_pool.delete(0);
-                        }
-                    } else if gun_active {
-                        let pos = glam::Vec3::new(
-                            base_uniforms.position[0],
-                            base_uniforms.position[1],
-                            base_uniforms.position[2],
-                        );
-                        let dir = glam::Vec3::new(
-                            base_uniforms.direction_inner[0],
-                            base_uniforms.direction_inner[1],
-                            base_uniforms.direction_inner[2],
-                        )
-                        .normalize_or(glam::Vec3::Z);
-                        scratch_pool.set_spot(
-                            0,
-                            pos,
-                            dir,
-                            gun_rgb,
-                            base_uniforms.color_outer[3],
-                            (
-                                PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
-                                base_uniforms.fill_and_range[1].max(PS2_DEFAULT_FLASHLIGHT_FAR_MM),
-                            ),
-                        );
-                    } else if let Some(demo) = ctx.demo_spot {
-                        scratch_pool.set_spot(
-                            0,
-                            demo.position,
-                            demo.direction,
-                            demo.color,
-                            demo.outer_cos,
-                            (demo.near_mm, demo.far_mm),
-                        );
-                    } else {
-                        scratch_pool.delete(0);
-                    }
+                    super::actor_lights::apply_night_other_actor_lights(
+                        scratch_pool,
+                        &ctx,
+                        &base_uniforms,
+                        actor_kind,
+                        gun_active,
+                        gun_rgb,
+                    );
                 }
             }
         }

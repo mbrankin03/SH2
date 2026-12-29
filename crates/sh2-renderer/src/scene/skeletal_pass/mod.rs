@@ -1,5 +1,6 @@
 //! Main-pass skeletal mesh draw helper for [`RenderContext`].
 
+mod actor_lights;
 mod helpers;
 mod matrix1;
 
@@ -539,5 +540,7 @@ impl RenderContext {
     }
 }
 
+#[cfg(test)]
+mod sh2_446_tests;
 #[cfg(test)]
 mod tests;

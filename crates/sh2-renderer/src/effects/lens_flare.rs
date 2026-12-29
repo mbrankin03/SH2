@@ -151,7 +151,48 @@ pub fn apply_ps2_lens_flare_smoothing(quads: &mut [GpuLensFlareQuad], rate: f32)
     }
 }
 
-/// Instanced GPU quad record for [`LensFlarePipeline`] (`64` bytes, 16-byte aligned).
+/// Exact 4 unique vertices of the 6-vertex `D3DPT_TRIANGLESTRIP` visibility prism in
+/// `sh2pc.exe` `FUN_00511520` (`0x00511520`, `sh2pc_00510000.c:773-805`), in PS2 mm offsets
+/// relative to `flash_pos` (`0x0069f344 = 6.0`, `0x006c3258 = 5.1000004`, `0x0062ede0 = 3.0`).
+/// Strip vertex order is `[v0, v1, v2, v3, v0, v1]`.
+pub const PC_LENS_FLARE_PRISM_UNIQUE_OFFSETS_MM: [[f32; 3]; 4] = [
+    [0.0, -6.0, 0.0],
+    [5.100_000_4, 3.0, -3.0],
+    [0.0, 3.0, 6.0],
+    [-5.100_000_4, 3.0, -3.0],
+];
+
+/// Full 6-vertex `D3DPT_TRIANGLESTRIP` visibility prism from `sh2pc.exe` `FUN_00511520`
+/// (`0x00511520`, `sh2pc_00510000.c:773-805`), in PS2 mm offsets around `flash_pos`.
+pub const PC_LENS_FLARE_PRISM_STRIP_OFFSETS_MM: [[f32; 3]; 6] = [
+    PC_LENS_FLARE_PRISM_UNIQUE_OFFSETS_MM[0],
+    PC_LENS_FLARE_PRISM_UNIQUE_OFFSETS_MM[1],
+    PC_LENS_FLARE_PRISM_UNIQUE_OFFSETS_MM[2],
+    PC_LENS_FLARE_PRISM_UNIQUE_OFFSETS_MM[3],
+    PC_LENS_FLARE_PRISM_UNIQUE_OFFSETS_MM[0],
+    PC_LENS_FLARE_PRISM_UNIQUE_OFFSETS_MM[1],
+];
+
+/// Projects the 4 unique vertices of `sh2pc.exe` `FUN_00511520`'s 6-vertex visibility prism
+/// around `flash_pos_mm` into `[u, v, ndc_z, enabled]` for GPU Reverse-Z depth testing.
+#[must_use]
+pub fn project_lens_flare_prism_uvz(
+    flash_pos_mm: glam::Vec3,
+    view_proj: glam::Mat4,
+) -> [[f32; 4]; 4] {
+    PC_LENS_FLARE_PRISM_UNIQUE_OFFSETS_MM.map(|offset| {
+        let p = flash_pos_mm + glam::Vec3::from_array(offset);
+        let clip = view_proj * p.extend(1.0);
+        if clip.w > 1e-5 {
+            let ndc = clip.truncate() / clip.w;
+            [ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5, ndc.z, 1.0]
+        } else {
+            [-1.0, -1.0, -1.0, 0.0]
+        }
+    })
+}
+
+/// Instanced GPU quad record for [`LensFlarePipeline`] (`144` bytes, 16-byte aligned).
 ///
 /// Supports arbitrary 4-corner rotated quads (Layer 2's 16 starburst rays in
 /// `kari_shLensFlareEffect_Draw` `0x00185140`) as well as axis-aligned sprites.
@@ -170,6 +211,10 @@ pub struct GpuLensFlareQuad {
     /// for 1:1 GPU Z-buffer occlusion (`shLensFlareLightCenterIsVisible` `SLUS_202.28` `0x00187090`,
     /// `Lens/lens_flare.c:63`: `light_z < zbuffer_pixel` => occluded).
     pub center_depth: [f32; 4],
+    /// Projected 4 unique vertices `[u, v, ndc_z, enabled]` of `sh2pc.exe` `FUN_00511520`'s
+    /// 6-vertex `D3DPT_TRIANGLESTRIP` visibility prism (`0x00511520`). When all `.w <= 0.5`,
+    /// `fs_main` falls back to the single-point `center_depth` test.
+    pub prism_verts: [[f32; 4]; 4],
 }
 
 impl GpuLensFlareQuad {
@@ -183,6 +228,7 @@ impl GpuLensFlareQuad {
             uv_rect,
             color,
             center_depth: [0.5, 0.5, 1.0, 0.0],
+            prism_verts: [[0.0; 4]; 4],
         }
     }
 
@@ -191,6 +237,21 @@ impl GpuLensFlareQuad {
     #[must_use]
     pub const fn with_center_depth(mut self, center_uv: [f32; 2], light_ndc_z: f32) -> Self {
         self.center_depth = [center_uv[0], center_uv[1], light_ndc_z, 1.0];
+        self
+    }
+
+    /// Attaches both the light center and the 4 unique projected vertices of `sh2pc.exe`
+    /// `FUN_00511520`'s 6-vertex 3D visibility prism so `x_jlight.mdl` (`0x0705`) cannot
+    /// self-occlude its own lens flare (`SH2-446`).
+    #[must_use]
+    pub const fn with_prism_depth(
+        mut self,
+        center_uv: [f32; 2],
+        light_ndc_z: f32,
+        prism_verts: [[f32; 4]; 4],
+    ) -> Self {
+        self.center_depth = [center_uv[0], center_uv[1], light_ndc_z, 1.0];
+        self.prism_verts = prism_verts;
         self
     }
 
@@ -222,6 +283,7 @@ impl From<LensFlareQuad> for GpuLensFlareQuad {
             uv_rect: [q.uv_min[0], q.uv_min[1], q.uv_max[0], q.uv_max[1]],
             color: q.color_rgba,
             center_depth: [0.5, 0.5, 1.0, 0.0],
+            prism_verts: [[0.0; 4]; 4],
         }
     }
 }
@@ -244,6 +306,10 @@ struct InstanceInput {
     @location(2) uv_rect: vec4<f32>,
     @location(3) color: vec4<f32>,
     @location(4) center_depth: vec4<f32>,
+    @location(5) prism_v0: vec4<f32>,
+    @location(6) prism_v1: vec4<f32>,
+    @location(7) prism_v2: vec4<f32>,
+    @location(8) prism_v3: vec4<f32>,
 };
 
 struct VertexOutput {
@@ -251,6 +317,10 @@ struct VertexOutput {
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
     @location(2) center_depth: vec4<f32>,
+    @location(3) prism_v0: vec4<f32>,
+    @location(4) prism_v1: vec4<f32>,
+    @location(5) prism_v2: vec4<f32>,
+    @location(6) prism_v3: vec4<f32>,
 };
 
 @vertex
@@ -278,30 +348,39 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
     out.uv = uv;
     out.color = inst.color;
     out.center_depth = inst.center_depth;
+    out.prism_v0 = inst.prism_v0;
+    out.prism_v1 = inst.prism_v1;
+    out.prism_v2 = inst.prism_v2;
+    out.prism_v3 = inst.prism_v3;
     return out;
+}
+
+fn sample_visible_reverse_z(s: vec4<f32>, dims: vec2<i32>) -> bool {
+    // Off-screen / behind-far / in-front-of-near guard (`SLUS_202.28`
+    // `shLensFlareSetLightSeed` `0x00187180`, `Lens/lens_flare.c:96-114`).
+    if (s.w <= 0.5 || s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0 || s.z < 0.0 || s.z > 1.0) {
+        return false;
+    }
+    let px = clamp(vec2<i32>(s.xy * vec2<f32>(dims)), vec2<i32>(0), dims - vec2<i32>(1));
+    // Reverse-Z (`1.0` near, `0.0` far): `light_z >= z_buf` passes (`0x00187090`).
+    return s.z >= textureLoad(scene_depth, px, 0);
 }
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if (in.center_depth.w > 0.5) {
-        // Off-screen / behind-far / in-front-of-near guard (`SLUS_202.28`
-        // `shLensFlareSetLightSeed` `0x00187180`, `Lens/lens_flare.c:96-114`): discard rather than
-        // clamping onto edge depth pixels or passing `z > 1.0` unconditionally in Reverse-Z.
-        if (in.center_depth.x < 0.0 || in.center_depth.x > 1.0 ||
-            in.center_depth.y < 0.0 || in.center_depth.y > 1.0 ||
-            in.center_depth.z < 0.0 || in.center_depth.z > 1.0) {
-            discard;
-        }
         let dims = vec2<i32>(textureDimensions(scene_depth));
-        let px = clamp(
-            vec2<i32>(in.center_depth.xy * vec2<f32>(dims)),
-            vec2<i32>(0),
-            dims - vec2<i32>(1),
-        );
-        // Reverse-Z (`1.0` near, `0.0` far): matches `shLensFlareLightCenterIsVisible`
-        // (`SLUS_202.28` `0x00187090`, `Lens/lens_flare.c:63`: `light_z < zbuffer_pixel`).
-        let z_buf = textureLoad(scene_depth, px, 0);
-        if (in.center_depth.z < z_buf) {
+        let has_prism = in.prism_v0.w > 0.5 || in.prism_v1.w > 0.5 || in.prism_v2.w > 0.5 || in.prism_v3.w > 0.5;
+        var vis = sample_visible_reverse_z(in.center_depth, dims);
+        if (!vis && has_prism) {
+            // Retail `sh2pc.exe` `FUN_00511520` (`0x00511520`, `sh2pc_00510000.c:773-805`)
+            // 6-vertex prism visibility test (4 unique corners): pass if any corner passes Z.
+            vis = sample_visible_reverse_z(in.prism_v0, dims)
+                || sample_visible_reverse_z(in.prism_v1, dims)
+                || sample_visible_reverse_z(in.prism_v2, dims)
+                || sample_visible_reverse_z(in.prism_v3, dims);
+        }
+        if (!vis) {
             discard;
         }
     }
@@ -385,6 +464,26 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                 wgpu::VertexAttribute {
                     offset: 64,
                     shader_location: 4,
+                    format: wgpu::VertexFormat::Float32x4,
+                },
+                wgpu::VertexAttribute {
+                    offset: 80,
+                    shader_location: 5,
+                    format: wgpu::VertexFormat::Float32x4,
+                },
+                wgpu::VertexAttribute {
+                    offset: 96,
+                    shader_location: 6,
+                    format: wgpu::VertexFormat::Float32x4,
+                },
+                wgpu::VertexAttribute {
+                    offset: 112,
+                    shader_location: 7,
+                    format: wgpu::VertexFormat::Float32x4,
+                },
+                wgpu::VertexAttribute {
+                    offset: 128,
+                    shader_location: 8,
                     format: wgpu::VertexFormat::Float32x4,
                 },
             ],

@@ -40,7 +40,16 @@ fn apply_skeletal_depth_fog(rgb: vec3<f32>, view_z: f32, env_tint_rgb: vec3<f32>
 // `native-upgrade` PBR tuning constants (strictly inactive in Vanilla PS2 / SH2:EE where
 // `default_normal_view` binds `[128, 128, 255, 255]` and `has_pbr_normal == false`).
 const PBR_SKELETAL_NORMAL_XY_SCALE: f32 = 1.25;
-const PBR_SKELETAL_SPEC_STRENGTH: f32 = 0.45;
+// Dielectric normal-incidence reflectance F0 = ((n - 1) / (n + 1))^2 = 0.04 for IOR ~1.5
+// (skin, wool, cotton, matte cloth; Schlick 1994). Replaces legacy 0.45 metallic glare (`SH2-446`).
+const PBR_SKELETAL_SPEC_STRENGTH: f32 = 0.04;
+// Matte roughness floor for Team Silent's Lambert `mat_type == 2u || mat_type == 3u` submeshes:
+// in `SLUS_202.28` `MakeCalcPartPacket` (`0x0012a130`, `model3_vu0_n.c:508-516`) and `sh2pc.exe`
+// `FUN_00501540`, types 2 and 3 execute identical `MakeLambertShadingPacket` with zero specular
+// packet (only type 4 invokes `MakeSpecularPacket`). Remaps neural roughness `n_sample.a` from
+// `[0, 1]` into `[0.62, 1.0]` (`pbr_smoothness <= 0.38`) while retaining full 4K normal detail
+// (`SH2-446`: e.g. `1503.dds` median A = 0.149; 19 retail `chr/**/*.mdl` files use `mtype == 3`).
+const PBR_SKELETAL_MATTE_ROUGHNESS_MIN: f32 = 0.62;
 
 // Screen-space cotangent frame (`dpdx`/`dpdy`) tangent-space normal perturbation for optional
 // 4K PBR normal+roughness packs (`WorldTextureQuality::Ai4kMaster` / `Ai4kNeuralPbr`).

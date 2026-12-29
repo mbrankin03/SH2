@@ -22,6 +22,12 @@ use sh2_core::collision::raycast::{clamp_camera_ray, RaycastFilter};
 use sh2_core::room_loader::stage_room_descriptor;
 use sh2_core::world::outdoor_grid::OutdoorArea;
 
+use super::metrics::SWEEP_FRAME_COUNT;
+use super::pipelined::{
+    MICRO_PAN_DEG_PER_TICK, MICRO_WALK_MM_PER_TICK, SWEEP_MIN_WALL_CLEARANCE_MM,
+    SWEEP_NEAR_WALL_PROBE_MM,
+};
+
 /// Camera eye height above `.cld` floor in PS2 world millimeters (PS2 `-Y` is up), matching
 /// Team Silent's 1:1 standing player head height (`950.0` mm, `SLUS_202.28` `vcMoveAndSetCamera`
 /// `0x0019df50` `view/vc_util.c:219` / `sh2pc.exe` `FUN_005193a0` `0x005193a0`
@@ -205,10 +211,21 @@ fn evaluate_spawn_candidate(
         (best_any_yaw, max_any_clear)
     };
     let is_enclosed = wall_hits >= 4;
-    // Prefer candidates whose chosen forward sightline clears `pipelined.rs`'s 250 mm
-    // near-wall probe so rooms with a single huge floor quad (like `bg2/ma/ma85`) never
-    // pick a near-wall triangle centroid that flags `CameraInsideWall`.
-    let has_clearance = sightline_clear >= 250.0;
+    let base_fwd = Vec3::new(best_yaw.sin(), 0.0, best_yaw.cos());
+    let has_clearance = sightline_clear >= SWEEP_NEAR_WALL_PROBE_MM
+        && (0..SWEEP_FRAME_COUNT).all(|t| {
+            let fyaw = best_yaw + (t as f32) * MICRO_PAN_DEG_PER_TICK.to_radians();
+            let walk = (t as f32) * MICRO_WALK_MM_PER_TICK;
+            let feye = Vec3::new(eye.x + base_fwd.x * walk, eye.y, eye.z + base_fwd.z * walk);
+            let ffwd = Vec3::new(fyaw.sin(), 0.0, fyaw.cos());
+            let hit = clamp_camera_ray(
+                feye,
+                feye + ffwd * SWEEP_NEAR_WALL_PROBE_MM,
+                cld.walls.iter(),
+                filter,
+            );
+            (hit - feye).length() >= SWEEP_MIN_WALL_CLEARANCE_MM
+        });
     let score = sightline_clear + 0.5 * min_clear;
     Some(SpawnCandidate {
         has_clearance,
@@ -272,8 +289,14 @@ pub fn derive_safe_spawn_from_cld_with_cam(
         if let Some(c) = cam {
             for rec in &c.records {
                 let [cx, _, cz] = rec.lim_sw.center();
-                let Some(floor_y) = cld.floors.iter().find_map(|tri| tri.sample_height(cx, cz))
-                else {
+                let (min_y, max_y) = rec.lim_sw.y_bounds();
+                let floor_y = cld
+                    .floors
+                    .iter()
+                    .filter_map(|tri| tri.sample_height(cx, cz))
+                    .find(|&fy| fy >= min_y && fy <= max_y)
+                    .or_else(|| cld.floors.iter().find_map(|tri| tri.sample_height(cx, cz)));
+                let Some(floor_y) = floor_y else {
                     continue;
                 };
                 if let Some(cand) = evaluate_spawn_candidate(cx, floor_y, cz, cld, cam, &filter) {

@@ -411,19 +411,15 @@ impl GrappleSession {
             );
         }
         if player.mode == CombatMode::Held {
-            let clip = self.active_player_clip();
+            let (clip_len, anim_speed) =
+                crate::combat::combo_gate::clip_timing_for_clip(self.active_player_clip());
             player.mode = CombatMode::Hurt;
             player.struggle_meter = 0.0;
             player.invulnerability_timer = PLAYER_POST_HURT_INVULN_SECS;
             player.anim_frame = 0.0;
             player.anim_ended = false;
-            player.clip_length = clip.frame_count() as f32;
-            player.anim_speed = if clip.fps.abs() > 0.0 {
-                (clip.fps.abs() / crate::animation::PS2_BASE_FPS)
-                    * crate::animation::PS2_SPEED_UNIT_30FPS
-            } else {
-                crate::animation::PS2_SPEED_UNIT_30FPS
-            };
+            player.clip_length = clip_len;
+            player.anim_speed = anim_speed;
         }
     }
 

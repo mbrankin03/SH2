@@ -255,17 +255,23 @@ impl AbstractDaddyController {
 
             PapState::Damage => {
                 // `enPAPCtrlDamage` (`SLUS 0x0015b640` / `sh2pc 0x004b78f0`):
+                // - `enPAPAutoRecovery` does NOT run in `Damage`, so tick only `flinch_timer`.
                 // - `sub 3`: 10-tick pause (`timer_ticks`) -> `Chase`
                 // - `sub 2`: knockdown fall -> `Down` on `anim_finished`
                 // - `sub 1`: flinch -> `Rush` on light hits (`1 | 2`) for boss or Normal+ (`idx > 1`),
                 //   else `Chase`.
+                if self.stats.flinch_timer > 0.0 {
+                    self.stats.flinch_timer = (self.stats.flinch_timer - dt).max(0.0);
+                }
                 if self.sub_state == 3 {
                     self.timer_ticks -= ticks;
                     if self.timer_ticks <= 0.0 {
+                        self.stats.flinch_timer = 0.0;
                         self.transition(PapState::Chase);
                     }
                 } else if self.anim_finished {
                     self.anim_finished = false;
+                    self.stats.flinch_timer = 0.0;
                     if self.sub_state == 2 {
                         self.transition(PapState::Down);
                     } else if (self.is_boss || idx > 1) && matches!(self.last_damage_kind, 1 | 2) {
@@ -277,6 +283,9 @@ impl AbstractDaddyController {
             }
 
             PapState::Confuse => {
+                if self.stats.flinch_timer > 0.0 {
+                    self.stats.flinch_timer = (self.stats.flinch_timer - dt).max(0.0);
+                }
                 if self.sub_state == 0 {
                     self.timer_ticks = (600 - 90 * idx as i32) as f32;
                     self.sub_state = 2;
@@ -287,49 +296,55 @@ impl AbstractDaddyController {
                 }
             }
 
-            PapState::Down => match self.sub_state {
-                0 => {
-                    self.radius_mm = 300.0;
-                    if self.stats.health <= 0.0 {
-                        if self.is_boss {
-                            self.transition(PapState::LastMove);
-                        } else {
-                            self.transition(PapState::Dying);
+            PapState::Down => {
+                if self.stats.flinch_timer > 0.0 {
+                    self.stats.flinch_timer = (self.stats.flinch_timer - dt).max(0.0);
+                }
+                match self.sub_state {
+                    0 => {
+                        self.radius_mm = 300.0;
+                        if self.stats.health <= 0.0 {
+                            if self.is_boss {
+                                self.transition(PapState::LastMove);
+                            } else {
+                                self.transition(PapState::Dying);
+                            }
+                            return;
                         }
-                        return;
-                    }
-                    // `enPAPCtrlDown` (`SLUS 0x0015baf0:914-915` / `sh2pc 0x004b7be0:2745-2746`):
-                    // Boss passes `0` to `enSetTimer` (stands back up immediately); regular uses `PAP_REGULAR_DOWN_TICKS`.
-                    self.timer_ticks = if self.is_boss {
-                        0.0
-                    } else {
-                        PAP_REGULAR_DOWN_TICKS[idx] as f32
-                    };
-                    self.sub_state = 1;
-                }
-                1 => {
-                    self.timer_ticks -= ticks;
-                    if self.timer_ticks <= 0.0 {
-                        if idx == 0 && !self.is_boss {
-                            // Retail PC `0x004b7be0` Beginner fix (SLUS erroneously wrote 0x0b).
-                            self.stats.health = 0.0;
-                            self.stats.endurance = 0.0;
-                            self.transition(PapState::Dying);
+                        // `enPAPCtrlDown` (`SLUS 0x0015baf0:914-915` / `sh2pc 0x004b7be0:2745-2746`):
+                        // Boss passes `0` to `enSetTimer` (stands back up immediately); regular uses `PAP_REGULAR_DOWN_TICKS`.
+                        self.timer_ticks = if self.is_boss {
+                            0.0
                         } else {
-                            // `enPAPCtrlDown` `sub_state 2`: play `slot 0x17` (`GET_UP` `522..=554`) with `NoDamage`.
-                            self.anim_finished = false;
-                            self.sub_state = 2;
+                            PAP_REGULAR_DOWN_TICKS[idx] as f32
+                        };
+                        self.sub_state = 1;
+                    }
+                    1 => {
+                        self.timer_ticks -= ticks;
+                        if self.timer_ticks <= 0.0 {
+                            if idx == 0 && !self.is_boss {
+                                // Retail PC `0x004b7be0` Beginner fix (SLUS erroneously wrote 0x0b).
+                                self.stats.health = 0.0;
+                                self.stats.endurance = 0.0;
+                                self.transition(PapState::Dying);
+                            } else {
+                                // `enPAPCtrlDown` `sub_state 2`: play `slot 0x17` (`GET_UP` `522..=554`) with `NoDamage`.
+                                self.anim_finished = false;
+                                self.sub_state = 2;
+                            }
+                        }
+                    }
+                    _ => {
+                        if self.anim_finished {
+                            self.radius_mm = 400.0;
+                            self.stats.health =
+                                (self.stats.health + 100.0).min(self.stats.max_health);
+                            self.transition(PapState::Chase);
                         }
                     }
                 }
-                _ => {
-                    if self.anim_finished {
-                        self.radius_mm = 400.0;
-                        self.stats.health = (self.stats.health + 100.0).min(self.stats.max_health);
-                        self.transition(PapState::Chase);
-                    }
-                }
-            },
+            }
 
             PapState::LastMove => {
                 if self.anim_finished {

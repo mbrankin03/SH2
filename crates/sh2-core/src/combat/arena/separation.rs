@@ -60,7 +60,14 @@ pub(crate) fn enemy_collision_weight(enemy: &EnemyActor) -> i32 {
     }
 }
 
-/// Returns `true` when `enemy` participates in character-to-character cylinder separation.
+/// Returns `true` when `enemy` participates in grounded standing character-to-character cylinder
+/// separation.
+///
+/// Excludes dead, lying/downed (`enSetHitColumn` `flag & 0x20`, `SLUS_202.28` `0x001440c0`),
+/// ceiling/hovering (`flag & 0x40`, including `FleshLips` `+400.0` at `en_common.c:2249-2252`,
+/// `Mandarin` `+500.0` at `en_common.c:2276-2279`, and hovering `MaryBoss`), `Creeper`, and
+/// `RoomInsect`. Under-grate `Mandarin` actors are separated separately in
+/// [`CombatArena::resolve_mandarin_separations`].
 #[inline]
 fn participates_in_chara_separation(enemy: &EnemyActor) -> bool {
     !(enemy.is_dead()
@@ -79,16 +86,20 @@ fn participates_in_chara_separation(enemy: &EnemyActor) -> bool {
         ))
 }
 
-/// Build the standing/prone character-separation cylinder for `enemy` using exact `enSetHitColumn`
-/// bounds (`SLUS_202.28` `0x001440c0`, `Enemy/en_common.c:2249-2258` / `sh2pc.exe` `FUN_004a9680`
-/// `0x004a9680`, `sh2pc_004a0000.c:7170-7176`): `top_y = ep.y - sz.height` with no `800.0` floor.
+/// Build the grounded standing character-separation cylinder for `enemy`:
+/// - `y_bottom`: `ep.y + PLAYER_MOVE_COL_Y_BOTTOM_OFFSET` (`-50.0` mm step clearance, matching
+///   James/Maria `move_col` in `PlayerSetColumn_SetTarget` `SLUS_202.28` `0x00107d40` / `sh2pc.exe`
+///   `0x0052f110`, rather than `enSetHitColumn`'s weapon-hit `ep.y`).
+/// - `y_top`: `ep.y - sz.height` with no `800.0` floor, matching `enSetHitColumn` (`SLUS_202.28`
+///   `0x001440c0`, `Enemy/en_common.c:2249-2258` / `sh2pc.exe` `FUN_004a9680` `0x004a9680`,
+///   `sh2pc_004a0000.c:7170-7176`).
 #[inline]
 pub(crate) fn enemy_separation_column(enemy: &EnemyActor) -> CollisionColumn {
     let ep = enemy.position();
     let sz = enemy.size();
     CollisionColumn::new(
         ep.x,
-        ep.y - 50.0,
+        ep.y + PLAYER_MOVE_COL_Y_BOTTOM_OFFSET,
         ep.z,
         ep.y - sz.height,
         sz.radius,

@@ -32,6 +32,11 @@ impl FleshLipsController {
         let has_obstacles =
             wall_source_has_geometry(wall_source) || forbidden.is_some_and(|f| !f.rects.is_empty());
 
+        if self.state != IkeState::Dead {
+            // `en_ike.c` has no `AutoRecovery` (`endurance_recovery_rate == 0.0`), so this only
+            // decays `flinch_timer` across active states (unblocking follow-up grapples).
+            self.stats.update(dt);
+        }
         self.active_attack_id = None;
 
         match self.state {
@@ -386,6 +391,7 @@ impl FleshLipsController {
             IkeState::Damage => {
                 if self.anim_finished {
                     self.anim_finished = false;
+                    self.stats.flinch_timer = 0.0;
                     self.position.y = IKE_ACTIVE_Y_MM;
                     if self.stats.health <= 0.0 {
                         self.transition(IkeState::Dead);

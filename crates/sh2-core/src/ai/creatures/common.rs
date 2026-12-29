@@ -51,7 +51,8 @@ pub struct CreatureStats {
     /// `AnimationClip::duration_seconds()`.
     /// On PS2 (`en{SCU,MKN,NSE}CtrlDamage` `0x00162bf0`/`0x001558a0`/`0x00158750`,
     /// `enPAPCtrlDamage` `0x0015b640`), `Damage` exits on
-    /// `*(int *)(work + 0x14) == -1 && hitback_speed == 0.0`.
+    /// `*(int *)(work + 0x14) == -1 && hitback_speed == 0.0` (`work + 0x50` on PS2 `SLUS_202.28`
+    /// vs `work + 0x54` on retail PC `sh2pc.exe` `FUN_004b78f0` `0x004b78f0`, `+0x04` offset shift).
     pub flinch_timer: f32,
     /// Consecutive-frame hit counter for multi-hit damage division (`work + 0x08` in `enCheckDamage` `0x001423a0`).
     pub multi_hit_count: u8,

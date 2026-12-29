@@ -52,6 +52,7 @@ pub enum ScuState {
     Dying = 11,
 }
 
+mod ambush;
 mod down_and_crawl;
 mod fsm;
 #[cfg(test)]

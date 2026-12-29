@@ -145,6 +145,11 @@ impl MaryBossController {
         difficulty: DifficultyLevel,
         dt: f32,
     ) {
+        if self.state != BosState::Dead {
+            // `en_bos.c` has no `AutoRecovery` (`endurance_recovery_rate == 0.0`), so this only
+            // decays `flinch_timer` across active states (unblocking follow-up grapples).
+            self.stats.update(dt);
+        }
         let ticks = dt * 60.0;
         self.active_attack_id = None;
 

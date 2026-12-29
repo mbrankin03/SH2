@@ -161,6 +161,10 @@ impl ActiveEnemy {
     }
 
     /// Return the entity's current health (0.0 for dead/retreated).
+    ///
+    /// Returns live `e.stats.health` for `PyramidHead` (`enREDInitData` `SLUS_202.28` `0x0015d410`:
+    /// `[1200, 3000, 4000, 5000]` for stairwell boss `sub_type == 6`, `1_000_000.0` for roaming
+    /// encounters) rather than a hardcoded constant so combat hit tracking observes boss HP deltas.
     pub fn health(&self) -> f32 {
         match self {
             Self::LyingFigure(e) => e.stats.health,
@@ -171,7 +175,7 @@ impl ActiveEnemy {
                 if e.battle_end_complete {
                     0.0
                 } else {
-                    100.0
+                    e.stats.health
                 }
             }
             Self::AbstractDaddy(e) => e.stats.health,

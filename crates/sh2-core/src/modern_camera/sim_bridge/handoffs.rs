@@ -76,7 +76,18 @@ impl SimulationCore {
     }
 
     fn sync_cam_event_road_handoff_impl(&mut self, defer_frame_write: bool) {
-        if let Some(is_warp) = self.camera.active_event_road_handoff() {
+        if let Some((road_idx, is_warp)) = self.camera.active_event_road_handoff_with_index() {
+            if self
+                .modern_camera
+                .overridden_event_road_index
+                .is_some_and(|ov| ov != road_idx)
+            {
+                self.modern_camera.overridden_event_road_index = None;
+            }
+            if self.modern_camera.overridden_event_road_index == Some(road_idx) {
+                self.cam_event_road_locked = false;
+                return;
+            }
             let owned_by_other_script = !self.cam_event_road_locked
                 && matches!(
                     self.modern_camera.handoff,
@@ -84,25 +95,29 @@ impl SimulationCore {
                 );
             if !owned_by_other_script {
                 self.cam_event_road_locked = true;
-                let shot = Some((self.camera.curr_snapshot, is_warp));
-                if defer_frame_write {
-                    self.modern_camera.sync_scripted_event_for_tick(shot, false);
-                } else {
-                    self.sync_scripted_event_camera(shot, false);
-                }
+                self.modern_camera.sync_soft_cam_road_handoff(
+                    road_idx,
+                    (self.camera.curr_snapshot, is_warp),
+                    defer_frame_write,
+                );
             }
-        } else if self.cam_event_road_locked {
-            self.cam_event_road_locked = false;
-            if defer_frame_write {
-                let pos = self.scenario.player_position;
-                let yaw = self.scenario.player_yaw;
-                self.modern_camera.ots.reset_to_player(pos, yaw);
-                self.modern_camera
-                    .first_person
-                    .reset_to_player(self.scenario.character, pos, yaw);
-                self.modern_camera.sync_scripted_event_for_tick(None, false);
-            } else {
-                self.sync_scripted_event_camera(None, false);
+        } else {
+            self.modern_camera.overridden_event_road_index = None;
+            if self.cam_event_road_locked {
+                self.cam_event_road_locked = false;
+                if defer_frame_write {
+                    let pos = self.scenario.player_position;
+                    let yaw = self.scenario.player_yaw;
+                    self.modern_camera.ots.reset_to_player(pos, yaw);
+                    self.modern_camera.first_person.reset_to_player(
+                        self.scenario.character,
+                        pos,
+                        yaw,
+                    );
+                    self.modern_camera.sync_scripted_event_for_tick(None, false);
+                } else {
+                    self.sync_scripted_event_camera(None, false);
+                }
             }
         }
     }

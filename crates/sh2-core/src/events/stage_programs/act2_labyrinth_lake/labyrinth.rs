@@ -17,8 +17,8 @@ use super::super::{puzzles_act2, ProgTickOut, StaticItemGetSpec, StaticProgSpec}
 pub const ABSTRACT_DADDY_POST_INTRO_JAMES_POSE: ([f32; 3], f32) =
     ([20_071.975, 0.0, 59_529.0], 0.579_536);
 
-/// Stage 35 `#3` (`sh2pc.exe` `0x00580e21..0x00580e3a`): Abstract Daddy (`0x204`, `sub_type 0x0d`,
-/// `id 0`) spawn pose (`0x008d0378`, yaw `-PI/4` at `0x008d038c`, `rot + 0x04`).
+/// Stage 35 `#3` (`sh2pc.exe` `0x00580e21..0x00580e3a`): Abstract Daddy (`0x204`, `id = 0x0d`,
+/// `sub_type = 6` active boss) spawn pose (`0x008d0378`, yaw `-PI/4` at `0x008d038c`, `rot + 0x04`).
 pub const ABSTRACT_DADDY_SPAWN_POS_MM: [f32; 3] = [20_191.404, 0.0, 61_010.0];
 /// Stage 35 `#3` (`sh2pc.exe` `0x008d038c`, `rot + 0x04`): Abstract Daddy initial facing yaw (`-PI/4`).
 pub const ABSTRACT_DADDY_SPAWN_YAW_RAD: f32 = -std::f32::consts::FRAC_PI_4;
@@ -253,17 +253,18 @@ pub(super) fn tick_bespoke(
             true
         }
         // Stage 35 `#3`: Angela TV + Abstract Daddy scripted boss spawn (`sh2pc.exe` `0x00580c60`,
-        // `demo 67`, clears `DAT_0079b830 = 0` at `0x00580c7f`)
+        // `0x00580e21`: `FUN_0048f890(0x204, 0x0d, 0, 0x8d0378, 0x8d0388, 6)` -> `id = 0x0d`,
+        // `sub_type = 6` active boss; clears `DAT_0079b830 = 0` at `0x00580c7f`).
         (35, 3) => {
             out.sound_effects.push(0xeac7);
             out.requested_demo = Some(67);
             out.requested_demo_post_pose = Some(ABSTRACT_DADDY_POST_INTRO_JAMES_POSE);
             out.scripted_enemy_spawns.push(ScriptedEnemySpawn {
                 kind: 0x0204,
-                id: 0,
+                id: 0x0d,
                 position_mm: ABSTRACT_DADDY_SPAWN_POS_MM,
                 yaw_rad: ABSTRACT_DADDY_SPAWN_YAW_RAD,
-                sub_type: 0x0d,
+                sub_type: 6,
             });
             out.set_can_quicksave = Some(false);
             p.locked = false;
@@ -271,11 +272,11 @@ pub(super) fn tick_bespoke(
             true
         }
         // Stage 35 `#4`: Post-Abstract Daddy Angela cutscene + boss despawn (`sh2pc.exe` `0x00580ec0`,
-        // `demo 68`, restores `DAT_0079b830 = 1` at `0x00580fae`)
+        // `0x00580f47`: replaces `0x204` `id = 0x0d` with corpse `sub_type = 0x0d`; restores `DAT_0079b830 = 1`).
         (35, 4) => {
             out.scripted_enemy_despawns.push(ScriptedEnemyDespawn {
                 kind: 0x0204,
-                id: 0,
+                id: 0x0d,
             });
             out.requested_demo = Some(68);
             out.requested_demo_post_pose = Some(ABSTRACT_DADDY_POST_OUTRO_JAMES_POSE);

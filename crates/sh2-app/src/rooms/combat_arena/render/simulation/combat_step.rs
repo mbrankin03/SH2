@@ -6,6 +6,21 @@ use crate::state::AppState;
 use super::audio::sync_pocket_radio_inputs;
 use super::gun_fx;
 
+/// Returns `false` for actor kinds `0x208` (`PyramidHead`), `0x209` (`TwinPyramidHead`), and
+/// `0x421` (hanging meat, handled separately via `pending_meat_impulses`) which suppress hit blood
+/// splash in both `SLUS_202.28` `shBattleSetEffectDamage` (`0x00120660`) and retail PC
+/// `sh2pc.exe` `FUN_00543500` (`sh2pc_00540000.c:2290-2291`).
+#[inline]
+pub(crate) const fn species_emits_hit_blood_splash(
+    species: sh2_core::ai::creatures::EnemySpecies,
+) -> bool {
+    !matches!(
+        species,
+        sh2_core::ai::creatures::EnemySpecies::PyramidHead
+            | sh2_core::ai::creatures::EnemySpecies::TwinPyramidHead
+    )
+}
+
 /// Resolves physical Run / Guard rising-edge (`shPadTrigger`) and held (`shPadPress`) inputs
 /// from desktop keyboard (`ShiftLeft`/`ShiftRight`) and gamepad (`Button::West`, PS2 Type 2
 /// Square `0x8000`) matching `_DAT_0116db3c` in `SLUS_202.28` `PlayerChectGuardSuccess`
@@ -343,17 +358,53 @@ pub(super) fn step_combat_arena_ticks(
         let is_firearm_hit = active_weapon.is_firearm() && !is_stomp_mode;
         let mut any_enemy_damaged = false;
         let mut newly_queued_hit_sfx: Vec<(u32, f32)> = Vec::new();
-        for (idx, enemy) in state.combat_arena.ai.enemies.iter().enumerate() {
+        let mut impact_handled_mask = vec![false; state.combat_arena.ai.enemies.len()];
+        for impact in state.combat_arena.pending_player_hit_impacts.drain(..) {
+            let idx = impact.enemy_idx;
+            if let Some(handled) = impact_handled_mask.get_mut(idx) {
+                if *handled {
+                    continue;
+                }
+                *handled = true;
+            }
+            any_enemy_damaged = true;
+            if species_emits_hit_blood_splash(impact.species) {
+                let hit_dir = glam::Vec3::new(impact.hit_dir_xz[0], 0.0, impact.hit_dir_xz[1]);
+                state
+                    .blood_system
+                    .post_hit_splash(impact.hit_pos_mm, hit_dir);
+            }
+            if let Some((se_id, vol)) = sh2_core::combat::resolve_enemy_hit_sfx(
+                impact.species,
+                impact.weapon,
+                false,
+                impact.enemy_was_dead,
+                hit_rand_seed.wrapping_add(idx as u32),
+            ) {
+                if impact.is_firearm {
+                    newly_queued_hit_sfx.push((se_id, vol));
+                } else {
+                    triggered_vol_sfx.push((se_id, vol));
+                }
+            }
+        }
+        for (idx, enemy) in state.combat_arena.ai.enemies.iter_mut().enumerate() {
+            let melee_or_other_impact = enemy.take_pending_player_hit();
             if let Some(&(prev_hp, prev_dead)) = prev_enemy_states.get(idx) {
                 let damaged = enemy.controller.health() < prev_hp - 0.01;
                 let just_killed = !prev_dead && enemy.is_dead();
-                if damaged {
+                let already_handled = impact_handled_mask.get(idx).copied().unwrap_or(false);
+                if damaged || melee_or_other_impact {
                     any_enemy_damaged = true;
                 }
-                if damaged || (just_killed && is_stomp_mode) {
-                    let hit_pos = enemy.position() + glam::Vec3::new(0.0, -700.0, 0.0);
-                    let hit_dir = enemy.position() - state.combat_arena.player_position;
-                    state.blood_system.post_hit_splash(hit_pos, hit_dir);
+                if !already_handled
+                    && (damaged || melee_or_other_impact || (just_killed && is_stomp_mode))
+                {
+                    if species_emits_hit_blood_splash(enemy.species()) {
+                        let hit_pos = enemy.position() + glam::Vec3::new(0.0, -700.0, 0.0);
+                        let hit_dir = enemy.position() - state.combat_arena.player_position;
+                        state.blood_system.post_hit_splash(hit_pos, hit_dir);
+                    }
                     if active_weapon == sh2_core::combat::WeaponGrip::Chainsaw && !is_stomp_mode {
                         // Routed through `ChainsawSoundController` (`0x2B26`, `PlayChainsawHitSoundASM`)
                         // so `0x2B26` is never double-triggered in live combat (`SH2-282`).
@@ -500,5 +551,26 @@ pub(crate) fn resolve_controller_attack_pressure(
         Some((r2_analog_pressure * 255.0).round().clamp(1.0, 255.0) as u8)
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::species_emits_hit_blood_splash;
+    use sh2_core::ai::creatures::EnemySpecies;
+
+    #[test]
+    fn sh2_451_blood_splash_suppressed_for_pyramid_head_and_twin_ph() {
+        assert!(!species_emits_hit_blood_splash(EnemySpecies::PyramidHead));
+        assert!(!species_emits_hit_blood_splash(
+            EnemySpecies::TwinPyramidHead
+        ));
+        assert!(species_emits_hit_blood_splash(EnemySpecies::LyingFigure));
+        assert!(species_emits_hit_blood_splash(EnemySpecies::Mannequin));
+        assert!(species_emits_hit_blood_splash(EnemySpecies::Nurse));
+        assert!(species_emits_hit_blood_splash(EnemySpecies::FleshLips));
+        assert!(species_emits_hit_blood_splash(EnemySpecies::AbstractDaddy));
+        assert!(species_emits_hit_blood_splash(EnemySpecies::Eddie));
+        assert!(species_emits_hit_blood_splash(EnemySpecies::MaryBoss));
     }
 }

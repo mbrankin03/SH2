@@ -307,25 +307,56 @@ impl Ps2CameraController {
         crate::widescreen_rail::clamp_to_road_rail_with_config(rail, pos, is_outdoor, config)
     }
 
+    /// Returns `true` while a Mode 5 (`THROUGH_DOOR`) doorway camera transition is active
+    /// (`vcSetTHROUGH_DOOR_CAM_PARAM_in_VC_WORK`, `SLUS_202.28` `0x00196e00`).
+    #[inline]
+    #[must_use]
+    pub const fn is_through_door_active(&self) -> bool {
+        !matches!(
+            self.through_door_session.phase,
+            locus_door::ThroughDoorPhase::Inactive
+        )
+    }
+
     /// Returns `Some(did_warp_cut_this_tick)` when the currently active `.cam` road record is an
-    /// authored event/cinematic cut that must override modern OTS/FPS cameras
+    /// authored event/cinematic cut that takes soft priority over modern OTS/FPS cameras
     /// (`vcRetRoadUsePriority`, `SLUS_202.28` `0x00197a10` `view/vc_main.c:1278-1318` /
     /// `sh2pc.exe` `FUN_0051a500` `0x0051a500` `sh2pc_00510000.c:7679-7703`):
-    /// - `RoadType::Event` (`2`, priority `6`), or
-    /// - `RoadType::Effect` (`1`, priority `5`) with `VC_RD_WARP_IN_F` (`0x0002`).
+    /// - `RoadType::Event` (`2`, priority `6`), excluding playable `Chase` arenas without
+    ///   `VC_RD_LIM_UP_FAR_VIEW_F` (`0x0010`) (e.g. `ap88.cam[2]`, `cc10..24`), or
+    /// - `RoadType::Effect` (`1`, priority `5`) with `VC_RD_WARP_IN_F` (`0x0002`), excluding
+    ///   playable `Chase` arenas without `VC_RD_LIM_UP_FAR_VIEW_F` (e.g. `ru73.cam[5]`,
+    ///   `cb46.cam[3]`), while retaining `ap30.cam[4]` (`flags = 0x0016`,
+    ///   `VC_RD_LIM_UP_FAR_VIEW_F` set, `SH2-309`).
     ///
     /// The returned `bool` reflects [`Self::last_tick_warp_cut`] (whether an actual warp cut
     /// occurred on the current tick in `vcSetCurNearRoadInVC_WORK` `0x00197af0`), NOT the static
     /// `VC_RD_WARP_IN_F` bit, so non-cut frames inside a moving event/effect rail preserve
     /// `prev_frame` for smooth 120–240 Hz sub-frame interpolation (`SH2-309`).
     pub fn active_event_road_handoff(&self) -> Option<bool> {
+        self.active_event_road_handoff_with_index()
+            .map(|(_, is_warp)| is_warp)
+    }
+
+    /// Returns `Some((road_index, did_warp_cut_this_tick))` for soft `.cam` `RoadType::Event` /
+    /// warp `RoadType::Effect` handoffs so [`crate::modern_camera::ModernCameraRig`] can track
+    /// user `V`/`R3` overrides per road index (`SH2-451`).
+    pub fn active_event_road_handoff_with_index(&self) -> Option<(usize, bool)> {
         let idx = self.active_road_index?;
         let rec = self.cam_file.as_ref()?.records.get(idx)?;
         let has_warp_in_flag = (rec.flags & sh2_assets::formats::cam::VC_RD_WARP_IN_F) != 0;
+        let has_lim_up_far_view =
+            (rec.flags & sh2_assets::formats::cam::VC_RD_LIM_UP_FAR_VIEW_F) != 0;
+        // Normal playable `Chase` boss/street rails (e.g. `ap88.cam[2]`, `ru73.cam[5]`, `cc10..24`)
+        // omit `VC_RD_LIM_UP_FAR_VIEW_F` and must not force-lock modern OTS/FPS cameras (`SH2-451`).
+        // Authored showcase rails such as `ap30.cam[4]` (`flags = 0x0016`) keep soft handoff (`SH2-309`).
+        if rec.cam_mv_type == CameraMovementType::Chase && !has_lim_up_far_view {
+            return None;
+        }
         match rec.rd_type {
-            sh2_assets::formats::cam::RoadType::Event => Some(self.last_tick_warp_cut),
+            sh2_assets::formats::cam::RoadType::Event => Some((idx, self.last_tick_warp_cut)),
             sh2_assets::formats::cam::RoadType::Effect if has_warp_in_flag => {
-                Some(self.last_tick_warp_cut)
+                Some((idx, self.last_tick_warp_cut))
             }
             _ => None,
         }

@@ -45,6 +45,29 @@ mod separation;
 mod targeting;
 mod tick;
 
+/// Queued weapon-hit impact emitted whenever a player hit passes `enCheckDamage`
+/// (`shBattleGetResult` `SLUS_202.28` `0x001233a0:1671`, `fStack_8 > 0.0`) so both HP-draining
+/// bosses and endurance-only roaming Pyramid Head (`enREDSetDamage` `0x0015f480`) trigger
+/// `shBattleSetSoundDamage` (`0x001207c0` / `sh2pc.exe` `FUN_005435c0` `0x005435c0`),
+/// blood splashes, and wall-spark suppression.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlayerHitImpactEvent {
+    /// Index in `CombatArena::ai.enemies`.
+    pub enemy_idx: usize,
+    /// Species of the struck enemy (`0x200..=0x20f`).
+    pub species: EnemySpecies,
+    /// Active weapon grip that struck the enemy.
+    pub weapon: WeaponGrip,
+    /// Whether the enemy was already dead before this hit landed.
+    pub enemy_was_dead: bool,
+    /// World-space impact position in PS2 mm.
+    pub hit_pos_mm: Vec3,
+    /// World-space horizontal ray direction `[dx, dz]`.
+    pub hit_dir_xz: [f32; 2],
+    /// Whether the strike was a firearm hit (`0.1 s` delayed `enSoundSetQueue` `0x00146d30`).
+    pub is_firearm: bool,
+}
+
 /// Complete combat arena controller managing player, unified [`AiSubsystem`], hit resolution,
 /// enemy attack dispatch, targeting, and grapples.
 #[derive(Debug, Clone)]
@@ -86,6 +109,9 @@ pub struct CombatArena {
     /// Fixed 8-slot delayed firearm hit impact SFX queue (`enSoundSetQueue` `0x00146d30` /
     /// `sh2pc.exe` `0x004a82b0`, `0.1 s` delay so gunshots do not mask hit impact audio).
     pub delayed_hit_sfx_queue: EnemyHitSoundQueue,
+    /// Explicit per-tick player firearm hit impacts consumed by `sh2-app` `combat_step.rs`
+    /// (`shBattleGetResult` `0x001233a0` -> `shBattleSetSoundDamage` `0x001207c0`).
+    pub pending_player_hit_impacts: Vec<PlayerHitImpactEvent>,
     /// Pending hitback impulses against Stage 37 (`ps193`) hanging meat carcasses
     /// `(meat_idx, dir_xz, impulse_sp, is_firearm)` drained each tick into
     /// `StageModelManager::apply_eddie_meat_impulse` and `SE_EDDIE_MEAT_HIT` (`0x4720`).
@@ -202,6 +228,7 @@ impl CombatArena {
             grapple_session: None,
             pending_enemy_sfx: Vec::with_capacity(64),
             delayed_hit_sfx_queue: EnemyHitSoundQueue::new(),
+            pending_player_hit_impacts: Vec::new(),
             pending_meat_impulses: Vec::new(),
             wall_hit_rumble_pending: false,
             event_wall_hit_active: false,
@@ -272,6 +299,7 @@ impl CombatArena {
         self.grapple_session = None;
         self.pending_enemy_sfx.clear();
         self.delayed_hit_sfx_queue.clear();
+        self.pending_player_hit_impacts.clear();
         self.pending_meat_impulses.clear();
         self.wall_hit_rumble_pending = false;
         self.event_wall_hit_active = false;

@@ -70,7 +70,7 @@ impl SimulationCore {
     /// Builds per-tick `(LocomotionInput, is_tank)` and pre-aligns `player_yaw` for `FirstPerson`
     /// and weapon-readied `OverTheShoulder` so strafe and backpedal never fight free-look (`SH2-93`).
     pub(crate) fn prepare_locomotion_for_camera(&mut self) -> (LocomotionInput, bool) {
-        if self.input.state.camera_mode_cycle_pressed {
+        if self.input.state.camera_mode_cycle_pressed && !self.camera.is_through_door_active() {
             self.modern_camera.cycle_mode_r3(
                 &self.camera.curr_snapshot,
                 self.scenario.character,

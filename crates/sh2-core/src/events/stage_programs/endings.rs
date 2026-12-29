@@ -124,8 +124,9 @@ pub const DOG_ENDING_DEMO_NO: u32 = 0x62;
 /// `ev_prog[1]` `0x0043fc70`, `CharaWorkCreate` `0x0048f890`, vector `0x007b1388`).
 pub const MARY_PHASE1_SPAWN_POS_MM: [f32; 3] = [57_098.6, -16_920.695, 57_825.5];
 /// Lakeview Hotel Roof (`ru73`) Mary/Maria Final Boss Phase 2 floor execution spawn (`sub_type = 0x0d`,
-/// `enBOSInitData` `0x0013fa10`, rooftop floor `y = -15600.0` mm).
-pub const MARY_PHASE2_SPAWN_POS_MM: [f32; 3] = [57_098.6, -15_600.0, 57_825.5];
+/// `sh2pc.exe` `stage_end_recovery` `ev_prog[2]` `0x0043ff63`, vector VA `0x007b1420` =
+/// `[57098.6015625, -16005.0, 57825.5, 0.0]`).
+pub const MARY_PHASE2_SPAWN_POS_MM: [f32; 3] = [57_098.6, -16_005.0, 57_825.5];
 
 /// Bespoke handlers for Main Scenario Ending Stages (`Stages 48..=52`).
 ///

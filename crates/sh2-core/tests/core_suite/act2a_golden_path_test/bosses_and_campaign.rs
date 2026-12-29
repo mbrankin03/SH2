@@ -44,7 +44,8 @@ fn sh2_250_abstract_daddy_and_eddie_boss_spawns_and_flag_wiring() {
     assert_eq!(r35_3.take_requested_demo(), Some(67));
     assert_eq!(r35_3.scripted_enemy_spawns().len(), 1);
     assert_eq!(r35_3.scripted_enemy_spawns()[0].kind, 0x0204);
-    assert_eq!(r35_3.scripted_enemy_spawns()[0].sub_type, 0x0d);
+    assert_eq!(r35_3.scripted_enemy_spawns()[0].id, 0x0d);
+    assert_eq!(r35_3.scripted_enemy_spawns()[0].sub_type, 6);
     assert_eq!(
         r35_3.scripted_enemy_spawns()[0].position_mm,
         ABSTRACT_DADDY_SPAWN_POS_MM

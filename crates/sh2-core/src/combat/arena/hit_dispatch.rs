@@ -217,7 +217,7 @@ impl CombatArena {
                         hit_any = true;
                     }
                     for &hit_idx in &hit_indices[..hit_count] {
-                        self.ai.apply_hit_to_enemy(hit_idx, atk, dir_xz);
+                        self.dispatch_firearm_hit_to_enemy(hit_idx, atk, dir_xz);
                     }
                 } else {
                     let enemy_hit = self.find_closest_ray_hit_with_dist(
@@ -235,11 +235,11 @@ impl CombatArena {
                                 .push((meat_idx, dir_xz, atk.sp, true));
                         } else if let Some((hit_idx, _)) = enemy_hit {
                             hit_any = true;
-                            self.ai.apply_hit_to_enemy(hit_idx, atk, dir_xz);
+                            self.dispatch_firearm_hit_to_enemy(hit_idx, atk, dir_xz);
                         }
                     } else if let Some((hit_idx, _)) = enemy_hit {
                         hit_any = true;
-                        self.ai.apply_hit_to_enemy(hit_idx, atk, dir_xz);
+                        self.dispatch_firearm_hit_to_enemy(hit_idx, atk, dir_xz);
                     }
                 }
                 // Player firearm friendly fire against companion Maria (`MariaCheckDamage` `0x002270d0`: `0.1x`).
@@ -306,15 +306,21 @@ impl CombatArena {
                             }
                             true
                         } else if let Some((hit_idx, _)) = enemy_hit {
-                            self.ai
-                                .apply_hit_to_enemy(hit_idx, atk, [pellet_dir.x, pellet_dir.z]);
+                            self.dispatch_firearm_hit_to_enemy(
+                                hit_idx,
+                                atk,
+                                [pellet_dir.x, pellet_dir.z],
+                            );
                             true
                         } else {
                             false
                         }
                     } else if let Some((hit_idx, _)) = enemy_hit {
-                        self.ai
-                            .apply_hit_to_enemy(hit_idx, atk, [pellet_dir.x, pellet_dir.z]);
+                        self.dispatch_firearm_hit_to_enemy(
+                            hit_idx,
+                            atk,
+                            [pellet_dir.x, pellet_dir.z],
+                        );
                         true
                     } else if isolated_idx.is_none()
                         && self.ai.maria.is_present
@@ -399,6 +405,42 @@ impl CombatArena {
             | AttackDispatchKind::HumanFinish
             | AttackDispatchKind::None
             | AttackDispatchKind::Enemy => {}
+        }
+    }
+
+    /// Applies a player firearm hit to `hit_idx` and queues a [`PlayerHitImpactEvent`] when
+    /// `enCheckDamage` accepts the hit (`shBattleGetResult` `SLUS_202.28` `0x001233a0:1671`),
+    /// covering both boss HP drains and non-boss Pyramid Head endurance-only hits.
+    fn dispatch_firearm_hit_to_enemy(
+        &mut self,
+        hit_idx: usize,
+        atk: &AttackSpec,
+        dir_xz: [f32; 2],
+    ) {
+        let Some((species, enemy_was_dead, enemy_pos)) = self
+            .ai
+            .enemies
+            .get(hit_idx)
+            .map(|e| (e.species(), e.is_dead(), e.position()))
+        else {
+            return;
+        };
+        self.ai.apply_hit_to_enemy(hit_idx, atk, dir_xz);
+        let impact_applied = self
+            .ai
+            .enemies
+            .get_mut(hit_idx)
+            .is_some_and(crate::ai::EnemyActor::take_pending_player_hit);
+        if impact_applied {
+            self.pending_player_hit_impacts.push(PlayerHitImpactEvent {
+                enemy_idx: hit_idx,
+                species,
+                weapon: self.player.weapon,
+                enemy_was_dead,
+                hit_pos_mm: enemy_pos + Vec3::new(0.0, -700.0, 0.0),
+                hit_dir_xz: dir_xz,
+                is_firearm: self.player.weapon.is_firearm(),
+            });
         }
     }
 }

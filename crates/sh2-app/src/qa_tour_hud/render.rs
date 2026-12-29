@@ -1,10 +1,12 @@
-//! Compact corner HUD banner renderer for active `--qa-tour` sessions (`SH2-379`).
+//! Compact corner HUD banner renderer for active `--qa-tour` sessions (`SH2-379`, `SH2-451`).
 //!
 //! Allocates zero GPU memory and performs zero work when `AppState::qa_tour` is `None`.
 
 use sh2_ui::TextRasterizer;
 
 use crate::state::AppState;
+
+use super::boss_status::compute_boss_tour_status_line;
 
 /// Horizontal padding (px) for the `native-upgrade` `--qa-tour` corner HUD banner.
 const BANNER_PAD_X: usize = 10;
@@ -20,22 +22,75 @@ const COLOR_BG: [u8; 4] = [10, 12, 16, 212];
 const COLOR_BORDER: [u8; 4] = [195, 162, 88, 220];
 const COLOR_HEADER: [u8; 4] = [245, 212, 122, 255];
 const COLOR_DETAIL: [u8; 4] = [228, 228, 228, 255];
+const COLOR_BOSS_STATUS: [u8; 4] = [148, 232, 178, 255];
+
+/// Rasterizes the `--qa-tour` corner HUD banner into a CPU [`TextRasterizer`] buffer.
+///
+/// Shared between live GPU upload in [`render_qa_tour_hud_if_active`] and offscreen visual proof
+/// tests (`SH2-451`).
+#[must_use]
+pub(crate) fn rasterize_qa_tour_banner(
+    header: &str,
+    detail: &str,
+    boss_status: Option<&str>,
+) -> TextRasterizer {
+    let status_chars = boss_status.map_or(0, |s| s.chars().count());
+    let max_chars = header
+        .chars()
+        .count()
+        .max(detail.chars().count())
+        .max(status_chars)
+        .max(16);
+    let line_count = if boss_status.is_some() { 3 } else { 2 };
+    let target_w = (max_chars * GLYPH_W + BANNER_PAD_X * 2).min(1120);
+    let target_h = GLYPH_H * line_count + LINE_GAP_Y * (line_count - 1) + BANNER_PAD_Y * 2;
+
+    let mut rasterizer = TextRasterizer::new(target_w.max(1), target_h.max(1));
+    rasterizer.clear();
+    rasterizer.fill_rect(0, 0, target_w, target_h, COLOR_BG);
+    rasterizer.draw_rect_outline(0, 0, target_w, target_h, 1, COLOR_BORDER);
+    rasterizer.draw_text(header, BANNER_PAD_X, BANNER_PAD_Y, 1, COLOR_HEADER, true);
+    rasterizer.draw_text(
+        detail,
+        BANNER_PAD_X,
+        BANNER_PAD_Y + GLYPH_H + LINE_GAP_Y,
+        1,
+        COLOR_DETAIL,
+        true,
+    );
+    if let Some(status) = boss_status {
+        rasterizer.draw_text(
+            status,
+            BANNER_PAD_X,
+            BANNER_PAD_Y + (GLYPH_H + LINE_GAP_Y) * 2,
+            1,
+            COLOR_BOSS_STATUS,
+            true,
+        );
+    }
+    rasterizer
+}
 
 /// Lazily-allocated compact GPU texture surface for the active QA Tour corner HUD banner.
 pub(crate) struct QaTourSurface {
     pub width: u32,
     pub height: u32,
     pub stop_index: usize,
+    pub boss_status_line: Option<String>,
     pub rasterizer: TextRasterizer,
     pub texture: wgpu::Texture,
     pub bind_group: wgpu::BindGroup,
 }
 
 impl QaTourSurface {
-    fn new(state: &AppState, width: u32, height: u32, stop_index: usize) -> Self {
-        let width = width.max(1);
-        let height = height.max(1);
-        let rasterizer = TextRasterizer::new(width as usize, height as usize);
+    fn new(
+        state: &AppState,
+        rasterizer: TextRasterizer,
+        stop_index: usize,
+        boss_status_line: Option<String>,
+    ) -> Self {
+        let width = (rasterizer.width as u32).max(1);
+        let height = (rasterizer.height as u32).max(1);
         let texture = state
             .render_ctx
             .device
@@ -61,6 +116,7 @@ impl QaTourSurface {
             width,
             height,
             stop_index,
+            boss_status_line,
             rasterizer,
             texture,
             bind_group,
@@ -70,52 +126,35 @@ impl QaTourSurface {
 
 /// Renders the compact QA Tour corner HUD banner into `surface_view` when `--qa-tour` is active.
 ///
+/// Rebuilds the cached texture only when `(stop_index, boss_status_line)` changes (at most 1 Hz
+/// during PH / Twin PH countdowns, or immediately on HP change / phase transition / `[Insert]` / `[Home]`).
 /// Allocates zero VRAM and performs zero work when `state.qa_tour.is_none()`.
 pub(crate) fn render_qa_tour_hud_if_active(
     state: &mut AppState,
     encoder: &mut wgpu::CommandEncoder,
     surface_view: &wgpu::TextureView,
 ) {
-    let Some((stop_index, header, detail)) = state.qa_tour.as_ref().map(|session| {
-        let (h, d) = session.banner_lines();
-        (session.current_index, h, d)
-    }) else {
+    let Some((stop_index, header, detail, boss_status_line)) =
+        state.qa_tour.as_ref().map(|session| {
+            let (h, d) = session.banner_lines();
+            let status = compute_boss_tour_status_line(
+                session,
+                &state.sim_core.scenario,
+                &state.combat_arena.ai,
+            );
+            (session.current_index, h, d, status)
+        })
+    else {
         return;
     };
 
-    let needs_rebuild = state
-        .qa_tour_surface
-        .as_ref()
-        .is_none_or(|surf| surf.stop_index != stop_index);
+    let needs_rebuild = state.qa_tour_surface.as_ref().is_none_or(|surf| {
+        surf.stop_index != stop_index || surf.boss_status_line != boss_status_line
+    });
 
     if needs_rebuild {
-        let max_chars = header.chars().count().max(detail.chars().count()).max(16);
-        let target_w = (max_chars * GLYPH_W + BANNER_PAD_X * 2).min(1120) as u32;
-        let target_h = (GLYPH_H * 2 + LINE_GAP_Y + BANNER_PAD_Y * 2) as u32;
-
-        let mut surf = QaTourSurface::new(state, target_w, target_h, stop_index);
-        surf.rasterizer.clear();
-        surf.rasterizer
-            .fill_rect(0, 0, target_w as usize, target_h as usize, COLOR_BG);
-        surf.rasterizer.draw_rect_outline(
-            0,
-            0,
-            target_w as usize,
-            target_h as usize,
-            1,
-            COLOR_BORDER,
-        );
-        surf.rasterizer
-            .draw_text(&header, BANNER_PAD_X, BANNER_PAD_Y, 1, COLOR_HEADER, true);
-        surf.rasterizer.draw_text(
-            &detail,
-            BANNER_PAD_X,
-            BANNER_PAD_Y + GLYPH_H + LINE_GAP_Y,
-            1,
-            COLOR_DETAIL,
-            true,
-        );
-
+        let rasterizer = rasterize_qa_tour_banner(&header, &detail, boss_status_line.as_deref());
+        let surf = QaTourSurface::new(state, rasterizer, stop_index, boss_status_line);
         state.render_ctx.queue.write_texture(
             wgpu::ImageCopyTexture {
                 texture: &surf.texture,

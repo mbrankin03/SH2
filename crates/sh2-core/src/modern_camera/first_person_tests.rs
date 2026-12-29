@@ -447,7 +447,9 @@ fn test_sh2_274_first_person_preserved_during_item_pickup_dialogue_hold() {
 
     // 3. DialogueHold inside an authored `.cam` `RoadType::Event` volume must still preserve
     //    `ScriptedEventLocked` (authored event road takes priority over FPS/OTS).
-    use sh2_assets::formats::cam::{CamFile, RoadArea, RoadRecord, RoadType};
+    //    Specify `CamMovementType::FixedAngle` so the synthetic record models an authored
+    //    cinematic event camera rather than `RoadRecord::default()`'s playable `Chase` (`SH2-451`).
+    use sh2_assets::formats::cam::{CamFile, CamMovementType, RoadArea, RoadRecord, RoadType};
     let event_area = RoadArea {
         x0: pos.x - 2000.0,
         z0: pos.z + 2000.0,
@@ -463,6 +465,7 @@ fn test_sh2_274_first_person_preserved_during_item_pickup_dialogue_hold() {
             lim_sw: event_area,
             lim_rd: event_area,
             rd_type: RoadType::Event,
+            cam_mv_type: CamMovementType::FixedAngle,
             ..RoadRecord::default()
         }],
     }));

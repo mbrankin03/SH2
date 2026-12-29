@@ -2,6 +2,7 @@
 //!
 //! Zero overhead and zero impact on normal gameplay when `--qa-tour` is not passed (`state.qa_tour == None`).
 
+mod boss_status;
 mod render;
 #[cfg(test)]
 mod tests;
@@ -199,10 +200,14 @@ pub(crate) fn load_current_qa_tour_stop(state: &mut AppState) {
     state.dev_console_surface = None;
     state.clear_held_gameplay_keys();
 
-    // Reset transient cutaway/elevator/program state, puzzle seeds, flags, and inventory cleanly
-    // so previous stop state never bleeds across `PgUp`/`PgDn` warps (`SH2-457`).
+    // Reset transient cutaway/elevator/program state, puzzle seeds, flags, water drain, pending
+    // hit queues, and inventory cleanly so previous stop state never bleeds across warps
+    // (`SH2-451`, `SH2-457`).
     let scenario = reset_scenario_for_qa_tour_stop(&mut state.sim_core.scenario, stop);
     state.active_maria = scenario == ScenarioKind::BornFromAWish;
+    state.ap88_water_drain.reset();
+    state.combat_arena.delayed_hit_sfx_queue.clear();
+    state.combat_arena.pending_player_hit_impacts.clear();
 
     state.sim_core.scenario.health = state.sim_core.scenario.max_health;
     state.combat_arena.player.health = state.sim_core.scenario.health;
@@ -379,7 +384,9 @@ pub(crate) fn apply_pending_post_room_load(state: &mut AppState) {
     }
 }
 
-/// Handles `PageDown` (Next stop) and `PageUp` (Prev stop) while a `--qa-tour` session is active.
+/// Handles `PageDown` (Next stop), `PageUp` (Prev stop), `Insert` (Boss Tour 3s timer fast-forward),
+/// and `Home` (Boss Tour real instant defeat / phase-transition trigger) while a `--qa-tour`
+/// session is active.
 ///
 /// Returns `true` if the key event was consumed. Does nothing when `state.qa_tour.is_none()` or
 /// when any menu, Photo Mode, Bug Reporter, or Dev Console is open.
@@ -416,6 +423,27 @@ pub(crate) fn handle_qa_tour_key(
             }
             load_current_qa_tour_stop(state);
             true
+        }
+        KeyCode::Insert => {
+            let clamped = state.qa_tour.as_ref().is_some_and(|session| {
+                boss_status::fast_forward_boss_tour_timer(session, &mut state.combat_arena.ai)
+            });
+            if clamped {
+                state.qa_tour_surface = None;
+            }
+            clamped
+        }
+        KeyCode::Home => {
+            if state.drama_demo_session.is_some() || state.fmv_session.is_some() {
+                return false;
+            }
+            let triggered = state.qa_tour.as_ref().is_some_and(|session| {
+                boss_status::trigger_boss_tour_instant_defeat(session, &mut state.combat_arena.ai)
+            });
+            if triggered {
+                state.qa_tour_surface = None;
+            }
+            triggered
         }
         _ => false,
     }

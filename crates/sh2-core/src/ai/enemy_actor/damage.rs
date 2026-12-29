@@ -50,6 +50,9 @@ impl EnemyActor {
         let scaled_ap =
             self.stats_mut()
                 .check_damage(species, atk.id as u16, atk.ap, was_downed, None)?;
+        if scaled_ap > 0.0 {
+            self.pending_player_hit_applied = true;
+        }
         let proto_atk = normalize_attack_id_for_reaction(atk.id);
 
         // `enARMCtrlDamage` (`SLUS_202.28` `0x0023a000`, `en_arm.c:386-442`):

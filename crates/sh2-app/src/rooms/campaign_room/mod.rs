@@ -336,6 +336,12 @@ impl CampaignRoomController {
         state.campaign_room_fake_spot = None;
         state.campaign_pickups.clear();
 
+        // Reset transient per-session runtime state (`boss_events`, `event_flags`, `active_elevator`,
+        // `prog_runner`, `cutaway_overlay`, `event_main_sys_flags`, `can_quicksave`,
+        // `ap88_water_drain`) while preserving loaded `flags` and `puzzle_state` (`SH2-451`).
+        state.sim_core.scenario.reset_transient_runtime();
+        state.ap88_water_drain.reset();
+
         // Initialize or restore live combat/animation/UI state so loading a save or starting a new
         // game after dying never inherits `CombatMode::Dead`, `0 HP`, `animation_locked`, a stale
         // weapon, or a stale `DAT_0079b830 = 0` quicksave lock from a prior session (`SH2-226`, `SH2-421`).

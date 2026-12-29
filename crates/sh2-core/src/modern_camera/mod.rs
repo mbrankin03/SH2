@@ -60,6 +60,13 @@ pub struct ModernCameraRig {
     pub transition: ModeTransitionState,
     /// Scripted `.dds` cutscene & 2D puzzle cutaway handoff state machine.
     pub handoff: ExternalCameraHandoff,
+    /// When `handoff` is [`ExternalCameraHandoff::ScriptedEventLocked`] due to a soft `.cam`
+    /// `RoadType::Event`/`Effect` handoff (rather than a hard `ScriptCameraController` lock),
+    /// stores the active road record index so `V`/`R3` can override it (`SH2-451`).
+    pub soft_event_road_index: Option<usize>,
+    /// Soft `.cam` event/effect road index overridden by the user via `V`/`R3`; cleared as soon
+    /// as the player leaves that road (`SH2-451`).
+    pub overridden_event_road_index: Option<usize>,
     /// Over-the-Shoulder 3D camera rig.
     pub ots: OtsCameraRig,
     /// Head-bone First-Person camera rig.
@@ -104,6 +111,8 @@ impl ModernCameraRig {
             cycle_preset: CameraCyclePreset::AllThree,
             transition: ModeTransitionState::Settled,
             handoff: ExternalCameraHandoff::GameplayActive,
+            soft_event_road_index: None,
+            overridden_event_road_index: None,
             ots: OtsCameraRig::default(),
             first_person: FirstPersonCameraRig::default(),
             enable_modern_fps_aiming: false,
@@ -200,7 +209,12 @@ impl ModernCameraRig {
         };
     }
 
-    /// Cycles the gameplay camera mode via `R3` unless locked inside a cutscene or 2D puzzle cutaway.
+    /// Cycles the gameplay camera mode via `R3` / `V`.
+    ///
+    /// Hard locks (`CutsceneLocked`, `BlendingIntoCutscene`, `CutawayPuzzleLocked`, and
+    /// `ScriptCameraController` `ScriptedEventLocked`) block cycling. Soft `.cam`
+    /// `RoadType::Event`/`Effect` handoffs (`soft_event_road_index.is_some()`) yield to `R3`/`V`,
+    /// recording the overridden road index until the player exits that road (`SH2-451`).
     pub fn cycle_mode_r3(
         &mut self,
         rail_snapshot: &CameraSnapshot,
@@ -209,7 +223,17 @@ impl ModernCameraRig {
         player_yaw: f32,
     ) -> GameplayCameraMode {
         if self.handoff.locks_camera_controls() {
-            return self.active_mode;
+            let soft_road = match self.handoff {
+                ExternalCameraHandoff::ScriptedEventLocked { .. } => self.soft_event_road_index,
+                _ => None,
+            };
+            if let Some(road_index) = soft_road {
+                self.overridden_event_road_index = Some(road_index);
+                self.soft_event_road_index = None;
+                self.handoff = ExternalCameraHandoff::GameplayActive;
+            } else {
+                return self.active_mode;
+            }
         }
         let next = self.active_mode.cycle_with_preset(self.cycle_preset);
         self.set_mode_smooth(next, rail_snapshot, character, player_pos, player_yaw);
@@ -229,6 +253,8 @@ impl ModernCameraRig {
             .reset_to_player(character, player_pos, player_yaw);
         self.transition = ModeTransitionState::Settled;
         self.handoff = ExternalCameraHandoff::GameplayActive;
+        self.soft_event_road_index = None;
+        self.overridden_event_road_index = None;
         let (sy, cy) = player_yaw.sin_cos();
         let fwd = Vec3::new(sy, 0.0, cy);
         let snap = match self.active_mode {

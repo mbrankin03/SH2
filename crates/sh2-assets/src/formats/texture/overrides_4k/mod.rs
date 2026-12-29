@@ -144,10 +144,7 @@ impl TextureLoader {
         self.load_4k_override_dds_from_sub("map", tex_id, true)
     }
 
-    /// Resolves a pre-compressed 4K `.dds` normal + roughness map (`normal/<tex_id>.dds`) for the
-    /// requested mode (`prefer_neural_pbr`) retaining all mip levels for Tier-1 zero-reencode BC
-    /// upload (`SH2-219`).
-    pub fn load_4k_normal_dds_for_mode(
+    fn load_4k_normal_dds_inner(
         &self,
         tex_id: u32,
         prefer_neural_pbr: bool,
@@ -168,6 +165,31 @@ impl TextureLoader {
         self.load_4k_override_dds_from_sub("normal", tex_id, false)
     }
 
+    /// Resolves a pre-compressed 4K `.dds` normal + roughness map (`normal/<tex_id>.dds`) for a
+    /// world `.map` texture retaining all mip levels for Tier-1 zero-reencode BC upload (`SH2-219`),
+    /// honoring `exclude_map_tids` (`SH2-225`, `SH2-455`).
+    pub fn load_4k_normal_dds_for_mode(
+        &self,
+        tex_id: u32,
+        prefer_neural_pbr: bool,
+    ) -> Option<PrecompressedDds> {
+        if self.exclude_map_tids.contains(&tex_id) {
+            return None;
+        }
+        self.load_4k_normal_dds_inner(tex_id, prefer_neural_pbr)
+    }
+
+    /// Resolves a pre-compressed 4K `.dds` normal + roughness map (`normal/<tex_id>.dds`) for a
+    /// character `.mdl` texture, bypassing `exclude_map_tids` so world `.map` exclusions can
+    /// never suppress a character normal map (`SH2-455`).
+    pub fn load_4k_chr_normal_dds_for_mode(
+        &self,
+        tex_id: u32,
+        prefer_neural_pbr: bool,
+    ) -> Option<PrecompressedDds> {
+        self.load_4k_normal_dds_inner(tex_id, prefer_neural_pbr)
+    }
+
     /// Resolves and decodes a 4K AI upscaled world `.map` texture override (`map/<tex_id>.dds` or `.png`),
     /// honoring `exclude_map_tids` (`SH2-225`).
     pub fn load_4k_map_texture_override(&self, tex_id: u32) -> Option<DecodedTexture> {
@@ -182,16 +204,11 @@ impl TextureLoader {
         self.load_4k_override_from_sub("chr", tex_id)
     }
 
-    /// Resolves and decodes a 4K AI synthesized normal detail map (`normal/<tex_id>.dds` or `.png`)
-    /// from the baseline Sobel 4K pack (`mods/sh2_4k_textures/`), if available.
-    pub fn load_4k_normal_map_override(&self, tex_id: u32) -> Option<DecodedTexture> {
+    fn load_4k_normal_map_inner(&self, tex_id: u32) -> Option<DecodedTexture> {
         self.load_4k_override_from_sub("normal", tex_id)
     }
 
-    /// Resolves and decodes a 4K Neural PBR normal + intrinsic roughness map (`normal/<tex_id>.dds`)
-    /// from the Colab Marigold v1.1 pack (`mods/sh2_4k_pbr_colab/`), falling back to the baseline
-    /// Sobel normal pack if the Neural PBR pack is not installed or lacks `tex_id`.
-    pub fn load_4k_neural_pbr_normal_map_override(&self, tex_id: u32) -> Option<DecodedTexture> {
+    fn load_4k_neural_pbr_normal_map_inner(&self, tex_id: u32) -> Option<DecodedTexture> {
         if let Some(pbr_root) = self.ai_4k_neural_pbr_dir.as_ref() {
             if let Some(dec) = self.load_4k_override_from_root(
                 pbr_root,
@@ -202,12 +219,32 @@ impl TextureLoader {
                 return Some(dec);
             }
         }
-        self.load_4k_normal_map_override(tex_id)
+        self.load_4k_normal_map_inner(tex_id)
     }
 
-    /// Resolves and decodes the 4K normal + roughness map for `tex_id` matching the requested mode:
-    /// `prefer_neural_pbr == true` selects `mods/sh2_4k_pbr_colab/` (Marigold v1.1) with Sobel
-    /// fallback; `false` selects the baseline Sobel normal pack (`mods/sh2_4k_textures/`).
+    /// Resolves and decodes a 4K AI synthesized normal detail map (`normal/<tex_id>.dds` or `.png`)
+    /// from the baseline Sobel 4K pack (`mods/sh2_4k_textures/`), honoring `exclude_map_tids`
+    /// (`SH2-225`, `SH2-455`).
+    pub fn load_4k_normal_map_override(&self, tex_id: u32) -> Option<DecodedTexture> {
+        if self.exclude_map_tids.contains(&tex_id) {
+            return None;
+        }
+        self.load_4k_normal_map_inner(tex_id)
+    }
+
+    /// Resolves and decodes a 4K Neural PBR normal + intrinsic roughness map (`normal/<tex_id>.dds`)
+    /// from the Colab Marigold v1.1 pack (`mods/sh2_4k_pbr_colab/`), falling back to the baseline
+    /// Sobel normal pack if the Neural PBR pack is not installed or lacks `tex_id`, honoring
+    /// `exclude_map_tids` (`SH2-225`, `SH2-455`).
+    pub fn load_4k_neural_pbr_normal_map_override(&self, tex_id: u32) -> Option<DecodedTexture> {
+        if self.exclude_map_tids.contains(&tex_id) {
+            return None;
+        }
+        self.load_4k_neural_pbr_normal_map_inner(tex_id)
+    }
+
+    /// Resolves and decodes the 4K normal + roughness map for a world `.map` `tex_id` matching the
+    /// requested mode (`prefer_neural_pbr`), honoring `exclude_map_tids` (`SH2-225`, `SH2-455`).
     pub fn load_4k_normal_map_for_mode(
         &self,
         tex_id: u32,
@@ -217,6 +254,20 @@ impl TextureLoader {
             self.load_4k_neural_pbr_normal_map_override(tex_id)
         } else {
             self.load_4k_normal_map_override(tex_id)
+        }
+    }
+
+    /// Resolves and decodes the 4K normal + roughness map for a character `.mdl` `tex_id` matching
+    /// the requested mode (`prefer_neural_pbr`), bypassing `exclude_map_tids` (`SH2-455`).
+    pub fn load_4k_chr_normal_map_for_mode(
+        &self,
+        tex_id: u32,
+        prefer_neural_pbr: bool,
+    ) -> Option<DecodedTexture> {
+        if prefer_neural_pbr {
+            self.load_4k_neural_pbr_normal_map_inner(tex_id)
+        } else {
+            self.load_4k_normal_map_inner(tex_id)
         }
     }
 
@@ -404,6 +455,20 @@ impl TextureLoader {
             ))
         }))
     }
+}
+
+/// Builds the initial excluded `.map` `tex_id` set by unioning
+/// [`super::DEFAULT_EXCLUDED_WALL_MAP_TIDS`] (`SH2-455`) with any optional user
+/// `exclude_map_tids.txt` entries inside `ai_4k_dir` (`SH2-225`).
+pub(super) fn initial_excluded_map_tids(
+    ai_4k_dir: Option<&Path>,
+) -> std::collections::HashSet<u32> {
+    let mut out: std::collections::HashSet<u32> = super::DEFAULT_EXCLUDED_WALL_MAP_TIDS
+        .iter()
+        .copied()
+        .collect();
+    out.extend(load_exclude_map_tids_from_dir(ai_4k_dir));
+    out
 }
 
 /// Parses an optional newline-separated `exclude_map_tids.txt` denylist inside the 4K pack

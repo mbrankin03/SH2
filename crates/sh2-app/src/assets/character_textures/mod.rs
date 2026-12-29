@@ -281,12 +281,12 @@ fn prepare_single_character_texture_slot(
                     );
                 }
                 let normal_prepared = tex_loader.and_then(|tl| {
-                    tl.load_4k_normal_dds_for_mode(tidx, prefer_neural)
+                    tl.load_4k_chr_normal_dds_for_mode(tidx, prefer_neural)
                         .and_then(|dds| {
                             sh2_renderer::prepare_precompressed_dds_cpu(dds, true, supports_bc)
                         })
                         .or_else(|| {
-                            tl.load_4k_normal_map_for_mode(tidx, prefer_neural)
+                            tl.load_4k_chr_normal_map_for_mode(tidx, prefer_neural)
                                 .map(|n| {
                                     sh2_renderer::prepare_normal_roughness_texture_cpu_owned(
                                         n.width as u32,

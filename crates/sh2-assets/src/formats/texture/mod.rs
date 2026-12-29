@@ -47,6 +47,26 @@ pub const TEX_MAGIC: u32 = 0x19990901;
 /// Magic identifier bytes for PS2/PC single/multi-sprite `.tex` texture containers (`0x19990901`).
 pub const TEX_MAGIC_BYTES: [u8; 4] = [0x01, 0x09, 0x99, 0x19];
 
+/// World `.map` texture IDs excluded by default from 4K AI (`realesr-general-wdn-x4v3`) albedo
+/// and normal-map overrides so smudgy AI-upscaled floorplans fall back to authentic retail/SH2:EE
+/// sources (`SH2-455`, `SH2-203`, `SH2-225`).
+///
+/// Each ID was verified against retail `data/` and `sh2e/` `.map` files + `mods/sh2_4k_textures/`:
+/// - `6239` (`bg/hp/hp01.map`) — Brookhaven Hospital lobby `Information` board & 1F/2F/3F/B1F wall floorplans (AI-upscaled, smudgy).
+/// - `2003` (`bg/ap/ap22.map`) — Wood Side Apartments 1F/2F/3F wall floorplans (AI-upscaled, smudgy).
+/// - `1929` (`bg/ap/ap108.map`) — Blue Creek Apartments 1F/2F/3F wall floorplans (AI-upscaled, smudgy).
+///
+/// Intentionally NOT in this default denylist:
+/// - `3609` (`bg/hp/hp150.map`, `sh2e/bg/hp/hp.map`) — plastic sheeting/grime decals + red square
+///   atlas, NOT a wall floorplan (confirmed visually in `data/` and `sh2e/`).
+/// - `5063` (`ps19.map`), `5529` (`rr29.map`), `5897` (`ru29.map`), `5542` (`rr33.map`), `4341`
+///   (`ma41.map`) — already carry crisp `2048x2048` `lanczos4_bounded_cas` upscales from `SH2-203`
+///   in `mods/sh2_4k_textures/manifest.json`.
+///
+/// Note: `OriginalPs2` / Vanilla mode never invokes 4K override loaders, so this denylist has zero
+/// effect on the strict Vanilla PS2/PC baseline.
+pub const DEFAULT_EXCLUDED_WALL_MAP_TIDS: &[u32] = &[6239, 2003, 1929];
+
 /// Decoded RGBA8 image surface.
 #[derive(Debug, Clone)]
 pub struct DecodedTexture {
@@ -120,7 +140,7 @@ impl TextureLoader {
     pub fn new(data_dir: impl AsRef<Path>, sh2e_dir: Option<impl AsRef<Path>>) -> Self {
         let resolver = crate::resolver::AssetPathResolver::resolve();
         let ai_4k_dir = resolver.resolve_4k_texture_pack_dir();
-        let exclude_map_tids = overrides_4k::load_exclude_map_tids_from_dir(ai_4k_dir.as_deref());
+        let exclude_map_tids = overrides_4k::initial_excluded_map_tids(ai_4k_dir.as_deref());
         Self {
             data_dir: data_dir.as_ref().to_path_buf(),
             sh2e_dir: sh2e_dir.map(|p| p.as_ref().to_path_buf()),
@@ -139,7 +159,7 @@ impl TextureLoader {
         ai_4k_dir: Option<impl AsRef<Path>>,
     ) -> Self {
         let ai_4k_dir = ai_4k_dir.map(|p| p.as_ref().to_path_buf());
-        let exclude_map_tids = overrides_4k::load_exclude_map_tids_from_dir(ai_4k_dir.as_deref());
+        let exclude_map_tids = overrides_4k::initial_excluded_map_tids(ai_4k_dir.as_deref());
         Self {
             data_dir: data_dir.as_ref().to_path_buf(),
             sh2e_dir: sh2e_dir.map(|p| p.as_ref().to_path_buf()),

@@ -168,9 +168,10 @@ pub fn water_splash_droplet_to_quad(d: &WaterSplashDroplet, spot_ratio: Option<f
             (interp_alpha * r.clamp(0.0, 1.0) + WATER_20_ADD_ALPHA_SPOT_ON).clamp(0.0, 255.0)
         }
         None => WATER_20_ADD_ALPHA_SPOT_OFF,
-    };
-    // `sh2pc.exe` class `0x13` (`0x004d661b..0x004d668e`) packs `0..255` integer ARGB bytes directly
-    // into D3D8 vertex color (`sprash.tbn2` alpha `0..255`), normalized to `[0, 1]` via `/ 255.0`.
+    } as u8;
+    // `sh2pc.exe` class `0x13` (`0x004d661b..0x004d668e`) truncates RGBA via CRT `_ftol`
+    // (`0x0056fcc0`, round-toward-zero), masks `0xff`, and packs integer ARGB bytes into D3D8
+    // vertex color (`sprash.tbn2` alpha `0..255`), normalized to `[0, 1]` via `/ 255.0`.
     GpuFxQuad {
         pos_mode: [d.pos.x, d.pos.y, d.pos.z, 0.0],
         basis_x: [half, half, 0.0, 0.0],
@@ -180,7 +181,7 @@ pub fn water_splash_droplet_to_quad(d: &WaterSplashDroplet, spot_ratio: Option<f
             WATER_20_BASE_RGB[0] / 255.0,
             WATER_20_BASE_RGB[1] / 255.0,
             WATER_20_BASE_RGB[2] / 255.0,
-            (alpha_u8 / 255.0).clamp(0.0, 1.0),
+            f32::from(alpha_u8) / 255.0,
         ],
     }
 }
@@ -370,23 +371,24 @@ mod tests {
         assert_eq!(sys.droplets.len(), 10);
 
         // Golden vectors directly from `sh2pc.exe` class `0x13` (`0x004d6090`, `0x004d6330`,
-        // `0x00893e64..0x00893ec0`) across all 3 variants and both UV crops.
-        let cases: [(usize, f32, Option<f32>, f32, f32); 9] = [
-            // (variant, age_s, spot_ratio, expected_half_mm, expected_alpha_u8)
+        // `0x004d661b` `_ftol` truncation, `0x00893e64..0x00893ec0`) across all 3 variants and
+        // both UV crops.
+        let cases: [(usize, f32, Option<f32>, f32, u8); 9] = [
+            // (variant, age_s, spot_ratio, expected_half_mm, expected_alpha_byte)
             // t = 0.00 s: scale = 0.1 -> half = 5.0 mm; alpha = alpha_start + 20 (ON) / 14 (OFF)
-            (0, 0.00, Some(1.0), 5.0, 122.0),
-            (1, 0.00, Some(1.0), 5.0, 182.0),
-            (2, 0.00, Some(1.0), 5.0, 212.0),
-            // Spotlight OFF (`None`) -> 14.0 (`0x004d65ca`); ON outside cone (`Some(0.0)`) -> 20.0 (`0x004d6513`)
-            (2, 0.00, None, 5.0, 14.0),
-            (2, 0.00, Some(0.0), 5.0, 20.0),
-            // t = 0.05 s (seg 0 end): scale_t = 0.5, alpha_t = 0.4
-            (0, 0.05, Some(1.0), 37.5, 81.2),
-            (2, 0.05, Some(1.0), 72.5, 139.2),
-            // t = 0.10 s (seg 1 end): scale_t = 0.8, alpha_t = 0.5, spot_ratio = 0.5
-            (1, 0.10, Some(0.5), 101.0, 61.75),
-            // t = 0.23 s (post seg 2 clamp): scale_t = 1.0, alpha_t = 0.9
-            (2, 0.23, Some(1.0), 140.0, 48.2),
+            (0, 0.00, Some(1.0), 5.0, 122),
+            (1, 0.00, Some(1.0), 5.0, 182),
+            (2, 0.00, Some(1.0), 5.0, 212),
+            // Spotlight OFF (`None`) -> 14 (`0x004d65ca`); ON outside cone (`Some(0.0)`) -> 20 (`0x004d6513`)
+            (2, 0.00, None, 5.0, 14),
+            (2, 0.00, Some(0.0), 5.0, 20),
+            // t = 0.05 s (seg 0 end): scale_t = 0.5, alpha_t = 0.4 (`81.2 -> 81`, `139.2 -> 139`)
+            (0, 0.05, Some(1.0), 37.5, 81),
+            (2, 0.05, Some(1.0), 72.5, 139),
+            // t = 0.10 s (seg 1 end): scale_t = 0.8, alpha_t = 0.5, spot_ratio = 0.5 (`61.75 -> 61`)
+            (1, 0.10, Some(0.5), 101.0, 61),
+            // t = 0.23 s (post seg 2 clamp): scale_t = 1.0, alpha_t = 0.9 (`48.2 -> 48`)
+            (2, 0.23, Some(1.0), 140.0, 48),
         ];
         for (variant, age, spot, exp_half, exp_a_u8) in cases {
             let mut d = sys.droplets[0];
@@ -400,11 +402,12 @@ mod tests {
                 "variant={variant} age={age}: half={} expected={exp_half}",
                 q.basis_x[0]
             );
-            assert!(
-                (q.color_alpha[3] - (exp_a_u8 / 255.0)).abs() < 1e-4,
+            assert_eq!(
+                q.color_alpha[3],
+                f32::from(exp_a_u8) / 255.0,
                 "variant={variant} age={age} spot={spot:?}: alpha={} expected={}",
                 q.color_alpha[3],
-                exp_a_u8 / 255.0
+                f32::from(exp_a_u8) / 255.0
             );
             assert!((q.color_alpha[0] - (240.0 / 255.0)).abs() < 1e-4);
             assert!((q.color_alpha[1] - 1.0).abs() < 1e-4);

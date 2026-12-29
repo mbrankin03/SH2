@@ -2,7 +2,8 @@
 //! - Angela's staircase Fire & Smoke (`fire01.tbn2` + `playable0.tbn2`, Vanilla PS2 vs Enhanced)
 //! - Combat Ballistic VFX: brass shell casings (`FxTextureSlot::SolidWhite`), impact sparks
 //!   (`spark.tbn2`), and GunFire/GunSmoke (`playable0.tbn2`, zero slot collision)
-//! - Indoor/Boat Water Ripples (`water40.tbn2`) & 6-droplet Radial Splashes (`sprash.tbn2`)
+//! - Indoor/Boat Water Ripples (`water40.tbn2`) & 10-droplet Radial Splashes (`sprash.tbn2`,
+//!   retail PC `sh2pc.exe` class `0x12` `0x004e8df9`)
 //! - Toluca Lake Rowboat Interior Water Occlusion Mask (`Effect2/hh_class_boatmask.c` +
 //!   `boatmask.tbn2` + `boat.mdl` + `LakeWaterPipeline`, proving water is occluded inside the hull)
 //!
@@ -188,7 +189,7 @@ fn sh2_283_fire_smoke_ballistic_and_water_splash_gpu_proof() {
     assert!(count_non_dark_pixels(&combat_rgba, 15) > 200);
     maybe_save_proof_png("sh2_283_combat_ballistic_fx.png", w, h, &combat_rgba);
 
-    // 3. Water Ripples (`water40.tbn2`) + 6-droplet Radial Splashes (`sprash.tbn2`)
+    // 3. Water Ripples (`water40.tbn2`) + 10-droplet Radial Splashes (`sprash.tbn2`, `0x004e8df9`)
     let cam_w = Vec3::new(0.0, -520.0, 620.0);
     let view_w = Mat4::look_at_rh(cam_w, Vec3::new(0.0, -40.0, 0.0), Vec3::NEG_Y);
     ctx.update_camera_with_mode(proj * view_w, inv_proj, cam_w, 0.0);

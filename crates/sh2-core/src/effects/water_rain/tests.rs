@@ -144,6 +144,11 @@ fn water_splash_spawns_ten_droplets_with_valid_variants_and_spin() {
         assert!(d.uv_variant < 2);
         assert!(d.scale_variant < 3);
         assert!(d.alpha_variant < 3);
+        assert!(
+            (-std::f32::consts::PI..=std::f32::consts::PI).contains(&d.spin_rad),
+            "expected wrapped spin in [-PI, PI], got {}",
+            d.spin_rad
+        );
     }
     let dt = 1.0 / 60.0;
     splash.step(dt);
@@ -157,6 +162,26 @@ fn water_splash_spawns_ten_droplets_with_valid_variants_and_spin() {
         };
         assert!((delta - expected).abs() < 1e-5, "got delta={delta}");
     }
+}
+
+#[test]
+fn water_20_angle_wrap_matches_sh2pc_004d5d40() {
+    use std::f32::consts::{PI, TAU};
+    assert_eq!(pool_splash::wrap_water_20_angle_rad(0.0), 0.0);
+    assert!((pool_splash::wrap_water_20_angle_rad(PI) - PI).abs() < 1e-6);
+    assert!((pool_splash::wrap_water_20_angle_rad(-PI) + PI).abs() < 1e-6);
+    // `300°` wraps to `-60°` before the `0x004d6009` sign flip.
+    let deg300 = 300.0 * 0.017_453_292;
+    assert!((pool_splash::wrap_water_20_angle_rad(deg300) - (deg300 - TAU)).abs() < 1e-5);
+    // `> 2π` and `< -2π` wrap via `fmod(x, ±2π)` then fold into `[-π, π]`.
+    assert!(
+        (pool_splash::wrap_water_20_angle_rad(TAU + 0.5) - 0.5).abs() < 1e-5,
+        "positive > 2pi"
+    );
+    assert!(
+        (pool_splash::wrap_water_20_angle_rad(-1.5 * PI) - (0.5 * PI)).abs() < 1e-5,
+        "negative < -pi folds up by +2pi"
+    );
 }
 
 #[test]

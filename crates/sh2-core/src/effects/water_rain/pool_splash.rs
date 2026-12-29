@@ -243,11 +243,35 @@ pub struct WaterSplashSystem {
     pub droplets: Vec<WaterSplashDroplet>,
 }
 
+/// Wraps an angle in radians into `[-PI, PI]` matching `sh2pc.exe` `0x004d5d40..0x004d5d92`
+/// (called by `HH_Class_Water_20` `Object_Initialize` at `0x004d5ffe` before the `rand() & 1`
+/// sign flip at `0x004d6009..0x004d601e`).
+///
+/// Exact constants: `0x006bc1b8 = +2π` (`f64`), `0x006bc1b0 = -2π` (`f64`),
+/// `0x006a7938 = +π` (`f32`), `0x006bc1a8 = -π` (`f32`), `0x00630e14 = 2π` (`f32`).
+pub(super) fn wrap_water_20_angle_rad(angle_rad: f32) -> f32 {
+    if angle_rad > 0.0 {
+        let wrapped = (f64::from(angle_rad) % f64::from(std::f32::consts::TAU)) as f32;
+        if wrapped > PI {
+            wrapped - std::f32::consts::TAU
+        } else {
+            wrapped
+        }
+    } else {
+        let wrapped = (f64::from(angle_rad) % (-f64::from(std::f32::consts::TAU))) as f32;
+        if wrapped < -PI {
+            wrapped + std::f32::consts::TAU
+        } else {
+            wrapped
+        }
+    }
+}
+
 impl WaterSplashSystem {
     /// Spawns [`WATER_SPLASH_DROPLET_COUNT`] (`10`, `sh2pc.exe` `0x004e8df9`; prototype `6` at
     /// `0x00268b80`) radial droplets scaled by [`WATER_20_VEL_SCALE`] (`0.5494505`, `0x004d5fb4`)
-    /// with randomized UV/scale/alpha variants (`0x004d5f88..0x004d5fb1`) and spin
-    /// (`0x004d5fdf..0x004d601e`).
+    /// with randomized UV/scale/alpha variants (`0x004d5f88..0x004d5fb1`) and `0x004d5d40`-wrapped
+    /// spin (`0x004d5fdf..0x004d601e`).
     pub fn spawn_footstep_splash(&mut self, pos: Vec3, impact_vel: Vec3, rng: &mut FxRng) {
         let speed = impact_vel.length().max(250.0);
         let base_pitch = (impact_vel.y / speed).asin().abs() * 0.5;
@@ -263,7 +287,8 @@ impl WaterSplashSystem {
             let uv_variant = (rng.next_u32() & 1) as u8;
             let scale_variant = (rng.next_u32() % 3) as u8;
             let alpha_variant = (rng.next_u32() % 3) as u8;
-            let mut spin_rad = (rng.next_u32() % 360) as f32 * 0.017_453_292;
+            let mut spin_rad =
+                wrap_water_20_angle_rad((rng.next_u32() % 360) as f32 * 0.017_453_292);
             if (rng.next_u32() & 1) != 0 {
                 spin_rad = -spin_rad;
             }

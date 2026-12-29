@@ -181,12 +181,14 @@ impl CombatArena {
     /// (`SLUS_202.28` `0x00122310..0x00122eb0`).
     fn step_enemy_attack_dispatch(&mut self, enemy_idx: usize, collision: Option<&CollisionWorld>) {
         // Always evaluate enemy attack SFX/VFX (`shBattleAttackByEnemyShot` `SLUS_202.28`
-        // `0x00122eb0` / `sh2pc.exe` `0x00544c20`) even during `invulnerability_timer > 0.0`
-        // (`shBattleNoDamageHumanJames` `0x00124d10` only gates damage/grapple on James).
+        // `0x00122eb0` / `sh2pc.exe` `0x00544c20`) even while `shBattleNoDamageHumanJames`
+        // (`0x00124d10`) is active (`CombatMode::Hurt | Held | Dying | Dead` or
+        // `invulnerability_timer > 0.0`, matching `self.ai.player_no_damage` above).
         let player_can_take_damage = !(self.player.god_mode
-            || self.player.mode == CombatMode::Held
-            || self.player.mode == CombatMode::Dying
-            || self.player.mode == CombatMode::Dead
+            || matches!(
+                self.player.mode,
+                CombatMode::Hurt | CombatMode::Held | CombatMode::Dying | CombatMode::Dead
+            )
             || self.player.invulnerability_timer > 0.0);
 
         let Some(atk_id) = self.ai.enemies[enemy_idx].active_attack_id() else {
@@ -198,10 +200,16 @@ impl CombatArena {
 
         let is_outdoor = self.ai.is_outdoor;
         let difficulty = self.ai.difficulty.as_index() as u8;
-        let guard_input = EnemyAttackGuardInput {
-            guard_triggered: self.player.last_guard_triggered,
-            guard_held: self.player.last_guard_held,
-            player_can_guard: self.player.can_guard(),
+        // Gate `check_guard_success` (`guard_armed` mutation) on `player_can_take_damage` so
+        // `self.player.guard_state` is not mutated while James is invulnerable/hurt/held/dead.
+        let guard_input = if player_can_take_damage {
+            EnemyAttackGuardInput {
+                guard_triggered: self.player.last_guard_triggered,
+                guard_held: self.player.last_guard_held,
+                player_can_guard: self.player.can_guard(),
+            }
+        } else {
+            EnemyAttackGuardInput::default()
         };
         let rng_bits = self.rng.next_u32();
         let enemy = &mut self.ai.enemies[enemy_idx];
@@ -243,6 +251,12 @@ impl CombatArena {
 
         let bone_mats =
             (!enemy.world_bone_matrices.is_empty()).then_some(enemy.world_bone_matrices.as_slice());
+        let mut ignored_guard = crate::combat::GuardState::default();
+        let player_guard = if player_can_take_damage {
+            &mut self.player.guard_state
+        } else {
+            &mut ignored_guard
+        };
         let outcome = dispatch_enemy_attack_with_radius(
             species,
             atk,
@@ -252,7 +266,7 @@ impl CombatArena {
             e_yaw,
             self.player_position,
             self.player_yaw,
-            &mut self.player.guard_state,
+            player_guard,
             guard_input,
             difficulty,
             is_outdoor,

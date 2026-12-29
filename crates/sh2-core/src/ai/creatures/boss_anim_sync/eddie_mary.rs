@@ -170,7 +170,7 @@ impl CreatureAnimationController {
                 }
             },
             EdbState::Escape => {
-                // `enEDBCtrlEscape` (`SLUS 0x0014a4a0` / `sh2pc 0x004b2c4c`):
+                // `enEDBCtrlEscape` (`SLUS 0x0014a4a0` / `sh2pc 0x004b2b90`, branch `0x004b2c4c`):
                 // - `sub 1`: `TURN_LEFT` / `TURN_RIGHT` (`slot 4` / `5`)
                 // - `sub 3`: `RELOAD_TURN` (`slot 9`)
                 // - `sub 6`: `AIM_DRAW` (`slot 6`)

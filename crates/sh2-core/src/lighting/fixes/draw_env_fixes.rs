@@ -180,8 +180,8 @@ pub fn evaluate_enemy_reveal_lighting(
             ENEMY_REVEAL_MAX_LEVEL
         };
     }
-    // Wood Side Room 205 mannequin reveal
-    if room_code.eq_ignore_ascii_case("ap46") || room_code.eq_ignore_ascii_case("ap_rm205") {
+    // Wood Side Room 205 mannequin reveal (`ap30`, `0x0009_001e`)
+    if room_code.eq_ignore_ascii_case("ap30") || room_code.eq_ignore_ascii_case("ap_rm205") {
         return if flashlight_on {
             ENEMY_REVEAL_MAX_LEVEL
         } else {

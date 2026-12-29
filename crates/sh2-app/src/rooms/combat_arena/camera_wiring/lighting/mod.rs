@@ -130,7 +130,11 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
     let video = &state.menu_ctrl.options_menu.original_config.video;
     let (outer_cos, packed_map_id, world_color_rgb) = if let Some(env) = draw_env {
         (
-            env.flashlight_outer_rad.cos(),
+            sh2_renderer::light::spot_cone_cos_for_profile(
+                env.flashlight_outer_rad.cos(),
+                video.lighting_profile,
+            )
+            .1,
             sh2_core::lighting::packed_map_id_from_draw_env(&env),
             Some(
                 stage_predraw
@@ -140,7 +144,11 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
         )
     } else {
         (
-            std::f32::consts::FRAC_PI_4.cos(),
+            sh2_renderer::light::spot_cone_cos_for_profile(
+                std::f32::consts::FRAC_PI_4.cos(),
+                video.lighting_profile,
+            )
+            .1,
             None,
             stage_predraw.clear_color_rgb_override,
         )
@@ -189,6 +197,7 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
                 world_color_rgb,
                 is_dark_room,
                 base_amb_scale,
+                stage_predraw,
             },
         )
     };

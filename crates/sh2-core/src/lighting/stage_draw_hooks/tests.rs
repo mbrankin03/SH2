@@ -490,3 +490,71 @@ fn sh2_412_cc68_town_west_caches_fog_ambient_clear_across_rosewater_x_boundary()
     assert_eq!(state.town_west_last_ambient, None);
     assert_eq!(state.town_west_last_clear_rgb, None);
 }
+
+#[test]
+fn sh2_441_labyrinth_char_only_and_ap88_ph_siren_hooks() {
+    let mut state = StageDrawHookState::default();
+
+    // 1. Labyrinth `ps89`, `ps93`, `ps137` (`0x005835f0`/`0x005817c0`/`0x00580760`):
+    // signed slot `-2` (`character_only == true`) must NOT mutate `DrawEnvData.directional_lights[2]`.
+    for map_id in [0x000b_0059_u32, 0x000b_005d, 0x000b_0089] {
+        let out = evaluate_stage_predraw_hooks(
+            &mut state,
+            &StagePreDrawInput {
+                packed_map_id: map_id,
+                cam_forward: [0.0, 0.0, 1.0],
+                ticks_30hz: 3,
+                ..Default::default()
+            },
+        );
+        let ov = out.dir_lights[2].expect("labyrinth slot 2 override");
+        assert!(ov.character_only, "map 0x{map_id:x} must be character_only");
+        assert_eq!(ov.signed_slot(), -2);
+        assert_eq!(ov.color, LABYRINTH_TRACK_LIGHT_COLOR);
+
+        let base_env = *lookup_draw_env("PS", (map_id & 0xFFFF) as u16).expect("PS DrawEnvData");
+        let mut applied = base_env;
+        out.apply_to_draw_env(&mut applied);
+        assert_eq!(
+            applied.directional_lights[2], base_env.directional_lights[2],
+            "Labyrinth -2 must not overwrite BG DrawEnvData.directional_lights[2]"
+        );
+    }
+
+    // 2. Positive slot `+2` (`ru49`, `0x00575db0`) DOES apply to BG `DrawEnvData`.
+    let ru49_out = evaluate_stage_predraw_hooks(
+        &mut state,
+        &StagePreDrawInput {
+            packed_map_id: 0x000d_0031,
+            ..Default::default()
+        },
+    );
+    let ru49_ov = ru49_out.dir_lights[2].expect("ru49 slot +2");
+    assert!(!ru49_ov.character_only);
+    assert_eq!(ru49_ov.signed_slot(), 2);
+
+    // 3. Blue Creek Stairwell `ap88` PH fight / siren dynamic light (`0x0059643f`, slot `+2`).
+    let ap88_idle = evaluate_stage_predraw_hooks(
+        &mut state,
+        &StagePreDrawInput {
+            packed_map_id: 0x0009_0058,
+            flag_ap88_ph_siren_active: false,
+            ..Default::default()
+        },
+    );
+    assert!(ap88_idle.dir_lights[2].is_none());
+
+    let ap88_siren = evaluate_stage_predraw_hooks(
+        &mut state,
+        &StagePreDrawInput {
+            packed_map_id: 0x0009_0058,
+            flag_ap88_ph_siren_active: true,
+            ..Default::default()
+        },
+    );
+    let ph_ov = ap88_siren.dir_lights[2].expect("ap88 PH siren slot +2");
+    assert!(!ph_ov.character_only);
+    assert_eq!(ph_ov.signed_slot(), 2);
+    assert_eq!(ph_ov.direction, STAIRWELL_PH_SIREN_LIGHT_DIR);
+    assert_eq!(ph_ov.color, STAIRWELL_PH_SIREN_LIGHT_COLOR);
+}

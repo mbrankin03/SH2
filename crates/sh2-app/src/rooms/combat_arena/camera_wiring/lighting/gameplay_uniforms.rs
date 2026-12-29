@@ -18,6 +18,7 @@ pub(super) struct GameplaySpotlightContext {
     pub world_color_rgb: Option<[u8; 3]>,
     pub is_dark_room: bool,
     pub base_amb_scale: f32,
+    pub stage_predraw: sh2_core::lighting::stage_draw_hooks::StagePreDrawOutput,
 }
 
 /// Evaluates `CharacterLightPool`, PS2 room darkness, and SH2:EE flashlight reflections to
@@ -36,34 +37,14 @@ pub(super) fn build_gameplay_spotlight_uniforms(
         ctx.draw_env,
         ctx.outer_cos,
         ctx.packed_map_id,
+        ctx.world_color_rgb,
         ctx.is_dark_room,
+        &ctx.stage_predraw,
     );
 
     let room_code = state.sim_core.scenario.current_room.as_str();
-    let chapter = match state.sim_core.scenario.scenario {
-        sh2_core::scenario::ScenarioKind::LetterFromSilentHeaven => {
-            sh2_core::lighting::ShadowChapter::MainScenario
-        }
-        sh2_core::scenario::ScenarioKind::BornFromAWish => {
-            sh2_core::lighting::ShadowChapter::BornFromAWish
-        }
-    };
     let video = &state.menu_ctrl.options_menu.original_config.video;
-
-    let darkness =
-        sh2_core::lighting::evaluate_room_darkness(&sh2_core::lighting::RoomDarknessInput {
-            packed_map_id: ctx.packed_map_id,
-            room_id: sh2_core::lighting::darkness_room_id_from_code(room_code),
-            chapter,
-            is_dark_room: ctx.is_dark_room,
-            has_flashlight: pool.has_flashlight,
-            flashlight_on: pool.spot_active,
-            flag_625_set: state.sim_core.scenario.has_flag(u32::from(
-                sh2_core::lighting::FLAG_WOODSIDE_FLASHLIGHT_PICKUP,
-            )),
-            world_color_rgb: ctx.world_color_rgb,
-            lighting_profile: video.lighting_profile,
-        });
+    let darkness = pool.darkness;
 
     // Scale PS2 DrawEnvData.ambient (0.15..0.90) by authentic `0.5 + 0.25 * s_flash_level`
     // (`sh2pc.exe` `0x47a090..0x47a18b`), keeping sunlit rooms naturally lit.
@@ -123,7 +104,10 @@ pub(super) fn build_gameplay_spotlight_uniforms(
                 modulated_ambient,
             ],
             fill_and_range: [
-                darkness.camera_fill_k,
+                // Camera-space fill is routed through positive parallel slot 1 in
+                // `character_pool.rs` (`Programed_Light_Set` `0x0028eaf0` / `FUN_0050ab80`);
+                // keep `fill_and_range.x = 0.0` so `geometry.wgsl` does not double-count it.
+                0.0,
                 darkness.flashlight_reach_mm,
                 darkness.flash_level,
                 0.0,
@@ -196,8 +180,8 @@ pub(super) fn build_gameplay_spotlight_uniforms(
         // Retail `sh2pc.exe` `FUN_0047a420` (`0x0047a420:8121`) + `EnhancedFlashlight.cpp:38-76`:
         // BG spotlights use `4.0f` (`0.25` in `geometry.wgsl`), NOT James's `1.2/4.0 = 0.3x`
         // `PS2_FLASHLIGHT_COLOR_SCALE` (`SH2-412`).
-        let bg_outer = bg.cos_outer;
-        let bg_inner = sh2_core::lighting::PS2_FLASHLIGHT_INNER_COS;
+        let (bg_inner, bg_outer) =
+            sh2_renderer::light::spot_cone_cos_for_profile(bg.cos_outer, video.lighting_profile);
         let mut u = SpotlightUniforms {
             position: [bg.position[0], bg.position[1], bg.position[2], 1.0],
             direction_inner: [bg.direction[0], bg.direction[1], bg.direction[2], bg_inner],
@@ -208,12 +192,7 @@ pub(super) fn build_gameplay_spotlight_uniforms(
                 ctx.ambient_tint[2],
                 modulated_ambient,
             ],
-            fill_and_range: [
-                darkness.camera_fill_k,
-                bg.far_dist,
-                darkness.flash_level,
-                0.0,
-            ],
+            fill_and_range: [0.0, bg.far_dist, darkness.flash_level, 0.0],
             ..Default::default()
         };
         u.set_parallel_lights(&pool.aux_parallels);
@@ -227,10 +206,11 @@ pub(super) fn build_gameplay_spotlight_uniforms(
         );
         u
     } else {
-        // Dark room, Flashlight OFF: spotlight is OFF (`[0, 0, 0]`), while dark rooms receive
-        // authentic `s_flash_level` ambient modulation, `DARK_Hosei` trim, and aux parallels.
+        // Dark room, Flashlight OFF (no BG/demo spot): `sh2gfw_LightSet_ForBG` (`0x0017daf0:505-521`)
+        // selects 3-parallel mode (`sh2gfw_setparal3LGT_blk` `0x0017d7f0`, `position.w = 0.0`),
+        // with spotlight OFF (`[0, 0, 0]`), `s_flash_level` ambient modulation, and slot-1 camera fill.
         let mut u = SpotlightUniforms {
-            position: [ctx.spot_pos.x, ctx.spot_pos.y, ctx.spot_pos.z, 1.0],
+            position: [ctx.spot_pos.x, ctx.spot_pos.y, ctx.spot_pos.z, 0.0],
             direction_inner: [
                 ctx.light_dir.x,
                 ctx.light_dir.y,
@@ -245,7 +225,10 @@ pub(super) fn build_gameplay_spotlight_uniforms(
                 modulated_ambient,
             ],
             fill_and_range: [
-                darkness.camera_fill_k,
+                // Camera-space fill is routed through positive parallel slot 1 in
+                // `character_pool.rs` (`Programed_Light_Set` `0x0028eaf0` / `FUN_0050ab80`);
+                // keep `fill_and_range.x = 0.0` so `geometry.wgsl` does not double-count it.
+                0.0,
                 darkness.flashlight_reach_mm,
                 darkness.flash_level,
                 0.0,

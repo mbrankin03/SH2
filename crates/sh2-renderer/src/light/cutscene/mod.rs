@@ -334,10 +334,11 @@ pub fn build_cutscene_light_uniforms_with_profile(
             let l_pos = Vec3::from_array(spot.position);
             let l_tgt = Vec3::from_array(spot.interest);
             let dir = (l_tgt - l_pos).normalize_or(Vec3::Z);
-            // Exact `sh2pc.exe` `FUN_0047a420` (`0x0047a420:8136`) -> `FUN_005b3b00` (`0x005b3b00:1443`)
-            // via shared `retail_pc_spot_cone_cos` (`SH2-412`).
+            // Unified spotlight cone-angle math by `LightingProfile` (`SH2-441`):
+            // raw `cos(outer)` in `Ps2Authentic` (`0x0017ddd0:624`), `retail_pc_spot_cone_cos`
+            // in `EnhancedEdition` / `NativeEnhanced` (`0x0047a420:8136` -> `0x005b3b00:1443`).
             let (inner_cos, outer_cos) =
-                super::uniforms::retail_pc_spot_cone_cos(spot.cone[0].cos());
+                super::uniforms::spot_cone_cos_for_profile(spot.cone[0].cos(), lighting_profile);
             let near_mm = spot.decay[0];
             let far_mm = spot.decay[1];
             SpotlightUniforms {

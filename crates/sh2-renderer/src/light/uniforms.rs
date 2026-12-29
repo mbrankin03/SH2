@@ -366,10 +366,31 @@ impl SpotlightUniforms {
     ) {
         let gun2 = gun_light * 2.0;
         let trim2 = dark_trim * 2.0;
+        // Prototype-vs-retail PC `c21` dark-trim drift (`SH2-441`):
+        // - `SLUS_202.28` `sh2gfw_LightSet_ForBG` (`0x0017daf0:505-521`):
+        //   - 1-spot + 2-parallel (`sh2gfw_setsp1para2LGT_blk` `0x0017ddd0:645-648`): scales
+        //     `0x2ad900` (`base_ambient`) by `DARK_Hosei * dark_trim = 0.5 * dark_trim`.
+        //   - 3-parallel (`sh2gfw_setparal3LGT_blk` `0x0017d7f0:466-471`, daytime or FL-OFF with
+        //     no demo/BG spot): scales `0x2ad900` by `DARK_Hosei * 4.0 * dark_trim = 2.0 * dark_trim`.
+        // - Retail PC `sh2pc.exe` `FUN_0047a090` (`0x0047a090:7989-7990`, shared across both modes):
+        //   always scales `DAT_00942a70` by `2.0 * dark_trim`.
+        let is_spot_mode = self.position[3] > 0.5
+            && (self.color_outer[0] + self.color_outer[1] + self.color_outer[2]) > 1e-4;
+        let c21_trim = match lighting_profile {
+            sh2_core::config::LightingProfile::EnhancedEdition => trim2,
+            sh2_core::config::LightingProfile::Ps2Authentic
+            | sh2_core::config::LightingProfile::NativeEnhanced => {
+                if is_spot_mode {
+                    dark_trim * DARK_HOSEI
+                } else {
+                    trim2
+                }
+            }
+        };
         // `FUN_0047a090` (`0x0047a090:7978-8008`) + `FUN_00479da0` (`0x00479da0:7925-7940`):
         // - c19 = (ambient * 4.0 + gun2 + trim2 * ambient) * 0.125
         // - c20 = base_color * 0.0625
-        // - c21 = (base_ambient + gun2 + trim2 * base_ambient) * 0.0625
+        // - c21 = (base_ambient + gun2 + c21_trim * base_ambient) * 0.0625
         // - c22 = vertex_ambient * 0.25
         self.map_ambient_c19 = [
             (env.ambient[0] * 4.0 + gun2 + trim2 * env.ambient[0]) * PS2_MAP_AMBIENT_C19_SCALE,
@@ -384,11 +405,11 @@ impl SpotlightUniforms {
             self.map_base_color_c20[3],
         ];
         self.map_base_ambient_c21 = [
-            (env.base_ambient[0] + gun2 + trim2 * env.base_ambient[0])
+            (env.base_ambient[0] + gun2 + c21_trim * env.base_ambient[0])
                 * PS2_MAP_BASE_AMBIENT_C21_SCALE,
-            (env.base_ambient[1] + gun2 + trim2 * env.base_ambient[1])
+            (env.base_ambient[1] + gun2 + c21_trim * env.base_ambient[1])
                 * PS2_MAP_BASE_AMBIENT_C21_SCALE,
-            (env.base_ambient[2] + gun2 + trim2 * env.base_ambient[2])
+            (env.base_ambient[2] + gun2 + c21_trim * env.base_ambient[2])
                 * PS2_MAP_BASE_AMBIENT_C21_SCALE,
             0.0,
         ];
@@ -499,4 +520,31 @@ pub fn retail_pc_spot_cone_cos(param_d: f32) -> (f32, f32) {
     let inner_cos = sh2_core::lighting::PS2_FLASHLIGHT_INNER_COS;
     let outer_cos = ((std::f32::consts::FRAC_PI_2 - param_d).max(0.0) * 0.5).cos();
     (inner_cos, outer_cos)
+}
+
+/// Unifies spotlight `(inner_cos, outer_cos)` cone-angle math by
+/// [`sh2_core::config::LightingProfile`] across primary, clustered, and `.dds` cutscene
+/// spotlights (`SH2-441`):
+/// - [`sh2_core::config::LightingProfile::Ps2Authentic`]: exact `SLUS_202.28`
+///   `sh2gfw_Set_SpotLight` (`0x0017d750`) / `sh2gfw_setsp1para2LGT_blk` (`0x0017ddd0:624`) raw
+///   `cos_outer` (e.g. `0.7071` for James's flashlight, `0.642` for `ap30` BG spot,
+///   `spot.cone[0].cos()` for `.dds` spotlights).
+/// - [`sh2_core::config::LightingProfile::EnhancedEdition`] /
+///   [`sh2_core::config::LightingProfile::NativeEnhanced`]: retail PC `sh2pc.exe` `FUN_0047a420`
+///   (`0x0047a420:8136`) -> `FUN_005b3b00` (`0x005b3b00:1443`) [`retail_pc_spot_cone_cos`].
+#[inline]
+#[must_use]
+pub fn spot_cone_cos_for_profile(
+    raw_cos_outer: f32,
+    lighting_profile: sh2_core::config::LightingProfile,
+) -> (f32, f32) {
+    match lighting_profile {
+        sh2_core::config::LightingProfile::Ps2Authentic => {
+            (sh2_core::lighting::PS2_FLASHLIGHT_INNER_COS, raw_cos_outer)
+        }
+        sh2_core::config::LightingProfile::EnhancedEdition
+        | sh2_core::config::LightingProfile::NativeEnhanced => {
+            retail_pc_spot_cone_cos(raw_cos_outer)
+        }
+    }
 }

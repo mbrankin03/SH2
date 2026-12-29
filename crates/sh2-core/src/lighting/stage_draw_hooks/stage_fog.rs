@@ -97,6 +97,7 @@ pub fn evaluate_ob01_cutscene_fog(
         slot: 1,
         direction: OB01_DEMO5D_DIR_LIGHT_1_DIR,
         color: OB01_DEMO5D_DIR_LIGHT_1_COLOR,
+        character_only: false,
     };
     Some((fog, OB01_DEMO5D_FOGCOL_RGB, dir))
 }
@@ -149,6 +150,7 @@ pub fn evaluate_ca_forest_fog(
             slot: 1,
             direction: CA_DEMO5A_DIR_LIGHT_1_DIR,
             color: CA_DEMO5A_DIR_LIGHT_1_COLOR,
+            character_only: false,
         };
         return Some(CaForestFogOutput {
             fog,
@@ -185,6 +187,7 @@ pub fn evaluate_ca_forest_fog(
         slot: 1,
         direction: CA_FOREST_DIR_LIGHT_1_DIR,
         color: CA_FOREST_DIR_LIGHT_1_COLOR,
+        character_only: false,
     };
     Some(CaForestFogOutput {
         fog,

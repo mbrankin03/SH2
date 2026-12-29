@@ -95,6 +95,14 @@ pub const LABYRINTH_TRACK_LIGHT_COLOR: [f32; 3] = [0.6, 0.6, 0.6];
 /// Blue Creek Stairwell `ap88` camera-tracking directional light RGB (`sh2pc.exe` `0x008df118`).
 pub const STAIRWELL_TRACK_LIGHT_COLOR: [f32; 3] = [0.3, 0.3, 0.3];
 
+/// Blue Creek Stairwell `ap88` Pyramid Head fight / siren dynamic directional light direction
+/// (`sh2pc.exe` `0x0059643f`, `0x008df350`, positive slot `+2`).
+pub const STAIRWELL_PH_SIREN_LIGHT_DIR: [f32; 3] = [0.3, 0.9055, 0.3];
+
+/// Blue Creek Stairwell `ap88` Pyramid Head fight / siren dynamic directional light RGB color
+/// (`sh2pc.exe` `0x0059643f`, `0x008df360`, positive slot `+2`).
+pub const STAIRWELL_PH_SIREN_LIGHT_COLOR: [f32; 3] = [2.2, 2.2, 2.4];
+
 /// Town East (`cb*`) Daytime directional light 1 direction (`sh2pc.exe` `0x008e6e18`).
 pub const TOWN_EAST_DAY_LIGHT_DIR: [f32; 3] = [-0.948391, 0.1168, 0.2948];
 /// Town East (`cb*`) Daytime directional light 1 RGB color (`sh2pc.exe` `0x008e6e28`).
@@ -212,6 +220,11 @@ impl CameraTrackDirLightState {
         self.dir
     }
 
+    /// Seeds the tracked direction directly (used on frame 0 before 30 Hz stepping).
+    pub fn seed(&mut self, cam_forward: [f32; 3]) {
+        self.dir = normalize_or_unit(cam_forward);
+    }
+
     /// Returns the current tracked directional light vector.
     #[must_use]
     pub const fn direction(&self) -> [f32; 3] {
@@ -240,10 +253,15 @@ pub(super) fn apply_labyrinth_predraw(
         for _ in 0..input.ticks_30hz {
             tracker.step(input.cam_forward);
         }
+        // `sh2pc.exe` `0x00583776` (`ps89`), `0x00581969` (`ps93/173/177/181`), `0x005808e6` (`ps137`):
+        // passes signed slot `-2` (`0xfffffffe`) to `FUN_0047b210`, setting `DemoLightWork[2] = -1`
+        // (character-only via `sh2gfw_Get_ParallelDemoLight` `0x0017d580`; BG `Get_DemoOrPresetLight`
+        // `0x0017e1e0` / `FUN_0047af10` `< 1` guard keeps preset BG light).
         out.dir_lights[2] = Some(DynamicDirectionalLightOverride {
             slot: 2,
             direction: tracker.direction(),
             color: LABYRINTH_TRACK_LIGHT_COLOR,
+            character_only: true,
         });
     }
 }
@@ -263,11 +281,13 @@ pub(super) fn apply_otherworld_hotel_predraw(
             slot: 1,
             direction: d1,
             color: RU21_FIRE_LIGHT_1_COLOR,
+            character_only: false,
         });
         out.dir_lights[2] = Some(DynamicDirectionalLightOverride {
             slot: 2,
             direction: d2,
             color: RU21_FIRE_LIGHT_2_COLOR,
+            character_only: false,
         });
         return;
     }
@@ -299,16 +319,19 @@ pub(super) fn apply_otherworld_hotel_predraw(
                     slot: 0,
                     direction: RU73_STAIRWELL_DIR_LIGHT_01_DIR,
                     color: RU73_STAIRWELL_DIR_LIGHT_01_COLOR,
+                    character_only: false,
                 });
                 out.dir_lights[1] = Some(DynamicDirectionalLightOverride {
                     slot: 1,
                     direction: RU73_STAIRWELL_DIR_LIGHT_01_DIR,
                     color: RU73_STAIRWELL_DIR_LIGHT_01_COLOR,
+                    character_only: false,
                 });
                 out.dir_lights[2] = Some(DynamicDirectionalLightOverride {
                     slot: 2,
                     direction: RU73_STAIRWELL_DIR_LIGHT_2_DIR,
                     color: RU73_STAIRWELL_DIR_LIGHT_2_COLOR,
+                    character_only: false,
                 });
             }
         }
@@ -326,6 +349,7 @@ pub(super) fn apply_otherworld_hotel_predraw(
             slot: 2,
             direction: HOTEL2F_DYNAMIC_LIGHT_DIR,
             color: HOTEL2F_DYNAMIC_LIGHT_COLOR,
+            character_only: false,
         });
     }
 }

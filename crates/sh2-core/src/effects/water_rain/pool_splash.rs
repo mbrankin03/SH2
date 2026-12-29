@@ -1,10 +1,11 @@
-//! Flooded-corridor water ripples (`Effect2/hh_class_water_pool_00.c`), 6-droplet radial splashes
+//! Flooded-corridor water ripples (`Effect2/hh_class_water_pool_00.c`), 10-droplet radial splashes
 //! (`Effect2/hh_class_water_splash_phenomenon_00.c` -> `Effect2/hh_class_water_20.c`), and
 //! retail room-gated footstep dispatch (`Effect2/hh_class_plural_phenomenon_01.c`).
 //!
 //! Verified 1:1 against `SLUS_202.28` (`0x00266400..0x00266b20`, `0x00268ad0..0x00268b80`,
 //! `0x00282ec0..0x00283660`, `0x00286ea0`) and retail PC `sh2pc.exe` (`0x004c7c10`,
-//! `0x004cd4a0`, `0x004ebc90..0x004ec120`).
+//! `0x004d0a60..0x004d0e20` class `0x2c`, `0x004d5de0..0x004d6965` class `0x13` `Water_20`,
+//! `0x004e8db0..0x004e9170` class `0x12`, `0x004ebd74..0x004ec120`; class table base `0x00890bb0`).
 
 use glam::Vec3;
 use std::f32::consts::PI;
@@ -51,19 +52,40 @@ pub const WATER_POOL_UV_GRID: [[f32; 4]; 16] = {
 };
 
 /// `HH_Class_Water_20` velocity multiplier (`SLUS_202.28` `Object_Initialize` `0x00266400`;
-/// retail PC `sh2pc.exe` `0x004cd4a6` -> `0x006bc1a0` = `0.5494505167`).
+/// retail PC `sh2pc.exe` class `0x13` `0x004d5fb4..0x004d5fdc` -> `0x006bc1a0` = `0.5494505167`).
 pub const WATER_20_VEL_SCALE: f32 = 0.549_450_5;
 
 /// `HH_Class_Water_20` parabolic gravity coefficient `0.5 * g` in PS2 Y-down mm/s²
 /// (`SLUS_202.28` `Object_Initialize` `0x00266400`: `0x457c6761` = `4038.461181640625`;
-/// retail PC `sh2pc.exe` `0x004cd4bf`: `mov dword ptr [esi+0x20], 0x457c6761`).
+/// retail PC `sh2pc.exe` class `0x13` `0x004d5fcf`: `mov dword ptr [esi+0x20], 0x457c6761`).
 /// Effective acceleration is `2 * 4038.4612 = 8076.9224` mm/s², giving a `58.40 mm` peak at
 /// `t = 0.1203 s` and floor-kill at `t = 0.2405 s` for `[0.0, -2500.0, 0.0]` mm/s impact.
 pub const WATER_20_GRAVITY_HALF_MM_S2: f32 = f32::from_bits(0x457c_6761);
 
-/// Maximum lifetime from `HH_Class_Water_20` `_motion_info` (`SLUS_202.28` `0x00370340`:
-/// `0.05 + 0.40 = 0.45 s`), used as upper cap alongside the `pos.y > floor_y` floor-kill.
+/// Maximum lifetime cap in seconds alongside the `pos.y > floor_y` floor-kill (`0x00266b20` /
+/// `0x004d6911`).
+///
+/// Prototype vs. retail PC drift:
+/// - `SLUS_202.28` `_motion_info` (`0x00370340`) spanned `0.05 + 0.40 = 0.45 s`.
+/// - Retail PC `sh2pc.exe` class `0x13` (`0x004d6090` / `0x004d68b0`) has no stage-3 timer kill;
+///   its 3 segments span `0.05 + 0.05 + 0.10 = 0.20 s` and then hold `(scale_t = 1.0, alpha_t = 0.9)`
+///   until `alpha <= 0.0` (`0x004d68f7`) or `pos.y >= floor_y` (`0x004d6911`, `~0.2405 s` for
+///   [`WATER_FOOTSTEP_SPLASH_VEL_MM_S`]). Keeping `0.45 s` as a safety ceiling preserves that tail.
 pub const WATER_20_MAX_LIFE_SEC: f32 = 0.45;
+
+/// Number of `HH_Class_Water_20` droplets spawned per footstep splash.
+///
+/// Prototype vs. retail PC drift:
+/// - `SLUS_202.28` `0x00268b80` spawned `6`.
+/// - Retail PC `sh2pc.exe` class `0x12` (`0x004e8df9`: `mov [esp+0x18], 0x0a`) spawns `10`
+///   instances of class `0x13` (`0x004e911c`).
+pub const WATER_SPLASH_DROPLET_COUNT: usize = 10;
+
+/// Angular spin speed for `HH_Class_Water_20` droplets in rad/s
+/// (`sh2pc.exe` class `0x13` `0x004d60f4`/`0x004d60fc`: `ds:0x6bc1dc = 0x3cfa35dd` =
+/// `0.030543262` rad per 60 Hz tick = `1.75°/tick`, added when `spin_rad >= 0.0` and subtracted
+/// when `spin_rad < 0.0`).
+pub const WATER_20_SPIN_RAD_PER_SEC: f32 = f32::from_bits(0x3cfa_35dd) * 60.0;
 
 /// Initial impact velocity `[x, y, z]` in PS2 mm/s passed to `HH_Class_Water_Splash_Phenomenon_00`
 /// (`0x12`) by `HH_Class_Plural_Phenomenon_01` (`SLUS_202.28` `0x00286ea0` -> `0x0037b430`;
@@ -179,46 +201,57 @@ impl WaterPoolSystem {
     }
 }
 
-/// Droplet from `hh_class_water_splash_phenomenon_00.c` (`0x00268b80`) -> `hh_class_water_20.c`
-/// (`0x00266400..0x00266b20`).
+/// Droplet from `hh_class_water_splash_phenomenon_00.c` (`sh2pc.exe` class `0x12` `0x004e8db0`)
+/// -> `hh_class_water_20.c` (`sh2pc.exe` class `0x13` `0x004d5de0..0x004d6965`, `SLUS_202.28`
+/// `0x00266400..0x00266b20`).
 #[derive(Debug, Clone, Copy)]
 pub struct WaterSplashDroplet {
     /// Initial world-space spawn position in PS2 mm (Y-down).
     pub spawn_pos: Vec3,
-    /// Current world-space position in PS2 mm evaluated by `ParabolaMotion_Calculator` (`0x00266490`).
+    /// Current world-space position in PS2 mm evaluated by `ParabolaMotion_Calculator`
+    /// (`0x00266490` / `0x004d6030`).
     pub pos: Vec3,
-    /// Scaled initial velocity in PS2 mm/s (`impact_vel * 0.5494505`, `0x00266400` / `0x004cd4a6`).
+    /// Scaled initial velocity in PS2 mm/s (`impact_vel * 0.5494505`, `0x00266400` / `0x004d5fb4`).
     pub vel: Vec3,
     /// Floor cutoff Y in PS2 mm (Y-down): killed when `pos.y > floor_y_mm`.
     ///
     /// Prototype vs. retail PC drift:
-    /// - `SLUS_202.28` `HH_Class_Water_20` (`0x00266b20:301`) compares `offset_y + spawn_y > param_2[0x30]`,
-    ///   where `0x00286ea0:97` passes `0.0`.
-    /// - Retail PC `sh2pc.exe` (`0x004cdbc4..0x004cdbd8`) hardcodes `0.0f` (`ds:0x62eddc`) instead of
-    ///   `param_2 + 0x30`.
+    /// - `SLUS_202.28` `HH_Class_Water_20` (`0x00266b20:301`) and retail PC `sh2pc.exe` class `0x13`
+    ///   (`0x004d6911..0x004d6922`) compare `offset_y + spawn_y` against `param_2[0x30]`, where
+    ///   `0x00286ea0:97` passes `0.0`.
     /// - For ground-level puddles (`y = 0`), `spawn_pos.y` matches identically; on `ap92` (`p_pos.y = -10`,
     ///   `spawn_y = -60`) and upper floors (`y = -2000`), using `spawn_pos.y` prevents an extra `60 mm`
     ///   fall-through below the splash origin (or instant kill on upper floors), keeping the exact
     ///   `0.2405 s` parabola flight duration for `WATER_FOOTSTEP_SPLASH_VEL_MM_S`.
     pub floor_y_mm: f32,
+    /// UV crop selector `rand() & 1` (`0x004d5f88..0x004d5f8f`): `0` = full `[0..1]`, `1` = `[0.15..0.85]`.
+    pub uv_variant: u8,
+    /// Scale table selector `rand() % 3` (`0x004d5f92..0x004d5fa0` indexing `0x00893e7c`/`0x00893e88`).
+    pub scale_variant: u8,
+    /// Alpha table selector `rand() % 3` (`0x004d5fa3..0x004d5fb1` indexing `0x00893e64`/`0x00893e70`).
+    pub alpha_variant: u8,
+    /// Billboard Z-roll angle in radians (`0x004d5fdf..0x004d601e`, stepped at `0x004d60db..0x004d6105`).
+    pub spin_rad: f32,
     pub age: f32,
     pub life: f32,
 }
 
-/// 6-droplet radial footstep splash (`hh_class_water_splash_phenomenon_00.c` `0x00268b80` ->
-/// `hh_class_water_20.c` `0x00266400..0x00266b20`).
+/// Radial footstep splash (`sh2pc.exe` class `0x12` `0x004e8db0` -> class `0x13` `0x004d68b0`;
+/// prototype `SLUS_202.28` `0x00268b80` -> `0x00266b20`).
 #[derive(Debug, Clone, Default)]
 pub struct WaterSplashSystem {
     pub droplets: Vec<WaterSplashDroplet>,
 }
 
 impl WaterSplashSystem {
-    /// Spawns 6 radial droplets (`uVar4 < 6`, `0x00268b80`) scaled by [`WATER_20_VEL_SCALE`]
-    /// (`0.5494505`, `0x00266400` / `0x004cd4a6`) with floor-kill at `pos.y > pos.y` (`0x00266b20`).
+    /// Spawns [`WATER_SPLASH_DROPLET_COUNT`] (`10`, `sh2pc.exe` `0x004e8df9`; prototype `6` at
+    /// `0x00268b80`) radial droplets scaled by [`WATER_20_VEL_SCALE`] (`0.5494505`, `0x004d5fb4`)
+    /// with randomized UV/scale/alpha variants (`0x004d5f88..0x004d5fb1`) and spin
+    /// (`0x004d5fdf..0x004d601e`).
     pub fn spawn_footstep_splash(&mut self, pos: Vec3, impact_vel: Vec3, rng: &mut FxRng) {
         let speed = impact_vel.length().max(250.0);
         let base_pitch = (impact_vel.y / speed).asin().abs() * 0.5;
-        for _ in 0..6 {
+        for _ in 0..WATER_SPLASH_DROPLET_COUNT {
             let yaw = ((rng.next_u32() % 360) as f32 * 0.017_453_292) - PI;
             let radial_r = (rng.next_u32() % 30) as f32 + 10.0;
             let pitch = base_pitch + ((rng.next_u32() % 10) as f32 * 0.017_453_292 - 0.087_266_46);
@@ -227,6 +260,13 @@ impl WaterSplashSystem {
                 -pitch.sin().abs(),
                 yaw.cos() * pitch.cos(),
             );
+            let uv_variant = (rng.next_u32() & 1) as u8;
+            let scale_variant = (rng.next_u32() % 3) as u8;
+            let alpha_variant = (rng.next_u32() % 3) as u8;
+            let mut spin_rad = (rng.next_u32() % 360) as f32 * 0.017_453_292;
+            if (rng.next_u32() & 1) != 0 {
+                spin_rad = -spin_rad;
+            }
             if self.droplets.len() >= MAX_WATER_SPLASH_DROPLETS {
                 let excess = self.droplets.len() + 1 - MAX_WATER_SPLASH_DROPLETS;
                 self.droplets.drain(0..excess);
@@ -237,16 +277,22 @@ impl WaterSplashSystem {
                 pos: spawn_pos,
                 vel: dir * speed * WATER_20_VEL_SCALE,
                 floor_y_mm: spawn_pos.y,
+                uv_variant,
+                scale_variant,
+                alpha_variant,
+                spin_rad,
                 age: 0.0,
                 life: WATER_20_MAX_LIFE_SEC,
             });
         }
     }
 
-    /// Evaluates exact `ParabolaMotion_Calculator` (`SLUS_202.28` `0x00266490`) displacement
-    /// `pos(t) = spawn_pos + vel * t + (0, 4038.4612 * t^2, 0)` and applies the `0x00266b20`
-    /// floor-kill check (`pos.y > floor_y_mm`) and `0.45 s` `_motion_info` expiry.
+    /// Evaluates exact `ParabolaMotion_Calculator` (`SLUS_202.28` `0x00266490` / `sh2pc.exe`
+    /// `0x004d6030`) displacement `pos(t) = spawn_pos + vel * t + (0, 4038.4612 * t^2, 0)`,
+    /// advances `spin_rad` (`0x004d60db..0x004d6105`), and applies the `floor_y_mm` kill check
+    /// (`0x00266b20` / `0x004d6911`).
     pub fn step(&mut self, dt: f32) {
+        let spin_step = WATER_20_SPIN_RAD_PER_SEC * dt;
         for d in &mut self.droplets {
             d.age += dt;
             let t = d.age;
@@ -255,6 +301,11 @@ impl WaterSplashSystem {
                 d.spawn_pos.y + d.vel.y * t + WATER_20_GRAVITY_HALF_MM_S2 * t * t,
                 d.spawn_pos.z + d.vel.z * t,
             );
+            if d.spin_rad < 0.0 {
+                d.spin_rad -= spin_step;
+            } else {
+                d.spin_rad += spin_step;
+            }
         }
         self.droplets
             .retain(|d| d.age < d.life && d.pos.y <= d.floor_y_mm);
@@ -272,7 +323,8 @@ impl WaterSplashSystem {
 pub struct WaterFootstepDispatch {
     /// Number of `HH_Class_Water_Pool_00` concentric ripple spawns (`0` or `4`).
     pub pool_ripple_count: usize,
-    /// Emit `HH_Class_Water_Splash_Phenomenon_00` (`0x12`, 6 radial `Water_20` droplets).
+    /// Emit `HH_Class_Water_Splash_Phenomenon_00` (`0x12`, 10 radial `Water_20` droplets in
+    /// retail PC `sh2pc.exe` `0x004e8df9`; 6 in prototype `SLUS_202.28` `0x00268b80`).
     pub emit_splash: bool,
 }
 

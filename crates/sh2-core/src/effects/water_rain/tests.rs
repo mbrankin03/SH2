@@ -106,6 +106,10 @@ fn water_20_parabola_matches_slus_00266400_peak_and_floor_kill() {
             pos: spawn_pos,
             vel: Vec3::new(0.0, vy, 0.0),
             floor_y_mm: spawn_pos.y,
+            uv_variant: 0,
+            scale_variant: 0,
+            alpha_variant: 0,
+            spin_rad: 0.0,
             age: 0.0,
             life: WATER_20_MAX_LIFE_SEC,
         }],
@@ -122,6 +126,37 @@ fn water_20_parabola_matches_slus_00266400_peak_and_floor_kill() {
         splash.droplets.is_empty(),
         "expected floor-kill after 0.2405 s"
     );
+}
+
+#[test]
+fn water_splash_spawns_ten_droplets_with_valid_variants_and_spin() {
+    let mut rng = FxRng::new(2026);
+    let mut splash = WaterSplashSystem::default();
+    splash.spawn_footstep_splash(
+        Vec3::new(0.0, -60.0, 0.0),
+        Vec3::from_array(WATER_FOOTSTEP_SPLASH_VEL_MM_S),
+        &mut rng,
+    );
+    assert_eq!(splash.droplets.len(), WATER_SPLASH_DROPLET_COUNT);
+    assert_eq!(WATER_SPLASH_DROPLET_COUNT, 10);
+    let initial_spins: Vec<f32> = splash.droplets.iter().map(|d| d.spin_rad).collect();
+    for d in &splash.droplets {
+        assert!(d.uv_variant < 2);
+        assert!(d.scale_variant < 3);
+        assert!(d.alpha_variant < 3);
+    }
+    let dt = 1.0 / 60.0;
+    splash.step(dt);
+    let expected_delta = f32::from_bits(0x3cfa_35dd);
+    for (d, s0) in splash.droplets.iter().zip(initial_spins) {
+        let delta = d.spin_rad - s0;
+        let expected = if s0 < 0.0 {
+            -expected_delta
+        } else {
+            expected_delta
+        };
+        assert!((delta - expected).abs() < 1e-5, "got delta={delta}");
+    }
 }
 
 #[test]

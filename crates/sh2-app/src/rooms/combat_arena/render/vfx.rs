@@ -372,11 +372,11 @@ mod tests {
     }
 
     #[test]
-    fn water_step_emits_ripple_and_six_droplets() {
+    fn water_step_emits_ripple_and_ten_droplets() {
         let mut vfx = RuntimeVfxState::default();
         let mut rng = FxRng::new(13);
         emit_water_step_or_oar_fx(&mut vfx, Vec3::ZERO, Vec3::new(0.0, 800.0, 0.0), &mut rng);
         assert_eq!(vfx.water_pools.ripples.len(), 1);
-        assert_eq!(vfx.water_splashes.droplets.len(), 6);
+        assert_eq!(vfx.water_splashes.droplets.len(), 10);
     }
 }

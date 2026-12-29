@@ -448,7 +448,7 @@ fn sh2_414_layer4_ru21_fire_smoke_ap92_splash_and_knockback_proof() {
         let (mut pq, mut sq) = (Vec::new(), Vec::new());
         append_water_pool_quads(&pools, &spot_params, &mut pq);
         append_water_splash_quads(&splashes, &spot_params, &mut sq);
-        assert_eq!(sq.len(), 6);
+        assert_eq!(sq.len(), 10);
         ctx.update_billboard_fx_batches(
             &[(FxTextureSlot::Splash, &sq)],
             &[(FxTextureSlot::Water, &pq)],

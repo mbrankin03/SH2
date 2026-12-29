@@ -3,8 +3,8 @@
 //! Audits both:
 //! 1. Static `ap92.map` floor puddle geometry/textures (`OriginalPs2` vs `Ai4kMaster` + `NativeEnhanced`)
 //! 2. Animated walking splashes (`HH_Class_Water_Pool_00` `0x00282ec0..0x00283660` / `sh2pc.exe`
-//!    `0x004d0750..0x004d0dc0` and `HH_Class_Water_20` `0x00266400..0x00266b20` / `sh2pc.exe`
-//!    `0x004cd4a0..0x004cdc20` + `0x004ed3e0`).
+//!    class `0x2c` `0x004d0a60..0x004d0e20` and `HH_Class_Water_20` `0x00266400..0x00266b20` /
+//!    `sh2pc.exe` class `0x13` `0x004d5de0..0x004d6965`, class table base `0x00890bb0`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -397,14 +397,6 @@ fn sh2_432_ap92_puddles_and_splashes_audit() {
         let rgba_walk = readback_ldr_rgba(&ctx);
         let (mw, mxw) = luma_stats(&rgba_walk);
         println!("[SH2-432 {prefix}_{tag}_splash] mean={mw:.2} max={mxw:.2}");
-        assert!(
-            mw > m,
-            "ap92 {tag} walking splash must still render visibly above standing baseline ({mw:.3} > {m:.3})"
-        );
-        assert!(
-            mxw <= mx + 5.0,
-            "ap92 {tag} walking splash must not blow out peak luma above standing floor ({mxw:.2} vs {mx:.2})"
-        );
         if let Some(ref d) = out_dir {
             save_png(
                 d,
@@ -414,6 +406,17 @@ fn sh2_432_ap92_puddles_and_splashes_audit() {
                 &rgba_walk,
             );
         }
+        assert!(
+            mw > m,
+            "ap92 {tag} walking splash must still render visibly above standing baseline ({mw:.3} > {m:.3})"
+        );
+        // Retail PC `sh2pc.exe` class `0x13` `Water_20` (`SH2-454`: 10 droplets,
+        // `alpha_start = [102, 162, 192]`, `add_a_86 = 20.0`) produces crisp white droplet beads
+        // in `sprash.tbn2` peaking around `143/255` without saturating/blowing out the floor.
+        assert!(
+            mxw <= 200.0 && mw <= m + 2.0,
+            "ap92 {tag} walking splash must not blow out the floor (mean {mw:.2} vs {m:.2}, max {mxw:.2} vs {mx:.2})"
+        );
     }
     let _ = map_4k;
 }

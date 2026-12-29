@@ -1,11 +1,12 @@
 // `native-upgrade` world PBR normal-perturbation & Toksvig-style specular roughness AA helpers
-// (`SH2-470`). Strictly inactive in Vanilla PS2 / SH2:EE where `default_normal_view` binds
-// `[128, 128, 255, 255]` and `has_pbr_normal == false`.
+// (`SH2-470`). No PS2/PC binary counterpart; strictly inactive in Vanilla PS2 / SH2:EE where
+// `default_normal_view` binds `[128, 128, 255, 255]` and `has_pbr_normal == false`. Bundled under
+// `WorldTextureQuality::Ai4kMaster | Ai4kNeuralPbr`.
 const PBR_WORLD_NORMAL_XY_SCALE: f32 = 1.5;
 const PBR_WORLD_SPEC_STRENGTH: f32 = 0.65;
-// Normal-variance Toksvig specular AA tuning (`native-upgrade`, Toksvig 2005 / Kaplanyan & Hill
-// 2016; no PS2 counterpart). Inactive whenever `has_pbr_normal == false`.
-const PBR_SPEC_AA_STRENGTH: f32 = 0.75;
+// Unit-sphere normal derivative variance upper bound (`native-upgrade`, math-derived ceiling:
+// `var = 0.5 * (|dN/dx|^2 + |dN/dy|^2)` clamped to `[0.0, 1.0]` per Toksvig 2005 normal-variance
+// approximation; zero arbitrary strength multiplier).
 const PBR_SPEC_AA_MAX_VARIANCE: f32 = 1.0;
 
 struct SpecularAaResult {
@@ -41,11 +42,13 @@ fn perturb_normal_cotangent(
     return normalize(t * (invmax * tn.x) + b * (invmax * tn.y) + geom_norm * tn.z);
 }
 
-// Toksvig-style normal-variance specular roughness anti-aliasing using screen-space derivatives
-// (`dpdx(norm)` / `dpdy(norm)`) computed in uniform control flow before any fragment discard.
-// Flat surfaces (`variance == 0`) keep exact `base_shininess` and `weight_scale = 1.0`; sub-pixel
-// grates, blinds, and noisy 4K Sobel normals broaden the Blinn-Phong lobe and conserve peak energy
-// via `(s' + 2) / (s + 2)` to suppress specular moire and temporal shimmer.
+// Canonical unscaled Toksvig (2005) Blinn-Phong normal-variance specular roughness AA using
+// screen-space derivatives (`dpdx(norm)` / `dpdy(norm)`) computed in uniform control flow before
+// any fragment discard:
+//   variance     = clamp(0.5 * (|dN/dx|^2 + |dN/dy|^2), 0.0, 1.0)
+//   s'           = s / (1.0 + s * variance)
+//   weight_scale = (s' + 2.0) / (s + 2.0)
+// Flat surfaces (`variance == 0`) preserve exact `(base_shininess, 1.0)`.
 fn apply_toksvig_specular_aa(
     base_shininess: f32,
     norm_dx: vec3<f32>,
@@ -56,7 +59,7 @@ fn apply_toksvig_specular_aa(
         0.0,
         PBR_SPEC_AA_MAX_VARIANCE,
     );
-    let aa_shininess = base_shininess / (1.0 + base_shininess * variance * PBR_SPEC_AA_STRENGTH);
+    let aa_shininess = base_shininess / (1.0 + base_shininess * variance);
     let weight_scale = (aa_shininess + 2.0) / (base_shininess + 2.0);
     return SpecularAaResult(aa_shininess, weight_scale);
 }

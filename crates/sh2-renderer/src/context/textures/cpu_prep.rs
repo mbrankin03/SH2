@@ -14,16 +14,38 @@ pub(crate) const MAP_CUTOUT_NATIVE_MIP_FLOOR: u32 = 512;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MapCutoutMipPolicy {
     /// Strict 1:1 PS2/PC behavior (`SLUS_202.28` `shGs_InitDefaultRegsEnv` `0x001909e0` `TEX1_1 = 0x60`
-    /// -> `MXL = 0`; `sh2pc.exe` `FUN_00457200` `0x00457200` / `FUN_004590c0` `0x004590c0` /
-    /// `FUN_0045aaa0` `0x0045aaa0` `Levels = 1`): native cutouts stay 1 mip, 4K packed atlases cap
-    /// at `512`, and all use 1x bilinear filtering.
+    /// -> `MXL = 0`; `sh2pc.exe` `FUN_00457200` `0x00457200` dispatching `FUN_004590c0` `0x004590c0`
+    /// `CreateTexture` `+0x50`, `FUN_0045aaa0` `0x0045aaa0` `CreateVolumeTexture` `+0x54`, and
+    /// `FUN_0045abb0` `0x0045abb0` `CreateCubeTexture` `+0x58` with `Levels = 1`): native cutouts stay
+    /// 1 mip, 4K packed atlases cap at `512`, and all use 1x bilinear filtering.
     #[default]
     VanillaPs2,
     /// `native-upgrade` Enhanced mode: **wrapping** cutout textures (`has_cutout && !is_packed_atlas`)
     /// generate a full Castano alpha-coverage-preserving mip chain down to `4x4` with 16x anisotropic
     /// filtering, while **packed zero-gutter atlases** (`is_packed_atlas == true`) remain capped at
     /// `MAP_CUTOUT_NATIVE_MIP_FLOOR` (`512`) with 1x bilinear filtering.
+    ///
+    /// Note on alpha thresholds: `generate_mipmap_chain_rgba` preserves coverage at
+    /// `ALPHA_CUTOUT_MIP_REF_THRESHOLD = 128` (`0.50`, `SH2-92`), whereas `fs_opaque` tests
+    /// `AREF = 0` (`< 0.5/255.0`) and `fs_opaque_a2c` sharpens around `0.10`; when `mip0_coverage == 0.0`
+    /// (all-transparent), Castano scaling is skipped cleanly. Uncompressed (`!supports_bc`) wrapping
+    /// cutouts stop at `4x4` (always retaining level 0 even if `< 4px` on an axis) so fine grates
+    /// do not collapse into a single solid `1x1` texel, unlike opaque `prepare_mipmapped_texture_cpu_owned`
+    /// which continues to `1x1`.
     EnhancedCoveragePreserving,
+}
+
+impl MapCutoutMipPolicy {
+    /// Selects [`Self::EnhancedCoveragePreserving`] when 4K AI Master albedo overrides are active,
+    /// otherwise strict [`Self::VanillaPs2`].
+    #[must_use]
+    pub const fn for_4k_albedo(uses_4k_albedo: bool) -> Self {
+        if uses_4k_albedo {
+            Self::EnhancedCoveragePreserving
+        } else {
+            Self::VanillaPs2
+        }
+    }
 }
 
 /// Runs pure CPU preparation for a `.map` world texture with 1:1 PS2/PC mipmap parity (`SH2-161`):
@@ -32,8 +54,10 @@ pub enum MapCutoutMipPolicy {
 ///   such as packed zero-gutter foliage/sign atlases like `ob.map` `tid=4656`, `ob01.map`
 ///   `tid=4650`/`4660`): uploaded with **1 mip level (level 0 only)**, matching `SLUS_202.28`
 ///   `shGs_InitDefaultRegsEnv` (`0x001909e0`, `TEX1_1 (0x14) = 0x60` -> `MXL = 0`) and `sh2pc.exe`
-///   `FUN_00457200` (`0x00457200`) / `FUN_004590c0` (`0x004590c0`) / `FUN_0045aaa0` (`0x0045aaa0`)
-///   where `.map` texture header byte `+0x15` (`mip_flag == 0`) passes `Levels = 1` to `CreateTexture`.
+///   `FUN_00457200` (`0x00457200`) / `FUN_004590c0` (`0x004590c0`, `CreateTexture` `+0x50`) where
+///   `.map` texture header byte `+0x15` (`mip_flag == 0`) passes `Levels = 1` (likewise
+///   `FUN_0045aaa0` `0x0045aaa0` `CreateVolumeTexture` `+0x54` and `FUN_0045abb0` `0x0045abb0`
+///   `CreateCubeTexture` `+0x58`).
 /// - **4K AI Master cutout `.map` textures** (`> 512x512`): capped mipmap chain down to
 ///   `MAP_CUTOUT_NATIVE_MIP_FLOOR` (`512x512`, e.g. `2048 -> 1024 -> 512`) with 1x bilinear
 ///   sampling (`use_bilinear_1x = true`), preserving zero-gutter sub-rect isolation while preventing
@@ -125,9 +149,13 @@ pub fn prepare_map_texture_cpu_with_policy(
 
     rgba.truncate(expected0);
     let raw_mips: Vec<(u32, u32, Vec<u8>)> = if enhanced_wrapping_cutout {
+        // Always retain level 0 (`i == 0`) so `< 4x4` or thin rectangular cutouts never yield an
+        // empty `mip_levels` vec (`mip_level_count == 0` panics in `wgpu::Device::create_texture`).
         generate_mipmap_chain_rgba(rgba, w0, h0)
             .into_iter()
-            .take_while(|&(mw, mh, _)| mw >= 4 && mh >= 4)
+            .enumerate()
+            .take_while(|&(i, (mw, mh, _))| i == 0 || (mw >= 4 && mh >= 4))
+            .map(|(_, level)| level)
             .collect()
     } else if w0 > MAP_CUTOUT_NATIVE_MIP_FLOOR || h0 > MAP_CUTOUT_NATIVE_MIP_FLOOR {
         generate_mipmap_chain_rgba(rgba, w0, h0)

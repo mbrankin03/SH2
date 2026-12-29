@@ -122,11 +122,7 @@ pub(crate) fn prepare_materials_cpu(
     supports_bc: bool,
 ) -> Vec<Option<PreparedMaterialEntry>> {
     let mut out = Vec::with_capacity(map.materials.len());
-    let cutout_policy = if enhanced_4k {
-        MapCutoutMipPolicy::EnhancedCoveragePreserving
-    } else {
-        MapCutoutMipPolicy::VanillaPs2
-    };
+    let cutout_policy = MapCutoutMipPolicy::for_4k_albedo(enhanced_4k);
     for mat in &map.materials {
         let tid = u32::from(mat.texture_id);
         let (wrap_u, wrap_v) = map.texture_uv_wrap_axes(tid);

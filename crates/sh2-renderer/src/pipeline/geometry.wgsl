@@ -204,8 +204,11 @@ fn shade_geometry_fragment_ex(in: VertexOutput) -> ShadedGeometry {
     let cam_len = length(cam_vec);
     let view_dir = select(vec3<f32>(0.0, 0.0, 1.0), cam_vec / cam_len, cam_len > 1e-4);
 
-    // Precompute PBR smoothness/shininess + Toksvig normal-variance specular AA strictly when a
-    // 4K normal+roughness pack is active (`NativeEnhanced` / `Ai4kMaster` / `Ai4kNeuralPbr`).
+    // Precompute PBR smoothness/shininess + Toksvig normal-variance specular AA under
+    // `has_pbr_normal` (before `base_shader_mode` is in scope); its output (`pbr_spec`) is strictly
+    // gated on `has_pbr_normal && base_shader_mode != 0u && base_shader_mode != 3u` under
+    // `shade_mode == 0 && spotlight.map_ambient_c19.w > 0.5`. Note: `dpdx(norm)`/`dpdy(norm)` run
+    // unconditionally above in uniform control flow for valid WGSL derivatives.
     let pbr_smoothness = clamp(1.0 - n_sample.a, 0.0, 0.90);
     let pbr_shininess_base = mix(10.0, 96.0, pbr_smoothness * pbr_smoothness);
     var spec_aa = SpecularAaResult(pbr_shininess_base, 1.0);

@@ -112,16 +112,22 @@ fn map_texture_cutout_preserves_bilinear_1x_and_native_single_mip() {
 
 #[test]
 fn sh2_470_dxt5_wrapping_cutout_respects_policy_and_isolates_packed_atlas() {
+    // Soft-edged chain-link / grate cutout matching `sh2-assets` Castano test semantics so mip1
+    // has intermediate alpha bins and coverage preservation is measurable after BC3 re-encoding.
     let mut rgba = vec![0u8; 64 * 64 * 4];
     for y in 0..64 {
         for x in 0..64 {
-            if (x + y) % 4 == 0 {
-                let i = (y * 64 + x) * 4;
-                rgba[i] = 170;
-                rgba[i + 1] = 170;
-                rgba[i + 2] = 170;
-                rgba[i + 3] = 255;
-            }
+            let i = (y * 64 + x) * 4;
+            rgba[i] = 170;
+            rgba[i + 1] = 170;
+            rgba[i + 2] = 170;
+            let cell_idx = ((y / 2) * 37 + (x / 2) * 53) % 100;
+            let is_wire_cell = cell_idx < 70;
+            rgba[i + 3] = if is_wire_cell && (x % 2 == 0) {
+                (160 + (cell_idx % 80)) as u8
+            } else {
+                0
+            };
         }
     }
     let bc3 = encode_dxt_rgba(&rgba, 64, 64, 5);
@@ -143,6 +149,21 @@ fn sh2_470_dxt5_wrapping_cutout_respects_policy_and_isolates_packed_atlas() {
     assert!(!enh_wrap.use_bilinear_1x);
     assert_eq!(enh_wrap.mip_levels.len(), 5); // 64 -> 32 -> 16 -> 8 -> 4
     assert_eq!(enh_wrap.mip_levels[0].2, bc3);
+    // Decode mip 0 and mip 1 from BC3 blocks to prove Castano coverage survives BC3 re-encoding.
+    let dec0 = decode_dxt(&enh_wrap.mip_levels[0].2, 64, 64, 5).expect("decode mip0 bc3");
+    let dec1 = decode_dxt(&enh_wrap.mip_levels[1].2, 32, 32, 5).expect("decode mip1 bc3");
+    let cov0 = sh2_assets::formats::texture::compute_alpha_coverage_rgba(
+        &dec0,
+        sh2_assets::formats::texture::ALPHA_CUTOUT_MIP_REF_THRESHOLD,
+    );
+    let cov1 = sh2_assets::formats::texture::compute_alpha_coverage_rgba(
+        &dec1,
+        sh2_assets::formats::texture::ALPHA_CUTOUT_MIP_REF_THRESHOLD,
+    );
+    assert!(
+        (cov1 - cov0).abs() <= 0.08,
+        "BC3 mip1 coverage ({cov1}) must preserve mip0 coverage ({cov0})"
+    );
 
     let enh_atlas = prepare_map_texture_from_map_tex_with_policy(
         make_tex(),
@@ -163,4 +184,22 @@ fn sh2_470_dxt5_wrapping_cutout_respects_policy_and_isolates_packed_atlas() {
     .expect("vanilla wrapping cutout stays single mip");
     assert!(vanilla_wrap.use_bilinear_1x);
     assert_eq!(vanilla_wrap.mip_levels.len(), 1);
+
+    // SH2:EE DXT4 grimy-glass alpha stores roughness (not cutout opacity) and must never be
+    // forced into the single-mip cutout cap when wrapping in VanillaPs2 mode.
+    let dxt4_wrap = prepare_map_texture_from_map_tex_with_policy(
+        MapTexture {
+            id: 4701,
+            width: 64,
+            height: 64,
+            kind: MapTexture::KIND_DXT4,
+            data: bc3,
+        },
+        true,
+        false,
+        MapCutoutMipPolicy::VanillaPs2,
+    )
+    .expect("DXT4 wrapping glass skips cutout cap");
+    assert!(!dxt4_wrap.use_bilinear_1x);
+    assert_eq!(dxt4_wrap.mip_levels.len(), 5);
 }

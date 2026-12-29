@@ -122,11 +122,7 @@ pub(super) fn prepare_single_tile_texture_cpu(
     supports_bc: bool,
     is_packed_atlas: bool,
 ) -> Option<(PreparedGpuTexture, Option<PreparedGpuTexture>)> {
-    let cutout_policy = if texture_quality.uses_4k_albedo() {
-        MapCutoutMipPolicy::EnhancedCoveragePreserving
-    } else {
-        MapCutoutMipPolicy::VanillaPs2
-    };
+    let cutout_policy = MapCutoutMipPolicy::for_4k_albedo(texture_quality.uses_4k_albedo());
     let diffuse = prepare_map_texture_from_map_tex_with_policy(
         tex,
         supports_bc,

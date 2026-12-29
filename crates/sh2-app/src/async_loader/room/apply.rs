@@ -109,11 +109,7 @@ fn upload_prepared_map_with_indoor_cache(
             continue;
         }
         if let Some(raw_tex) = prep.map_file.textures.remove(&tid) {
-            let cutout_policy = if quality.uses_4k_albedo() {
-                MapCutoutMipPolicy::EnhancedCoveragePreserving
-            } else {
-                MapCutoutMipPolicy::VanillaPs2
-            };
+            let cutout_policy = MapCutoutMipPolicy::for_4k_albedo(quality.uses_4k_albedo());
             if let Some(diffuse) = prepare_map_texture_from_map_tex_with_policy(
                 raw_tex,
                 supports_bc,

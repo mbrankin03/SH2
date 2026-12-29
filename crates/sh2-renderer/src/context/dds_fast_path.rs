@@ -317,7 +317,10 @@ pub fn prepare_map_texture_from_map_tex_with_policy(
         if tex.data.len() >= level0_len {
             if let Ok(rgba0) = decode_dxt(&tex.data[..level0_len], w0 as usize, h0 as usize, 5) {
                 let expected0 = (w0 as usize) * (h0 as usize) * 4;
-                let has_cutout = rgba0.len() >= expected0
+                // Skip `KIND_DXT4` (SH2:EE grimy glass) whose alpha stores roughness rather than
+                // cutout opacity (`SH2-103`) so it is never treated as a cutout atlas.
+                let has_cutout = tex.kind != MapTexture::KIND_DXT4
+                    && rgba0.len() >= expected0
                     && rgba0[..expected0]
                         .as_chunks::<4>()
                         .0

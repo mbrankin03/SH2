@@ -177,6 +177,95 @@ fn sh2_470_wrapping_cutout_enhanced_generates_coverage_preserving_mips_to_4x4() 
 }
 
 #[test]
+fn sh2_470_wrapping_cutout_edge_dimensions_and_uniform_alpha_never_empty() {
+    // `< 4x4` (2x2) wrapping cutout always retains level 0 instead of returning empty `mip_levels`.
+    let tiny_2x2 = vec![0u8; 2 * 2 * 4];
+    let prep_2x2 = prepare_map_texture_cpu_with_policy(
+        2,
+        2,
+        tiny_2x2,
+        false,
+        false,
+        MapCutoutMipPolicy::EnhancedCoveragePreserving,
+    );
+    assert_eq!(prep_2x2.mip_levels.len(), 1);
+    assert_eq!((prep_2x2.mip_levels[0].0, prep_2x2.mip_levels[0].1), (2, 2));
+
+    // Thin rectangular (`8x2` -> `[(8, 2)]`; `32x8` -> `[(32, 8), (16, 4)]`).
+    let mut rect_8x2 = vec![0u8; 8 * 2 * 4];
+    rect_8x2[3] = 255;
+    let prep_8x2 = prepare_map_texture_cpu_with_policy(
+        8,
+        2,
+        rect_8x2,
+        false,
+        false,
+        MapCutoutMipPolicy::EnhancedCoveragePreserving,
+    );
+    assert_eq!(
+        prep_8x2
+            .mip_levels
+            .iter()
+            .map(|m| (m.0, m.1))
+            .collect::<Vec<_>>(),
+        vec![(8, 2)]
+    );
+
+    let mut rect_32x8 = vec![0u8; 32 * 8 * 4];
+    rect_32x8[3] = 255;
+    let prep_32x8 = prepare_map_texture_cpu_with_policy(
+        32,
+        8,
+        rect_32x8,
+        false,
+        false,
+        MapCutoutMipPolicy::EnhancedCoveragePreserving,
+    );
+    assert_eq!(
+        prep_32x8
+            .mip_levels
+            .iter()
+            .map(|m| (m.0, m.1))
+            .collect::<Vec<_>>(),
+        vec![(32, 8), (16, 4)]
+    );
+
+    // All-transparent (`mip0_coverage == 0.0`): Castano skipped cleanly, stops at 4x4.
+    let all_trans = vec![0u8; 32 * 32 * 4];
+    let prep_trans = prepare_map_texture_cpu_with_policy(
+        32,
+        32,
+        all_trans,
+        false,
+        false,
+        MapCutoutMipPolicy::EnhancedCoveragePreserving,
+    );
+    assert_eq!(
+        prep_trans
+            .mip_levels
+            .iter()
+            .map(|m| (m.0, m.1))
+            .collect::<Vec<_>>(),
+        vec![(32, 32), (16, 16), (8, 8), (4, 4)]
+    );
+
+    // All-opaque wrapping texture takes the opaque path down to 1x1.
+    let all_opaque = vec![255u8; 16 * 16 * 4];
+    let prep_opaque = prepare_map_texture_cpu_with_policy(
+        16,
+        16,
+        all_opaque,
+        false,
+        false,
+        MapCutoutMipPolicy::EnhancedCoveragePreserving,
+    );
+    assert_eq!(
+        prep_opaque.mip_levels.last().map(|m| (m.0, m.1)),
+        Some((1, 1))
+    );
+}
+
+#[test]
 fn normal_roughness_mipmap_chain_preserves_unweighted_normals_and_linear_roughness() {
     // 4x4 block mixing a glossy low-roughness tilted normal (`a = 0` clamped to 1) with
     // a matte flat normal (`a = 200`). Alpha-weighted downsampling would ignore the low-`a`

@@ -558,6 +558,10 @@ impl GeometryPipeline {
 }
 
 #[cfg(test)]
+#[path = "pbr_world_tests.rs"]
+mod pbr_world_tests;
+
+#[cfg(test)]
 mod tests {
     use super::GeometryPipeline;
 

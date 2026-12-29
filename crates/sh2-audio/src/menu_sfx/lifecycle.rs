@@ -48,8 +48,9 @@ impl MenuAudioBank {
     }
 
     /// Registers a gameplay 2D SE handle in `active_looping_2d_handles` (when `is_looping`) or
-    /// `active_2d_se_handles` (when one-shot), enforcing duplicate replacement (`FUN_00518620`),
-    /// the 32-slot cap ([`SE_2D_VOICE_TABLE_CAP`], `FUN_00518570`), and current pause state.
+    /// `active_2d_se_handles` (when one-shot), enforcing duplicate replacement across both maps
+    /// (`FUN_00518620`), the unified 32-slot cap ([`SE_2D_VOICE_TABLE_CAP`], `FUN_00518570`:
+    /// `DAT_01d7f350..0x01d7f4d0`), and current pause state.
     pub(super) fn track_2d_se_handle(
         &mut self,
         se_id: u32,
@@ -58,32 +59,31 @@ impl MenuAudioBank {
     ) -> bool {
         self.prune_stopped_2d_se_handles();
         self.stop_prior_2d_handle_for_restart(se_id);
-        let map = if is_looping {
-            &mut self.active_looping_2d_handles
-        } else {
-            &mut self.active_2d_se_handles
-        };
-        if map.len() >= SE_2D_VOICE_TABLE_CAP {
+        let combined_len = self.active_2d_se_handles.len() + self.active_looping_2d_handles.len();
+        if combined_len >= SE_2D_VOICE_TABLE_CAP {
             handle.stop(Tween::default());
             return false;
         }
         if self.spatial_handles_paused {
             handle.pause(Tween::default());
         }
-        map.insert(se_id, handle);
+        if is_looping {
+            self.active_looping_2d_handles.insert(se_id, handle);
+        } else {
+            self.active_2d_se_handles.insert(se_id, handle);
+        }
         true
     }
 
-    /// Returns `true` when `play_se_id_mut` has room to allocate a slot for `se_id` after pruning
-    /// stopped entries and accounting for duplicate replacement (`FUN_00518620` / `FUN_00518570`).
-    pub(super) fn has_2d_se_slot_for(&mut self, se_id: u32, is_looping: bool) -> bool {
+    /// Returns `true` when `active_2d_se_handles` + `active_looping_2d_handles` has room to
+    /// allocate a slot for `se_id` after pruning stopped entries and accounting for duplicate
+    /// replacement across both maps (`FUN_00518620` / `FUN_00518570`, unified 32-slot cap).
+    pub(super) fn has_2d_se_slot_for(&mut self, se_id: u32) -> bool {
         self.prune_stopped_2d_se_handles();
-        let target_map = if is_looping {
-            &self.active_looping_2d_handles
-        } else {
-            &self.active_2d_se_handles
-        };
-        target_map.contains_key(&se_id) || target_map.len() < SE_2D_VOICE_TABLE_CAP
+        self.active_2d_se_handles.contains_key(&se_id)
+            || self.active_looping_2d_handles.contains_key(&se_id)
+            || (self.active_2d_se_handles.len() + self.active_looping_2d_handles.len())
+                < SE_2D_VOICE_TABLE_CAP
     }
 
     /// Smoothly fades out and stops a single looping or tracked 2D gameplay SE by `se_id`

@@ -246,21 +246,82 @@ fn sh2_452_voice_table_cap_prunes_stopped_and_enforces_32_slots() {
     let mut manager = mock_manager();
     let mut bank = empty_bank();
 
-    for i in 0..SE_2D_VOICE_TABLE_CAP {
+    // Fill the unified 32-slot table with 16 one-shots + 16 looping voices (`DAT_01d7f350..0x01d7f4d0`).
+    let half = SE_2D_VOICE_TABLE_CAP / 2;
+    for i in 0..half {
         assert!(bank.track_2d_se_handle(
             0x2000 + i as u32,
             manager.play(make_oneshot_sound(48_000)).unwrap(),
             false
         ));
+        assert!(bank.track_2d_se_handle(
+            0x4000 + i as u32,
+            manager.play(make_loop_sound(48_000)).unwrap(),
+            true
+        ));
     }
-    assert!(!bank.has_2d_se_slot_for(0x3000, false));
-    // Replacing an already-active ID is still allowed (`FUN_00518620`).
-    assert!(bank.has_2d_se_slot_for(0x2000, false));
+    assert_eq!(
+        bank.active_2d_se_handles.len() + bank.active_looping_2d_handles.len(),
+        SE_2D_VOICE_TABLE_CAP
+    );
 
-    // Advance past the 1-second clips: pruning frees all 32 slots.
+    // Both one-shot and looping 33rd allocations must be rejected by the combined 32-slot cap.
+    assert!(!bank.has_2d_se_slot_for(0x3000));
+    assert!(!bank.track_2d_se_handle(
+        0x3000,
+        manager.play(make_oneshot_sound(48_000)).unwrap(),
+        false
+    ));
+    assert!(!bank.track_2d_se_handle(0x3001, manager.play(make_loop_sound(48_000)).unwrap(), true));
+
+    // Replacing an already-active ID in either map (even across maps) is still allowed (`FUN_00518620`).
+    assert!(bank.has_2d_se_slot_for(0x2000));
+    assert!(bank.has_2d_se_slot_for(0x4000));
+    assert!(bank.track_2d_se_handle(0x2000, manager.play(make_loop_sound(48_000)).unwrap(), true));
+    assert!(!bank.active_2d_se_handles.contains_key(&0x2000));
+    assert!(bank.active_looping_2d_handles.contains_key(&0x2000));
+    assert_eq!(
+        bank.active_2d_se_handles.len() + bank.active_looping_2d_handles.len(),
+        SE_2D_VOICE_TABLE_CAP
+    );
+
+    // Advance past the 1-second clips: pruning frees all 15 finished one-shot slots.
     advance_backend(&mut manager, 48_064);
-    assert!(bank.has_2d_se_slot_for(0x3000, false));
+    assert!(bank.has_2d_se_slot_for(0x3000));
     assert_eq!(bank.active_2d_se_handles.len(), 0);
+    assert_eq!(bank.active_looping_2d_handles.len(), half + 1);
+}
+
+#[test]
+fn sh2_452_looping_se_replaces_matching_active_2d_se_voice_in_mixer() {
+    let mut manager = mock_manager();
+    let mut bank = empty_bank();
+
+    assert!(bank.track_2d_se_handle(
+        0x4654,
+        manager
+            .play(make_dc_oneshot_sound(48_000 * 2, 0.30))
+            .unwrap(),
+        false
+    ));
+    assert!(bank.is_active_2d_se_playing(0x4654));
+    let amp_initial = process_and_measure_last(&mut manager, 2_400);
+    assert!((amp_initial - 0.30).abs() < 0.01);
+
+    // Promoting `0x4654` to a looping handle (matching `play_looping_se_id` -> `track_2d_se_handle`)
+    // must stop and remove the prior `active_2d_se_handles` voice rather than stacking to 0.60.
+    assert!(bank.track_2d_se_handle(
+        0x4654,
+        manager.play(make_dc_loop_sound(48_000, 0.30)).unwrap(),
+        true
+    ));
+    assert!(!bank.active_2d_se_handles.contains_key(&0x4654));
+    assert!(bank.is_looping_2d_se_playing(0x4654));
+    let amp_replaced = process_and_measure_last(&mut manager, 2_400);
+    assert!(
+        (amp_replaced - 0.30).abs() < 0.01,
+        "looping replacement must silence prior active_2d_se_handles voice (got {amp_replaced})"
+    );
 }
 
 #[test]
@@ -309,6 +370,18 @@ fn sh2_452_retail_sddata_354_and_356_decode_as_looping_and_stop_cleanly() {
         assert!(bank.is_looping_2d_se_playing(0x4654));
         assert!(bank.stop_looping_se_id(0x4654));
         assert!(!bank.is_looping_2d_se_playing(0x4654));
+
+        // Verify `play_looping_se_id` stops and replaces a matching `active_2d_se_handles` entry.
+        assert!(bank
+            .play_se_id_mut(&mut engine, 0x2b17, 0.0)
+            .expect("play_se_id_mut 0x2b17"));
+        assert!(bank.active_2d_se_handles.contains_key(&0x2b17));
+        assert!(bank
+            .play_looping_se_id(&mut engine, 0x2b17, 0.0)
+            .expect("play_looping_se_id 0x2b17"));
+        assert!(!bank.active_2d_se_handles.contains_key(&0x2b17));
+        assert!(bank.is_looping_2d_se_playing(0x2b17));
+        assert!(bank.stop_looping_se_id(0x2b17));
     }
 }
 

@@ -233,7 +233,8 @@ pub fn tick_stage_runtime(
     for cue in mdl_out.audio_cues {
         if cue.sound_id == crate::events::stagemdl::SE_LABYRINTH_ELEVATOR_LOOP {
             // `sh2pc.exe` `FUN_00582d60` (`0x00582f40`): `FUN_00515580(0x4654, 0, 0)` spawns
-            // `0x4654` directly (`flags = 0`), bypassing `Se2dManager` duck-fade & slew limiting.
+            // DirectSound 2D `0x4654` (`DAT_008a1ed8[356]`, `flags = 0`), reusing
+            // `adxt_looping_se_starts` to bypass `Se2dManager` duck-fade & slew limiting.
             effects
                 .adxt_looping_se_starts
                 .push((u32::from(cue.sound_id), cue.volume));
@@ -248,8 +249,9 @@ pub fn tick_stage_runtime(
     }
     for (se_id, volume) in mdl_out.audio_volume_updates {
         if se_id == crate::events::stagemdl::SE_LABYRINTH_ELEVATOR_LOOP {
-            // `sh2pc.exe` `FUN_00582d60` (`0x00582f68`): `FUN_005169f0(0x4654, vol, 0, 0)`
-            // modulates `0x4654` directly without `Se2dManager` (`flags = 0`).
+            // `sh2pc.exe` `FUN_00582d60` (`0x00582f67` `push 0x4654` / `0x00582f6c` `call FUN_005169f0`):
+            // modulates DirectSound 2D `0x4654` (`DAT_008a1ed8[356]`, `flags = 0`), reusing
+            // `adxt_looping_se_volumes` to bypass `Se2dManager`.
             effects
                 .adxt_looping_se_volumes
                 .push((u32::from(se_id), volume));

@@ -75,8 +75,9 @@ impl MenuAudioBank {
     /// `FUN_00518620` `0x00518620`), lazily loading `voice.afs` streamed SFX entries on demand
     /// and storing the Kira handle so it can never become an unaddressable orphan (`SH2-452`):
     /// - Stops any prior active handle for `se_id` (`FUN_00517c80` + vtable `+0x48`).
-    /// - Prunes `PlaybackState::Stopped` entries and honors the 32-slot cap
-    ///   ([`super::SE_2D_VOICE_TABLE_CAP`], `DAT_01d7f350..0x01d7f4d0` in `FUN_00518570`).
+    /// - Prunes `PlaybackState::Stopped` entries and honors the unified 32-slot cap
+    ///   ([`super::SE_2D_VOICE_TABLE_CAP`], `DAT_01d7f350..0x01d7f4d0` in `FUN_00518570`) across
+    ///   `active_2d_se_handles` and `active_looping_2d_handles`.
     /// - Routes looping entries (`loop_region.is_some()`, e.g. `sddata[354]` `0x4a43`) into
     ///   [`Self::active_looping_2d_handles`] so `stop_all_looping_se()` on stage transitions stops
     ///   them cleanly without cutting off one-shot door SFX; non-looping entries go into
@@ -100,7 +101,7 @@ impl MenuAudioBank {
             return Ok(false);
         };
         let is_looping = prepared.loop_region.is_some();
-        if !self.has_2d_se_slot_for(se_id, is_looping) {
+        if !self.has_2d_se_slot_for(se_id) {
             return Ok(false);
         }
         let handle = engine.play_prepared_sfx_2d(&prepared, volume)?;
@@ -109,18 +110,19 @@ impl MenuAudioBank {
 
     /// Starts a looping 2D ambient sound effect keyed by `se_id` (`SeCallPos` with `flags & 8 != 0`
     /// and `pos = NULL`, e.g. Forest wind `0x2742`, Rain `0x4DB8`, Toluca Lake `0x3CF0`, or direct
-    /// ADXT-routed `0x4654` per `sh2pc.exe` `FUN_00515580`).
+    /// DirectSound-2D-routed `0x4654` per `sh2pc.exe` `FUN_00515580`).
     ///
     /// Idempotent: if `se_id` is already playing in `active_looping_2d_handles`, updates its live
-    /// volume instead of stacking a duplicate voice. Lazily loads `voice.afs` streams on demand.
+    /// volume instead of stacking a duplicate voice. Otherwise stops any matching handle in
+    /// `active_2d_se_handles` (`FUN_00518620`) and honors the unified 32-slot cap
+    /// ([`super::SE_2D_VOICE_TABLE_CAP`], `FUN_00518570`). Lazily loads `voice.afs` streams on demand.
     pub fn play_looping_se_id(
         &mut self,
         engine: &mut AudioEngine,
         se_id: u32,
         volume: f32,
     ) -> Result<bool, AudioError> {
-        self.active_looping_2d_handles
-            .retain(|_, h| h.state() != PlaybackState::Stopped);
+        self.prune_stopped_2d_se_handles();
         if let Some(handle) = self.active_looping_2d_handles.get_mut(&se_id) {
             engine.set_sfx_2d_volume(handle, volume);
             return Ok(true);
@@ -133,12 +135,11 @@ impl MenuAudioBank {
         let Some(prepared) = self.resolve_prepared_se_id(se_id) else {
             return Ok(false);
         };
-        let mut handle = engine.play_prepared_sfx_2d_looping(&prepared, volume)?;
-        if self.spatial_handles_paused {
-            handle.pause(kira::tween::Tween::default());
+        if !self.has_2d_se_slot_for(se_id) {
+            return Ok(false);
         }
-        self.active_looping_2d_handles.insert(se_id, handle);
-        Ok(true)
+        let handle = engine.play_prepared_sfx_2d_looping(&prepared, volume)?;
+        Ok(self.track_2d_se_handle(se_id, handle, true))
     }
 
     /// Smoothly modulates the linear volume of an active looping 2D ambient or tracked 2D gameplay

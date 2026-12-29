@@ -141,14 +141,106 @@ pub fn derive_safe_spawn_from_cld(cld: &CldFile) -> Option<([f32; 3], f32)> {
     derive_safe_spawn_from_cld_with_cam(cld, None)
 }
 
+struct SpawnCandidate {
+    has_clearance: bool,
+    is_enclosed: bool,
+    in_cam_area: bool,
+    score: f32,
+    pos: [f32; 3],
+    yaw: f32,
+}
+
+fn evaluate_spawn_candidate(
+    cx: f32,
+    floor_y: f32,
+    cz: f32,
+    cld: &CldFile,
+    cam: Option<&CamFile>,
+    filter: &RaycastFilter,
+) -> Option<SpawnCandidate> {
+    if !cx.is_finite() || !cz.is_finite() || !floor_y.is_finite() {
+        return None;
+    }
+
+    let in_cam_area = cam.is_some_and(|c| {
+        c.records
+            .iter()
+            .any(|r| r.lim_sw.xz_sum_dist_from_lim_area(cx, cz, false).0 <= 0.0)
+    });
+
+    let eye = Vec3::new(cx, floor_y - SWEEP_EYE_HEIGHT_MM, cz);
+    let mut best_any_yaw = 0.0f32;
+    let mut max_any_clear = 0.0f32;
+    let mut best_wall_yaw = 0.0f32;
+    let mut max_wall_clear = 0.0f32;
+    let mut min_clear = SIGHTLINE_PROBE_MM;
+    let mut wall_hits = 0u32;
+
+    for dir_idx in 0..8u32 {
+        let yaw = (dir_idx as f32) * std::f32::consts::FRAC_PI_4;
+        let probe = Vec3::new(
+            eye.x + yaw.sin() * SIGHTLINE_PROBE_MM,
+            eye.y,
+            eye.z + yaw.cos() * SIGHTLINE_PROBE_MM,
+        );
+        let clamped = clamp_camera_ray(eye, probe, cld.walls.iter(), filter);
+        let dist = (clamped - eye).length();
+        if dist < SIGHTLINE_PROBE_MM - 1.0 {
+            wall_hits += 1;
+            if dist > max_wall_clear {
+                max_wall_clear = dist;
+                best_wall_yaw = yaw;
+            }
+        }
+        if dist > max_any_clear {
+            max_any_clear = dist;
+            best_any_yaw = yaw;
+        }
+        min_clear = min_clear.min(dist);
+    }
+
+    let (best_yaw, sightline_clear) = if wall_hits > 0 {
+        (best_wall_yaw, max_wall_clear)
+    } else {
+        (best_any_yaw, max_any_clear)
+    };
+    let is_enclosed = wall_hits >= 4;
+    // Prefer candidates whose chosen forward sightline clears `pipelined.rs`'s 250 mm
+    // near-wall probe so rooms with a single huge floor quad (like `bg2/ma/ma85`) never
+    // pick a near-wall triangle centroid that flags `CameraInsideWall`.
+    let has_clearance = sightline_clear >= 250.0;
+    let score = sightline_clear + 0.5 * min_clear;
+    Some(SpawnCandidate {
+        has_clearance,
+        is_enclosed,
+        in_cam_area,
+        score,
+        pos: [cx, floor_y, cz],
+        yaw: best_yaw,
+    })
+}
+
+fn consider_spawn_candidate(best: &mut Option<SpawnCandidate>, cand: SpawnCandidate) {
+    let rank = (cand.has_clearance, cand.is_enclosed, cand.in_cam_area);
+    let is_better = best.as_ref().is_none_or(|b| {
+        let b_rank = (b.has_clearance, b.is_enclosed, b.in_cam_area);
+        rank > b_rank || (rank == b_rank && cand.score > b.score)
+    });
+    if is_better {
+        *best = Some(cand);
+    }
+}
+
 /// Picks a guaranteed-safe interior spawn position and unobstructed initial yaw from `cld`
 /// floor triangles and wall segments (`clCheckHitEyeVectorWall` `0x00139b90`), optionally
 /// constrained to Team Silent's 1:1 playable `.cam` `lim_sw` trigger volumes (`SLUS_202.28`
 /// `vcGetXZSumDistFromLimArea` `0x0019d980`).
 ///
-/// Evaluates candidate floor triangle centroids (up to 64 evenly sampled triangles), preferring
-/// centroids inside a `.cam` `lim_sw` volume that are enclosed by `.cld` walls (avoiding
-/// unwalled exterior floor strips outside L-shaped rooms such as `ap76`/`ap80`).
+/// Evaluates `.cld` floor triangle centroids (up to 64 evenly sampled triangles), ranking
+/// candidates by `(has_clearance, is_enclosed, in_cam_area)` so a `< 250 mm` near-wall centroid
+/// can never outrank an enclosed room interior. When no floor centroid satisfies all three criteria
+/// (e.g. `bg2/ma/ma85`, which has only 1 giant bounding floor quad), falls back to evaluating every
+/// `.cam` record's `lim_sw.center()` projected onto `cld.floors`.
 #[must_use]
 pub fn derive_safe_spawn_from_cld_with_cam(
     cld: &CldFile,
@@ -158,15 +250,6 @@ pub fn derive_safe_spawn_from_cld_with_cam(
         return None;
     }
 
-    struct SpawnCandidate {
-        in_cam_area: bool,
-        is_enclosed: bool,
-        has_clearance: bool,
-        score: f32,
-        pos: [f32; 3],
-        yaw: f32,
-    }
-
     let filter = RaycastFilter::default();
     let step = (cld.floors.len() / 64).max(1);
     let mut best: Option<SpawnCandidate> = None;
@@ -174,79 +257,29 @@ pub fn derive_safe_spawn_from_cld_with_cam(
     for tri in cld.floors.iter().step_by(step) {
         let cx = (tri.v[0][0] + tri.v[1][0] + tri.v[2][0]) / 3.0;
         let cz = (tri.v[0][2] + tri.v[1][2] + tri.v[2][2]) / 3.0;
-        if !cx.is_finite() || !cz.is_finite() {
-            continue;
-        }
         let Some(floor_y) = tri.sample_height(cx, cz) else {
             continue;
         };
-        if !floor_y.is_finite() {
-            continue;
+        if let Some(cand) = evaluate_spawn_candidate(cx, floor_y, cz, cld, cam, &filter) {
+            consider_spawn_candidate(&mut best, cand);
         }
+    }
 
-        let in_cam_area = cam.is_some_and(|c| {
-            c.records
-                .iter()
-                .any(|r| r.lim_sw.xz_sum_dist_from_lim_area(cx, cz, false).0 <= 0.0)
-        });
-
-        let eye = Vec3::new(cx, floor_y - SWEEP_EYE_HEIGHT_MM, cz);
-        let mut best_any_yaw = 0.0f32;
-        let mut max_any_clear = 0.0f32;
-        let mut best_wall_yaw = 0.0f32;
-        let mut max_wall_clear = 0.0f32;
-        let mut min_clear = SIGHTLINE_PROBE_MM;
-        let mut wall_hits = 0u32;
-
-        for dir_idx in 0..8u32 {
-            let yaw = (dir_idx as f32) * std::f32::consts::FRAC_PI_4;
-            let probe = Vec3::new(
-                eye.x + yaw.sin() * SIGHTLINE_PROBE_MM,
-                eye.y,
-                eye.z + yaw.cos() * SIGHTLINE_PROBE_MM,
-            );
-            let clamped = clamp_camera_ray(eye, probe, cld.walls.iter(), &filter);
-            let dist = (clamped - eye).length();
-            if dist < SIGHTLINE_PROBE_MM - 1.0 {
-                wall_hits += 1;
-                if dist > max_wall_clear {
-                    max_wall_clear = dist;
-                    best_wall_yaw = yaw;
+    let has_ideal_floor_centroid = best
+        .as_ref()
+        .is_some_and(|b| b.has_clearance && b.is_enclosed && b.in_cam_area);
+    if !has_ideal_floor_centroid {
+        if let Some(c) = cam {
+            for rec in &c.records {
+                let [cx, _, cz] = rec.lim_sw.center();
+                let Some(floor_y) = cld.floors.iter().find_map(|tri| tri.sample_height(cx, cz))
+                else {
+                    continue;
+                };
+                if let Some(cand) = evaluate_spawn_candidate(cx, floor_y, cz, cld, cam, &filter) {
+                    consider_spawn_candidate(&mut best, cand);
                 }
             }
-            if dist > max_any_clear {
-                max_any_clear = dist;
-                best_any_yaw = yaw;
-            }
-            min_clear = min_clear.min(dist);
-        }
-
-        let (best_yaw, sightline_clear) = if wall_hits > 0 {
-            (best_wall_yaw, max_wall_clear)
-        } else {
-            (best_any_yaw, max_any_clear)
-        };
-        let is_enclosed = wall_hits >= 4;
-        // Prefer candidates whose chosen forward sightline clears `pipelined.rs`'s 250 mm
-        // near-wall probe so narrow rooms like `ma85` never start with `CameraInsideWall`.
-        let has_clearance = sightline_clear >= 250.0;
-        // Score favors spacious interior centroids (both good clearance around the spawn and a
-        // long sightline down the room).
-        let score = sightline_clear + 0.5 * min_clear;
-        let rank = (in_cam_area, is_enclosed, has_clearance);
-        let is_better = best.as_ref().is_none_or(|b| {
-            let b_rank = (b.in_cam_area, b.is_enclosed, b.has_clearance);
-            rank > b_rank || (rank == b_rank && score > b.score)
-        });
-        if is_better {
-            best = Some(SpawnCandidate {
-                in_cam_area,
-                is_enclosed,
-                has_clearance,
-                score,
-                pos: [cx, floor_y, cz],
-                yaw: best_yaw,
-            });
         }
     }
 

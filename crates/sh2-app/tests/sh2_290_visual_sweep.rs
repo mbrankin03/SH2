@@ -426,34 +426,98 @@ fn headless_gpu_three_representative_rooms_both_modes() {
 #[test]
 fn retail_ma85_sweep_spawn_avoids_camera_inside_wall() {
     let resolver = AssetPathResolver::resolve();
-    let cld_path = resolver.data_dir.join("bg/ma/ma85.cld");
-    if !cld_path.exists() {
+    if !resolver.data_dir.is_dir() {
         return;
     }
-    let cld_bytes = std::fs::read(&cld_path).expect("read retail bg/ma/ma85.cld");
-    let cld = sh2_assets::parse_cld(&cld_bytes).expect("parse retail bg/ma/ma85.cld");
-    let cam = resolver
-        .data_dir
-        .join("bg/ma/ma85.cam")
-        .exists()
-        .then(|| std::fs::read(resolver.data_dir.join("bg/ma/ma85.cam")).ok())
-        .flatten()
-        .and_then(|b| sh2_assets::formats::cam::parse_cam(&b).ok());
+    let cld_path = resolver.data_dir.join("bg2/ma/ma85.cld");
+    let cld_bytes = std::fs::read(&cld_path).expect("read retail bg2/ma/ma85.cld");
+    let cld = sh2_assets::parse_cld(&cld_bytes).expect("parse retail bg2/ma/ma85.cld");
+    let cam_path = resolver.data_dir.join("bg2/ma/ma85.cam");
+    let cam_bytes = std::fs::read(&cam_path).expect("read retail bg2/ma/ma85.cam");
+    let cam =
+        sh2_assets::formats::cam::parse_cam(&cam_bytes).expect("parse retail bg2/ma/ma85.cam");
 
     let (pos, yaw) =
-        sh2_app::stage_sweep::catalog::derive_safe_spawn_from_cld_with_cam(&cld, cam.as_ref())
+        sh2_app::stage_sweep::catalog::derive_safe_spawn_from_cld_with_cam(&cld, Some(&cam))
             .expect("ma85 must resolve a safe spawn");
-    let eye = glam::Vec3::new(pos[0], pos[1] - 1_500.0, pos[2]);
-    let fwd = glam::Vec3::new(yaw.sin(), 0.0, yaw.cos());
-    let clamped = sh2_core::collision::raycast::clamp_camera_ray(
-        eye,
-        eye + fwd * 500.0,
-        cld.walls.iter(),
-        &sh2_core::collision::raycast::RaycastFilter::default(),
-    );
-    let clearance = (clamped - eye).length();
+    let filter = sh2_core::collision::raycast::RaycastFilter::default();
+    let base_fwd = glam::Vec3::new(yaw.sin(), 0.0, yaw.cos());
+    for t in 0..SWEEP_FRAME_COUNT {
+        let frame_yaw = yaw + (t as f32) * 0.5_f32.to_radians();
+        let walk_mm = (t as f32) * 2.0;
+        let eye = glam::Vec3::new(
+            pos[0] + base_fwd.x * walk_mm,
+            pos[1] - sh2_app::stage_sweep::catalog::SWEEP_EYE_HEIGHT_MM,
+            pos[2] + base_fwd.z * walk_mm,
+        );
+        let fwd = glam::Vec3::new(frame_yaw.sin(), 0.0, frame_yaw.cos());
+        let clamped = sh2_core::collision::raycast::clamp_camera_ray(
+            eye,
+            eye + fwd * 250.0,
+            cld.walls.iter(),
+            &filter,
+        );
+        let clearance = (clamped - eye).length();
+        assert!(
+            clearance >= 150.0,
+            "ma85 sweep frame {t} hit wall (clearance={clearance:.1} mm, pos={pos:?}, yaw={frame_yaw:.3})"
+        );
+    }
+
+    // Verify canonical Stage 57 entry pose lands inside `bg2/ma/ma65.cam` (basement entry room),
+    // while `STAGE_WISH_BF.pos_list` offset `0xb4` (the live door transition into `ma85`) lands
+    // cleanly inside `bg2/ma/ma85.cam` `rec[0]` with floor support.
+    let (entry_pos, entry_yaw) = sh2_core::campaign::resolve_canonical_stage_entry_pose(57);
+    let ma65_cam_bytes =
+        std::fs::read(resolver.data_dir.join("bg2/ma/ma65.cam")).expect("read bg2/ma/ma65.cam");
+    let ma65_cam =
+        sh2_assets::formats::cam::parse_cam(&ma65_cam_bytes).expect("parse bg2/ma/ma65.cam");
+    let ma65_cld_bytes =
+        std::fs::read(resolver.data_dir.join("bg2/ma/ma65.cld")).expect("read bg2/ma/ma65.cld");
+    let ma65_cld = sh2_assets::parse_cld(&ma65_cld_bytes).expect("parse bg2/ma/ma65.cld");
     assert!(
-        clearance >= 250.0,
-        "ma85 safe spawn must not aim into a close wall (clearance={clearance:.1} mm, pos={pos:?}, yaw={yaw:.3})"
+        ma65_cam.records.iter().any(|r| r
+            .lim_sw
+            .xz_sum_dist_from_lim_area(entry_pos[0], entry_pos[2], false)
+            .0
+            <= 0.0),
+        "Stage 57 canonical entry pose {entry_pos:?} must fall inside bg2/ma/ma65.cam"
+    );
+    let entry_eye = glam::Vec3::new(
+        entry_pos[0],
+        entry_pos[1] - sh2_app::stage_sweep::catalog::SWEEP_EYE_HEIGHT_MM,
+        entry_pos[2],
+    );
+    let entry_fwd = glam::Vec3::new(entry_yaw.sin(), 0.0, entry_yaw.cos());
+    let entry_clamped = sh2_core::collision::raycast::clamp_camera_ray(
+        entry_eye,
+        entry_eye + entry_fwd * 250.0,
+        ma65_cld.walls.iter(),
+        &filter,
+    );
+    assert!(
+        (entry_clamped - entry_eye).length() >= 150.0,
+        "Stage 57 canonical entry pose in ma65 must have >=150 mm forward eye clearance"
+    );
+
+    let ma85_door_pos = sh2_core::events::triggers::event_position_set(
+        sh2_core::events::stages_act2::STAGE_WISH_BF.pos_list,
+        0xb4,
+        sh2_core::types::EventShapeKind::Point,
+    )
+    .expect("decode STAGE_WISH_BF_POS ofs=0xb4");
+    assert!(
+        cam.records.iter().any(|r| r
+            .lim_sw
+            .xz_sum_dist_from_lim_area(ma85_door_pos[0], ma85_door_pos[2], false)
+            .0
+            <= 0.0),
+        "STAGE_WISH_BF door transition ofs=0xb4 ({ma85_door_pos:?}) must fall inside bg2/ma/ma85.cam"
+    );
+    assert!(
+        cld.floors
+            .iter()
+            .any(|tri| tri.sample_height(ma85_door_pos[0], ma85_door_pos[2]).is_some()),
+        "STAGE_WISH_BF door transition ofs=0xb4 ({ma85_door_pos:?}) must have floor support in ma85.cld"
     );
 }

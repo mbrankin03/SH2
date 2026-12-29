@@ -61,16 +61,20 @@ fn test_animation_controller_transitions() {
     assert_eq!(cur.0, 51); // First frame of walk
     assert_eq!(blend, 0.0);
 
-    // Step halfway through transition (75ms out of 150ms)
-    controller.update(Duration::from_millis(75));
-    let (_, _, blend) = controller.evaluate_blended_cursor();
-    assert!((blend - 0.5).abs() < 0.05);
+    // Step halfway through default 8-VBlank Mode 4 transition (4/60s out of 8/60s)
+    controller.update(Duration::from_secs_f32(4.0 / 60.0));
+    let (_, cur_mid, blend) = controller.evaluate_blended_cursor();
+    assert!((blend - 0.5).abs() < 1e-3);
+    assert_eq!(controller.clip_time(), 0.0);
+    assert_eq!(cur_mid.0, 51);
+    assert_eq!(cur_mid.2, 0.0);
 
-    // Step past transition
-    controller.update(Duration::from_millis(100));
+    // Step past transition (6/60s -> 2/60s post-blend remainder)
+    controller.update(Duration::from_secs_f32(6.0 / 60.0));
     let (prev, cur, blend) = controller.evaluate_blended_cursor();
     assert!(prev.is_none());
     assert_eq!(blend, 1.0);
+    assert!((controller.clip_time() - (2.0 / 60.0)).abs() < 1e-4);
     assert!(cur.0 >= 51 && cur.0 <= 74);
 }
 
@@ -180,9 +184,14 @@ fn test_sh2_26_mode10_gait_phase_sync_across_walk_strafe_and_run_stages() {
 
     // Advance 16 VBlanks at 60 Hz (0.2667s = exactly 50% of the 32-VBlank Mode 10 crossfade,
     // `SLUS_202.28` `anime.c:1467-1469`: `0x80 * shGetDF()` to `0x1000` => 32 / 60.0s).
+    let expected_run1_time = (target_rel_frame / clips.run.fps) + (16.0 / 60.0);
     controller.update(Duration::from_secs_f32(16.0 / 60.0));
     let (prev_mid, run1_mid, blend_mid) = controller.evaluate_blended_cursor();
     assert!((blend_mid - 0.5).abs() < 1e-3);
+    assert!(
+        (controller.clip_time() - expected_run1_time).abs() < 1e-4,
+        "Mode 10 must keep advancing incoming clip_time throughout the 32-VBlank crossfade"
+    );
     let prev_mid = prev_mid.expect("still in 32-VBlank crossfade");
     // Outgoing Walk clip and incoming Run1 clip must remain locked at the exact same relative frame offset!
     assert_eq!(
@@ -243,10 +252,14 @@ fn sh2_338_mode4_and_mode10_use_60hz_vblank_durations_and_mode4_freezes_outgoing
         },
     );
 
-    // Advance 4 VBlanks (50% of Mode 4 blend): outgoing Run3 cursor MUST remain frozen!
+    // Advance 4 VBlanks (50% of Mode 4 blend): outgoing Run3 cursor MUST remain frozen
+    // AND incoming Idle clip_time MUST stay held at 0.0 (frame 0).
     ctrl.update(Duration::from_secs_f32(4.0 / 60.0));
-    let (prev_mid, _cur_mid, blend_mid) = ctrl.evaluate_blended_cursor();
+    let (prev_mid, cur_mid, blend_mid) = ctrl.evaluate_blended_cursor();
     assert!((blend_mid - 0.5).abs() < 1e-3);
+    assert_eq!(ctrl.clip_time(), 0.0);
+    assert_eq!(cur_mid.0, JamesBasicClips::IDLE.start_frame);
+    assert_eq!(cur_mid.2, 0.0);
     assert_eq!(
         prev_mid.expect("outgoing pose must exist at 50% Mode 4"),
         frozen_cursor,
@@ -254,15 +267,84 @@ fn sh2_338_mode4_and_mode10_use_60hz_vblank_durations_and_mode4_freezes_outgoing
     );
 
     // High-refresh sub-tick interpolation (`sim_alpha = 0.5`) must ALSO keep outgoing pose frozen
-    let (prev_sub, _, _) = ctrl.evaluate_blended_cursor_at_alpha(0.5);
+    // and hold incoming clip at frame 0.
+    let (prev_sub, cur_sub, _) = ctrl.evaluate_blended_cursor_at_alpha(0.5);
     assert_eq!(
         prev_sub.expect("outgoing pose must exist at sub-tick"),
         frozen_cursor
     );
+    assert_eq!(cur_sub.0, JamesBasicClips::IDLE.start_frame);
+    assert_eq!(cur_sub.2, 0.0);
 
-    // Advance remaining 4 VBlanks -> blend completes at 8 / 60.0 = 0.1333s
+    // Advance remaining 4 VBlanks -> blend completes at exactly 8 / 60.0 = 0.1333s with clip_time still 0.0.
     ctrl.update(Duration::from_secs_f32(4.0 / 60.0));
-    let (prev_done, _, blend_done) = ctrl.evaluate_blended_cursor();
+    let (prev_done, cur_done, blend_done) = ctrl.evaluate_blended_cursor();
     assert_eq!(blend_done, 1.0);
     assert!(prev_done.is_none());
+    assert_eq!(ctrl.clip_time(), 0.0);
+    assert_eq!(cur_done.0, JamesBasicClips::IDLE.start_frame);
+
+    // Next 60 Hz tick advances normally from frame 0.
+    ctrl.update(Duration::from_secs_f32(1.0 / 60.0));
+    assert!((ctrl.clip_time() - (1.0 / 60.0)).abs() < 1e-4);
+}
+
+#[test]
+fn sh2_479_mode4_default_duration_overshoot_subtick_and_reverse_clip() {
+    // 1. Default `CharacterAnimationController::new` uses `MODE4_POSE_BLEND_DURATION_SECS` (8/60s).
+    let mut ctrl =
+        CharacterAnimationController::new(AnimationStateKind::Idle, JamesBasicClips::IDLE);
+    ctrl.transition_to(AnimationStateKind::Walk, JamesBasicClips::WALK);
+    ctrl.set_playback_rate_scale(2.0);
+    ctrl.update(Duration::from_secs_f32(4.0 / 60.0));
+    let (prev_mid, _, blend_mid) = ctrl.evaluate_blended_cursor();
+    assert!(prev_mid.is_some());
+    assert!((blend_mid - 0.5).abs() < 1e-3);
+    assert_eq!(ctrl.clip_time(), 0.0);
+
+    // 2. Overshooting the remaining 4 VBlanks by 2 VBlanks (6/60s total step) finishes blend
+    //    and advances incoming clip_time ONLY by the 2/60s post-blend remainder * playback_rate_scale.
+    ctrl.update(Duration::from_secs_f32(6.0 / 60.0));
+    let (prev_done, _, blend_done) = ctrl.evaluate_blended_cursor();
+    assert!(prev_done.is_none());
+    assert_eq!(blend_done, 1.0);
+    let expected_post_blend = (2.0 / 60.0) * 2.0;
+    assert!((ctrl.clip_time() - expected_post_blend).abs() < 1e-4);
+
+    // 3. Sub-tick crossing end of Mode 4 blend advances `cur` only by the post-blend remainder.
+    let mut sub_ctrl =
+        CharacterAnimationController::new(AnimationStateKind::Idle, JamesBasicClips::IDLE);
+    sub_ctrl.transition_to_with_mode(
+        AnimationStateKind::Walk,
+        JamesBasicClips::WALK,
+        BlendMode::PoseCrossfade {
+            duration_secs: MODE4_POSE_BLEND_DURATION_SECS,
+        },
+    );
+    sub_ctrl.set_playback_rate_scale(1.5);
+    sub_ctrl.update(Duration::from_secs_f32(7.5 / 60.0));
+    assert_eq!(sub_ctrl.clip_time(), 0.0);
+    assert_eq!(sub_ctrl.evaluate_sample_cursor_at_alpha(0.25).2, 0.0);
+    let (prev_cross, cur_cross, blend_cross) = sub_ctrl.evaluate_blended_cursor_at_alpha(1.0);
+    assert!(prev_cross.is_none());
+    assert_eq!(blend_cross, 1.0);
+    let expected_sub_alpha = (0.5 / 60.0) * 1.5 * JamesBasicClips::WALK.fps;
+    assert_eq!(cur_cross.0, JamesBasicClips::WALK.start_frame);
+    assert!((cur_cross.2 - expected_sub_alpha).abs() < 1e-3);
+
+    // 4. Reverse clip (`fps < 0.0`) holds at `end_frame` throughout Mode 4, then steps backward.
+    let reverse_clip = AnimationClip::from_ps2_speed(10, 20, -2048, false);
+    let mut rev_ctrl =
+        CharacterAnimationController::new(AnimationStateKind::Idle, JamesBasicClips::IDLE);
+    rev_ctrl.transition_to(AnimationStateKind::Attack, reverse_clip);
+    rev_ctrl.update(Duration::from_secs_f32(4.0 / 60.0));
+    assert_eq!(rev_ctrl.clip_time(), 0.0);
+    assert_eq!(rev_ctrl.evaluate_sample_cursor(), (20, 19, 0.0));
+    assert_eq!(rev_ctrl.evaluate_sample_cursor_at_alpha(0.5), (20, 19, 0.0));
+    rev_ctrl.update(Duration::from_secs_f32(7.0 / 60.0));
+    assert!(!rev_ctrl.is_transitioning());
+    assert!((rev_ctrl.clip_time() - (3.0 / 60.0)).abs() < 1e-4);
+    let (rf0, rf1, ralpha) = rev_ctrl.evaluate_sample_cursor();
+    assert_eq!((rf0, rf1), (19, 18));
+    assert!((ralpha - 0.5).abs() < 1e-3);
 }

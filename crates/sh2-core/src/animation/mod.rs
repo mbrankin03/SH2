@@ -104,6 +104,11 @@ impl Default for CharacterAnimationController {
 
 impl CharacterAnimationController {
     /// Creates a new character animation controller with the initial state and clip.
+    ///
+    /// Defaults `transition_duration` to [`MODE4_POSE_BLEND_DURATION_SECS`] (`8 / 60.0s`),
+    /// matching `SLUS_202.28` `shCharacterPlayingAnimeExecMain` (`0x00101f30`,
+    /// `Chacter/anime.c:1349-1359`) and `sh2pc.exe` `FUN_00551bd0` (`0x00551bd0`,
+    /// `sh2pc_00550000.c:1344-1356`, `case 3`: `0x200 * shGetDF()` to `0x1000` => 8 VBlanks).
     pub fn new(initial_state: AnimationStateKind, initial_clip: AnimationClip) -> Self {
         Self {
             current_state: initial_state,
@@ -112,7 +117,7 @@ impl CharacterAnimationController {
             playback_rate_scale: 1.0,
             previous_state: None,
             blend_factor: 1.0,
-            transition_duration: 0.15, // Default 150ms smooth transition crossfade
+            transition_duration: MODE4_POSE_BLEND_DURATION_SECS,
         }
     }
 
@@ -289,25 +294,65 @@ impl CharacterAnimationController {
         self.set_playback_rate_scale(cmd.playback_rate_scale);
     }
 
+    /// Returns whether a Mode 4 pose crossfade (`!gait_phase_sync`) is currently active.
+    #[inline]
+    fn is_mode4_blend_active(&self) -> bool {
+        self.previous_state
+            .as_ref()
+            .is_some_and(|prev| !prev.gait_phase_sync)
+    }
+
+    /// Computes `(effective_blend, post_blend_dt_wall)` for advancing `dt_wall` seconds.
+    ///
+    /// In Mode 4 (`SLUS_202.28` `shCharacterPlayingAnimeExecMain` `0x00101f30`,
+    /// `Chacter/anime.c:1349-1394`; `sh2pc.exe` `FUN_00551bd0` `0x00551bd0`,
+    /// `sh2pc_00550000.c:1344-1523`, `case 3`), incoming playback stays held at frame 0
+    /// (`end_frame` for reverse clips) while `blend_factor < 1.0` and only advances by the
+    /// post-blend wall-clock remainder once the blend completes.
+    fn compute_blend_step(&self, dt_wall: f32) -> (f32, f32) {
+        if self.blend_factor >= 1.0 {
+            return (1.0, dt_wall);
+        }
+        let effective_blend = if self.transition_duration > 0.0 {
+            (self.blend_factor + dt_wall / self.transition_duration).min(1.0)
+        } else {
+            1.0
+        };
+        if !self.is_mode4_blend_active() {
+            return (effective_blend, dt_wall);
+        }
+        if effective_blend < 1.0 {
+            (effective_blend, 0.0)
+        } else {
+            let remaining_blend_secs =
+                (1.0 - self.blend_factor).max(0.0) * self.transition_duration.max(0.0);
+            (effective_blend, (dt_wall - remaining_blend_secs).max(0.0))
+        }
+    }
+
     /// Advances the animation playhead by the specified delta time.
     pub fn update(&mut self, dt: Duration) {
         let dt_sec = dt.as_secs_f32();
+        let mode4_active = self.is_mode4_blend_active();
+        let (new_blend, advance_dt_wall) = self.compute_blend_step(dt_sec);
 
-        // Advance blend factor if in transition (crossfade duration is always in real wall-clock time)
-        if self.blend_factor < 1.0 {
-            self.blend_factor = (self.blend_factor + dt_sec / self.transition_duration).min(1.0);
-            if self.blend_factor >= 1.0 {
-                self.previous_state = None;
-            }
+        // Advance blend factor in wall-clock time; on Mode 4 completion reset `clip_time` to 0.0
+        // before applying any post-blend remainder, mirroring `anime.c:1376-1394` / `sh2pc_00550000.c:1489-1515`.
+        self.blend_factor = new_blend;
+        if mode4_active {
+            self.clip_time = 0.0;
+        }
+        if self.blend_factor >= 1.0 {
+            self.previous_state = None;
         }
 
-        // Advance active clip time scaled by playback_rate_scale.
-        // Note: `SLUS_202.28` `case '\x03'` (`anime.c:1359-1388`) holds the incoming clip at frame 0
-        // until the 8-VBlank Mode 4 pose blend finishes; advancing `clip_time` smoothly during Mode 4
-        // is a pre-existing high-refresh interpolation behavior preserved here.
+        // Advance active clip time scaled by playback_rate_scale:
+        // - Mode 4 (`!gait_phase_sync`): `advance_dt_wall` is `0.0` until the 8-VBlank blend finishes,
+        //   then equals only the post-blend remainder.
+        // - Mode 10 (`gait_phase_sync`) & unblended playback: advances by full `dt_sec`.
         let clip_dur = self.current_clip.duration_seconds();
-        if clip_dur > 0.0 {
-            self.clip_time += dt_sec * self.playback_rate_scale;
+        if clip_dur > 0.0 && advance_dt_wall > 0.0 {
+            self.clip_time += advance_dt_wall * self.playback_rate_scale;
             if self.current_clip.looping {
                 self.clip_time %= clip_dur;
             } else if self.clip_time >= clip_dur {
@@ -338,17 +383,22 @@ impl CharacterAnimationController {
     /// Computes the continuous sub-tick sampling cursor `(frame_0, frame_1, alpha)` for
     /// high-refresh rendering (120–240 Hz+) given the simulation clock remainder `sim_alpha` in `[0.0, 1.0]`.
     pub fn evaluate_sample_cursor_at_alpha(&self, sim_alpha: f32) -> FrameCursor {
-        let sub_dt = sim_alpha.clamp(0.0, 1.0) * (1.0 / 60.0) * self.playback_rate_scale;
+        let clamped_alpha = sim_alpha.clamp(0.0, 1.0);
+        let sub_dt_wall = clamped_alpha * (1.0 / PS2_VBLANK_HZ);
+        let mode4_active = self.is_mode4_blend_active();
+        let (_, advance_dt_wall) = self.compute_blend_step(sub_dt_wall);
+        let base_time = if mode4_active { 0.0 } else { self.clip_time };
+        let sub_dt = advance_dt_wall * self.playback_rate_scale;
         let clip_dur = self.current_clip.duration_seconds();
         let effective_time = if clip_dur > 0.0 {
-            let t = self.clip_time + sub_dt;
+            let t = base_time + sub_dt;
             if self.current_clip.looping {
                 t % clip_dur
             } else {
                 t.min(clip_dur)
             }
         } else {
-            self.clip_time
+            base_time
         };
         Self::calc_cursor(&self.current_clip, effective_time)
     }
@@ -422,13 +472,9 @@ impl CharacterAnimationController {
         if clamped_alpha <= 0.0 {
             return self.evaluate_blended_cursor();
         }
-        let sub_dt_wall = clamped_alpha * (1.0 / 60.0);
+        let sub_dt_wall = clamped_alpha * (1.0 / PS2_VBLANK_HZ);
         let cur = self.evaluate_sample_cursor_at_alpha(clamped_alpha);
-        let effective_blend = if self.blend_factor < 1.0 {
-            (self.blend_factor + sub_dt_wall / self.transition_duration).min(1.0)
-        } else {
-            1.0
-        };
+        let (effective_blend, _) = self.compute_blend_step(sub_dt_wall);
         let prev = if effective_blend < 1.0 {
             self.previous_state.as_ref().map(|prev| {
                 if prev.gait_phase_sync {

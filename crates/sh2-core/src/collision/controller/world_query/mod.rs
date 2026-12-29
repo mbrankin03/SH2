@@ -1,16 +1,15 @@
 //! [`CollisionWorld`] floor surface sampling and 1:1 PS2/PC wall pushback relaxation.
 
-use super::types::{CollisionConfig, CollisionWorld, FloorSample, SurfaceMaterial};
+mod movement;
+
+use super::types::{CollisionWorld, FloorSample, SurfaceMaterial};
 use crate::collision::character::CollisionColumn;
-use crate::collision::probes::PLAYER_HEIGHT_RAY_DOWN_NORMAL;
-use crate::collision::raycast::intersect_segment_xz_t;
 use crate::collision::solver::{
     cl_check_column_to_bg_column_hit, cl_check_column_to_wall_hit, cl_make_wall_hit_collect_vector,
-    quantize_collect_vector_1_16, sh_atan2, WallCollectContext, WallHitRecord, CL_MAX_WALL_HITS,
-    CL_NO_MOVE_ANGLE,
+    quantize_collect_vector_1_16, WallCollectContext, WallHitRecord, CL_MAX_WALL_HITS,
 };
 use glam::Vec3;
-use sh2_assets::formats::cld::{FloorTriangle, HitPolyPlane, WallSegment};
+use sh2_assets::formats::cld::{FloorTriangle, HitPolyPlane};
 
 /// Computes the normalized upward (`ny <= 0` in SH2 `+Y`-down world space) unit normal of a
 /// `.cld` floor triangle (`SLUS_202.28` `clCheckHitEyesOnlyFloor` `Chacter/m3_play.c:884-894`
@@ -328,161 +327,5 @@ impl CollisionWorld {
         } else {
             quantize_collect_vector_1_16(collect_vec)
         }
-    }
-
-    /// Resolve lateral wall & static BG column collisions for a vertical cylinder using
-    /// `clCheckBg2Chara` (`SpatialGrid` + `clCheckColumn2WallHit` + `clCheckColumn2ColumnHit` +
-    /// `clMakeWallHitCollectVector`).
-    pub fn resolve_wall_pushback(&self, pos: &mut Vec3, config: &CollisionConfig) -> bool {
-        let mut pushed = false;
-        let prev_pos = *pos;
-
-        for _iter in 0..config.max_iterations {
-            let y_bottom = pos.y + config.y_bottom_offset;
-            let y_top = y_bottom - config.height;
-            let col = CollisionColumn::new(pos.x, y_bottom, pos.z, y_top, config.radius, 1);
-
-            let mut ctx = WallCollectContext {
-                move_angle: CL_NO_MOVE_ANGLE,
-                cur_pos: *pos,
-                prev_pos,
-                chara_type: 1,
-                post_flag_timer: 0,
-                fps: 60.0,
-            };
-
-            let push = self.check_bg_to_chara(&col, &mut ctx);
-            if push.x == 0.0 && push.z == 0.0 {
-                break;
-            }
-            pos.x += push.x;
-            pos.z += push.z;
-            pushed = true;
-        }
-
-        pushed
-    }
-
-    /// Lateral wall & BG column collision update WITHOUT floor snapping (`SLUS_202.28`
-    /// `enFlyingFunc` `0x00144a60` + `enSetHitColumn` `0x001440c0` for hovering `MaryBoss`):
-    /// 1. Continuous anti-tunneling sweep against walls in active `SpatialGrid` cells.
-    /// 2. 1:1 `clCheckBg2Chara` lateral wall & BG column pushback and sliding.
-    ///
-    /// Preserves `desired_pos.y` unchanged so hovering actors stay aloft while `.cld` perimeter
-    /// walls contain them inside the arena.
-    pub fn resolve_character_movement_walls_only(
-        &self,
-        current_pos: Vec3,
-        desired_pos: Vec3,
-        config: &CollisionConfig,
-    ) -> Vec3 {
-        let mut pos = desired_pos;
-
-        let move_dx = desired_pos.x - current_pos.x;
-        let move_dz = desired_pos.z - current_pos.z;
-        let move_dist_sq = move_dx * move_dx + move_dz * move_dz;
-        let move_angle = if move_dx == 0.0 && move_dz == 0.0 {
-            CL_NO_MOVE_ANGLE
-        } else {
-            sh_atan2(move_dx, move_dz)
-        };
-
-        // 1. Anti-tunneling segment check for large single-step displacements (> radius)
-        if move_dist_sq > config.radius * config.radius {
-            let y_bottom = current_pos.y + config.y_bottom_offset;
-            let y_top = y_bottom - config.height;
-            let mut earliest_hit: Option<(f32, f32, f32)> = None;
-            let mut test_wall = |w: &WallSegment| {
-                if w.group == 2 || w.y_top >= y_bottom || w.y_bottom <= y_top {
-                    return;
-                }
-                if let Some(t) = intersect_segment_xz_t(
-                    current_pos.x,
-                    current_pos.z,
-                    desired_pos.x,
-                    desired_pos.z,
-                    w,
-                ) {
-                    if earliest_hit.is_none_or(|(prev_t, _, _)| t < prev_t) {
-                        earliest_hit =
-                            Some((t, current_pos.x + move_dx * t, current_pos.z + move_dz * t));
-                    }
-                }
-            };
-            self.for_each_ray_wall_segment(
-                current_pos.x,
-                current_pos.z,
-                desired_pos.x,
-                desired_pos.z,
-                &mut test_wall,
-            );
-            for w in &self.extra_walls {
-                test_wall(w);
-            }
-            for dw in &self.dynamic_walls {
-                if dw.active {
-                    test_wall(&dw.segment);
-                }
-            }
-
-            if let Some((_hit_t, hit_x, hit_z)) = earliest_hit {
-                let move_len = move_dist_sq.sqrt();
-                let dir_x = move_dx / move_len;
-                let dir_z = move_dz / move_len;
-                pos.x = hit_x - dir_x * config.radius;
-                pos.z = hit_z - dir_z * config.radius;
-            }
-        }
-
-        // 2. 1:1 `clCheckBg2Chara` lateral wall & static BG column pushback
-        for _iter in 0..config.max_iterations {
-            let y_bottom = pos.y + config.y_bottom_offset;
-            let y_top = y_bottom - config.height;
-            let col = CollisionColumn::new(pos.x, y_bottom, pos.z, y_top, config.radius, 1);
-
-            let mut ctx = WallCollectContext {
-                move_angle,
-                cur_pos: pos,
-                prev_pos: current_pos,
-                chara_type: 1,
-                post_flag_timer: 0,
-                fps: 60.0,
-            };
-
-            let push = self.check_bg_to_chara(&col, &mut ctx);
-            if push.x == 0.0 && push.z == 0.0 {
-                break;
-            }
-            pos.x += push.x;
-            pos.z += push.z;
-        }
-
-        pos
-    }
-
-    /// Full kinematic collision update for character position:
-    /// 1. Continuous anti-tunneling sweep against walls in active `SpatialGrid` cells.
-    /// 2. 1:1 `clCheckBg2Chara` lateral wall & BG column pushback and sliding.
-    /// 3. Vertical floor height snapping and step traversal.
-    pub fn resolve_character_movement(
-        &self,
-        current_pos: Vec3,
-        desired_pos: Vec3,
-        config: &CollisionConfig,
-    ) -> Vec3 {
-        let mut pos = self.resolve_character_movement_walls_only(current_pos, desired_pos, config);
-
-        // 3. Sample floor height (`PlayerSetHeight` `0x00107aa0`: `[-250.0, +1500.0]` mm probe)
-        if let Some(floor_y) = self.sample_floor_height(
-            pos.x,
-            pos.z,
-            current_pos.y,
-            config.max_step_up,
-            PLAYER_HEIGHT_RAY_DOWN_NORMAL,
-        ) {
-            pos.y = floor_y;
-        }
-
-        pos
     }
 }

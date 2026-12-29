@@ -281,7 +281,12 @@ impl MariaCompanionController {
                 radius: MARIA_COL_RADIUS_MM,
                 ..CollisionConfig::default()
             };
-            desired_pos = world.resolve_character_movement(self.position, desired_pos, &col_cfg);
+            desired_pos = world.resolve_character_movement_with_timer(
+                self.position,
+                desired_pos,
+                &col_cfg,
+                &mut self.post_flag_timer,
+            );
             // `MariaSetHeight` (`SLUS_202.28` `0x00226760`) -> `clCheckHitEyesOnlyFloor`:
             // probe floor using the same `max_step_up` (`250.0`) & `PLAYER_HEIGHT_RAY_DOWN_NORMAL`
             // (`1000.0`) bounds as `SimulationCore::step_fixed` (`simulation/mod.rs:236-237`).

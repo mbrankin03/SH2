@@ -202,6 +202,8 @@ pub fn cl_check_sub_line_to_plane(
         let c0 = ab.cross(ap).dot(normal);
         let c1 = bc.cross(bp).dot(normal);
         let c2 = ca.cross(cp).dot(normal);
+        // Numerical stability edge-cross tolerance (`native-upgrade`: IEEE-754 barycentric guard
+        // for `cl_check_sub_line_to_plane`, no PS2/PC binary counterpart).
         const EPS: f32 = 1e-3;
         let all_non_neg = c0 >= -EPS && c1 >= -EPS && c2 >= -EPS;
         let all_non_pos = c0 <= EPS && c1 <= EPS && c2 <= EPS;

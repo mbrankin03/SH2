@@ -184,6 +184,10 @@ pub struct MariaCompanionController {
     /// [`crate::endings::PlayingInfo::record_maria_damage_by_attack`]
     /// (`MariaCheckDamage` `0x002270d0` -> `GameMariaDamagedCountUp` `0x00290500` / `0x00539bd0`).
     pub pending_damage_events: Vec<(u16, f32)>,
+    /// Persistent post-freefall pushback clamp counter (`chara + 0x104` / `sh2pc +0xf0`)
+    /// armed by `MariaSetHeight` (`Chacter/m3_maria_sub.c:1765`, `sh2pc_00520000.c:6152`) and
+    /// decremented by `clMakeWallHitCollectVector` (`0x001341a0` / `0x005254f0`).
+    pub post_flag_timer: i32,
 }
 
 impl Default for MariaCompanionController {
@@ -227,6 +231,7 @@ impl MariaCompanionController {
             panic_timer: 0.0,
             anim: CreatureAnimationController::new_maria(),
             pending_damage_events: Vec::new(),
+            post_flag_timer: 0,
         }
     }
 
@@ -242,6 +247,7 @@ impl MariaCompanionController {
         self.sub_state = MariaSubState::Stand;
         self.speed_param = 0.0;
         self.bumped_this_tick = false;
+        self.post_flag_timer = 0;
         self.trail.clear();
     }
 
@@ -299,6 +305,7 @@ impl MariaCompanionController {
         self.invuln_timer = 0.0;
         self.fatigue_ticks = 0;
         self.bumped_this_tick = false;
+        self.post_flag_timer = 0;
         self.trail.clear();
         self.distance_to_james = 0.0;
         self.panic_timer = 0.0;

@@ -167,6 +167,10 @@ impl SimulationCore {
         self.tired_breath_triggered_since_last_poll = false;
         self.tired_breath_latch = false;
         self.flashlight_sweep.reset(position, yaw);
+        // `SLUS_202.28` `SCFreefallSwitch` (`0x0011e870`) / `sh2pc.exe` `0x00538ab0` only arms
+        // `post_flag_timer` on freefall (`floor_y > pos.y + 100.0`), not on hard teleports/warps;
+        // clear any stale timer from before the cut.
+        self.player_column.post_flag_timer = 0;
     }
 
     /// Enters or exits PS2/PC demo-event mode (`SLUS_202.28` `SCNowDemoEventSwitch` `0x0011e730`,
@@ -283,10 +287,11 @@ impl SimulationCore {
         );
 
         let desired_pos = self.scenario.player_position + out.delta_position;
-        self.scenario.player_position = self.collision.resolve_character_movement(
+        self.scenario.player_position = self.collision.resolve_character_movement_with_timer(
             self.scenario.player_position,
             desired_pos,
             &self.collision_config,
+            &mut self.player_column.post_flag_timer,
         );
         if let Some(sample) = self.collision.sample_floor_surface(
             self.scenario.player_position.x,

@@ -172,7 +172,8 @@ impl ModernCameraRig {
                 GameplayCameraMode::ClassicPs2Rail => {
                     let (sy, cy) = input.player_yaw.sin_cos();
                     let fwd = Vec3::new(sy, 0.0, cy);
-                    let chest = input.player_pos + Vec3::new(sy * 45.0, -700.0, cy * 45.0);
+                    let chest = input.player_pos
+                        + Vec3::new(sy * 45.0, FALLBACK_MUZZLE_CHEST_Y_OFFSET_MM, cy * 45.0);
                     (
                         *rail_snapshot,
                         STANDARD_NEAR_CLIP_UNITS,

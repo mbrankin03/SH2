@@ -37,11 +37,14 @@ pub const STG3_MSG_GOT_MAP: i32 = 0x1c;
 pub const STG3_FLAG_HAS_MAP: usize = 24;
 /// Event flag `33` (`0x21`): `tenbou` intro cutscene completed (`ACT1_OBSERVATION_EVENT_LIST[0]`).
 pub const STG3_FLAG_TENBOU_DONE: usize = 33;
-/// Event flag `34` (`0x22`): warned at forest stairs without map (`ACT1_OBSERVATION_EVENT_LIST[6]`).
+/// Event flag `34` (`0x22`): warned at forest stairs without map (`sh2pc.exe` `0x008e7948`
+/// `ACT1_OBSERVATION_EVENT_LIST[6]`, word `0x01f7a9e4` bit `0x4`).
 pub const STG3_FLAG_STAIRS_WARNED: usize = 34;
-/// Event flag `512` (`0x200`): prerequisite for extra Observation Deck demo `0x5d` (`ACT1_OBSERVATION_EVENT_LIST[11]`).
+/// Event flag `512` (`0x200`): prerequisite for extra Observation Deck demo `0x5d` (`sh2pc.exe`
+/// `0x008e7948` `ACT1_OBSERVATION_EVENT_LIST[11]`, word `0x01f7aa20` bit `0x1`).
 pub const STG3_FLAG_EXTRA_DEMO_REQ: usize = 512;
-/// Event flag `513` (`0x201`): extra Observation Deck demo `0x5d` completed (`ACT1_OBSERVATION_EVENT_LIST[11]`).
+/// Event flag `513` (`0x201`): extra Observation Deck demo `0x5d` completed (`sh2pc.exe`
+/// `0x008e7948` `ACT1_OBSERVATION_EVENT_LIST[11]`, word `0x01f7aa20` bit `0x2`).
 pub const STG3_FLAG_EXTRA_DEMO_DONE: usize = 513;
 /// Post-`tenbou` flag `1504` (`0x5e0`, `sh2pc.exe` `0x005a08c8`: `0x01f7aa9c |= 0x1`).
 pub const STG3_FLAG_TENBOU_POST_A: usize = 1504;

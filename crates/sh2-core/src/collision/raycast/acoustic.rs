@@ -153,9 +153,17 @@ pub(crate) struct AcousticOcclusionAccumulator {
 }
 
 impl AcousticOcclusionAccumulator {
+    /// Fixed stack-buffer capacity for tracked barriers (`native-upgrade`: zero-allocation acoustic
+    /// raycast budget, no PS2/PC binary counterpart).
     const MAX_TRACKED_BARRIERS: usize = 8;
+    /// Vertical wall endpoint tolerance in world mm (`native-upgrade`: numerical stability margin
+    /// for `.cld` acoustic occlusion raycasting, no PS2/PC binary counterpart).
     const WALL_Y_EPSILON: f32 = 20.0;
+    /// Normalized ray parameter margin at endpoints (`native-upgrade`: numerical stability guard
+    /// excluding emitter/listener self-walls, no PS2/PC binary counterpart).
     const ENDPOINT_T_MARGIN: f32 = 0.015;
+    /// Vertical slab ray padding in world mm (`native-upgrade`: numerical stability extension
+    /// catching floor slabs adjacent to feet/head, no PS2/PC binary counterpart).
     const SLAB_RAY_PAD: f32 = 20.0;
 
     #[inline]

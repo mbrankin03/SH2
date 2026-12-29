@@ -78,7 +78,8 @@ pub fn segment_intersects_aabb_xz(x0: f32, z0: f32, x1: f32, z1: f32, aabb: [f32
     if min_x > max_x || min_z > max_z {
         return false;
     }
-    // Small epsilon pad prevents grazing rays on exact cell boundaries from missing due to rounding.
+    // Small epsilon pad prevents grazing rays on exact cell boundaries from missing due to rounding
+    // (`native-upgrade`: IEEE-754 numerical stability margin, no PS2/PC binary counterpart).
     const PAD: f32 = 1e-2;
     let min_x = min_x - PAD;
     let min_z = min_z - PAD;

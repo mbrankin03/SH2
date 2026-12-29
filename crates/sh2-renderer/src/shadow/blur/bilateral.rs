@@ -1,5 +1,5 @@
-//! Opt-in depth-aware bilateral soft stencil shadow composite pipeline for
-//! `ShadowQualityMode::EnhancedEditionSoft` (`SH2-442`).
+//! Opt-in 2-pass separable (H+V) depth-aware bilateral Gaussian soft shadow composite pipeline
+//! for `ShadowQualityMode::EnhancedEditionSoft` (`SH2-442`, `SH2-445`).
 //!
 //! Strictly inactive in `ShadowQualityMode::ClassicPs2Stencil` (`Ps2Authentic`), which executes
 //! the exact 1:1 PS2 4-pass 256×256 GS ping-pong filter (`shdw_shadow_filter_main` `0x001767e0`).
@@ -7,27 +7,43 @@
 use super::gs_math::ShadowCompositeMode;
 use super::ShadowBlurPipeline;
 
-/// Embedded WGSL source for depth-aware bilateral soft shadow composite (`SH2-442`).
+/// Embedded WGSL source for 2-pass separable depth-aware bilateral soft shadow composite (`SH2-445`).
 pub const WGSL_BILATERAL_SHADER: &str = include_str!("bilateral.wgsl");
 
-/// Builds the bilateral bind group layout and Multiplicative/Subtractive composite pipelines.
+/// Lazily allocated full-resolution intermediate texture & bind group for Pass 1 (H) -> Pass 2 (V).
+pub(in crate::shadow) struct BilateralTempTarget {
+    width: u32,
+    height: u32,
+    _texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    vert_bind_group: wgpu::BindGroup,
+}
+
+/// Bundled GPU pipelines for the 2-pass separable bilateral soft shadow blur (`SH2-445`).
+pub(super) struct BilateralPipelines {
+    pub bind_group_layout: wgpu::BindGroupLayout,
+    pub horiz_pipeline: wgpu::RenderPipeline,
+    pub composite_mul_pipeline: wgpu::RenderPipeline,
+    pub composite_sub_pipeline: wgpu::RenderPipeline,
+    pub composite_drop_pipeline: wgpu::RenderPipeline,
+}
+
+/// Builds the bilateral bind group layout, horizontal blur pass, and Multiplicative / Subtractive
+/// / Drop-shadow vertical composite pipelines.
 pub(super) fn create_bilateral_pipelines(
     device: &wgpu::Device,
     hdr_color_format: wgpu::TextureFormat,
-) -> (
-    wgpu::BindGroupLayout,
-    wgpu::RenderPipeline,
-    wgpu::RenderPipeline,
-) {
+    darken_bind_group_layout: &wgpu::BindGroupLayout,
+) -> BilateralPipelines {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("Depth-Aware Bilateral Soft Shadow Composite Shader (SH2-442)"),
+        label: Some("2-Pass Separable Depth-Aware Bilateral Shadow Shader (SH2-445)"),
         source: wgpu::ShaderSource::Wgsl(WGSL_BILATERAL_SHADER.into()),
     });
 
     let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("Depth-Aware Shadow Bilateral Bind Group Layout"),
         entries: &[
-            // 0: full-res extracted stencil mask (`shadow_mask_view`)
+            // 0: full-res extracted stencil/drop mask or horizontal intermediate texture
             wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::FRAGMENT,
@@ -79,11 +95,46 @@ pub(super) fn create_bilateral_pipelines(
         bind_group_layouts: &[&bind_group_layout],
         push_constant_ranges: &[],
     });
+    let drop_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("Depth-Aware Bilateral Drop Shadow Pipeline Layout (SH2-445)"),
+        bind_group_layouts: &[&bind_group_layout, darken_bind_group_layout],
+        push_constant_ranges: &[],
+    });
 
-    let make_pipeline = |label: &str, mode: ShadowCompositeMode| {
+    let horiz_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("Depth-Aware Bilateral Shadow Horizontal Pass (SH2-445)"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_fullscreen"),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_bilateral_horiz"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: ShadowBlurPipeline::WORK_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview: None,
+        cache: None,
+    });
+
+    let make_vert_pipeline = |label: &str,
+                              pipeline_layout: &wgpu::PipelineLayout,
+                              entry: &str,
+                              hdr_blend: wgpu::BlendState,
+                              shadow_blend: wgpu::BlendState| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
-            layout: Some(&layout),
+            layout: Some(pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_fullscreen"),
@@ -92,16 +143,16 @@ pub(super) fn create_bilateral_pipelines(
             },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
-                entry_point: Some("fs_composite_bilateral"),
+                entry_point: Some(entry),
                 targets: &[
                     Some(wgpu::ColorTargetState {
                         format: hdr_color_format,
-                        blend: Some(mode.wgpu_blend_state()),
+                        blend: Some(hdr_blend),
                         write_mask: wgpu::ColorWrites::ALL,
                     }),
                     Some(wgpu::ColorTargetState {
                         format: ShadowBlurPipeline::WORK_FORMAT,
-                        blend: Some(wgpu::BlendState::REPLACE),
+                        blend: Some(shadow_blend),
                         write_mask: wgpu::ColorWrites::ALL,
                     }),
                 ],
@@ -115,21 +166,67 @@ pub(super) fn create_bilateral_pipelines(
         })
     };
 
-    let mul = make_pipeline(
-        "Depth-Aware Bilateral Shadow Composite Multiplicative (SH2-442)",
-        ShadowCompositeMode::Multiplicative,
-    );
-    let sub = make_pipeline(
-        "Depth-Aware Bilateral Shadow Composite Subtractive (SH2-442)",
-        ShadowCompositeMode::Subtractive,
-    );
+    let max_blend = wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Max,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Max,
+        },
+    };
 
-    (bind_group_layout, mul, sub)
+    BilateralPipelines {
+        bind_group_layout,
+        horiz_pipeline,
+        composite_mul_pipeline: make_vert_pipeline(
+            "Depth-Aware Bilateral Shadow Composite Multiplicative (SH2-445)",
+            &layout,
+            "fs_composite_bilateral",
+            ShadowCompositeMode::Multiplicative.wgpu_blend_state(),
+            wgpu::BlendState::REPLACE,
+        ),
+        composite_sub_pipeline: make_vert_pipeline(
+            "Depth-Aware Bilateral Shadow Composite Subtractive (SH2-445)",
+            &layout,
+            "fs_composite_bilateral",
+            ShadowCompositeMode::Subtractive.wgpu_blend_state(),
+            wgpu::BlendState::REPLACE,
+        ),
+        composite_drop_pipeline: make_vert_pipeline(
+            "Depth-Aware Bilateral Drop Shadow Composite (SH2-445)",
+            &drop_layout,
+            "fs_composite_bilateral_drop",
+            wgpu::BlendState::ALPHA_BLENDING,
+            max_blend,
+        ),
+    }
+}
+
+/// GPU inputs required to lazily maintain the full-resolution separable bilateral temp target.
+pub struct BilateralSeparableCtx<'a> {
+    pub device: &'a wgpu::Device,
+    pub src_bind_group: &'a wgpu::BindGroup,
+    pub depth_view: &'a wgpu::TextureView,
+    pub camera_buffer: &'a wgpu::Buffer,
+    pub width: u32,
+    pub height: u32,
 }
 
 impl ShadowBlurPipeline {
+    /// Drops the cached full-resolution bilateral intermediate texture (call on resize when
+    /// `depth_sample_view` is recreated at the same or new dimensions; `SH2-445`).
+    pub fn invalidate_bilateral_temp(&self) {
+        if let Ok(mut guard) = self.bilateral_temp.lock() {
+            *guard = None;
+        }
+    }
+
     /// Creates a bind group wiring `mask_view`, `depth_view`, `camera_buffer`, and `uniform_buffer`
-    /// for depth-aware bilateral soft shadow compositing (`EnhancedEditionSoft`, `SH2-442`).
+    /// for depth-aware bilateral soft shadow compositing (`EnhancedEditionSoft`, `SH2-442`, `SH2-445`).
     #[must_use]
     pub fn create_bilateral_bind_group(
         &self,
@@ -139,7 +236,7 @@ impl ShadowBlurPipeline {
         camera_buffer: &wgpu::Buffer,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Depth-Aware Shadow Bilateral Bind Group (SH2-442)"),
+            label: Some("Depth-Aware Shadow Bilateral Bind Group (SH2-445)"),
             layout: &self.bilateral_bind_group_layout,
             entries: &[
                 wgpu::BindGroupEntry {
@@ -162,46 +259,164 @@ impl ShadowBlurPipeline {
         })
     }
 
-    /// Encodes a single-pass depth-aware bilateral soft shadow composite onto `hdr_color_view`
-    /// while populating `screen_shadow_view` for Pass 2b cohesion (`EnhancedEditionSoft`, `SH2-442`).
-    pub fn encode_bilateral_composite(
+    #[allow(clippy::too_many_arguments)]
+    fn encode_bilateral_two_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        bilateral_bind_group: &wgpu::BindGroup,
+        ctx: &BilateralSeparableCtx<'_>,
         hdr_color_view: &wgpu::TextureView,
         screen_shadow_view: &wgpu::TextureView,
-        mode: ShadowCompositeMode,
+        shadow_load_op: wgpu::LoadOp<wgpu::Color>,
+        vert_pipeline: &wgpu::RenderPipeline,
+        darken_bind_group: Option<&wgpu::BindGroup>,
     ) {
-        let composite_pipeline = match mode {
-            ShadowCompositeMode::Multiplicative => &self.composite_bilateral_mul_pipeline,
-            ShadowCompositeMode::Subtractive => &self.composite_bilateral_sub_pipeline,
+        let w = ctx.width.max(1);
+        let h = ctx.height.max(1);
+        let mut guard = match self.bilateral_temp.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
         };
-        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Depth-Aware Bilateral Shadow Composite Pass (SH2-442)"),
-            color_attachments: &[
-                Some(wgpu::RenderPassColorAttachment {
-                    view: hdr_color_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                }),
-                Some(wgpu::RenderPassColorAttachment {
-                    view: screen_shadow_view,
+        let needs_rebuild = guard.as_ref().is_none_or(|t| t.width != w || t.height != h);
+        if needs_rebuild {
+            let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("Bilateral Shadow H-Blur Intermediate Texture (SH2-445)"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: Self::WORK_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let vert_bind_group = self.create_bilateral_bind_group(
+                ctx.device,
+                &view,
+                ctx.depth_view,
+                ctx.camera_buffer,
+            );
+            *guard = Some(BilateralTempTarget {
+                width: w,
+                height: h,
+                _texture: texture,
+                view,
+                vert_bind_group,
+            });
+        }
+        let temp = guard.as_ref().expect("bilateral temp just initialized");
+
+        // Pass 1: Horizontal bilateral Gaussian blur -> `temp.view`
+        {
+            let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Depth-Aware Bilateral Shadow H-Pass (SH2-445)"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &temp.view,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                         store: wgpu::StoreOp::Store,
                     },
-                }),
-            ],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        });
-        rpass.set_pipeline(composite_pipeline);
-        rpass.set_bind_group(0, bilateral_bind_group, &[]);
-        rpass.draw(0..3, 0..1);
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            rpass.set_pipeline(&self.bilateral_horiz_pipeline);
+            rpass.set_bind_group(0, ctx.src_bind_group, &[]);
+            rpass.draw(0..3, 0..1);
+        }
+
+        // Pass 2: Vertical bilateral Gaussian blur -> `hdr_color_view` + `screen_shadow_view`
+        {
+            let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Depth-Aware Bilateral Shadow V-Composite Pass (SH2-445)"),
+                color_attachments: &[
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: hdr_color_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: screen_shadow_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: shadow_load_op,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                ],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            rpass.set_pipeline(vert_pipeline);
+            rpass.set_bind_group(0, &temp.vert_bind_group, &[]);
+            if let Some(darken_bg) = darken_bind_group {
+                rpass.set_bind_group(1, darken_bg, &[]);
+            }
+            rpass.draw(0..3, 0..1);
+        }
+    }
+
+    /// Encodes the 2-pass separable (H+V) depth-aware bilateral soft stencil shadow composite
+    /// onto `hdr_color_view` while populating `screen_shadow_view` (`EnhancedEditionSoft`, `SH2-445`).
+    pub fn encode_bilateral_composite(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        ctx: &BilateralSeparableCtx<'_>,
+        hdr_color_view: &wgpu::TextureView,
+        screen_shadow_view: &wgpu::TextureView,
+        mode: ShadowCompositeMode,
+    ) {
+        let vert_pipeline = match mode {
+            ShadowCompositeMode::Multiplicative => &self.composite_bilateral_mul_pipeline,
+            ShadowCompositeMode::Subtractive => &self.composite_bilateral_sub_pipeline,
+        };
+        self.encode_bilateral_two_pass(
+            encoder,
+            ctx,
+            hdr_color_view,
+            screen_shadow_view,
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            vert_pipeline,
+            None,
+        );
+    }
+
+    /// Encodes the 2-pass separable (H+V) depth-aware bilateral soft floor drop-shadow composite
+    /// when `DropShadowEnv.blur_or_mode != 0` under `EnhancedEditionSoft` (`SH2-445`), multiplying
+    /// the blurred mask by `darken.color_opacity` identically to `drop_composite.wgsl`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode_bilateral_drop_composite(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        ctx: &BilateralSeparableCtx<'_>,
+        hdr_color_view: &wgpu::TextureView,
+        screen_shadow_view: &wgpu::TextureView,
+        darken_bind_group: &wgpu::BindGroup,
+        preserve_screen_shadow: bool,
+    ) {
+        let load_op = if preserve_screen_shadow {
+            wgpu::LoadOp::Load
+        } else {
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+        };
+        self.encode_bilateral_two_pass(
+            encoder,
+            ctx,
+            hdr_color_view,
+            screen_shadow_view,
+            load_op,
+            &self.composite_bilateral_drop_pipeline,
+            Some(darken_bind_group),
+        );
     }
 }

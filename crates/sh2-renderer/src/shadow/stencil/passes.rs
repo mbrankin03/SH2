@@ -106,11 +106,11 @@ impl StencilShadowPipeline {
     }
 
     /// Encodes Z-fail stencil counting against the unified scene `depth_stencil_view`, extracts
-    /// the binary stencil mask into `mask_view`, and executes either the opt-in depth-aware
-    /// bilateral soft composite (`EnhancedEditionSoft`, `SH2-442`) when `bilateral_bind_group`
-    /// is `Some` or the exact 1:1 PS2 4-pass ping-pong soft shadow blur + dual GS composite mode
-    /// (`SLUS_202.28` `shdw_shadow_filter_main` `0x001767e0`, `sh2gfw_Set_FilterData` `0x00175f90`,
-    /// `SH2-444`).
+    /// the binary stencil mask into `mask_view`, and executes either the opt-in 2-pass separable
+    /// depth-aware bilateral soft composite (`EnhancedEditionSoft`, `SH2-442`, `SH2-445`) when
+    /// `bilateral_ctx` is `Some` or the exact 1:1 PS2 4-pass ping-pong soft shadow blur + dual GS
+    /// composite mode (`SLUS_202.28` `shdw_shadow_filter_main` `0x001767e0`, `sh2gfw_Set_FilterData`
+    /// `0x00175f90`, `SH2-444`).
     #[allow(clippy::too_many_arguments)]
     pub fn encode_soft_stencil_blur_pass(
         &self,
@@ -120,7 +120,7 @@ impl StencilShadowPipeline {
         depth_stencil_view: &wgpu::TextureView,
         mask_view: &wgpu::TextureView,
         mask_bind_group: &wgpu::BindGroup,
-        bilateral_bind_group: Option<&wgpu::BindGroup>,
+        bilateral_ctx: Option<&blur::BilateralSeparableCtx<'_>>,
         blur_pipeline: &blur::ShadowBlurPipeline,
         composite_mode: blur::ShadowCompositeMode,
         camera_bind_group: &wgpu::BindGroup,
@@ -192,12 +192,12 @@ impl StencilShadowPipeline {
             rpass.draw(0..3, 0..1);
         }
 
-        // Pass C: Depth-aware bilateral composite (`EnhancedEditionSoft`, `SH2-442`) OR exact 1:1
-        // PS2 4-pass ping-pong bilinear blur + dual GS composite (`0x001767e0` + `0x00175f90`).
-        if let Some(bilateral_bg) = bilateral_bind_group {
+        // Pass C: 2-pass separable depth-aware bilateral composite (`EnhancedEditionSoft`, `SH2-445`)
+        // OR exact 1:1 PS2 4-pass ping-pong bilinear blur + dual GS composite (`0x001767e0` + `0x00175f90`).
+        if let Some(ctx) = bilateral_ctx {
             blur_pipeline.encode_bilateral_composite(
                 encoder,
-                bilateral_bg,
+                ctx,
                 hdr_color_view,
                 screen_shadow_view,
                 composite_mode,
@@ -219,7 +219,9 @@ impl StencilShadowPipeline {
     ///    read-only against the unified scene `depth_stencil_view` populated by Pass 1 so
     ///    overlapping layers take `max(alpha)` without re-rendering room or skeletal depth.
     /// 2. Composites `mask_view` onto `hdr_color_view` and MRT `screen_shadow_view` (`SH2-442`)
-    ///    once via `ALPHA_BLENDING`.
+    ///    either via the 2-pass separable bilateral soft blur (when `bilateral_drop` is `Some`,
+    ///    i.e. `EnhancedEditionSoft` and `DropShadowEnv.blur_or_mode != 0`, `SH2-445`) or via
+    ///    raw single-hit `ALPHA_BLENDING` (strict `ClassicPs2Stencil` / `Ps2Authentic`).
     #[allow(clippy::too_many_arguments)]
     pub fn encode_drop_shadow_pass(
         &self,
@@ -230,6 +232,7 @@ impl StencilShadowPipeline {
         depth_stencil_view: &wgpu::TextureView,
         mask_view: &wgpu::TextureView,
         mask_bind_group: &wgpu::BindGroup,
+        bilateral_drop: Option<(&blur::ShadowBlurPipeline, &blur::BilateralSeparableCtx<'_>)>,
         camera_bind_group: &wgpu::BindGroup,
         darken_bind_group: &wgpu::BindGroup,
         drop_buffer: &wgpu::Buffer,
@@ -274,7 +277,19 @@ impl StencilShadowPipeline {
             rpass.draw(0..drop_vertex_count, 0..1);
         }
 
-        // Pass B: Single fullscreen composite onto HDR scene color target + MRT `screen_shadow_view` (`SH2-442`)
+        // Pass B: Softened 2-pass bilateral composite (`EnhancedEditionSoft` + `blur_or_mode != 0`,
+        // `SH2-445`) OR exact raw single-hit fullscreen composite (`ClassicPs2Stencil` / `blur_or_mode == 0`).
+        if let Some((blur_pipeline, ctx)) = bilateral_drop {
+            blur_pipeline.encode_bilateral_drop_composite(
+                encoder,
+                ctx,
+                hdr_color_view,
+                screen_shadow_view,
+                darken_bind_group,
+                preserve_screen_shadow,
+            );
+            return;
+        }
         {
             let shadow_load_op = if preserve_screen_shadow {
                 wgpu::LoadOp::Load

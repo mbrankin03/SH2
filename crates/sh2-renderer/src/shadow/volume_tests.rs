@@ -314,3 +314,130 @@ fn self_parallel_planar_volume_projects_back_cap_to_ground_plus_100() {
         "self-parallel back-cap must project to plane y = 100.0, got {max_y}"
     );
 }
+
+#[test]
+fn sh2_445_drop_shadow_clamps_below_plane_orthogonally_without_backward_inversion() {
+    // Planted sole at `y = 0.0` with `PC_DROP_SHADOW_FLOOR_BIAS_MM = 16.0` gives `plane_origin.y = -16.0`.
+    // In PS2 Y-down (`n = (0, -1, 0)`), `t < 0.0` must clamp orthogonally to `(x, -16.0, z)` instead
+    // of projecting backward/upward along `-dir`.
+    let plane_origin = Vec3::new(0.0, -PC_DROP_SHADOW_FLOOR_BIAS_MM, 0.0);
+    let light_dir = Vec3::from_array(PS2_DEFAULT_DROP_SHADOW_LIGHT_DIR).normalize();
+    let planted = Vec3::new(79_078.0, 0.0, -59_547.0);
+    let clamped =
+        evaluate_drop_shadow_plane_projection(planted, plane_origin, Vec3::NEG_Y, light_dir);
+    assert!((clamped.x - planted.x).abs() < 1e-4);
+    assert!((clamped.y - (-PC_DROP_SHADOW_FLOOR_BIAS_MM)).abs() < 1e-4);
+    assert!((clamped.z - planted.z).abs() < 1e-4);
+
+    // Above-plane vertices (`t > 0`) still project identically along `light_dir`.
+    let knee = Vec3::new(79_078.0, -500.0, -59_547.0);
+    let proj = evaluate_drop_shadow_plane_projection(knee, plane_origin, Vec3::NEG_Y, light_dir);
+    assert!((proj.y - (-16.0)).abs() < 1e-4);
+    assert!(proj.x < knee.x, "light_dir.x < 0 must shift knee shadow -X");
+}
+
+#[test]
+fn sh2_445_kg1_spotlight_culling_respects_flag_and_native_enhanced_behind_hemisphere() {
+    let kg = KgFile {
+        header_flags: 0,
+        header_type: 0,
+        parts: vec![KgPart {
+            bone_or_object_id: 0,
+            bounding_sphere: KgBoundingSphere {
+                cx: 0,
+                cy: -500,
+                cz: -1200, // behind light pointing +Z
+                radius: 200,
+            },
+            world_matrix: Mat4::IDENTITY.to_cols_array_2d(),
+            strips: vec![KgStrip {
+                vertex_count: 4,
+                strip_type: 4,
+                bounding_sphere: KgBoundingSphere {
+                    cx: 0,
+                    cy: -500,
+                    cz: -1200,
+                    radius: 200,
+                },
+                geometry: KgStripGeometry::PlanarPolygon {
+                    normal: [0.0, 0.0, 1.0],
+                    vertices: vec![
+                        [-100, -600, -1200],
+                        [100, -600, -1200],
+                        [100, -400, -1200],
+                        [-100, -400, -1200],
+                    ],
+                },
+            }],
+        }],
+    };
+    let mats = [Mat4::IDENTITY.to_cols_array_2d()];
+    let light_pos = Vec3::new(0.0, -1000.0, 0.0);
+    let mut scratch = ShadowVolumeScratch::default();
+    let mut out = Vec::new();
+
+    // `flag == 0`: `FUN_00444960` culls behind-spotlight part/strip.
+    extrude_kg1_stencil_volume_with_spot_cull_into(
+        &kg,
+        &mats,
+        light_pos,
+        4000.0,
+        &[],
+        Some(ChrSpotCullContext {
+            light_dir: Vec3::Z,
+            spot_outer_cos: std::f32::consts::FRAC_1_SQRT_2,
+            env_flag: 0,
+            cull_behind_hemisphere_when_forced: false,
+        }),
+        &mut scratch,
+        &mut out,
+    );
+    assert!(
+        out.is_empty(),
+        "flag=0 must cull .kg1 behind spotlight plane"
+    );
+
+    // `flag == 999` + `cull_behind_hemisphere_when_forced == false` (`Ps2Authentic` parity): emits!
+    out.clear();
+    extrude_kg1_stencil_volume_with_spot_cull_into(
+        &kg,
+        &mats,
+        light_pos,
+        4000.0,
+        &[],
+        Some(ChrSpotCullContext {
+            light_dir: Vec3::Z,
+            spot_outer_cos: std::f32::consts::FRAC_1_SQRT_2,
+            env_flag: 999,
+            cull_behind_hemisphere_when_forced: false,
+        }),
+        &mut scratch,
+        &mut out,
+    );
+    assert!(
+        !out.is_empty(),
+        "flag=999 strict retail parity must bypass cull"
+    );
+
+    // `flag == 999` + `cull_behind_hemisphere_when_forced == true` (`NativeEnhanced`, `ps97`): culls!
+    out.clear();
+    extrude_kg1_stencil_volume_with_spot_cull_into(
+        &kg,
+        &mats,
+        light_pos,
+        4000.0,
+        &[],
+        Some(ChrSpotCullContext {
+            light_dir: Vec3::Z,
+            spot_outer_cos: std::f32::consts::FRAC_1_SQRT_2,
+            env_flag: 999,
+            cull_behind_hemisphere_when_forced: true,
+        }),
+        &mut scratch,
+        &mut out,
+    );
+    assert!(
+        out.is_empty(),
+        "NativeEnhanced must cull behind-hemisphere .kg1 even when flag=999"
+    );
+}

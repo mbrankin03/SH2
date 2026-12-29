@@ -159,6 +159,45 @@ pub const BILATERAL_DEPTH_REL_SIGMA: f32 = 0.04;
 /// (`80 mm` = 8 cm; `native-upgrade` parameter, inactive in `ClassicPs2Stencil` / `Ps2Authentic`, `SH2-442`).
 pub const BILATERAL_DEPTH_MIN_SIGMA_MM: f32 = 80.0;
 
+/// Opt-in `EnhancedEditionSoft` separable bilateral Gaussian blur radius as a fraction of
+/// viewport height (`4.0 / 256.0 = 0.015625` = `1.5625%`, yielding `33.75 px` at 4K `2160p` and
+/// `16.875 px` at `1080p`), derived directly from the 4-pass `256×256` half-texel bilinear filter
+/// support half-width of `SLUS_202.28` `shdw_shadow_filter_main` (`0x001767e0`, `4 × 1.0 / 256`).
+/// Strictly inactive in `ClassicPs2Stencil` (`Ps2Authentic`) (`SH2-445`).
+pub const ENHANCED_BILATERAL_RADIUS_HEIGHT_RATIO: f32 =
+    (PS2_SHADOW_BLUR_PASS_COUNT as f32) / (PS2_SHADOW_WORK_SIZE as f32);
+
+/// Minimum separable bilateral Gaussian blur radius in pixels at low resolutions (`2.0` px;
+/// `native-upgrade`, inactive in `ClassicPs2Stencil` / `Ps2Authentic`, `SH2-445`).
+pub const ENHANCED_BILATERAL_MIN_RADIUS_PX: f32 = 2.0;
+
+/// Gaussian standard deviation ratio relative to the separable blur radius (`sigma = 0.4 * radius`,
+/// so at `|offset| == radius`, spatial weight decays to `exp(-0.5 * 2.5^2) ≈ 0.044`; `SH2-445`).
+pub const ENHANCED_BILATERAL_SIGMA_RATIO: f32 = 0.4;
+
+/// Half-tap count per axis for the 2-pass separable H+V bilateral Gaussian blur (`33` taps/axis;
+/// `native-upgrade` / `math-derived` sampling budget with no PS2/PC binary counterpart, keeping
+/// stride `33.75 / 16 ≈ 2.1 px` at 4K `2160p` and `16.875 / 16 ≈ 1.05 px` at `1080p`; strictly
+/// inactive in `ClassicPs2Stencil` / `Ps2Authentic`, `SH2-445`).
+pub const ENHANCED_BILATERAL_HALF_TAPS: i32 = 16;
+
+/// Computes the resolution-proportional separable bilateral blur radius in pixels with no hard
+/// `12 px` cap (`4.0 / 256.0 * viewport_height`, minimum `2.0 px`; `SH2-445`).
+#[must_use]
+pub fn evaluate_bilateral_blur_radius_px(viewport_height: u32) -> f32 {
+    (viewport_height as f32 * ENHANCED_BILATERAL_RADIUS_HEIGHT_RATIO)
+        .max(ENHANCED_BILATERAL_MIN_RADIUS_PX)
+}
+
+/// Evaluates the Gaussian spatial weight used by the 2-pass separable bilateral blur
+/// (`exp(-0.5 * (offset_px / sigma_px)^2)`; `SH2-445`).
+#[must_use]
+pub fn evaluate_bilateral_spatial_weight(offset_px: f32, sigma_px: f32) -> f32 {
+    let s = sigma_px.max(1e-4);
+    let t = offset_px / s;
+    (-0.5 * t * t).exp()
+}
+
 /// Evaluates the Gaussian depth edge-stopping weight used by `bilateral.wgsl` (`SH2-442`).
 ///
 /// Mirrors `sample_bilateral_tap` for deterministic CPU unit testing.
@@ -298,5 +337,24 @@ mod tests {
             w_edge < 1e-6,
             "depth discontinuity must stop shadow bleed, got {w_edge}"
         );
+    }
+
+    #[test]
+    fn sh2_445_separable_bilateral_radius_scales_without_12px_cap() {
+        // Derived from PS2 `shdw_shadow_filter_main` (`0x001767e0`): 4 / 256 = 1.5625% of height.
+        let r_4k = evaluate_bilateral_blur_radius_px(2160);
+        let r_1440 = evaluate_bilateral_blur_radius_px(1440);
+        let r_1080 = evaluate_bilateral_blur_radius_px(1080);
+        let r_tiny = evaluate_bilateral_blur_radius_px(64);
+        assert!(
+            (r_4k - 33.75).abs() < 1e-4,
+            "expected 33.75 px @4K, got {r_4k}"
+        );
+        assert!((r_1440 - 22.5).abs() < 1e-4);
+        assert!((r_1080 - 16.875).abs() < 1e-4);
+        assert_eq!(r_tiny, ENHANCED_BILATERAL_MIN_RADIUS_PX);
+        assert!(evaluate_bilateral_spatial_weight(0.0, r_4k * 0.4) > 0.999);
+        let edge_w = evaluate_bilateral_spatial_weight(r_4k, r_4k * 0.4);
+        assert!(edge_w > 0.03 && edge_w < 0.06, "edge weight {edge_w}");
     }
 }

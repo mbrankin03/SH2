@@ -315,16 +315,23 @@ fn sync_shadows_dust_and_clustered(
         effective_shadow_mode,
     );
     let is_james_chest_flashlight = !is_demo_active && state.jms_spot_man.spot_on;
-    state
-        .render_ctx
-        .update_shadow_config(effective_shadow_mode, opacity, specular_scale);
-    state.render_ctx.pcss_skip_player_mesh.store(
-        is_james_chest_flashlight && has_active_spotlight_cone,
-        std::sync::atomic::Ordering::Relaxed,
-    );
     let bg_spot_active = sh2_core::lighting::is_bg_spot_active_for_room(
         effective_room_code,
         state.sim_core.scenario.has_flashlight(),
+    );
+    let flashlight_shadow_scale = resolve_flashlight_shadow_scale(
+        is_demo_active,
+        is_dark_room,
+        bg_spot_active,
+        &state.jms_spot_man,
+    );
+    let stencil_opacity = opacity * flashlight_shadow_scale;
+    state
+        .render_ctx
+        .update_shadow_config(effective_shadow_mode, stencil_opacity, specular_scale);
+    state.render_ctx.pcss_skip_player_mesh.store(
+        is_james_chest_flashlight && has_active_spotlight_cone,
+        std::sync::atomic::Ordering::Relaxed,
     );
     super::clustered_lights::sync_clustered_lights(
         state,
@@ -369,7 +376,7 @@ fn sync_shadows_dust_and_clustered(
     } else {
         sh2_renderer::shadow::ShadowCompositeMode::Subtractive
     });
-    state.render_ctx.set_shadow_blur_opacity(opacity);
+    state.render_ctx.set_shadow_blur_opacity(stencil_opacity);
     state
         .render_ctx
         .set_shadow_draw_order(sh2_renderer::shadow::check_draw_order(
@@ -379,6 +386,10 @@ fn sync_shadows_dust_and_clustered(
     let is_fps_hide_head = !is_demo_active
         && state.sim_core.modern_camera.curr_frame.player_visibility
             == sh2_core::PlayerMeshVisibility::HideHeadOnly;
+    let use_pc_drop_bias =
+        video.lighting_profile != sh2_core::config::LightingProfile::Ps2Authentic;
+    let cull_behind_hemisphere_force_draw =
+        video.lighting_profile == sh2_core::config::LightingProfile::NativeEnhanced;
     shadow_volumes::sync_runtime_shadow_volumes(
         state,
         shadow_volumes::ShadowPassContext {
@@ -387,7 +398,7 @@ fn sync_shadows_dust_and_clustered(
             sh2ee_room_id,
             sh2ee_shadow_fixes_enabled,
             effective_shadow_mode,
-            opacity,
+            opacity: stencil_opacity,
             is_dark_room,
             draw_env: draw_env.copied(),
             shadow_dense: draw_env.map_or(-1, |env| env.shadow_dense),
@@ -398,6 +409,8 @@ fn sync_shadows_dust_and_clustered(
                 state.jms_spot_man.spot_on
             },
             bg_spot_active,
+            use_pc_drop_bias,
+            cull_behind_hemisphere_force_draw,
             is_fps_hide_head,
             demo_id,
             demo_frame,
@@ -406,6 +419,37 @@ fn sync_shadows_dust_and_clustered(
             spot_uniforms,
         },
     );
+}
+
+/// Evaluates the retail `sh2pc.exe` `FUN_004456d0` (`0x004456d0`) / `FUN_0050a860` (`0x0050a860`)
+/// / `FUN_0050ab80` (`0x0050ab80:7205-7252`) stencil shadow opacity scale driven by James's
+/// flashlight turn-on/off ramp and LCG flicker (`SH2-445`).
+///
+/// Prototype-vs-retail drift: `SLUS_202.28` `sh2gfw_Set_ShadowColorScaleFactor` (`0x00176130`)
+/// was stubbed to `1.0` (`0x3f800000`); retail PC `FUN_004456d0` stores `_DAT_00932b1c` and
+/// multiplies stencil shadow alpha in `FUN_00445670`.
+///
+/// Returns `1.0` during cutscenes, daytime rooms, active BG fake spotlights, or when James's
+/// flashlight is fully off (protecting room point-light rooms like `ru25` from dimming to
+/// `dark_trim_factor = 0.3`). On the initial odd 60 Hz tick immediately after `turn_on()` (before
+/// the next 30 Hz `step_ramp()` tick clears stale `dark_trim_factor`), returns `0.0`.
+#[must_use]
+pub(crate) fn resolve_flashlight_shadow_scale(
+    is_demo_active: bool,
+    is_dark_room: bool,
+    bg_spot_active: bool,
+    jms_spot_man: &sh2_renderer::light::JmsSpotManager,
+) -> f32 {
+    if is_demo_active || !is_dark_room || bg_spot_active || !jms_spot_man.spot_on {
+        return 1.0;
+    }
+    if jms_spot_man.flicker_tick == 0
+        && jms_spot_man.ramp_step > 0
+        && jms_spot_man.ramp_count <= jms_spot_man.ramp_min
+    {
+        return 0.0;
+    }
+    jms_spot_man.shadow_scale_factor.clamp(0.0, 1.0)
 }
 
 /// Resolves the active [`sh2_core::config::ShadowQualityMode`] for the current room lighting state.
@@ -429,8 +473,67 @@ pub(crate) fn resolve_effective_shadow_mode(
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_effective_shadow_mode;
+    use super::{resolve_effective_shadow_mode, resolve_flashlight_shadow_scale};
     use sh2_core::config::ShadowQualityMode;
+    use sh2_renderer::light::JmsSpotManager;
+
+    #[test]
+    fn sh2_445_flashlight_shadow_scale_ramps_smoothly_and_protects_non_flashlight_rooms() {
+        let mut spot = JmsSpotManager::new();
+        // Before flashlight turns on in a dark room with point light (`ru25`), keep 1.0x.
+        spot.tick_at_sim_tick(0, true, true, 0);
+        assert_eq!(
+            resolve_flashlight_shadow_scale(false, true, false, &spot),
+            1.0
+        );
+
+        // Immediately after `turn_on()` (odd tick before `step_ramp()` runs), return 0.0 (no pop).
+        spot.turn_on();
+        assert_eq!(
+            resolve_flashlight_shadow_scale(false, true, false, &spot),
+            0.0
+        );
+
+        // Advance 15 ticks at 30 Hz (0.5 s) -> ~0.5 opacity; 30 ticks (1.0 s) -> 1.0 opacity.
+        spot.tick_at_sim_tick(1, true, true, 0);
+        let s1 = resolve_flashlight_shadow_scale(false, true, false, &spot);
+        assert!(
+            s1 > 0.0 && s1 < 0.1,
+            "first 30Hz step should be 2 / 60 (~0.0333), got {s1}"
+        );
+        for t in 2..=15 {
+            spot.tick_at_sim_tick(t, true, true, 0);
+        }
+        let s_mid = resolve_flashlight_shadow_scale(false, true, false, &spot);
+        assert!(
+            s_mid > 0.45 && s_mid < 0.6,
+            "0.5s mid-ramp should be ~0.5, got {s_mid}"
+        );
+        for t in 16..=32 {
+            spot.tick_at_sim_tick(t, true, true, 0);
+        }
+        assert_eq!(
+            resolve_flashlight_shadow_scale(false, true, false, &spot),
+            1.0
+        );
+
+        // Cutscenes, daytime rooms, and BG fake spotlights ignore pocket flashlight ramp.
+        let mut half = JmsSpotManager::new();
+        half.turn_on();
+        half.tick_at_sim_tick(1, true, true, 0);
+        assert_eq!(
+            resolve_flashlight_shadow_scale(true, true, false, &half),
+            1.0
+        );
+        assert_eq!(
+            resolve_flashlight_shadow_scale(false, false, false, &half),
+            1.0
+        );
+        assert_eq!(
+            resolve_flashlight_shadow_scale(false, true, true, &half),
+            1.0
+        );
+    }
 
     #[test]
     fn sh2_442_resolve_effective_shadow_mode_matrix() {

@@ -19,8 +19,9 @@ use sh2_renderer::light::SpotlightUniforms;
 use sh2_renderer::mirror::PlanarMirrorSpec;
 use sh2_renderer::post::{PostUniforms, POST_FLAG_ACES_TONEMAP};
 use sh2_renderer::shadow::{
-    build_bg_kg2_shadow_volumes, build_character_shadow_volumes, BgShadowBuildInput,
-    CharacterShadowBuildInput, ShadowCompositeMode, ShadowOffWork, ShadowVolumeScratch,
+    build_bg_kg2_shadow_volumes, build_character_shadow_volumes_with_options, BgShadowBuildInput,
+    CharacterShadowBuildInput, DropShadowBuildOptions, ShadowCompositeMode, ShadowOffWork,
+    ShadowVolumeScratch,
 };
 use sh2_renderer::{RenderContext, RendererConfig};
 
@@ -163,9 +164,14 @@ fn test_sh2_397_kg2_and_enemy_npc_kg1_shadows_visual_proof() {
     let after_kg2 = stencil_verts.len();
     assert!(after_kg2 > 0, "ap06.kg2 must emit stencil vertices");
 
+    let spot_opts = DropShadowBuildOptions {
+        spot_light_dir: light_dir,
+        spot_outer_cos: spot.color_outer[3],
+        ..Default::default()
+    };
     let scu_pos = anchor + Vec3::new(600.0, 0.0, 200.0);
     let scu_mats = vec![Mat4::from_translation(scu_pos).to_cols_array_2d(); 64];
-    let _ = build_character_shadow_volumes(
+    let _ = build_character_shadow_volumes_with_options(
         &CharacterShadowBuildInput {
             kg: &scu_kg1,
             bone_matrices: &scu_mats,
@@ -185,6 +191,8 @@ fn test_sh2_397_kg2_and_enemy_npc_kg1_shadows_visual_proof() {
             drop_light_dir: Vec3::new(-0.1, 1.0, -0.1).normalize(),
             drop_floor_bias_mm: sh2_renderer::shadow::PC_DROP_SHADOW_FLOOR_BIAS_MM,
         },
+        None,
+        spot_opts,
         &mut shadow_off,
         &mut scratch,
         &mut stencil_verts,
@@ -198,7 +206,7 @@ fn test_sh2_397_kg2_and_enemy_npc_kg1_shadows_visual_proof() {
 
     let agl_pos = anchor + Vec3::new(-600.0, 0.0, 400.0);
     let agl_mats = vec![Mat4::from_translation(agl_pos).to_cols_array_2d(); 64];
-    let _ = build_character_shadow_volumes(
+    let _ = build_character_shadow_volumes_with_options(
         &CharacterShadowBuildInput {
             kg: &agl_kg1,
             bone_matrices: &agl_mats,
@@ -218,6 +226,8 @@ fn test_sh2_397_kg2_and_enemy_npc_kg1_shadows_visual_proof() {
             drop_light_dir: Vec3::new(-0.1, 1.0, -0.1).normalize(),
             drop_floor_bias_mm: sh2_renderer::shadow::PC_DROP_SHADOW_FLOOR_BIAS_MM,
         },
+        None,
+        spot_opts,
         &mut shadow_off,
         &mut scratch,
         &mut stencil_verts,

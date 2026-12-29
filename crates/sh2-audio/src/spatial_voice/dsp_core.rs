@@ -242,6 +242,26 @@ impl SpatialDryWetCore {
         self.hrtf.update_angles(az, el, output_sample_rate, false);
     }
 
+    /// Applies `.cld` occlusion DSP when enabled or still ramping down/up; once disabled and
+    /// settled at unity, zeroes SVF integrators and returns `base_scaled` untouched (`SH2-477`).
+    #[inline]
+    fn apply_occlusion(
+        &mut self,
+        base_scaled: Frame,
+        out_fs: f32,
+        control: &SpatialVoiceControl,
+    ) -> Frame {
+        if !control.is_occlusion_enabled() {
+            if self.occlusion_filter.is_at_unity_bypass() {
+                self.occlusion_filter.reset_integrators();
+                return base_scaled;
+            }
+            // Begin click-free ramp back to unity immediately even if the flag flipped mid-block.
+            self.occlusion_filter.set_target(UNOCCLUDED_CUTOFF_HZ, 1.0);
+        }
+        self.occlusion_filter.process_frame(base_scaled, out_fs)
+    }
+
     /// Synthesizes only the dry direct-path [`Frame`] on the real-time callback thread,
     /// skipping the wet reverb send `sin_cos()` computation that `SpatialDrySound` discards (`SH2-179`).
     #[inline]
@@ -272,7 +292,7 @@ impl SpatialDryWetCore {
 
         let base_scaled = raw * (self.smoothed_base_gain * self.stop_fade_gain);
 
-        let occluded_dry = self.occlusion_filter.process_frame(base_scaled, out_fs);
+        let occluded_dry = self.apply_occlusion(base_scaled, out_fs, control);
         if control.binaural_hrtf_flag.load(Ordering::Relaxed) {
             self.hrtf.process_frame(occluded_dry)
         } else {
@@ -325,7 +345,7 @@ impl SpatialDryWetCore {
         let mono_wet = 0.5 * (base_scaled.left + base_scaled.right) * self.smoothed_wet_bleed;
         let wet_frame = Frame::new(mono_wet * wet_cos, mono_wet * wet_sin);
 
-        let occluded_dry = self.occlusion_filter.process_frame(base_scaled, out_fs);
+        let occluded_dry = self.apply_occlusion(base_scaled, out_fs, control);
         let dry_frame = if control.binaural_hrtf_flag.load(Ordering::Relaxed) {
             self.hrtf.process_frame(occluded_dry)
         } else {
@@ -346,42 +366,5 @@ impl SpatialDryWetCore {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::hrtf::angles_from_azimuth_elevation;
-    use crate::occlusion::OcclusionDspParams;
-    use std::sync::atomic::AtomicBool;
-
-    #[test]
-    fn process_dry_only_matches_process_pair_dry_channel_exactly() {
-        let frames: Arc<[Frame]> = Arc::from(
-            (0..256)
-                .map(|i| {
-                    let s = ((i as f32) * 0.17).sin() * 0.6;
-                    Frame::new(s, s * 0.8)
-                })
-                .collect::<Vec<_>>(),
-        );
-        let init = SpatialVoiceInitParams {
-            base_distance_gain: 0.75,
-            stereo_pan: 0.4,
-            angles: angles_from_azimuth_elevation(0.6, 0.1),
-            occlusion: OcclusionDspParams::unoccluded(),
-        };
-
-        for hrtf_enabled in [false, true] {
-            let hrtf_flag = Arc::new(AtomicBool::new(hrtf_enabled));
-            let control = SpatialVoiceControl::new(&init, hrtf_flag);
-            let mut dry_only = SpatialDryWetCore::new(Arc::clone(&frames), 48_000, None, &init);
-            let mut dry_wet = SpatialDryWetCore::new(Arc::clone(&frames), 48_000, None, &init);
-
-            let dt = 1.0 / 48_000.0;
-            for _ in 0..256 {
-                let d_fast = dry_only.process_dry_only(dt, &control);
-                let (d_pair, _wet) = dry_wet.process_pair(dt, &control);
-                assert_eq!(d_fast.left.to_bits(), d_pair.left.to_bits());
-                assert_eq!(d_fast.right.to_bits(), d_pair.right.to_bits());
-            }
-        }
-    }
-}
+#[path = "dsp_core_tests.rs"]
+mod tests;

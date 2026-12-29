@@ -274,6 +274,29 @@ impl OcclusionFilterState {
         self.current_dry_gain
     }
 
+    /// Returns `true` when the cutoff/gain ramp has completed at transparent unity (`1.0` gain,
+    /// `UNOCCLUDED_CUTOFF_HZ`), allowing callers to skip `process_frame` completely for a true
+    /// zero-DSP bypass (`SH2-477`).
+    ///
+    /// Note: `current_cutoff_hz()` tracks `current_log_cutoff.exp()`, which is clamped to
+    /// `UNOCCLUDED_CUTOFF_HZ` rather than `0.46 * fs`, so this check holds even when the output
+    /// sample rate is below `43,478 Hz` (e.g., `32 kHz` or `44.1 kHz`).
+    #[inline]
+    pub fn is_at_unity_bypass(&self) -> bool {
+        self.ramp_elapsed_secs >= self.ramp_duration_secs
+            && (self.current_dry_gain - 1.0).abs() < 1e-4
+            && self.current_cutoff_hz() >= UNOCCLUDED_CUTOFF_HZ - 1.0
+    }
+
+    /// Zeroes all stereo TPT SVF integrator states so a bypassed filter retains no stale energy (`SH2-477`).
+    #[inline]
+    pub fn reset_integrators(&mut self) {
+        self.ic1eq_l = 0.0;
+        self.ic2eq_l = 0.0;
+        self.ic1eq_r = 0.0;
+        self.ic2eq_r = 0.0;
+    }
+
     #[inline]
     fn recompute_svf_coefficients(&mut self, sample_rate: f32) {
         let fs = if sample_rate.is_finite() {
@@ -351,5 +374,41 @@ impl OcclusionFilterState {
         self.ic2eq_r = 2.0 * v2_r - self.ic2eq_r;
 
         Frame::new(v2_l * self.current_dry_gain, v2_r * self.current_dry_gain)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unity_bypass_and_reset_integrators_cover_low_sample_rates() {
+        let mut filter = OcclusionFilterState::new(UNOCCLUDED_CUTOFF_HZ, 1.0);
+        for fs in [32_000.0_f32, 44_100.0, 48_000.0] {
+            filter.snap_to(UNOCCLUDED_CUTOFF_HZ, 1.0, fs);
+            assert!(
+                filter.is_at_unity_bypass(),
+                "expected unity bypass at {fs} Hz (cutoff={})",
+                filter.current_cutoff_hz()
+            );
+        }
+
+        // Entering an occluded target clears unity bypass and populates integrators.
+        filter.set_target(
+            OCCLUDED_MIN_CUTOFF_HZ,
+            db_to_linear(OCCLUDED_MIN_ATTENUATION_DB),
+        );
+        assert!(!filter.is_at_unity_bypass());
+        let _ = filter.process_frame(Frame::new(0.8, -0.6), 48_000.0);
+        assert!(filter.ic1eq_l != 0.0 || filter.ic2eq_l != 0.0);
+        assert!(filter.ic1eq_r != 0.0 || filter.ic2eq_r != 0.0);
+
+        // `reset_integrators` zeroes all four stereo SVF state variables.
+        filter.reset_integrators();
+        assert_eq!(filter.ic1eq_l, 0.0);
+        assert_eq!(filter.ic2eq_l, 0.0);
+        assert_eq!(filter.ic1eq_r, 0.0);
+        assert_eq!(filter.ic2eq_r, 0.0);
+        assert!(!filter.is_at_unity_bypass());
     }
 }

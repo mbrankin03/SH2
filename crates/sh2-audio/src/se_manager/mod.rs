@@ -17,6 +17,7 @@
 //!   3D channels.
 //!
 //! # Prototype (`SLUS_202.28`) vs. Retail PC (`sh2pc.exe`) Drift
+//! - `SLPM_123.45` (E3 2001) did not contain `Se2dManager`.
 //! - In `SLUS_202.28` (`Se2dManager` `0x001932f0`), 2D managed sounds duck to `0.5` during pause/menus,
 //!   `0.7` during non-exempt drama demos, and `1.0` otherwise, ramping at `±dt` (note that
 //!   `0x0019339c..0x001933a0` included an explicit, redundant `_DAT_010f0888 == 0x0e` bypass; retail

@@ -37,9 +37,10 @@ fn headless_lake_water_vanilla_ps2_vs_native_reflection() {
     ctx.lake_water_enabled
         .store(true, std::sync::atomic::Ordering::Relaxed);
 
-    let eye = Vec3::new(0.0, 4800.0, -6000.0);
+    // PS2 Y-down camera (`+Y` = down, above lake at `y < 3690.0`).
+    let eye = Vec3::new(0.0, 2580.0, -6000.0);
     let target = Vec3::new(0.0, 3690.0, 0.0);
-    let view = Mat4::look_at_rh(eye, target, Vec3::Y);
+    let view = Mat4::look_at_rh(eye, target, Vec3::NEG_Y);
     let proj = sh2_renderer::perspective_rh_reverse_z(
         45.0f32.to_radians(),
         320.0 / 240.0,
@@ -61,7 +62,9 @@ fn headless_lake_water_vanilla_ps2_vs_native_reflection() {
 
     let mut uniforms = WaterUniforms {
         view_proj: vp.to_cols_array_2d(),
+        inv_proj: proj.inverse().to_cols_array_2d(),
         cam_pos: [eye.x, eye.y, eye.z, 1.0],
+        light_dir: [0.2, -0.9, 0.3, 0.0],
         params: [3690.0, 0.0, 0.0, 0.0],
         ..Default::default()
     };
@@ -97,6 +100,10 @@ fn headless_lake_water_vanilla_ps2_vs_native_reflection() {
     ctx.render_scene(None, None, &[]);
     let native_pixels = readback_ldr_rgba(&ctx, 320, 240);
     assert_eq!(native_pixels.len(), 320 * 240 * 4);
+    assert_ne!(
+        native_pixels, ps2_pixels,
+        "Native planar reflection + oar ripples must differ from Vanilla PS2 lake water"
+    );
 
     if let Ok(out_dir) = std::env::var("SH2_PREVIEW_OUT") {
         write_ppm(

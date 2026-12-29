@@ -77,8 +77,8 @@ impl Default for WaterUniforms {
         Self {
             view_proj: Mat4::IDENTITY.to_cols_array_2d(),
             inv_proj: Mat4::IDENTITY.to_cols_array_2d(),
-            cam_pos: [0.0, DEFAULT_WATER_HEIGHT_MM + BOAT_WORLD_SCALE_MM, 0.0, 1.0],
-            light_dir: [0.0, 1.0, 0.0, 0.0],
+            cam_pos: [0.0, DEFAULT_WATER_HEIGHT_MM - BOAT_WORLD_SCALE_MM, 0.0, 1.0],
+            light_dir: [0.0, -1.0, 0.0, 0.0],
             water_tint: [0.04, 0.08, 0.10, 0.88],
             fog_color: [0.12, 0.14, 0.16, 1.0],
             params: [DEFAULT_WATER_HEIGHT_MM, 0.0, 0.0, 0.0],

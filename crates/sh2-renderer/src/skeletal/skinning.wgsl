@@ -279,7 +279,12 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     // `0x3d3851ec` = `0.045f` in `SetupDrawEnvData` `0x00251370`, `sh2gfw_setparal3LGT_blk` `0x0017d7f0` line 457,
     // `sh2gfw_setsp1para2LGT_blk` `0x0017ddd0` line 639).
     let base_ambient = vec3<f32>(0.045, 0.045, 0.045);
-    let pbr_smoothness = clamp(1.0 - n_sample.a, 0.0, 0.88);
+    let pbr_roughness = select(
+        n_sample.a,
+        mix(PBR_SKELETAL_MATTE_ROUGHNESS_MIN, 1.0, n_sample.a),
+        mat_type == 2u || mat_type == 3u,
+    );
+    let pbr_smoothness = clamp(1.0 - pbr_roughness, 0.0, 0.88);
     let pbr_shininess = mix(10.0, 80.0, pbr_smoothness * pbr_smoothness);
     let compute_pbr_spec = has_pbr_normal && mat_type != 4u;
     var spot_diffuse = spotlight.color_outer.xyz * (n_dot_l * spot_cone * attenuation * pcss_vis);
@@ -295,7 +300,9 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
                 let ph_vec = -p_dir + view_dir;
                 let ph_len = length(ph_vec);
                 let p_half = select(view_dir, ph_vec / ph_len, ph_len > 1e-4);
-                pbr_extra_spec = pbr_extra_spec + spotlight.parallel_colors[pi].xyz * pow(max(dot(norm, p_half), 0.0), pbr_shininess);
+                // Clamp incident PBR specular light to [0, 1] matching `model3_od0` (`SH2-446`).
+                let p_col_clamped = min(spotlight.parallel_colors[pi].xyz, vec3<f32>(1.0));
+                pbr_extra_spec = pbr_extra_spec + p_col_clamped * (pow(max(dot(norm, p_half), 0.0), pbr_shininess) * p_ndotl);
             }
         }
     }
@@ -328,7 +335,7 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
             compute_pbr_spec,
         );
         spot_diffuse = spot_diffuse + cl_res.diffuse;
-        pbr_extra_spec = pbr_extra_spec + cl_res.specular;
+        pbr_extra_spec = pbr_extra_spec + min(cl_res.specular, vec3<f32>(1.0));
     }
     // Always evaluate character-only `CharacterLightPool` / `.dds` `DemoPointLight` slots
     // (`SLUS_202.28` `sh2gfw_Get_DemoPointLight` `0x0017d680`, `sh2gfw_model_light.c:1116`).
@@ -350,7 +357,8 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
                 let pth_vec = pt_dir + view_dir;
                 let pth_len = length(pth_vec);
                 let pt_half = select(view_dir, pth_vec / pth_len, pth_len > 1e-4);
-                pbr_extra_spec = pbr_extra_spec + pt_col_far.xyz * (pow(max(dot(norm, pt_half), 0.0), pbr_shininess) * pt_atten);
+                let pt_col_clamped = min(pt_col_far.xyz, vec3<f32>(1.0));
+                pbr_extra_spec = pbr_extra_spec + pt_col_clamped * (pow(max(dot(norm, pt_half), 0.0), pbr_shininess) * pt_ndotl * pt_atten);
             }
         }
     }
@@ -456,19 +464,24 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
 
     var final_rgb = total_diffuse_light * in.color.rgb * tex_color.rgb;
 
-    // Subtle roughness-modulated PBR specular sheen when a 4K normal+roughness map is bound
+    // Subtle dielectric roughness-modulated PBR specular sheen when a 4K normal+roughness map is bound
     // (inactive in strict Vanilla PS2 / SH2:EE where `default_normal_view` has `has_pbr_normal == false`).
-    // Responds smoothly to primary spotlight, aux parallel lights, character point lights, and
-    // clustered extra lights so PBR sheen never vanishes abruptly when the flashlight is off (`SH2-442`).
+    // Clamps incident light to [0, 1] matching `model3_od0`, applies roughness-aware Schlick Fresnel
+    // from dielectric F0 = 0.04, and enforces a matte floor on `mat_type == 2u || 3u` Lambert (`SH2-446`).
     if compute_pbr_spec {
-        let spec_weight = PBR_SKELETAL_SPEC_STRENGTH * pbr_smoothness * pbr_smoothness;
+        let n_dot_v = max(dot(norm, view_dir), 0.0);
+        let fresnel_grazing = max(pbr_smoothness, PBR_SKELETAL_SPEC_STRENGTH);
+        let pbr_fresnel = PBR_SKELETAL_SPEC_STRENGTH
+            + (fresnel_grazing - PBR_SKELETAL_SPEC_STRENGTH) * pow(1.0 - n_dot_v, 5.0);
+        let spec_norm = (pbr_shininess + 8.0) * 0.125;
+        let spec_weight = pbr_fresnel * pbr_smoothness * spec_norm;
         let h_vec = -l_dir + view_dir;
         let h_len = length(h_vec);
         let half_dir = select(view_dir, h_vec / h_len, h_len > 1e-4);
-        let spec_primary = pow(max(dot(norm, half_dir), 0.0), pbr_shininess)
-            * select(0.0, 1.0, n_dot_l > 0.0);
+        let spec_primary = pow(max(dot(norm, half_dir), 0.0), pbr_shininess) * n_dot_l;
+        let spot_col_clamped = min(spotlight.color_outer.xyz, vec3<f32>(1.0));
         final_rgb = final_rgb
-            + (spotlight.color_outer.xyz * (spec_primary * spot_cone * attenuation * pcss_vis) + pbr_extra_spec)
+            + (spot_col_clamped * (spec_primary * spot_cone * attenuation * pcss_vis) + pbr_extra_spec)
             * (spec_weight * env_tint_rgb);
     }
 

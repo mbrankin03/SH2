@@ -35,8 +35,10 @@ pub use gun_fx::{
 };
 
 pub use lens_flare::{
-    apply_ps2_lens_flare_smoothing, generate_procedural_lens_flare_rgba, GpuLensFlareQuad,
-    LensFlarePipeline, LensFlareSmoother, MAX_GPU_LENS_FLARE_QUADS, PS2_LENS_FLARE_FLICKER_FRAMES,
+    apply_ps2_lens_flare_smoothing, generate_procedural_lens_flare_rgba,
+    project_lens_flare_prism_uvz, GpuLensFlareQuad, LensFlarePipeline, LensFlareSmoother,
+    MAX_GPU_LENS_FLARE_QUADS, PC_LENS_FLARE_PRISM_STRIP_OFFSETS_MM,
+    PC_LENS_FLARE_PRISM_UNIQUE_OFFSETS_MM, PS2_LENS_FLARE_FLICKER_FRAMES,
     PS2_LENS_FLARE_SMOOTH_RATE, PS2_LENS_FLARE_Y_ASPECT,
 };
 pub use rain::{GpuRainSegment, RainParticlePipeline, RainUniforms, MAX_GPU_RAIN_SEGMENTS};

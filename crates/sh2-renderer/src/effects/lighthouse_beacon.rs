@@ -106,6 +106,7 @@ impl RenderContext {
             // `sh2pc.exe` `0x004dbe1e`: forces `z = 0.01f` near camera with `ZWRITEENABLE = FALSE`,
             // so skip `LensFlarePipeline` Reverse-Z center-pixel occlusion (`w = 0.0`).
             center_depth: [0.5, 0.5, 1.0, 0.0],
+            prism_verts: [[0.0; 4]; 4],
         };
         self.queue
             .write_buffer(&self.lighthouse_beacon_buffer, 0, bytemuck::bytes_of(&quad));

@@ -406,21 +406,26 @@ fn update_flashlight_lens_flare(
             rate,
             &mut state.lens_flare_scratch,
         );
-        // Project `flash_pos` into Reverse-Z NDC so `LensFlarePipeline::fs_main` performs the
-        // exact GPU Z-buffer occlusion check of `shLensFlareLightCenterIsVisible` (`0x00187090`,
-        // `Lens/lens_flare.c:63`), hiding the flare whenever James's arm or any mesh occludes it.
-        let clip = proj_mat * view_mat * flash_pos.extend(1.0);
+        // Project `flash_pos` and retail `sh2pc.exe` `FUN_00511520` (`0x00511520`) 6-vertex
+        // visibility prism into Reverse-Z NDC so `LensFlarePipeline::fs_main` performs 1:1 GPU
+        // Z-buffer occlusion without `x_jlight.mdl` (`0x0705`) self-occluding its own bulb (`SH2-446`).
+        let view_proj = proj_mat * view_mat;
+        let clip = view_proj * flash_pos.extend(1.0);
         let (center_uv, light_ndc_z) = if clip.w > 1e-5 {
             let ndc = clip.truncate() / clip.w;
             ([ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5], ndc.z)
         } else {
             ([-1.0, -1.0], -1.0)
         };
+        let prism_uvz = sh2_renderer::effects::project_lens_flare_prism_uvz(flash_pos, view_proj);
         state.gpu_lens_flare_scratch.clear();
         for q in &state.lens_flare_scratch {
             state.gpu_lens_flare_scratch.push(
-                sh2_renderer::effects::GpuLensFlareQuad::from(*q)
-                    .with_center_depth(center_uv, light_ndc_z),
+                sh2_renderer::effects::GpuLensFlareQuad::from(*q).with_prism_depth(
+                    center_uv,
+                    light_ndc_z,
+                    prism_uvz,
+                ),
             );
         }
         state

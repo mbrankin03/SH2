@@ -52,4 +52,31 @@ mod tests {
         assert!(WGSL_SKINNING_SHADER.contains("k_ndotl > 0.0 && dot(norm, h_key) > 0.0"));
         assert!(WGSL_SKINNING_SHADER.contains("let has_pbr_normal = mat_type != 4u"));
     }
+
+    #[test]
+    fn wgsl_skinning_shader_clamps_pbr_spec_and_applies_dielectric_matte_floor() {
+        // `SH2-446`: 4K PBR specular uses dielectric F0 = 0.04, clamps incident light to [0, 1]
+        // matching `model3_od0`, and applies a matte roughness floor (`0.62`) on Lambert
+        // `mat_type == 2u || mat_type == 3u` while remaining gated on `compute_pbr_spec`.
+        assert!(WGSL_SKINNING_SHADER.contains("const PBR_SKELETAL_SPEC_STRENGTH: f32 = 0.04;"));
+        assert!(
+            WGSL_SKINNING_SHADER.contains("const PBR_SKELETAL_MATTE_ROUGHNESS_MIN: f32 = 0.62;")
+        );
+        assert!(WGSL_SKINNING_SHADER.contains("mat_type == 2u || mat_type == 3u,"));
+        assert!(
+            WGSL_SKINNING_SHADER.contains("mix(PBR_SKELETAL_MATTE_ROUGHNESS_MIN, 1.0, n_sample.a)")
+        );
+        assert!(WGSL_SKINNING_SHADER.contains("min(spotlight.color_outer.xyz, vec3<f32>(1.0))"));
+        assert!(
+            WGSL_SKINNING_SHADER.contains("min(spotlight.parallel_colors[pi].xyz, vec3<f32>(1.0))")
+        );
+        assert!(WGSL_SKINNING_SHADER.contains("min(pt_col_far.xyz, vec3<f32>(1.0))"));
+        assert!(WGSL_SKINNING_SHADER.contains("min(cl_res.specular, vec3<f32>(1.0))"));
+        assert!(WGSL_SKINNING_SHADER
+            .contains("let compute_pbr_spec = has_pbr_normal && mat_type != 4u;"));
+        assert!(crate::light::clustered::WGSL_CLUSTERED_LIGHT_FUNCTIONS
+            .contains("min(l.color_far.xyz, vec3<f32>(1.0))"));
+        assert!(crate::light::clustered::WGSL_CLUSTERED_LIGHT_FUNCTIONS
+            .contains("cone * atten * vis * ndotl * spec_val"));
+    }
 }

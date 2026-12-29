@@ -423,18 +423,11 @@ impl RenderContext {
         }
 
         // 1.5 / 1.5b (pre-fog path): when fog is disabled or `ShadowBeforeCharacter` (`0x000a007d`
-        // / `0x00090016`), composite shadows onto `hdr_color_view` before Pass 1.6 deferred
-        // characters (and before `FogComputePipeline`).
+        // / `0x00090016`), composite shadows onto `hdr_color_view` against the unified Pass 1 scene
+        // Z-buffer (`self.depth_view`, `SH2-444`) before Pass 1.6 deferred characters (and before
+        // `FogComputePipeline`).
         if !shadow_dispatch.shadow_after_fog {
-            self.encode_shadow_passes(
-                encoder,
-                &self.hdr_color_view,
-                shadow_dispatch,
-                maps,
-                skeletal_meshes,
-                vis_filter.as_ref(),
-                main_frustum.as_ref(),
-            );
+            self.encode_shadow_passes(encoder, &self.hdr_color_view, shadow_dispatch);
         }
 
         // 1.6. Deferred skeletal character pass when `Check_DrawOrder` (`0x001a08a0`) returned
@@ -456,7 +449,10 @@ impl RenderContext {
                         load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
                     }),
-                    stencil_ops: None,
+                    stencil_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    }),
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: None,

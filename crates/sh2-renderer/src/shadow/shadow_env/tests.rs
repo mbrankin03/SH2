@@ -1,6 +1,7 @@
 use glam::Vec3;
 
 use super::*;
+use crate::shadow::blur::ShadowCompositeMode;
 
 #[test]
 fn shadow_env_bg_tables_and_dynamic_rules_match_retail_sh2pc() {
@@ -68,6 +69,65 @@ fn shadow_env_bg_tables_and_dynamic_rules_match_retail_sh2pc() {
         sh2shd_get_shadow_env_bg(0xd, 0x3d, 0, false, 0.0, 0.0),
         ShadowEnvEntry::new(0x3d, 999, 6000.0)
     );
+}
+
+#[test]
+fn shadow_env_bg_bfaw_stage_10_room_45_matches_sh2pc_005abed0() {
+    // `sh2pc.exe` `FUN_005abed0:5501-5504`: `DAT_01f7aa38 & 0x40` (Flag 710: BFaW attic candle).
+    assert_eq!(
+        sh2shd_get_shadow_env_bg_with_flags(0x10, 0x45, 0, false, 0.0, 0.0, false).flag,
+        0x29a
+    );
+    assert_eq!(
+        sh2shd_get_shadow_env_bg_with_flags(0x10, 0x45, 0, false, 0.0, 0.0, true).flag,
+        999
+    );
+    // Other rooms in stage 0x10 keep DEFAULT_ENV_BG (`flag = 0`).
+    assert_eq!(
+        sh2shd_get_shadow_env_bg_with_flags(0x10, 0x44, 0, false, 0.0, 0.0, true).flag,
+        DEFAULT_ENV_BG.flag
+    );
+}
+
+#[test]
+fn shadow_filter_override_matches_sh2pc_dat_01dbbda2() {
+    // `DAT_01dbbda2 == 1` -> `FUN_00445630(0, 0)` -> Subtractive:
+    // - `ps21` (`0x0b:0x15`, `FUN_005abed0:5452`)
+    assert_eq!(
+        resolve_shadow_filter_override(0x0b, 0x15, 0, 0.0, true),
+        Some(ShadowCompositeMode::Subtractive)
+    );
+    assert_eq!(
+        resolve_shadow_filter_override(0x0b, 0x15, 0, 0.0, false),
+        Some(ShadowCompositeMode::Subtractive)
+    );
+    // - Demo `0x54` at `demo_frame >= 1670.0` (`FUN_005acd60:5969-5970`)
+    assert_eq!(
+        resolve_shadow_filter_override(0x0c, 0x19, 0x54, 1669.5, false),
+        None
+    );
+    assert_eq!(
+        resolve_shadow_filter_override(0x0c, 0x19, 0x54, 1670.0, false),
+        Some(ShadowCompositeMode::Subtractive)
+    );
+
+    // `DAT_01dbbda2 == 2` -> `FUN_00445630(1, 0)` -> Multiplicative (gameplay + flashlight OFF):
+    // - `rr25` (`0x0c:0x19`), `rr71` (`0x0c:0x47`), `ru53` (`0x0d:0x35`)
+    for (stage, room) in [(0x0c, 0x19), (0x0c, 0x47), (0x0d, 0x35)] {
+        assert_eq!(
+            resolve_shadow_filter_override(stage, room, 0, 0.0, false),
+            Some(ShadowCompositeMode::Multiplicative),
+            "stage {stage:#x} room {room:#x} FL-OFF"
+        );
+        assert_eq!(
+            resolve_shadow_filter_override(stage, room, 0, 0.0, true),
+            None,
+            "stage {stage:#x} room {room:#x} FL-ON"
+        );
+    }
+
+    // Unlisted rooms return `None` (`DAT_01dbbda2 == 0`).
+    assert_eq!(resolve_shadow_filter_override(9, 0x1e, 0, 0.0, false), None);
 }
 
 #[test]

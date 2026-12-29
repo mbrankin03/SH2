@@ -21,8 +21,8 @@ use super::outdoor_parallel::{
     OUTDOOR_STRIP_TYPE3_MIN_EXTRUDE_MM, OUTDOOR_STRIP_TYPE4_MIN_EXTRUDE_MM,
 };
 use super::shadow_env::{
-    sh2shd_get_demo_shadow_env_for_bg_full, sh2shd_get_shadow_env_bg_full, BgShadowLightOverride,
-    ShadowEnvEntry,
+    sh2shd_get_demo_shadow_env_for_bg_full, sh2shd_get_shadow_env_bg_full_with_flags,
+    BgShadowLightOverride, ShadowEnvEntry,
 };
 use super::shadow_off::ShadowOffWork;
 use super::volume::{ShadowVolumeScratch, ShadowVolumeVertex};
@@ -144,10 +144,23 @@ pub fn build_bg_kg2_shadow_volumes(
     scratch: &mut ShadowVolumeScratch,
     stencil_out: &mut Vec<ShadowVolumeVertex>,
 ) -> BgShadowBuildResult {
+    build_bg_kg2_shadow_volumes_with_flags(input, false, shadow_off, scratch, stencil_out)
+}
+
+/// Flag-aware variant of [`build_bg_kg2_shadow_volumes`] propagating Event Flag `710`
+/// (`DAT_01f7aa38 & 0x40`, Born From a Wish `0x10:0x45` attic candlestick lit; `sh2pc.exe`
+/// `FUN_005abed0:5501-5504`).
+pub fn build_bg_kg2_shadow_volumes_with_flags(
+    input: &BgShadowBuildInput<'_>,
+    bfw_attic_candle_lit: bool,
+    shadow_off: &ShadowOffWork,
+    scratch: &mut ShadowVolumeScratch,
+    stencil_out: &mut Vec<ShadowVolumeVertex>,
+) -> BgShadowBuildResult {
     let (bg_env, env_light_override) = if input.drama_demo_number > 0 {
         sh2shd_get_demo_shadow_env_for_bg_full(input.drama_demo_number as i32, input.demo_frame)
     } else {
-        sh2shd_get_shadow_env_bg_full(
+        sh2shd_get_shadow_env_bg_full_with_flags(
             input.stage_id,
             input.room_id,
             input.event_progress,
@@ -156,6 +169,7 @@ pub fn build_bg_kg2_shadow_volumes(
             input.jms_z_mm,
             input.jms_yaw,
             input.view_pos_mm.y,
+            bfw_attic_candle_lit,
         )
     };
 

@@ -417,7 +417,7 @@ impl RenderContext {
             height,
             rgba,
             refract_view,
-            &self.depth_view,
+            &self.depth_sample_view,
             &self.water_utility_textures,
         );
     }

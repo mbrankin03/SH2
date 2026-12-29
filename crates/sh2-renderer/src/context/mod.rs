@@ -70,7 +70,12 @@ pub struct RenderContext {
     pub output_format: wgpu::TextureFormat,
 
     pub depth_texture: wgpu::Texture,
+    /// Combined depth+stencil attachment view (`TextureAspect::All`) shared by Pass 1 geometry,
+    /// Pass 1.5 stencil shadow volumes, Pass 1.5b drop shadows, and post-fog overlays (`SH2-444`).
     pub depth_view: wgpu::TextureView,
+    /// Depth-only sampling view (`TextureAspect::DepthOnly`) bound as `texture_depth_2d` in fog,
+    /// post-processing, GTAO, water, fog-particle, and lens-flare shaders (`SH2-444`).
+    pub depth_sample_view: wgpu::TextureView,
 
     pub hdr_color_texture: wgpu::Texture,
     pub hdr_color_view: wgpu::TextureView,

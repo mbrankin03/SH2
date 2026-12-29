@@ -33,8 +33,9 @@ impl RenderContext {
         device: &wgpu::Device,
         width: u32,
         height: u32,
+        scene_depth_format: wgpu::TextureFormat,
     ) -> (
-        (wgpu::Texture, wgpu::TextureView),
+        (wgpu::Texture, wgpu::TextureView, wgpu::TextureView),
         (wgpu::Texture, wgpu::TextureView),
         (wgpu::Texture, wgpu::TextureView),
         (wgpu::Texture, wgpu::TextureView),
@@ -47,16 +48,21 @@ impl RenderContext {
         };
 
         let depth_texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("32-bit Float Depth Texture"),
+            label: Some("Unified Scene Depth-Stencil Texture (SH2-444)"),
             size: extent,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: Self::DEPTH_FORMAT,
+            format: scene_depth_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let depth_view = depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let depth_sample_view = depth_texture.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("Unified Scene Depth-Only Sample View (SH2-444)"),
+            aspect: wgpu::TextureAspect::DepthOnly,
+            ..Default::default()
+        });
 
         let hdr_color_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("HDR Color Texture"),
@@ -119,7 +125,7 @@ impl RenderContext {
             prev_frame_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
         (
-            (depth_texture, depth_view),
+            (depth_texture, depth_view, depth_sample_view),
             (hdr_color_texture, hdr_color_view),
             (fog_color_texture, fog_color_view),
             (ldr_output_texture, ldr_output_view),

@@ -75,7 +75,7 @@ impl RenderContext {
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
-                        resource: wgpu::BindingResource::TextureView(&self.depth_view),
+                        resource: wgpu::BindingResource::TextureView(&self.depth_sample_view),
                     },
                 ],
             });

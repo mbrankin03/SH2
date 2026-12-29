@@ -39,8 +39,9 @@ pub use bg_extrude::{
 };
 pub use bg_shadow::{
     bg_kg2_part_extrude_dist_mm, bg_kg2_strip_enabled, build_bg_kg2_shadow_volumes,
-    get_spot_camera_angle, BgShadowBuildInput, BgShadowBuildResult, BG_KG2_SKIP_HEADER_TYPE,
-    BG_PARALLEL_VIRTUAL_LIGHT_DIST_MM, MAX_BG_KG2_MAPS,
+    build_bg_kg2_shadow_volumes_with_flags, get_spot_camera_angle, BgShadowBuildInput,
+    BgShadowBuildResult, BG_KG2_SKIP_HEADER_TYPE, BG_PARALLEL_VIRTUAL_LIGHT_DIST_MM,
+    MAX_BG_KG2_MAPS,
 };
 pub use blur::{
     evaluate_ps2_shadow_color, ShadowBlurPipeline, ShadowBlurUniforms, ShadowCompositeMode,
@@ -82,17 +83,18 @@ pub use self_shadow::{
 };
 pub use shadow_env::{
     apply_pc_char_shadow_light_override, check_bg_light_exist,
-    is_pc_gameplay_char_shadow_suppressed, sh2shd_get_demo_drop_shadow_env,
-    sh2shd_get_demo_drop_shadow_env_at_frame, sh2shd_get_demo_jms_shadow_env,
-    sh2shd_get_demo_shadow_env_for_bg, sh2shd_get_demo_shadow_env_for_bg_full,
-    sh2shd_get_demo_shadow_env_for_char, sh2shd_get_demo_shadow_env_for_char_full,
-    sh2shd_get_drop_shadow_env, sh2shd_get_jms_shadow_env, sh2shd_get_shadow_env_bg,
-    sh2shd_get_shadow_env_bg_full, sh2shd_get_shadow_env_chr, sh2shd_get_shadow_env_chr_full,
-    BgShadowLightOverride, CharShadowLightOverride, CharShadowLightState, DropShadowEnv,
-    JmsShadowEnv, JmsShadowEnvAction, ShadowEnvEntry, AP_ENV, BW_ENV, CB_ENV, CC_ENV,
-    DEFAULT_DROP_ENV, DEFAULT_ENV_BG, DEFAULT_ENV_CHR, DEMO_JMS_BIAS_TEST2, DEMO_JMS_HEIGHT_TEST2,
-    DEMO_JMS_SCALE_TEST2, HP_ENV, JMS_SHADOW_ENV_DEFAULT, JMS_SHADOW_ENV_DEMO_DEFAULT, PS_ENV,
-    RR_ENV, RU_ENV,
+    is_pc_gameplay_char_shadow_suppressed, resolve_shadow_filter_override,
+    sh2shd_get_demo_drop_shadow_env, sh2shd_get_demo_drop_shadow_env_at_frame,
+    sh2shd_get_demo_jms_shadow_env, sh2shd_get_demo_shadow_env_for_bg,
+    sh2shd_get_demo_shadow_env_for_bg_full, sh2shd_get_demo_shadow_env_for_char,
+    sh2shd_get_demo_shadow_env_for_char_full, sh2shd_get_drop_shadow_env,
+    sh2shd_get_jms_shadow_env, sh2shd_get_shadow_env_bg, sh2shd_get_shadow_env_bg_full,
+    sh2shd_get_shadow_env_bg_full_with_flags, sh2shd_get_shadow_env_bg_with_flags,
+    sh2shd_get_shadow_env_chr, sh2shd_get_shadow_env_chr_full, BgShadowLightOverride,
+    CharShadowLightOverride, CharShadowLightState, DropShadowEnv, JmsShadowEnv, JmsShadowEnvAction,
+    ShadowEnvEntry, AP_ENV, BW_ENV, CB_ENV, CC_ENV, DEFAULT_DROP_ENV, DEFAULT_ENV_BG,
+    DEFAULT_ENV_CHR, DEMO_JMS_BIAS_TEST2, DEMO_JMS_HEIGHT_TEST2, DEMO_JMS_SCALE_TEST2, HP_ENV,
+    JMS_SHADOW_ENV_DEFAULT, JMS_SHADOW_ENV_DEMO_DEFAULT, PS_ENV, RR_ENV, RU_ENV,
 };
 pub use shadow_off::{
     is_drop_shadow_caster_allowed, is_pc_demo_char_shadow_suppressed, ShadowOffWork,

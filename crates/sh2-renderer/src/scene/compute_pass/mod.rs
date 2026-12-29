@@ -146,15 +146,7 @@ impl RenderContext {
             // and populate `screen_shadow_view` before Pass 2b decals/transparent/hair/blood so
             // dense distance fog never washes out stencil or drop shadows (`SH2-442`).
             if shadow_dispatch.shadow_after_fog {
-                self.encode_shadow_passes(
-                    encoder,
-                    &self.fog_color_view,
-                    shadow_dispatch,
-                    maps,
-                    skeletal_meshes,
-                    vis_filter,
-                    main_frustum,
-                );
+                self.encode_shadow_passes(encoder, &self.fog_color_view, shadow_dispatch);
             }
 
             // Merged depth-attached post-fog pass group (`fog_color_view` + `depth_view`, `SH2-296`):
@@ -218,7 +210,10 @@ impl RenderContext {
                                 load: wgpu::LoadOp::Load,
                                 store: wgpu::StoreOp::Store,
                             }),
-                            stencil_ops: None,
+                            stencil_ops: Some(wgpu::Operations {
+                                load: wgpu::LoadOp::Load,
+                                store: wgpu::StoreOp::Store,
+                            }),
                         }),
                         timestamp_writes: None,
                         occlusion_query_set: None,
@@ -270,7 +265,10 @@ impl RenderContext {
                                 load: wgpu::LoadOp::Load,
                                 store: wgpu::StoreOp::Store,
                             }),
-                            stencil_ops: None,
+                            stencil_ops: Some(wgpu::Operations {
+                                load: wgpu::LoadOp::Load,
+                                store: wgpu::StoreOp::Store,
+                            }),
                         }),
                         timestamp_writes: None,
                         occlusion_query_set: None,
@@ -318,7 +316,10 @@ impl RenderContext {
                                 load: wgpu::LoadOp::Load,
                                 store: wgpu::StoreOp::Store,
                             }),
-                            stencil_ops: None,
+                            stencil_ops: Some(wgpu::Operations {
+                                load: wgpu::LoadOp::Load,
+                                store: wgpu::StoreOp::Store,
+                            }),
                         }),
                         timestamp_writes: None,
                         occlusion_query_set: None,
@@ -373,7 +374,10 @@ impl RenderContext {
                             load: wgpu::LoadOp::Load,
                             store: wgpu::StoreOp::Store,
                         }),
-                        stencil_ops: None,
+                        stencil_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        }),
                     }),
                     timestamp_writes: None,
                     occlusion_query_set: None,

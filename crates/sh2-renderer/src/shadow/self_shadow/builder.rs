@@ -156,6 +156,7 @@ pub fn build_character_shadow_volumes_with_options(
     drop_out: &mut Vec<ShadowVolumeVertex>,
 ) -> CharacterShadowBuildResult {
     let is_james = (0x100..=0x103).contains(&input.chara_id);
+    let is_weapon = (0x800..=0x80a).contains(&input.chara_id);
     if input.drama_demo_number == 0
         && is_pc_gameplay_char_shadow_suppressed(
             input.stage_id,
@@ -200,6 +201,12 @@ pub fn build_character_shadow_volumes_with_options(
     let mut effective_parallel_dir = input.parallel_light_dir;
     let mut extrude_dist = chr_env.dist_mm;
     let mut point_far_mm = drop_opts.point_light_far_mm;
+    if is_weapon && check_self_spot(effective_type) {
+        // `sh2pc.exe` `FUN_005a69f0:1892-1910`: held weapons (`0x800..=0x80a`) in self-spot
+        // modes (`6..=8`) inherit James's resolved `DAT_01dbbd00` light position and `6000.0` mm
+        // extrusion distance (`local_dc = 6000.0`).
+        extrude_dist = 6000.0;
+    }
 
     if let Some(ov) = chr_light_ov {
         match ov {
@@ -374,8 +381,15 @@ pub fn build_character_shadow_volumes_with_options(
         &mut excluded_parts,
     );
     let chr_env_suppressed = chr_env.flag == SHADOW_ENV_FLAG_SUPPRESS;
-    let stencil_suppressed =
-        shadow_off_suppressed || chr_env_suppressed || effective_type == 9 || missing_parallel_dir;
+    // `sh2pc.exe` `FUN_005a69f0:2061-2065`: in self-parallel modes (`1..=3`), held weapons
+    // (`0x800..=0x80a`) only emit stencil shadows when `shadow_type == 1 || shadow_type == 3`
+    // (skipping mode `2`, where James's upper body is excluded from self-parallel casting).
+    let weapon_self_para_suppressed = is_weapon && effective_type == 2;
+    let stencil_suppressed = shadow_off_suppressed
+        || chr_env_suppressed
+        || effective_type == 9
+        || missing_parallel_dir
+        || weapon_self_para_suppressed;
     if !shadow_off_suppressed {
         let exclusion = JamesSelfShadowExclusion::for_character(input.chara_id, effective_type);
         for &p in exclusion.excluded_parts() {

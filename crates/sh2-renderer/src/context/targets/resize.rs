@@ -23,15 +23,16 @@ impl RenderContext {
         self.config.height = height;
 
         let (
-            (depth_texture, depth_view),
+            (depth_texture, depth_view, depth_sample_view),
             (hdr_color_texture, hdr_color_view),
             (fog_color_texture, fog_color_view),
             (ldr_output_texture, ldr_output_view),
             (prev_frame_texture, prev_frame_view),
-        ) = Self::create_offscreen_targets(&self.device, width, height);
+        ) = Self::create_offscreen_targets(&self.device, width, height, self.depth_format);
 
         self.depth_texture = depth_texture;
         self.depth_view = depth_view;
+        self.depth_sample_view = depth_sample_view;
         self.hdr_color_texture = hdr_color_texture;
         self.hdr_color_view = hdr_color_view;
         self.fog_color_texture = fog_color_texture;
@@ -74,7 +75,7 @@ impl RenderContext {
                 let bind_group = self.gtao_pipeline.create_bind_group(
                     &self.device,
                     &self.camera_buffer,
-                    &self.depth_view,
+                    &self.depth_sample_view,
                     &self.hdr_color_view,
                     &color_view,
                     &self.screen_shadow_view,
@@ -82,7 +83,7 @@ impl RenderContext {
                 let bind_group_pre_shadow = self.gtao_pipeline.create_bind_group(
                     &self.device,
                     &self.camera_buffer,
-                    &self.depth_view,
+                    &self.depth_sample_view,
                     &self.hdr_color_view,
                     &color_view,
                     &self.dummy_shadow_mask_view,
@@ -198,7 +199,7 @@ impl RenderContext {
         self.shadow_bilateral_bind_group = self.shadow_blur_pipeline.create_bilateral_bind_group(
             &self.device,
             &self.shadow_mask_view,
-            &self.depth_view,
+            &self.depth_sample_view,
             &self.camera_buffer,
         );
 
@@ -257,7 +258,7 @@ impl RenderContext {
                 &self.camera_buffer,
                 &self.spotlight_buffer,
                 &self.post_buffer,
-                &self.depth_view,
+                &self.depth_sample_view,
                 &self.hdr_color_view,
                 &self.fog_color_view,
                 &self.shadow_depth_view,
@@ -294,7 +295,7 @@ impl RenderContext {
                     },
                     wgpu::BindGroupEntry {
                         binding: 3,
-                        resource: wgpu::BindingResource::TextureView(&self.depth_view),
+                        resource: wgpu::BindingResource::TextureView(&self.depth_sample_view),
                     },
                     wgpu::BindGroupEntry {
                         binding: 4,
@@ -338,7 +339,7 @@ impl RenderContext {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&self.depth_view),
+                    resource: wgpu::BindingResource::TextureView(&self.depth_sample_view),
                 },
             ],
         });

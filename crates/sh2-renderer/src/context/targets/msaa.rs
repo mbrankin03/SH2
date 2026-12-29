@@ -105,7 +105,7 @@ impl RenderContext {
                     self.config.width,
                     self.config.height,
                     Self::HDR_FORMAT,
-                    Self::DEPTH_FORMAT,
+                    self.depth_format,
                     &self.hdr_color_view,
                     sample_count,
                 ));
@@ -131,7 +131,7 @@ impl RenderContext {
                     width,
                     height,
                     Self::HDR_FORMAT,
-                    Self::DEPTH_FORMAT,
+                    self.depth_format,
                     &self.hdr_color_view,
                     samples,
                 ));

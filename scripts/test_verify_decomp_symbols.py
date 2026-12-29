@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/verify_decomp_symbols.py (SH2-481)."""
+"""Unit tests for scripts/verify_decomp_symbols.py and scripts/decomp_range_map.py (SH2-481)."""
 
 from __future__ import annotations
 
@@ -12,21 +12,35 @@ import unittest
 import zlib
 from pathlib import Path
 
+import decomp_range_map as drm
 import verify_decomp_symbols as vds
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
 
 
-def _make_index(label: str, pairs: list[tuple[int, int]]) -> vds.SymbolIndex:
-    idx = vds.SymbolIndex(label)
-    idx.load_pairs(pairs)
+def _make_index(
+    label: str,
+    pairs: list[tuple[int, int]],
+    *,
+    strict_runs: bool = False,
+) -> drm.SymbolIndex:
+    idx = drm.SymbolIndex(label)
+    if strict_runs:
+        idx.load_pairs(
+            pairs,
+            require_non_empty_size=True,
+            require_disjoint=True,
+            bounds=(drm.PC_TEXT_MIN, drm.PC_TEXT_MAX),
+        )
+    else:
+        idx.load_pairs(pairs)
     return idx
 
 
-def _write_synthetic_pe(path: Path, text_bytes: bytes) -> None:
+def _write_synthetic_pe(path: Path, text_bytes: bytes, *, opt_magic: int = drm.PE32_MAGIC) -> None:
     """Write a minimal valid 32-bit PE with a single `.text` section matching `sh2pc.exe` bounds."""
-    assert len(text_bytes) == vds.PC_TEXT_MAX - vds.PC_TEXT_MIN
+    assert len(text_bytes) == drm.PC_TEXT_MAX - drm.PC_TEXT_MIN
     e_lfanew = 0x80
     opt_size = 0xE0
     sec_off = e_lfanew + 24 + opt_size
@@ -37,6 +51,7 @@ def _write_synthetic_pe(path: Path, text_bytes: bytes) -> None:
     buf[e_lfanew : e_lfanew + 4] = b"PE\x00\x00"
     struct.pack_into("<H", buf, e_lfanew + 6, 1)  # num_sections
     struct.pack_into("<H", buf, e_lfanew + 20, opt_size)
+    struct.pack_into("<H", buf, e_lfanew + 24, opt_magic)
     struct.pack_into("<I", buf, e_lfanew + 24 + 28, 0x0040_0000)  # ImageBase
     buf[sec_off : sec_off + 8] = b".text\x00\x00\x00"
     struct.pack_into(
@@ -44,7 +59,7 @@ def _write_synthetic_pe(path: Path, text_bytes: bytes) -> None:
         buf,
         sec_off + 8,
         len(text_bytes),
-        vds.PC_TEXT_MIN - 0x0040_0000,
+        drm.PC_TEXT_MIN - 0x0040_0000,
         len(text_bytes),
         rptr,
     )
@@ -60,143 +75,181 @@ class VerifyDecompSymbolsTests(unittest.TestCase):
         self.assertIsNone(idx.lookup(0x0010_0120))
         self.assertIsNone(idx.lookup(0x0010_00FF))
 
-    def test_range_map_round_trip_with_code_runs(self) -> None:
+    def test_range_map_round_trip_and_v1_compat(self) -> None:
         slus = _make_index("SLUS", [(0x0010_0000, 0x10)])
         slpm = _make_index("SLPM", [(0x0010_0040, 0x08)])
         sh2pc = _make_index("sh2pc", [(0x004A_2A50, 0x4B2)])
-        runs = _make_index("runs", [(0x0040_1000, 0x200), (0x004A_2A50, 0x4B2)])
+        runs = _make_index("runs", [(0x0040_1000, 0x200), (0x004A_2A50, 0x4B2)], strict_runs=True)
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "code_ranges.bin"
-            vds.write_range_map(path, slus, slpm, sh2pc, runs)
+            v2_path = Path(tmp) / "v2.bin"
+            drm.write_range_map(v2_path, slus, slpm, sh2pc, runs)
             out_s, out_p, out_c, out_r = (
-                vds.SymbolIndex("s"),
-                vds.SymbolIndex("p"),
-                vds.SymbolIndex("c"),
-                vds.SymbolIndex("r"),
+                drm.SymbolIndex("s"),
+                drm.SymbolIndex("p"),
+                drm.SymbolIndex("c"),
+                drm.SymbolIndex("r"),
             )
-            counts = vds.load_range_map(path, out_s, out_p, out_c, out_r)
-            self.assertEqual(counts, (1, 1, 1))
-            self.assertEqual(out_s.raw_pairs(), slus.raw_pairs())
-            self.assertEqual(out_p.raw_pairs(), slpm.raw_pairs())
-            self.assertEqual(out_c.raw_pairs(), sh2pc.raw_pairs())
+            self.assertEqual(drm.load_range_map(v2_path, out_s, out_p, out_c, out_r), (1, 1, 1))
             self.assertEqual(out_r.raw_pairs(), runs.raw_pairs())
 
-    def test_range_map_backwards_compat_without_code_runs(self) -> None:
-        slus = _make_index("SLUS", [(0x0010_0000, 0x10)])
-        slpm = _make_index("SLPM", [])
-        sh2pc = _make_index("sh2pc", [(0x004B_1050, 0x55)])
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "v1.bin"
-            vds.write_range_map(path, slus, slpm, sh2pc)
-            out_s, out_p, out_c, out_r = (
-                vds.SymbolIndex("s"),
-                vds.SymbolIndex("p"),
-                vds.SymbolIndex("c"),
-                vds.SymbolIndex("r"),
-            )
-            counts = vds.load_range_map(path, out_s, out_p, out_c, out_r)
-            self.assertEqual(counts, (1, 0, 1))
-            self.assertEqual(out_r.ranges, [])
+            v1_path = Path(tmp) / "v1.bin"
+            drm.write_range_map(v1_path, slus, slpm, sh2pc)
+            out_r_v1 = drm.SymbolIndex("r_v1")
+            self.assertEqual(drm.load_range_map(v1_path, out_s, out_p, out_c, out_r_v1), (1, 1, 1))
+            self.assertEqual(out_r_v1.ranges, [])
 
-    def test_range_map_rejects_corrupt_and_truncated_files(self) -> None:
+    def test_range_map_validation_rejects_bad_runs_and_headers(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bad_magic = Path(tmp) / "bad.bin"
             bad_magic.write_bytes(zlib.compress(b"NOPE" + b"\x00" * 12))
             with self.assertRaises(ValueError):
-                vds.load_range_map(
-                    bad_magic,
-                    vds.SymbolIndex("s"),
-                    vds.SymbolIndex("p"),
-                    vds.SymbolIndex("c"),
-                )
+                drm.load_range_map(bad_magic, drm.SymbolIndex("s"), drm.SymbolIndex("p"), drm.SymbolIndex("c"))
+
             truncated = Path(tmp) / "trunc.bin"
             truncated.write_bytes(zlib.compress(b"SH2R" + struct.pack("<III", 1, 0, 0)))
             with self.assertRaises(ValueError):
-                vds.load_range_map(
-                    truncated,
-                    vds.SymbolIndex("s"),
-                    vds.SymbolIndex("p"),
-                    vds.SymbolIndex("c"),
-                )
+                drm.load_range_map(truncated, drm.SymbolIndex("s"), drm.SymbolIndex("p"), drm.SymbolIndex("c"))
 
-    def test_unmapped_ps2_address_flagged(self) -> None:
-        stats = vds.audit_doc_lines(
-            "crates/sh2-core/src/example.rs",
-            ["/// Unmapped PS2 symbol (`0x00100001`)."],
-            slus=_make_index("SLUS", [(0x0010_0100, 0x20)]),
-            slpm=_make_index("SLPM", []),
-            sh2pc=_make_index("sh2pc", []),
-        )
-        self.assertEqual(stats.ps2_unmapped, [("crates/sh2-core/src/example.rs", 1, "0x00100001")])
-        self.assertEqual(stats.pc_unmapped, [])
+        # Zero-length, overlapping, and out-of-bounds pc_code_runs must raise ValueError.
+        for bad_pairs in (
+            [(0x0040_1000, 0)],
+            [(0x0040_1000, 0x20), (0x0040_1010, 0x20)],
+            [(0x0040_1020, 0x10), (0x0040_1000, 0x10)],
+            [(0x0040_0FF0, 0x20)],
+            [(0x0062_8FF0, 0x20)],
+        ):
+            with self.subTest(bad_pairs=bad_pairs), self.assertRaises(ValueError):
+                _make_index("runs", bad_pairs, strict_runs=True)
 
-    def test_pc_text_indirect_and_padding_rejection(self) -> None:
+    def test_unmapped_ps2_and_range_end_prefix_strictness(self) -> None:
         runs = _make_index(
             "runs",
             [
+                (0x0049_9800, 0x0049_99A8 - 0x0049_9800),  # 0x004999a8 is first pad byte
                 (0x004A_2A50, 0x004A_2F02 - 0x004A_2A50),  # 0x004a2f02 is first pad byte
-                (0x004B_1500, 0x40),  # contains 0x004b151b
-                (0x0057_1200, 0x80),  # contains 0x00571234
+                (0x004B_1500, 0x40),
+                (0x0057_1200, 0x80),
             ],
+            strict_runs=True,
         )
         lines = [
+            "/// Unmapped PS2 symbol (`0x00100001`).",
             "/// Eddie indirect (`0x004b151b`) and stage indirect (`0x00571234`).",
-            "/// Half-open range end (`0x004a2760..0x004a2f02`).",
-            "/// Standalone padding address (`0x004a2f02`).",
-            "/// Padding inside align gap (`0x004999af`).",
-            "/// Tail zero-pad beyond real code (`0x00628000`).",
-            "/// Non-code literals: `0x004e4942`, `0x00606080`, `0x00608060`, `0x004E4942`.",
+            "/// Valid hex range end (`0x004a2760..0x004a2f02`).",
+            "/// Valid FUN range end (`FUN_00499800..0x004999a8`).",
+            "/// Invalid ellipsis (`...0x004a2f02`).",
+            "/// Invalid bare dots (`..0x004a2f02`).",
+            "/// Invalid word prefix (`foo..0x004a2f02`).",
+            "/// Standalone padding (`0x004a2f02`), align gap (`0x004999af`), tail (`0x00628000`).",
             "/// Outside code gap (PS2 BSS `0x003c7ed0`, PE base `0x00400000`).",
         ]
         stats = vds.audit_doc_lines(
             "crates/sh2-core/src/example.rs",
             lines,
-            slus=_make_index("SLUS", []),
+            slus=_make_index("SLUS", [(0x0010_0100, 0x20)]),
             slpm=_make_index("SLPM", []),
             sh2pc=_make_index("sh2pc", [(0x004A_2760, 0x20)]),
             pc_code_runs=runs,
         )
         self.assertEqual(stats.exact_hits, 1)  # 0x004a2760
-        self.assertEqual(stats.pc_text_indirect_hits, 3)  # 0x004b151b, 0x00571234, ..0x004a2f02
-        self.assertEqual(stats.non_code_literal_hits, 4)  # 0x004e4942, 0x00606080, 0x00608060, 0x004E4942
-        self.assertEqual(stats.ps2_unmapped, [])
+        self.assertEqual(stats.pc_text_indirect_hits, 4)  # 0x004b151b, 0x00571234, ..0x004a2f02, ..0x004999a8
+        self.assertEqual(stats.ps2_unmapped, [("crates/sh2-core/src/example.rs", 1, "0x00100001")])
         self.assertEqual(
             stats.pc_unmapped,
             [
-                ("crates/sh2-core/src/example.rs", 3, "0x004a2f02"),
-                ("crates/sh2-core/src/example.rs", 4, "0x004999af"),
-                ("crates/sh2-core/src/example.rs", 5, "0x00628000"),
+                ("crates/sh2-core/src/example.rs", 5, "0x004a2f02"),
+                ("crates/sh2-core/src/example.rs", 6, "0x004a2f02"),
+                ("crates/sh2-core/src/example.rs", 7, "0x004a2f02"),
+                ("crates/sh2-core/src/example.rs", 8, "0x004a2f02"),
+                ("crates/sh2-core/src/example.rs", 8, "0x004999af"),
+                ("crates/sh2-core/src/example.rs", 8, "0x00628000"),
             ],
         )
 
-    def test_extract_pc_code_runs_filters_padding(self) -> None:
-        text = bytearray(b"\x55" * (vds.PC_TEXT_MAX - vds.PC_TEXT_MIN))
-        # Insert 8-byte 0x90 pad, 4-byte 0xCC pad, 4-byte 0x00 immediate (must stay code!), and 32-byte 0x00 tail.
+    def test_non_code_literals_require_file_and_context(self) -> None:
+        slus, slpm = _make_index("s", []), _make_index("p", [])
+        sh2pc = _make_index("c", [(0x004A_2A50, 0x4B2)])
+        runs = _make_index("runs", [(0x004E_4942, 0x10)], strict_runs=True)
+
+        # Positive cases matching verified repository files and literal phrasing.
+        for rel, line in (
+            ("crates/sh2-assets/src/formats/glb/mod.rs", '/// GLB BIN chunk type (`"BIN\\0"` = `0x004E4942`).'),
+            ("crates/sh2-core/src/world/elevator_panel.rs", "/// `1` = Blue (`0x00606080`, `sh2pc.exe` `0x004a2e55`)."),
+            ("crates/sh2-core/src/world/elevator_panel.rs", "/// `4` = Green (`0x00608060`, `sh2pc.exe` `0x004a2e71`)."),
+            ("crates/sh2-ui/src/puzzle_hud/cursor.rs", "//! RGB tint (`0x00606080` Blue, `0x00608060` Green)."),
+            ("crates/sh2-ui/src/puzzle_hud/overlays.rs", "/// calls `FUN_004a2a50(4)` -> Green tint `0x00608060`)."),
+        ):
+            with self.subTest(pos=(rel, line)):
+                st = vds.audit_doc_lines(rel, [line], slus=slus, slpm=slpm, sh2pc=sh2pc, pc_code_runs=runs)
+                self.assertGreaterEqual(st.non_code_literal_hits, 1)
+                self.assertEqual(st.pc_unmapped, [])
+
+        # Negative cases: fabricated code citations reusing the same hex values must be rejected.
+        for rel, line in (
+            ("crates/sh2-core/src/world/elevator_panel.rs", "/// Calls `FUN_00606080` (`0x00606080`) in `sh2pc.exe`."),
+            ("crates/sh2-core/src/world/elevator_panel.rs", "/// Blue (`0x00606080`) calls `FUN_00606080`."),
+            ("crates/sh2-ui/src/puzzle_hud/cursor.rs", "//! `FUN_00608060` (`0x00608060`) Green tint."),
+            ("crates/sh2-assets/src/formats/glb/mod.rs", "/// `0x004e4942` in sh2pc.exe."),
+            ("crates/sh2-core/src/ai/fake.rs", "/// Blue (`0x00606080`)."),
+        ):
+            with self.subTest(neg=(rel, line)):
+                st = vds.audit_doc_lines(rel, [line], slus=slus, slpm=slpm, sh2pc=sh2pc, pc_code_runs=runs)
+                self.assertEqual(st.non_code_literal_hits, 0)
+                if "0x004e4942" not in line.lower():
+                    self.assertEqual(len(st.pc_unmapped), 1)
+                else:
+                    # `0x004e4942` is classified as code (`pc_text_indirect`), never `non_code_literal`.
+                    self.assertEqual(st.pc_text_indirect_hits, 1)
+
+    def test_legacy_missing_code_runs_restricts_fallback(self) -> None:
+        stats = vds.audit_doc_lines(
+            "crates/sh2-core/src/example.rs",
+            ["/// Stage `0x00571234`, non-stage `0x004b151b`, pad `0x00606081`."],
+            slus=_make_index("s", []),
+            slpm=_make_index("p", []),
+            sh2pc=_make_index("c", []),
+            pc_code_runs=None,
+        )
+        self.assertEqual(stats.pc_text_indirect_hits, 1)  # 0x00571234 only
+        self.assertEqual(
+            stats.pc_unmapped,
+            [
+                ("crates/sh2-core/src/example.rs", 1, "0x004b151b"),
+                ("crates/sh2-core/src/example.rs", 1, "0x00606081"),
+            ],
+        )
+
+    def test_extract_pc_code_runs_filters_padding_and_checks_pe32_magic(self) -> None:
+        text = bytearray(b"\x55" * (drm.PC_TEXT_MAX - drm.PC_TEXT_MIN))
         text[0x10:0x18] = b"\x90" * 8
         text[0x20:0x24] = b"\xcc" * 4
-        text[0x30:0x34] = b"\x00" * 4
+        text[0x30:0x34] = b"\x00" * 4  # 4-byte imm operand must stay code
         text[-32:] = b"\x00" * 32
         with tempfile.TemporaryDirectory() as tmp:
             pe_path = Path(tmp) / "sh2pc.exe"
             _write_synthetic_pe(pe_path, bytes(text))
-            runs = vds.extract_pc_code_runs(pe_path)
-        self.assertEqual(
-            runs,
-            [
-                (vds.PC_TEXT_MIN, 0x10),
-                (vds.PC_TEXT_MIN + 0x18, 0x08),
-                (vds.PC_TEXT_MIN + 0x24, len(text) - 32 - 0x24),
-            ],
-        )
+            self.assertEqual(
+                drm.extract_pc_code_runs(pe_path),
+                [
+                    (drm.PC_TEXT_MIN, 0x10),
+                    (drm.PC_TEXT_MIN + 0x18, 0x08),
+                    (drm.PC_TEXT_MIN + 0x24, len(text) - 32 - 0x24),
+                ],
+            )
+            bad_pe = Path(tmp) / "pe64.exe"
+            _write_synthetic_pe(bad_pe, bytes(text), opt_magic=0x020B)
+            with self.assertRaises(ValueError):
+                drm.extract_pc_code_runs(bad_pe)
 
-    def test_strict_cli_fails_on_unmapped_ps2_and_pc_padding(self) -> None:
+    def test_strict_cli_fails_on_unmapped_ps2_pc_padding_and_legacy_v1(self) -> None:
         slus = _make_index("SLUS", [(0x0010_0100, 0x20)])
         slpm = _make_index("SLPM", [])
         sh2pc = _make_index("sh2pc", [(0x004A_2760, 0x20)])
-        runs = _make_index("runs", [(0x004A_2A50, 0x10)])
-        for label, comment, expected in (
-            ("ps2", "/// Bad PS2 addr (`0x00100001`).\n", "ps2_unmapped=1"),
-            ("pc_pad", "/// Bad PC pad addr (`0x004999af`).\n", "pc_unmapped=1"),
+        runs = _make_index("runs", [(0x004A_2A50, 0x10)], strict_runs=True)
+        for label, comment, embed_runs, expected in (
+            ("ps2", "/// Bad PS2 addr (`0x00100001`).\n", True, "ps2_unmapped=1"),
+            ("pc_pad", "/// Bad PC pad addr (`0x004999af`).\n", True, "pc_unmapped=1"),
+            ("legacy_v1", "/// Clean (`0x00571234`).\n", False, "--strict requires pc_code_runs"),
         ):
             with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
@@ -204,12 +257,13 @@ class VerifyDecompSymbolsTests(unittest.TestCase):
                 (root / "crates" / "demo").mkdir(parents=True)
                 script_copy = root / "scripts" / "verify_decomp_symbols.py"
                 shutil.copy2(SCRIPTS_DIR / "verify_decomp_symbols.py", script_copy)
-                vds.write_range_map(
+                shutil.copy2(SCRIPTS_DIR / "decomp_range_map.py", root / "scripts" / "decomp_range_map.py")
+                drm.write_range_map(
                     root / "scripts" / "data" / "code_ranges.bin",
                     slus,
                     slpm,
                     sh2pc,
-                    runs,
+                    runs if embed_runs else None,
                 )
                 (root / "crates" / "demo" / "lib.rs").write_text(comment, encoding="utf-8")
                 res = subprocess.run(
@@ -222,16 +276,17 @@ class VerifyDecompSymbolsTests(unittest.TestCase):
                 self.assertEqual(res.returncode, 1, msg=res.stdout + res.stderr)
                 self.assertIn(expected, res.stdout)
 
-    def test_strict_cli_passes_on_workspace(self) -> None:
-        res = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "verify_decomp_symbols.py"), "--strict"],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+    def test_strict_cli_passes_on_workspace_from_other_cwd(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            res = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "verify_decomp_symbols.py"), "--strict"],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
         self.assertEqual(res.returncode, 0, msg=res.stdout + res.stderr)
-        self.assertIn("pc_code_runs=", res.stdout)
+        self.assertIn("pc_code_runs=7876", res.stdout)
         self.assertIn("non_code_literal=6", res.stdout)
         self.assertIn("ps2_unmapped=0", res.stdout)
         self.assertIn("pc_unmapped=0", res.stdout)

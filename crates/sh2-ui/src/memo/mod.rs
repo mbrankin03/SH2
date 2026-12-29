@@ -6,7 +6,7 @@
 //!     `MemoInit` (`0x002305f0` / `0x00498e50`), `MemoSelect` (`0x00230810` / `0x0049a0c0`),
 //!     `MemoDisplay` (`0x00230c70` / `0x0049a750`), `MemoEnd` (`0x00231320` / `0x00498fa0`),
 //!     `MemoPictureLoad` (`0x00231390` / `0x00499000`), `MemoSelectBarDraw` (`0x002315c0` / `0x00499180`),
-//!     `MemoPictureLayerDraw*` (`0x002316d0..0x002321ef` / `0x00499250..0x004999a8`),
+//!     `MemoPictureLayerDraw*` (`[0x002316d0..0x002321f0)` / `[0x00499250..0x004999a8)`),
 //!     `MemoMessageWallet` (`0x002321f0` / `0x004999b0`).
 //!   - `DAT_0122b313` / `DAT_01dbbf80._3_1_`: last-selected catalog index persisted across opens.
 //! - **SH2:EE Patches:**

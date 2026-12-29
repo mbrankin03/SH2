@@ -237,7 +237,7 @@ pub use inventory::{
 };
 pub use locomotion::{
     LocomotionInput, LocomotionOutput, LocomotionState, PlayerLocomotionController,
-    MARIA_COMPANION_SPEED_MULTIPLIER, MIN_FOOTSTEP_INTERVAL_SECS, QUICK_TURN_SPEED_RAD_PER_SEC,
+    MARIA_PLAYABLE_SPEED_MULTIPLIER, MIN_FOOTSTEP_INTERVAL_SECS, QUICK_TURN_SPEED_RAD_PER_SEC,
     SH2_WORLD_UNIT_SCALE,
 };
 pub use modern_camera::{

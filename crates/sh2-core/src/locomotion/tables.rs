@@ -6,10 +6,19 @@
 /// In PS2/PC SH2 engine (`0x54ef10`), $1\text{ m/s} = 500\text{ world units/s}$.
 pub const SH2_WORLD_UNIT_SCALE: f32 = 500.0;
 
-/// Maria companion follower speed multiplier (`0x54ef10`):
-/// When Maria acts as an NPC companion follower following James, she moves at 80% speed.
-/// When Maria is the active player (e.g. *Born From a Wish* scenario), full 1.0x player speed is used.
-pub const MARIA_COMPANION_SPEED_MULTIPLIER: f32 = 0.8;
+/// Playable Maria (*Born From a Wish*, character model ID `0x10e`) speed multiplier (`0.8x`).
+///
+/// Ground truth: `sh2pc.exe` `FUN_00548fa0` (`PlayerUpdatePosition2D`, `0x00548fa0`,
+/// `sh2pc_00540000.c:5403-5404`) and `FUN_0054f2c0` (`PlayerUpdatePosition3D`, `0x0054f2c0`,
+/// `sh2pc_00540000.c:8188-8189`):
+/// `if (*(short *)(param_1 + 0x10) == 0x10e) { *(float *)(param_1 + 0xac) *= 0.8; }`.
+///
+/// Applied after Great Knife / water wading (`0.65x`, `FUN_005348e0`). NPC companion Maria runs
+/// `m3_maria_sub.c` and never enters `PlayerUpdatePosition2D`/`3D`.
+///
+/// Drift note: `SLUS_202.28` (`m3_play_2d.c`, `m3_play_3d.c`) has no `0x10e` branch because
+/// *Born From a Wish* was added in *Restless Dreams* / retail PC (`sh2pc.exe`).
+pub const MARIA_PLAYABLE_SPEED_MULTIPLIER: f32 = 0.8;
 
 /// Quick turn 180° angular velocity in radians per second ($5.4977875\text{ rad/s}$, completing $180^\circ$ in $\approx 0.57\text{ s}$).
 ///

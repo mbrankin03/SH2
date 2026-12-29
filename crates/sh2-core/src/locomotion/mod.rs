@@ -5,7 +5,7 @@
 //!   - `0x52e110`: Analog cross dead-zone filter and tilt thresholds.
 //!   - `0x54e0f0`: Lower-body movement state selection & transition permissions (`STATE_NEXT`).
 //!   - `0x8bf6d8`: State movers (turn on spot, walk, back, strafe, run 1/2/3, strafe run, quick 180° turn).
-//!   - `0x54ef10`: World velocity scaling: $500\text{ units/s}$ base scalar, angle offset easing at $4\text{ rad/s}$, Maria at $0.8\times$.
+//!   - `0x54ef10`: World velocity scaling: $500\text{ units/s}$ base scalar, angle offset easing at $4\text{ rad/s}$, playable Maria (`0x10e`) at $0.8\times$.
 //!   - `0x531a00`: Locomotion animation clip mapping and crossfading.
 //!   - `0x533ad0`: Stamina counter: 600 frames at full HP, run 3 stamina limit, stamina recovery when standing/walking.
 //!   - `0x5567b0`: Halting deceleration ($10\text{ m/s}^2$ normal, $20\text{ m/s}^2$ post-run).
@@ -16,6 +16,8 @@ mod control_2d_tests;
 pub mod event_move;
 #[cfg(test)]
 mod sh2_338_tests;
+#[cfg(test)]
+mod sh2_462_maria_tests;
 mod states;
 mod tables;
 #[cfg(test)]
@@ -48,7 +50,7 @@ pub use tables::{
     DIRECTION_OFFSET_EASE_WALK_RAD_PER_SEC, GREAT_KNIFE_BACK_SPEEDS,
     GREAT_KNIFE_QUICK_TURN_SPEED_RAD_PER_SEC, GREAT_KNIFE_STRAFE_SPEEDS, GREAT_KNIFE_WALK_SPEEDS,
     HEEL_STRIKE_FRAMES_GREAT_KNIFE, HEEL_STRIKE_FRAMES_STANDARD, HEEL_STRIKE_FRAMES_TURN,
-    MARIA_COMPANION_SPEED_MULTIPLIER, MIN_FOOTSTEP_INTERVAL_SECS, QUICK_TURN_SPEED_RAD_PER_SEC,
+    MARIA_PLAYABLE_SPEED_MULTIPLIER, MIN_FOOTSTEP_INTERVAL_SECS, QUICK_TURN_SPEED_RAD_PER_SEC,
     SH2_WORLD_UNIT_SCALE, WALL_F_MIN_SPEED_MPS, WALL_F_NORMAL_DOT_THRESHOLD,
     WATER_SPEED_MULTIPLIER, WATER_TURN_MULTIPLIER,
 };
@@ -489,9 +491,10 @@ impl PlayerLocomotionController {
             effective_speed_mps *= WATER_SPEED_MULTIPLIER;
         }
 
-        // Calculate final translation velocity vector in world space
-        let speed_multiplier = if input.is_maria_follower {
-            MARIA_COMPANION_SPEED_MULTIPLIER
+        // Playable Maria (`0x10e`, *Born From a Wish*) `0.8x` scalar, applied after water `0.65x`
+        // (`sh2pc.exe` `FUN_00548fa0` `0x00548fa0` & `FUN_0054f2c0` `0x0054f2c0`).
+        let speed_multiplier = if input.is_playable_maria {
+            MARIA_PLAYABLE_SPEED_MULTIPLIER
         } else {
             1.0
         };

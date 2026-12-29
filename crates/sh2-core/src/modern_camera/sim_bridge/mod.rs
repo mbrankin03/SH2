@@ -88,6 +88,8 @@ impl SimulationCore {
                 || (mode == GameplayCameraMode::OverTheShoulder
                     && self.input.state.ready_weapon_pressed));
 
+        let is_playable_maria =
+            self.scenario.character == crate::scenario::PlayableCharacter::Maria;
         let lx = self.input.state.left_stick_x;
         let ly = self.input.state.left_stick_y;
         let modern_fps_strafe = self.modern_camera.enable_modern_fps_aiming
@@ -139,7 +141,7 @@ impl SimulationCore {
                 wall_ahead: false,
                 enemy_near: false,
                 health_fraction: self.scenario.health / 100.0,
-                is_maria_follower: false,
+                is_playable_maria,
                 floor_normal: self.active_floor_normal,
                 camera_yaw: self.modern_camera.first_person.look_yaw,
                 camera_move_smooth: true,
@@ -175,7 +177,7 @@ impl SimulationCore {
                 wall_ahead: false,
                 enemy_near: false,
                 health_fraction: self.scenario.health / 100.0,
-                is_maria_follower: false,
+                is_playable_maria,
                 floor_normal: self.active_floor_normal,
                 camera_yaw: self.scenario.player_yaw,
                 is_digital_input: self.input.state.is_digital_input,
@@ -231,7 +233,7 @@ impl SimulationCore {
                 wall_ahead: false,
                 enemy_near: false,
                 health_fraction: self.scenario.health / 100.0,
-                is_maria_follower: false,
+                is_playable_maria,
                 floor_normal: self.active_floor_normal,
                 camera_yaw,
                 camera_move_smooth: mode != GameplayCameraMode::ClassicPs2Rail

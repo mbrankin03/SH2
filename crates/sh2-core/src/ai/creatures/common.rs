@@ -8,24 +8,27 @@
 //!   - `enAddHP` (`0x00142290`) / `sh2pc.exe` (`0x004a61d0`): heal + clamp endurance to HP.
 //!   - `enAddEnduranceDT` (`0x00142310`) / `sh2pc.exe` (`0x004a6270`): `min(max_endurance, health)` cap.
 //!   - `enCheckDamage` (`0x001423a0`): multi-hit division `damage / hit_count`, stomp/spray/no-damage gates.
-//!   - `enSetHitBack` (`0x00142630`) + `enMoveExec` (`0x00143aa0`): `sp * 2.0` impulse, `* 0.5` decay.
+//!   - `enSetHitBack` (`0x00142630`) + `enMoveExec` (`0x00143aa0`) / `sh2pc.exe` `FUN_004aa2f0` (`0x004aa2f0`): `sp * 2.0` impulse, `* 0.5` decay at 30 Hz.
 //!   - `enSetSize` (`0x001426e0`) + `enSetHitColumn` (`0x001440c0`) + `EnBattleCollisionRate` (`0x002a9bf0`).
 //!   - `enCheckSleepIn` (`0x00142950`, `15000.0` mm) & `enCheckSleepOut` (`0x001429f0`, `7500.0` mm).
-//!   - `enSetCommunication` (`0x00146d80`) & `enCommunicateTribe` (`0x00146e40`): 8-slot tribe alert bus.
+//!   - `enSetCommunication` (`0x00146d80`) & `enCommunicateTribe` (`0x00146e40`): extracted to [`super::tribe_comm`].
+
+pub use super::tribe_comm::{TribeAlert, TribeCommunicationBus, MAX_TRIBE_COMM_SLOTS};
 
 use super::EnemySpecies;
 use crate::combat::attack_list::HyperSprayColor;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+/// Native PS2/PC enemy task update rate in Hz (`enExecTask` `0x001413f0`, `enMoveExec` `0x00143aa0`,
+/// `sh2pc.exe` `FUN_004aa2f0` `0x004aa2f0` multiplying `shGetDT() * 30.0`).
+pub const PS2_ENEMY_TICK_HZ: f32 = 30.0;
+
 /// Outdoor sleep-in culling distance in PS2 world mm (`enCheckSleepIn`, `SLUS_202.28` `0x00142950`).
 pub const EN_SLEEP_IN_DIST_MM: f32 = 15_000.0;
 
 /// Outdoor sleep-out wake distance in PS2 world mm (`enCheckSleepOut`, `SLUS_202.28` `0x001429f0`).
 pub const EN_SLEEP_OUT_DIST_MM: f32 = 7_500.0;
-
-/// Maximum number of concurrent tribe alert messages (`enSetCommunication` `0x00146d80`, `0x005522a0`).
-pub const MAX_TRIBE_COMM_SLOTS: usize = 8;
 
 /// Stage progression tier returned by `enGetPlace` (`SLUS_202.28` `0x00141d20`).
 ///
@@ -435,18 +438,28 @@ impl CreatureStats {
         self.hitback_speed = (sp * 2.0).max(0.0);
     }
 
-    /// Advance hitback impulse by one frame and return XZ world displacement in mm
-    /// (`enMoveExec`, `SLUS_202.28` `0x00143aa0` lines 2113–2140).
+    /// Advance hitback impulse by `dt` seconds at the PS2 30 Hz decay rate (`enMoveExec`,
+    /// `SLUS_202.28` `0x00143aa0` lines 2113–2140), returning XZ displacement in mm.
     ///
-    /// Each tick: `hitback_speed *= 0.5`, clamped to `(body_radius - 50.0).max(0.0)`,
-    /// and zeroed once `hitback_speed < 1.0`.
-    pub fn step_hit_back(&mut self, body_radius_mm: f32) -> Vec3 {
-        if self.hitback_speed <= 0.0 {
+    /// Uses exact telescoping `prev - next` (`next = prev * 0.5_f32.powf(steps)`, `steps = dt * 30.0`),
+    /// clamped to `(body_radius_mm - 50.0).max(0.0) * steps`, zeroing once `< 1.0`.
+    /// - **PC drift (`sh2pc.exe` `FUN_004aa2f0` `0x004aa2f0` lines 7693–7710):** keeps `*= 0.5` and
+    ///   `< 1.0` at 30 Hz, but replaces the `(body_radius_mm - 50.0)` clamp with raycast check
+    ///   `FUN_004a7460` (`0x004a7460`).
+    /// - **Sub-step edge cases:** Let `M = (body_radius_mm - 50.0).max(0.0)`. For `v0 ∈ (1.7071*M,
+    ///   2.4142*M)`, only the first 60 Hz half-step clamps (up to `~8.6%` less at `2.0*M`; both
+    ///   unclamped and fully clamped match 1×30 Hz). For `1.0 <= v0 < sqrt(2)`, a 60 Hz sub-step
+    ///   drops `< 1.0` half a PS2 tick early (losing at most `0.293` mm on the final tail).
+    pub fn step_hit_back(&mut self, body_radius_mm: f32, dt: f32) -> Vec3 {
+        if self.hitback_speed <= 0.0 || !dt.is_finite() || dt <= 0.0 {
             return Vec3::ZERO;
         }
-        self.hitback_speed *= 0.5;
-        let max_step = (body_radius_mm - 50.0).max(0.0);
-        let step = self.hitback_speed.min(max_step);
+        let steps = (dt * PS2_ENEMY_TICK_HZ).max(0.0);
+        let prev = self.hitback_speed;
+        self.hitback_speed *= 0.5_f32.powf(steps);
+        let raw_step = prev - self.hitback_speed;
+        let max_step = (body_radius_mm - 50.0).max(0.0) * steps;
+        let step = raw_step.min(max_step);
         let disp = Vec3::new(self.hitback_dir[0] * step, 0.0, self.hitback_dir[1] * step);
         if self.hitback_speed < 1.0 {
             self.hitback_speed = 0.0;
@@ -497,99 +510,5 @@ impl CreatureStats {
             self.flinch_timer = 0.5;
             false
         }
-    }
-}
-
-/// Single tribe alert slot (`0x005522a0`, 32 bytes per slot in `enSetCommunication` `0x00146d80`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TribeAlert {
-    /// World position of the alert source (`+0x00..+0x0c`).
-    pub position: Vec3,
-    /// Tribe / species group identifier (`+0x10`, non-zero = active).
-    pub tribe_id: u32,
-    /// Alert message kind (`+0x14`).
-    pub message_type: u32,
-    /// Remaining lifetime in ticks (`+0x18`, decremented by 1 each `enExecTask`).
-    pub ttl_ticks: i32,
-    /// Alert broadcast radius in mm (`+0x1c`).
-    pub radius_mm: f32,
-}
-
-/// 8-slot tribe alert communication bus (`enSetCommunication` `0x00146d80` &
-/// `enCommunicateTribe` `0x00146e40` in `en_common.c`).
-#[derive(Debug, Clone, Default)]
-pub struct TribeCommunicationBus {
-    slots: [Option<TribeAlert>; MAX_TRIBE_COMM_SLOTS],
-}
-
-impl TribeCommunicationBus {
-    /// Post an alert to the first free slot (`enSetCommunication` `0x00146d80`).
-    ///
-    /// Returns `true` if a slot was allocated, or `false` if all 8 slots are occupied.
-    pub fn post(
-        &mut self,
-        radius_mm: f32,
-        tribe_id: u32,
-        message_type: u32,
-        position: Vec3,
-        ttl_ticks: i32,
-    ) -> bool {
-        if tribe_id == 0 {
-            return false;
-        }
-        for slot in &mut self.slots {
-            if slot.is_none() {
-                *slot = Some(TribeAlert {
-                    position,
-                    tribe_id,
-                    message_type,
-                    ttl_ticks,
-                    radius_mm,
-                });
-                return true;
-            }
-        }
-        false
-    }
-
-    /// Find the closest active alert matching `tribe_id` within its `radius_mm`
-    /// (`enCommunicateTribe` `0x00146e40`).
-    pub fn query_nearest(&self, tribe_id: u32, listener_pos: Vec3) -> Option<TribeAlert> {
-        let mut best: Option<(f32, TribeAlert)> = None;
-        for alert in self.slots.iter().flatten() {
-            if alert.tribe_id != tribe_id {
-                continue;
-            }
-            let dist = (listener_pos - alert.position).length();
-            if dist < alert.radius_mm && best.is_none_or(|(best_d, _)| dist < best_d) {
-                best = Some((dist, *alert));
-            }
-        }
-        best.map(|(_, alert)| alert)
-    }
-
-    /// Decrement active slot TTLs by 1 tick and expire slots `<= 0`
-    /// (`enExecTask` `0x001413f0` lines 272–282).
-    pub fn tick(&mut self) {
-        for slot in &mut self.slots {
-            if let Some(alert) = slot {
-                if alert.ttl_ticks > 0 {
-                    alert.ttl_ticks -= 1;
-                    if alert.ttl_ticks < 1 {
-                        *slot = None;
-                    }
-                }
-            }
-        }
-    }
-
-    /// Clear all tribe alert slots.
-    pub fn clear(&mut self) {
-        self.slots = [None; MAX_TRIBE_COMM_SLOTS];
-    }
-
-    /// Number of currently active tribe alert slots.
-    pub fn active_count(&self) -> usize {
-        self.slots.iter().filter(|s| s.is_some()).count()
     }
 }

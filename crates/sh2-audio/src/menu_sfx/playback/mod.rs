@@ -81,7 +81,7 @@ impl MenuAudioBank {
     ///   [`Self::active_looping_2d_handles`] so `stop_all_looping_se()` on stage transitions stops
     ///   them cleanly without cutting off one-shot door SFX; non-looping entries go into
     ///   [`Self::active_2d_se_handles`].
-    /// - Immediately pauses the handle when [`Self::spatial_handles_paused`] is active.
+    /// - Immediately pauses the handle when `spatial_handles_paused` is active.
     pub fn play_se_id_mut(
         &mut self,
         engine: &mut AudioEngine,
@@ -142,7 +142,7 @@ impl MenuAudioBank {
     }
 
     /// Smoothly modulates the linear volume of an active looping 2D ambient or tracked 2D gameplay
-    /// SE (`SeVolume` `sh2pc.exe` `0x00516d50` / `FUN_005169f0` `0x005169f0`).
+    /// SE (`sh2pc.exe` `FUN_005169f0` `0x005169f0`).
     /// Returns `true` if `se_id` was active.
     pub fn set_looping_se_volume(&mut self, engine: &AudioEngine, se_id: u32, volume: f32) -> bool {
         if let Some(handle) = self.active_looping_2d_handles.get_mut(&se_id) {

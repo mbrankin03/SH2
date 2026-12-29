@@ -161,14 +161,15 @@ impl PyramidHeadController {
                 // 2. Cleave (`3`, `0x33`): `attack_count >= 3` && `dist < 1500.0` && `|angle| < 7°`
                 // 3. Swing (`2`, `0x32`): `dist < 900.0` && `|angle| < 10°`
                 // 4. Shove (`4`, `0x34`): `dist < 500.0` && `-40° < signed_angle < +30°`
-                let los_clear = !has_obstacles
-                    || check_path_ray_for_enemy(
+                // `enREDCanSeePlayer` (`SLUS_202.28` `0x0015f530:1106` / `sh2pc.exe` `0x004bf340`)
+                // calls `enCheckPath2` (`0x00145440` / `0x004a9d20`: `from.y - 850.0` mm, `NoThru`,
+                // no forbidden-area test).
+                let los_clear = !wall_source.has_geometry()
+                    || check_path2_ray(
                         PathEnemyType::PyramidHead,
                         self.position,
                         target.position,
-                        150.0,
                         wall_source,
-                        forbidden,
                     ) < 0.0;
                 if los_clear
                     && !player_no_damage

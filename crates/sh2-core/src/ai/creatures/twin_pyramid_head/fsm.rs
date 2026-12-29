@@ -1,11 +1,11 @@
 //! Twin Pyramid Head state machine & damage handling (`enONICtrlAutomatic` `SLUS 0x00228dd0`,
 //! `enONISetDamage` `SLUS 0x0022b370` / `sh2pc 0x004bc8b0`).
 
+use super::both_attack::ONI_BODY_RADIUS_MM;
 use super::{
     roll_oni_spin_loops, OniState, TwinPartnerSnapshot, TwinPyramidHeadController,
     ONI_ATTACK_ID_SPEAR_SPIN_PC, ONI_ATTACK_ID_SPEAR_THRUST_PC, ONI_ROT_SPEED_MULT_PC,
-    ONI_SHARED_OVERFLOW_PC, ONI_SLOW_TIME_PC, ONI_SPIN_PARTNER_SEP_PC_MM, ONI_SUICIDE_POINTS,
-    ONI_WALK_SPEED_MULT_PC,
+    ONI_SHARED_OVERFLOW_PC, ONI_SLOW_TIME_PC, ONI_SUICIDE_POINTS, ONI_WALK_SPEED_MULT_PC,
 };
 use crate::ai::creatures::xz_dist;
 use crate::ai::pathfinding::{
@@ -13,10 +13,6 @@ use crate::ai::pathfinding::{
 };
 use crate::ai::sensory::{normalize_angle, AiWallSource, DifficultyLevel, PerceivableTarget};
 use glam::Vec3;
-use std::f32::consts::FRAC_PI_3;
-
-/// Standing body radius from `enONIInitData` (`SLUS_202.28` `0x00228b00:75`, `0x437a0000` = `250.0` mm).
-const ONI_BODY_RADIUS_MM: f32 = 250.0;
 
 impl TwinPyramidHeadController {
     /// Advance Twin Pyramid Head AI by `dt` seconds without `.cld` walls (`enONICtrlAutomatic` `SLUS 0x00228dd0`).
@@ -184,79 +180,20 @@ impl TwinPyramidHeadController {
             }
 
             OniState::BothAttack => {
-                if see == 4 {
-                    self.transition(OniState::Attack3);
-                    return;
-                }
-                if see == 2 {
-                    let partner_far = partner.is_none_or(|p| {
-                        xz_dist(self.position, p.position) > ONI_SPIN_PARTNER_SEP_PC_MM
-                    });
-                    self.transition(if partner_far {
-                        OniState::Attack3
-                    } else {
-                        OniState::Attack
-                    });
-                    return;
-                }
-                if dist > 4000.0 || partner.is_some_and(|p| dist < p.player_dist) {
-                    self.transition(OniState::Chase);
-                    return;
-                }
-
-                // Flanking pincer: `sub_state == 2` approaches `500.0` mm (`0x43fa0000`) offset along
-                // partner dir (`en_oni.c:575-589`); otherwise flanks `60°` off partner at `2500.0` mm (`en_oni.c:610-620`).
-                let flank_goal = if let Some(p) = partner {
-                    let partner_dir =
-                        (target.position.x - p.position.x).atan2(target.position.z - p.position.z);
-                    if self.sub_state == 2 {
-                        Vec3::new(
-                            target.position.x + partner_dir.sin() * 500.0,
-                            self.position.y,
-                            target.position.z + partner_dir.cos() * 500.0,
-                        )
-                    } else {
-                        let ang_diff = normalize_angle(player_dir - partner_dir);
-                        let sign = if ang_diff >= 0.0 { 1.0 } else { -1.0 };
-                        let flank_ang = normalize_angle(partner_dir - sign * FRAC_PI_3);
-                        Vec3::new(
-                            target.position.x + flank_ang.sin() * 2500.0,
-                            self.position.y,
-                            target.position.z + flank_ang.cos() * 2500.0,
-                        )
-                    }
-                } else {
-                    target.position
-                };
-                let steer_dir = if has_obstacles {
-                    self.path.cur_angle = self.yaw;
-                    let blocked = self.path.set_path(
-                        PathEnemyType::TwinPyramidHead,
-                        self.position,
-                        flank_goal,
-                        path_sway_sample,
-                        path_ticks,
-                        |a, b| {
-                            check_path_ray_for_enemy(
-                                PathEnemyType::TwinPyramidHead,
-                                a,
-                                b,
-                                ONI_BODY_RADIUS_MM,
-                                wall_source,
-                                forbidden,
-                            )
-                        },
-                    );
-                    if blocked && self.sub_state == 2 {
-                        self.sub_state = 3;
-                    }
-                    self.path.target_angle
-                } else {
-                    (flank_goal.x - self.position.x).atan2(flank_goal.z - self.position.z)
-                };
-                self.turn_towards(steer_dir, rot_step);
-                self.anim_speed_q12 = (base_q12 * 1.2) as i16;
-                self.apply_root_motion();
+                self.step_both_attack(
+                    target,
+                    partner,
+                    wall_source,
+                    forbidden,
+                    has_obstacles,
+                    path_sway_sample,
+                    path_ticks,
+                    dist,
+                    player_dir,
+                    see,
+                    rot_step,
+                    base_q12,
+                );
             }
 
             OniState::Wait => {
@@ -502,7 +439,7 @@ impl TwinPyramidHeadController {
         overflow
     }
 
-    fn apply_root_motion(&mut self) {
+    pub(super) fn apply_root_motion(&mut self) {
         if self.root_motion_mm != 0.0 {
             self.position.x += self.yaw.sin() * self.root_motion_mm;
             self.position.z += self.yaw.cos() * self.root_motion_mm;
@@ -510,13 +447,14 @@ impl TwinPyramidHeadController {
         }
     }
 
-    fn transition(&mut self, next: OniState) {
+    pub(super) fn transition(&mut self, next: OniState) {
         self.state = next;
         self.sub_state = 0;
+        self.both_attack_wait_loops = 0;
         self.anim_finished = false;
     }
 
-    fn turn_towards(&mut self, desired_yaw: f32, max_step: f32) {
+    pub(super) fn turn_towards(&mut self, desired_yaw: f32, max_step: f32) {
         let diff = normalize_angle(desired_yaw - self.yaw);
         let step = diff.clamp(-max_step, max_step);
         self.yaw = normalize_angle(self.yaw + step);

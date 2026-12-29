@@ -353,12 +353,15 @@ fn retail_cld_los_blocks_enemy_sight_in_woodside_apartments() {
     let cld = sh2_assets::formats::cld::parse_cld(&bytes).expect("parse retail ap01.cld");
     assert!(!cld.walls.is_empty(), "retail ap01.cld must contain walls");
 
-    // Pick a real solid wall from retail `ap01.cld` and place enemy & target on opposite sides.
+    // Pick a real solid full-height `wld` wall (`group == 1`, `material != 12`, taller than
+    // Lying Figure eye height `750.0` mm) and place enemy & target on the floor (`wall.y_bottom`)
+    // on opposite sides so `enCheckPath2` (`SLUS_202.28` `0x00145440`, `pos.y - 750.0`, `NoThru`)
+    // intersects the wall.
     let wall = cld
         .walls
         .iter()
-        .find(|w| w.group != 2 && (w.y_bottom - w.y_top) > 100.0)
-        .expect("at least one vertical wall in ap01.cld");
+        .find(|w| w.group == 1 && w.material != 12 && (w.y_bottom - w.y_top) > 850.0)
+        .expect("at least one full-height solid wall in ap01.cld");
     let mid_x = (wall.start[0] + wall.end[0]) * 0.5;
     let mid_z = (wall.start[1] + wall.end[1]) * 0.5;
     let dx = wall.end[0] - wall.start[0];
@@ -366,13 +369,18 @@ fn retail_cld_los_blocks_enemy_sight_in_woodside_apartments() {
     let len = (dx * dx + dz * dz).sqrt().max(1.0);
     let nx = -dz / len;
     let nz = dx / len;
-    let mid_y = (wall.y_top + wall.y_bottom) * 0.5;
+    let floor_y = wall.y_bottom;
+    let eye_y = floor_y - 750.0;
 
-    let enemy_pos = Vec3::new(mid_x + nx * 1200.0, mid_y, mid_z + nz * 1200.0);
-    let target_pos = Vec3::new(mid_x - nx * 1200.0, mid_y, mid_z - nz * 1200.0);
+    let enemy_pos = Vec3::new(mid_x + nx * 1200.0, floor_y, mid_z + nz * 1200.0);
+    let target_pos = Vec3::new(mid_x - nx * 1200.0, floor_y, mid_z - nz * 1200.0);
 
-    // `enCheckHitEyes` (`0x00145540`) must return positive hit distance (~1200mm) across the wall.
-    let hit = check_hit_eyes(enemy_pos, target_pos, &cld.walls);
+    // `enCheckHitEyes` (`0x00145540`) must return positive hit distance (~1200mm) at eye height.
+    let hit = check_hit_eyes(
+        Vec3::new(enemy_pos.x, eye_y, enemy_pos.z),
+        Vec3::new(target_pos.x, eye_y, target_pos.z),
+        &cld.walls,
+    );
     assert!(hit >= 0.0, "expected retail wall to occlude LOS, got {hit}");
 
     // `evaluate_sensory_with_los` must NOT report VisualContact through the retail wall.

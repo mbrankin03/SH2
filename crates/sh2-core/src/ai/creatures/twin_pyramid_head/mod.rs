@@ -15,6 +15,7 @@
 //!   - Partner separation for `Attack3` spin (`0x004bcb40`): `750.0 -> 1100.0` mm.
 //!   - Shared HP overflow (`0x004bc8b0`): `0.5x -> 0.75x`.
 
+mod both_attack;
 mod fsm;
 
 use crate::ai::creatures::{xz_dist, CreatureStats};
@@ -119,6 +120,9 @@ pub struct TwinPyramidHeadController {
     pub active_attack_id: Option<u16>,
     /// Obstacle-avoidance pathfinding state (`enInitPath` `0x00144aa0` / `enSetPath` `0x00144ae0`).
     pub path: EnemyPathState,
+    /// Loop count accumulated while waiting in `BothAttack` `sub_state == 4`
+    /// (`*(byte*)(work + 0xb)` in `enONICtrlBothAttack` `SLUS_202.28` `0x002297b0`, `en_oni.c:557`).
+    pub both_attack_wait_loops: u8,
     /// Set when both twins reach `Suicide` `sub_state == 4` (`_DAT_0112646c |= 8`).
     pub suicide_cutscene_ready: bool,
 }
@@ -153,6 +157,7 @@ impl TwinPyramidHeadController {
             survival_timer_sec: ONI_SURVIVAL_TIMER_SEC_PC[idx],
             active_attack_id: None,
             path: EnemyPathState::new(yaw),
+            both_attack_wait_loops: 0,
             suicide_cutscene_ready: false,
         }
     }

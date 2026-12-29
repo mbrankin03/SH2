@@ -88,9 +88,17 @@ impl MannequinController {
         let dist = (dx * dx + dz * dz).sqrt();
         let target_dir = dx.atan2(dz);
 
-        // Flashlight beam detection for waking up from STAY (`0x4c0eb0`), gated by `.cld` wall LOS
-        let los_clear = wall_source.is_empty()
-            || wall_source.check_hit_eyes(self.position, target.position) < 0.0;
+        // Flashlight beam & proximity wake-up from STAY (`enMKNCtrlMannequin` `SLUS_202.28`
+        // `0x001539e0`, `enMKNCanSeePlayer2` `0x00156ae0`): reject vertical separation > `500.0` mm
+        // and cast `enCheckPath2` (`0x00145440` / `sh2pc.exe` `0x004a9d20`) at `self.position.y - 750.0` mm.
+        let los_clear = (target.position.y - self.position.y).abs() <= 500.0
+            && (!wall_source.has_geometry()
+                || check_path2_ray(
+                    PathEnemyType::Mannequin,
+                    self.position,
+                    target.position,
+                    wall_source,
+                ) < 0.0);
         let lit_by_player = los_clear
             && is_lit_by_flashlight(
                 self.position,

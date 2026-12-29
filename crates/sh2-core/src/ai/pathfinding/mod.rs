@@ -22,6 +22,7 @@ pub use forbidden::{
     RoomForbiddenAreas,
 };
 
+use crate::ai::creatures::{EnemySize, EnemySpecies};
 use crate::ai::sensory::{normalize_angle, AiWallSource};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -75,24 +76,57 @@ pub const fn path_ray_y_offset_mm(enemy_type: PathEnemyType) -> f32 {
     }
 }
 
+/// Returns the `enCheckPath2` (`SLUS_202.28` `0x00145440` / `sh2pc.exe` `0x004a9d20`) horizontal
+/// ray Y offset in PS2 world mm (`+Y`-down), derived from [`EnemySize::standing_for`] (`work+0x84`
+/// SLUS / `work+0x88` PC): `-eye_y` when `(flags & 0x40) == 0`, `+eye_y` when `(flags & 0x40) != 0`
+/// (hanging species `FleshLips` and `Mandarin`).
+#[inline]
+pub const fn path2_ray_y_offset_mm(enemy_type: PathEnemyType) -> f32 {
+    match enemy_type {
+        PathEnemyType::None => 0.0,
+        PathEnemyType::LyingFigure => -EnemySize::standing_for(EnemySpecies::LyingFigure).eye_y,
+        PathEnemyType::Mannequin => -EnemySize::standing_for(EnemySpecies::Mannequin).eye_y,
+        PathEnemyType::Creeper => -EnemySize::standing_for(EnemySpecies::Creeper).eye_y,
+        PathEnemyType::PyramidHead => -EnemySize::standing_for(EnemySpecies::PyramidHead).eye_y,
+        PathEnemyType::TwinPyramidHead => {
+            -EnemySize::standing_for(EnemySpecies::TwinPyramidHead).eye_y
+        }
+        PathEnemyType::Nurse => -EnemySize::standing_for(EnemySpecies::Nurse).eye_y,
+        PathEnemyType::FleshLips => EnemySize::standing_for(EnemySpecies::FleshLips).eye_y,
+        PathEnemyType::AbstractDaddy => -EnemySize::standing_for(EnemySpecies::AbstractDaddy).eye_y,
+        PathEnemyType::Eddie => -EnemySize::standing_for(EnemySpecies::Eddie).eye_y,
+        PathEnemyType::Mandarin => EnemySize::standing_for(EnemySpecies::Mandarin).eye_y,
+        PathEnemyType::MaryBoss => -EnemySize::standing_for(EnemySpecies::MaryBoss).eye_y,
+    }
+}
+
 /// Returns `true` if `wall_source` contains any static plane, wall segment, BG column, or dynamic
-/// obstacle tested by `clCheckHitEyes(..., AllNoThru)` (`SLUS_202.28` `0x001398e0`).
+/// obstacle tested by `clCheckHitEyes` (`SLUS_202.28` `0x00138ea0`).
 #[inline]
 pub fn wall_source_has_geometry(wall_source: AiWallSource<'_>) -> bool {
-    match wall_source {
-        AiWallSource::Slice(w) => !w.is_empty(),
-        AiWallSource::World(c) => {
-            !c.walls.is_empty()
-                || !c.extra_walls.is_empty()
-                || !c.dynamic_walls.is_empty()
-                || !c.dynamic_floors.is_empty()
-                || !c.raw_walls.is_empty()
-                || !c.raw_side_walls.is_empty()
-                || !c.raw_floors.is_empty()
-                || !c.raw_ceilings.is_empty()
-                || !c.columns.is_empty()
-        }
+    wall_source.has_geometry()
+}
+
+/// Evaluate `enCheckPath2` (`SLUS_202.28` `0x00145440` / `sh2pc.exe` `0x004a9d20`) for `enemy_type`,
+/// elevating both endpoints horizontally to `from.y + path2_ray_y_offset_mm(enemy_type)` and
+/// invoking `enCheckHitEyes2` (`SLUS_202.28` `0x00145770`, `EyeRayMode::NoThru`, no forbidden-area
+/// test). Note: retail `sh2pc.exe` `FUN_004a7550` (`0x004a7550`) drifted to mode `1` (`Thru`).
+///
+/// - Returns **negative distance** (`-dist_mm`) when the segment is clear.
+/// - Returns **positive hit distance** (`+hit_dist_mm >= 0.0`) when occluded.
+pub fn check_path2_ray(
+    enemy_type: PathEnemyType,
+    from: Vec3,
+    to: Vec3,
+    wall_source: AiWallSource<'_>,
+) -> f32 {
+    let ray_y = from.y + path2_ray_y_offset_mm(enemy_type);
+    let eye_from = Vec3::new(from.x, ray_y, from.z);
+    let eye_to = Vec3::new(to.x, ray_y, to.z);
+    if !wall_source.has_geometry() {
+        return -eye_from.distance(eye_to);
     }
+    wall_source.check_hit_eyes_no_thru(eye_from, eye_to)
 }
 
 /// Evaluate `enCheckPath` (`SLUS_202.28` `0x00145350` / `sh2pc.exe` `0x004aac90`) for `enemy_type`,

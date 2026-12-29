@@ -1,6 +1,7 @@
 use super::{
-    check_hit_eyes, intersect_segment_xz_t, is_lit_by_flashlight, normalize_angle, DifficultyLevel,
-    PerceivableTarget, RoomLighting, SensoryNotice, SensoryProfile,
+    check_hit_eyes, check_hit_eyes_no_thru, intersect_segment_xz_t, is_lit_by_flashlight,
+    normalize_angle, DifficultyLevel, EyeRayMode, PerceivableTarget, RoomLighting, SensoryNotice,
+    SensoryProfile,
 };
 use crate::collision::CollisionWorld;
 use glam::Vec3;
@@ -56,12 +57,43 @@ impl AiWallSource<'_> {
         }
     }
 
-    /// Evaluates `enCheckHitEyes` (`0x00145540`) against this wall source.
+    /// Returns `true` if there is any static plane, wall segment, BG column, or dynamic obstacle
+    /// tested by `clCheckHitEyes` (`SLUS_202.28` `0x00138ea0`).
+    #[inline]
+    pub fn has_geometry(self) -> bool {
+        match self {
+            Self::Slice(w) => !w.is_empty(),
+            Self::World(c) => {
+                !c.walls.is_empty()
+                    || !c.extra_walls.is_empty()
+                    || !c.dynamic_walls.is_empty()
+                    || !c.dynamic_floors.is_empty()
+                    || !c.raw_walls.is_empty()
+                    || !c.raw_side_walls.is_empty()
+                    || !c.raw_floors.is_empty()
+                    || !c.raw_ceilings.is_empty()
+                    || !c.columns.is_empty()
+            }
+        }
+    }
+
+    /// Evaluates `enCheckHitEyes` (`0x00145540`, `EyeRayMode::AllNoThru`) against this wall source.
     #[inline]
     pub fn check_hit_eyes(self, eye_from: Vec3, eye_to: Vec3) -> f32 {
         match self {
             Self::Slice(w) => check_hit_eyes(eye_from, eye_to, w),
             Self::World(c) => c.check_ai_los(eye_from, eye_to),
+        }
+    }
+
+    /// Evaluates `enCheckHitEyes2` (`SLUS_202.28` `0x00145770`, `EyeRayMode::NoThru`) against this
+    /// wall source. Note: retail `sh2pc.exe` `FUN_004a7550` (`0x004a7550`) drifted to mode `1`
+    /// (`Thru`, skipping materials `9, 11, 12`).
+    #[inline]
+    pub fn check_hit_eyes_no_thru(self, eye_from: Vec3, eye_to: Vec3) -> f32 {
+        match self {
+            Self::Slice(w) => check_hit_eyes_no_thru(eye_from, eye_to, w),
+            Self::World(c) => c.check_ai_los_with_mode(eye_from, eye_to, EyeRayMode::NoThru),
         }
     }
 
@@ -175,8 +207,16 @@ pub fn evaluate_sensory_with_wall_source(
         alert_timer = (alert_timer - dt).max(0.0);
     }
 
-    let los_occluded =
-        !wall_source.is_empty() && wall_source.check_hit_eyes(enemy_pos, target.position) >= 0.0;
+    // Cast horizontal `enCheckPath2` (`SLUS_202.28` `0x00145440` / `sh2pc.exe` `0x004a9d20`)
+    // -> `enCheckHitEyes2` (`0x00145770`, `EyeRayMode::NoThru`) at `enemy_pos.y - profile.eye_y_mm`
+    // (`enSCUCanSeePlayer` `0x00163b80`, `enMKNCanSeePlayer` `0x00156800`,
+    // `enNSECanSeePlayer` `0x00159400`, `enREDCanSeePlayer` `0x0015f530`).
+    let ray_y = enemy_pos.y - profile.eye_y_mm;
+    let los_occluded = wall_source.has_geometry()
+        && wall_source.check_hit_eyes_no_thru(
+            Vec3::new(enemy_pos.x, ray_y, enemy_pos.z),
+            Vec3::new(target.position.x, ray_y, target.position.z),
+        ) >= 0.0;
     if los_occluded {
         // Behind a wall: only alerted if illuminated by flashlight at night (`en*CanSeePlayer`
         // `if (lVar2 >= 2 && enCheckSeeLight()) return 1`) or within auditory feel range.

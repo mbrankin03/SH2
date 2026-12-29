@@ -9,8 +9,8 @@
 
 use crate::ai::creatures::CreatureStats;
 use crate::ai::pathfinding::{
-    check_path_ray_for_enemy, wall_source_has_geometry, EnemyPathState, PathEnemyType,
-    RoomForbiddenAreas,
+    check_path2_ray, check_path_ray_for_enemy, wall_source_has_geometry, EnemyPathState,
+    PathEnemyType, RoomForbiddenAreas,
 };
 use crate::ai::sensory::{
     evaluate_sensory_with_wall_source, normalize_angle, AiWallSource, DifficultyLevel,

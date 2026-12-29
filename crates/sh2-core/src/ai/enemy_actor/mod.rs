@@ -77,6 +77,11 @@ pub struct EnemyActor {
     pub is_3d_sound_priority: bool,
     /// Per-enemy persistent sound timing & frame-crossing state (`ai/sfx`).
     pub sound: EnemySoundState,
+    /// True when a player weapon hit landed with `scaled_ap > 0.0` (`shBattleGetResult`
+    /// `SLUS_202.28` `0x001233a0:1671`) and has not yet been consumed for impact SFX/VFX.
+    /// Ensures non-boss roaming Pyramid Head (`stats.health = 1_000_000.0`, endurance-only drain
+    /// in `enREDSetDamage` `0x0015f480`) still emits `0x3eee`/`0x3eef`/`0x3ef0` and hit splashes.
+    pub pending_player_hit_applied: bool,
     /// Animation controller for species that do not store one directly on their inner controller.
     fallback_anim: CreatureAnimationController,
 }
@@ -114,6 +119,7 @@ impl EnemyActor {
             world_bone_matrices: Vec::new(),
             is_3d_sound_priority: false,
             sound: EnemySoundState::default(),
+            pending_player_hit_applied: false,
             fallback_anim,
         }
     }
@@ -175,6 +181,12 @@ impl EnemyActor {
         self.set_yaw(yaw);
         self.prev_position = position;
         self.prev_yaw = yaw;
+    }
+
+    /// Consumes and returns whether a player weapon hit landed since the last drain.
+    #[inline]
+    pub fn take_pending_player_hit(&mut self) -> bool {
+        std::mem::take(&mut self.pending_player_hit_applied)
     }
 
     /// Mutably borrow shared `en_common.c` combat stats.

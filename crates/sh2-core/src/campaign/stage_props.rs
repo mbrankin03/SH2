@@ -360,20 +360,56 @@ pub fn evaluate_stage_model_props_for_room_into(
     // - Stage 22 (`stg_hospital_1fw_b`, `hp37` Room `0x30`) `ev_prog[2]` (`0x0058b5ef..0x0058b604`):
     //   spawns `0x0419` (`data/chr/item/b_d01.mdl`) at `0x008d7330` `[-140000.0, -487.5, -21600.0]`
     //   with rot `0x008d7340` `[0.0, 0.0, 0.0]` while Flesh Lips boss is active (`flag(521) && !flag(213)`).
-    if stage_id == 22 && flags.get(521) && !flags.get(213) {
-        let door_pos = [-140_000.0f32, -487.5, -21_600.0];
+    // - Stage 37 (`stg_eddie_boss`): `ACT2_EDDIE_BOSS_MODEL_LIST` gates `0x0429` (`b_d06.mdl`)
+    //   and `0x0438` (`b_d10.mdl`) on `flag(376)` / `flag(378)`, which must stay clear until Eddie
+    //   defeat so `STAGE_EDDIE_BOSS_EV[1]` / `[3]` fire (`SH2-451`). Retail `ev_prog[1]`
+    //   (`0x0057edd4`, pos `0x008cd1d0`, rot `0x008cd1e0`) and `ev_prog[3]` (`0x0057f03a`, pos
+    //   `0x008cd3c8`, rot `0x008cd3d8`) spawn both connecting doors directly without those flags.
+    let push_scripted_door = |out: &mut Vec<CampaignStagePropSpawn>,
+                              kind: u16,
+                              door_pos: [f32; 3],
+                              door_rot: [f32; 3]| {
         let room_matches = indoor_room_filter
             .is_none_or(|target_room| room_name_for_stage_pos(stage_id, door_pos) == target_room);
         if room_matches {
-            if let Some(mdl_rel_path) = stage_prop_mdl_rel_path(0x0419) {
+            if let Some(mdl_rel_path) = stage_prop_mdl_rel_path(kind) {
                 out.push(CampaignStagePropSpawn {
-                    kind: 0x0419,
+                    kind,
                     instance_id: 0,
                     mdl_rel_path,
                     position_mm: door_pos,
-                    rotation_rad: [0.0, 0.0, 0.0],
+                    rotation_rad: door_rot,
                 });
             }
+        }
+    };
+    if stage_id == 22 && flags.get(521) && !flags.get(213) {
+        push_scripted_door(
+            out,
+            0x0419,
+            [-140_000.0f32, -487.5, -21_600.0],
+            [0.0, 0.0, 0.0],
+        );
+    } else if stage_id == 37 {
+        // Exact retail f32 rotation stored at `sh2pc.exe` `0x008cd1e0` & `0x008cd3d8`
+        // (`-3.141592025756836`), matching `ACT2_EDDIE_BOSS_MODEL_LIST`.
+        #[allow(clippy::approx_constant)]
+        const EDDIE_DOOR_ROT_RAD: [f32; 3] = [-3.141_592, 0.0, -3.141_592];
+        if flags.get(375) && !flags.get(376) {
+            push_scripted_door(
+                out,
+                0x0429,
+                [100_225.0f32, 0.0, -98_560.0],
+                EDDIE_DOOR_ROT_RAD,
+            );
+        }
+        if flags.get(377) && !flags.get(378) {
+            push_scripted_door(
+                out,
+                0x0438,
+                [140_225.0f32, 0.0, -104_235.0],
+                EDDIE_DOOR_ROT_RAD,
+            );
         }
     }
 }
@@ -463,5 +499,33 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn sh2_451_stage37_eddie_doors_visible_before_defeat_flags_without_duplicates() {
+        #[allow(clippy::approx_constant)]
+        const EXPECTED_ROT: [f32; 3] = [-3.141_592, 0.0, -3.141_592];
+        let mut flags = EventFlags::new();
+        flags.set(375, true);
+        let p1 = evaluate_stage_model_props(37, &flags);
+        let p1_doors: Vec<_> = p1.iter().filter(|p| p.kind == 0x0429).collect();
+        assert_eq!(p1_doors.len(), 1);
+        assert_eq!(p1_doors[0].mdl_rel_path, "data/chr/item/b_d06.mdl");
+        assert_eq!(p1_doors[0].position_mm, [100_225.0, 0.0, -98_560.0]);
+        assert_eq!(p1_doors[0].rotation_rad, EXPECTED_ROT);
+
+        flags.set(376, true);
+        flags.set(377, true);
+        let p2 = evaluate_stage_model_props(37, &flags);
+        assert_eq!(p2.iter().filter(|p| p.kind == 0x0429).count(), 1);
+        let p2_doors: Vec<_> = p2.iter().filter(|p| p.kind == 0x0438).collect();
+        assert_eq!(p2_doors.len(), 1);
+        assert_eq!(p2_doors[0].mdl_rel_path, "data/chr/item/b_d10.mdl");
+        assert_eq!(p2_doors[0].position_mm, [140_225.0, 0.0, -104_235.0]);
+        assert_eq!(p2_doors[0].rotation_rad, EXPECTED_ROT);
+
+        flags.set(378, true);
+        let after = evaluate_stage_model_props(37, &flags);
+        assert_eq!(after.iter().filter(|p| p.kind == 0x0438).count(), 1);
     }
 }

@@ -12,7 +12,7 @@ pub const EDDIE_R1_POST_INTRO_JAMES_POSE: ([f32; 3], f32) =
     ([100_032.55, 0.0, -101_094.85], 0.209_439);
 
 /// Stage 37 `#1` (`sh2pc.exe` `0x0057edb9..0x0057edcc`, `0x008cd1b0` / `0x008cd1c4`):
-/// Eddie Room 1 (`0x205`, `sub_type 0x0e`, `id 0`) spawn pose.
+/// Eddie Room 1 (`0x205`, `id = 0x0e`, `sub_type = 0`) spawn pose.
 pub const EDDIE_R1_SPAWN_POS_MM: [f32; 3] = [99_969.0, 0.0, -99_538.1];
 /// Stage 37 `#1` (`sh2pc.exe` `0x008cd1c4`, `rot + 0x04`): Eddie Room 1 initial yaw in radians.
 pub const EDDIE_R1_SPAWN_YAW_RAD: f32 = 1.675_514_7;
@@ -23,7 +23,7 @@ pub const EDDIE_R2_POST_INTRO_JAMES_POSE: ([f32; 3], f32) =
     ([139_880.95, 0.0, -102_912.5], 0.075_9);
 
 /// Stage 37 `#3` (`sh2pc.exe` `0x0057f008..0x0057f035`, `0x008cd3a8` / `0x008cd3bc`):
-/// Eddie Room 2 (`0x205`, `sub_type 0x0e`, `id 1`) spawn pose.
+/// Eddie Room 2 (`0x205`, `id = 0x0e`, `sub_type = 6`) spawn pose.
 pub const EDDIE_R2_SPAWN_POS_MM: [f32; 3] = [140_025.45, 0.0, -101_195.55];
 /// Stage 37 `#3` (`sh2pc.exe` `0x008cd3bc`, `rot + 0x04`): Eddie Room 2 initial yaw in radians.
 pub const EDDIE_R2_SPAWN_YAW_RAD: f32 = 2.741_561;
@@ -126,28 +126,31 @@ pub(super) fn tick_bespoke(
     out: &mut ProgTickOut,
 ) -> bool {
     match (p.stage, p.prog_no) {
-        // Stage 37 `#1` (`0x0057ed40`, `demo 72`): Eddie Room 1 intro + scripted spawn (`0x205`, `0x0e`)
-        // + connecting door `0x0429` (`b_d06.mdl`, `0x0057ede4` / `ACT2_EDDIE_BOSS_MODEL_LIST` `flag_1 = 376`).
+        // Stage 37 `#1` (`0x0057ed40`, `demo 72`): Eddie Room 1 intro + scripted spawn (`0x205`,
+        // `0x0057edb9`: `id = 0x0e`, `sub_type = 0`).
+        // Retail spawns connecting door `0x0429` (`b_d06.mdl`) directly at `0x0057ede4` WITHOUT
+        // setting `flag(376)` — pre-setting `376` would block `STAGE_EDDIE_BOSS_EV[1]` (`!373, 376`)
+        // from triggering `prog[2]` when Eddie escapes (`SH2-451`).
         (37, 1) => {
-            flags.set(376, true);
             out.requested_demo = Some(72);
             out.requested_demo_post_pose = Some(EDDIE_R1_POST_INTRO_JAMES_POSE);
             out.scripted_enemy_spawns.push(ScriptedEnemySpawn {
                 kind: 0x0205,
-                id: 0,
+                id: 0x0e,
                 position_mm: EDDIE_R1_SPAWN_POS_MM,
                 yaw_rad: EDDIE_R1_SPAWN_YAW_RAD,
-                sub_type: 0x0e,
+                sub_type: 0,
             });
             p.locked = false;
             out.finished = true;
             true
         }
-        // Stage 37 `#2` (`0x0057ee90`, `demo 73`): Eddie Room 1 escape + despawn (`0x205`)
+        // Stage 37 `#2` (`0x0057ee90`, `demo 73`): Eddie Room 1 escape + despawn (`0x205`,
+        // `0x0057ef2f`: `FUN_0053a700(0, 0x205, 0x0e)`; `0x0057eec3` clears `0` post-demo).
         (37, 2) => {
             out.scripted_enemy_despawns.push(ScriptedEnemyDespawn {
                 kind: 0x0205,
-                id: 0,
+                id: 0x0e,
             });
             out.requested_demo = Some(73);
             p.locked = false;
@@ -155,15 +158,16 @@ pub(super) fn tick_bespoke(
             true
         }
         // Stage 37 `#3` (`0x0057ef80`, `demo 74`): Eddie Room 2 intro + scripted spawn (`0x205`,
-        // `sh2pc 0x0057f008`: `status/sub_type = 6` -> `phase = 1`, `id = 0x0e`)
-        // + connecting door `0x0438` (`b_d10.mdl`, `0x0057f047` / `ACT2_EDDIE_BOSS_MODEL_LIST` `flag_1 = 378`).
+        // `sh2pc 0x0057f008..0x0057f02e`: `id = 0x0e`, `status/sub_type = 6` -> `phase = 1`).
+        // Retail spawns connecting door `0x0438` (`b_d10.mdl`) directly at `0x0057f047` WITHOUT
+        // setting `flag(378)` — pre-setting `378` would block `STAGE_EDDIE_BOSS_EV[3]` (`!374, 378`)
+        // from triggering `prog[4]` when Eddie dies (`SH2-451`).
         (37, 3) => {
-            flags.set(378, true);
             out.requested_demo = Some(74);
             out.requested_demo_post_pose = Some(EDDIE_R2_POST_INTRO_JAMES_POSE);
             out.scripted_enemy_spawns.push(ScriptedEnemySpawn {
                 kind: 0x0205,
-                id: 1,
+                id: 0x0e,
                 position_mm: EDDIE_R2_SPAWN_POS_MM,
                 yaw_rad: EDDIE_R2_SPAWN_YAW_RAD,
                 sub_type: 6,
@@ -172,12 +176,13 @@ pub(super) fn tick_bespoke(
             out.finished = true;
             true
         }
-        // Stage 37 `#4` (`0x0057f0f0`, `demo 75`): Eddie Room 2 death + despawn (`0x205`) +
-        // `flag 626` (`0x0057f200..0x0057f20d`: `0x01f7aa2c |= 0x40000`)
+        // Stage 37 `#4` (`0x0057f0f0`, `demo 75`): Eddie Room 2 death + despawn (`0x205`,
+        // `0x0057f23f`: `FUN_00491300(0x205)` deletes all `0x205`) + `flag 626`
+        // (`0x0057f200..0x0057f20d`: `0x01f7aa2c |= 0x40000`).
         (37, 4) => {
             out.scripted_enemy_despawns.push(ScriptedEnemyDespawn {
                 kind: 0x0205,
-                id: 1,
+                id: 0x0e,
             });
             flags.set(626, true);
             out.requested_demo = Some(75);

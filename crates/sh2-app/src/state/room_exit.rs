@@ -99,6 +99,9 @@ impl AppState {
         );
         self.combat_arena
             .reset_for_session(base_hp, base_hp, sh2_core::combat::WeaponGrip::None);
+        self.sim_core.scenario.puzzle_state = sh2_core::events::PuzzleState::new();
+        self.sim_core.scenario.reset_transient_runtime();
+        self.ap88_water_drain.reset();
         self.combat_arena.ai.maria.reset();
         self.combat_arena.ai.spray_emitter.clear();
         self.upper_body_split_active = false;

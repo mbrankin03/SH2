@@ -91,6 +91,9 @@ pub(super) fn try_receive_boss_hit(
     if let ActiveEnemy::MaryBoss(e) = &mut actor.controller {
         if e.is_phase2_floor {
             e.receive_hit(atk.ap, proto_atk, false, 0);
+            if atk.ap > 0.0 {
+                actor.pending_player_hit_applied = true;
+            }
             return Some(None);
         }
     }
@@ -102,6 +105,13 @@ pub(super) fn try_receive_boss_hit(
     else {
         return Some(None);
     };
+
+    // `shBattleGetResult` (`SLUS_202.28` `0x001233a0:1671`): any accepted hit with `fStack_8 > 0.0`
+    // dispatches `shBattleSetSoundDamage` (`0x001207c0`) / `sh2pc.exe` `FUN_005435c0` (`0x005435c0`),
+    // even when non-boss Pyramid Head only drains endurance (`enREDSetDamage` `0x0015f480`).
+    if scaled_ap > 0.0 {
+        actor.pending_player_hit_applied = true;
+    }
 
     let regular_down_secs = actor.down_time_seconds(difficulty);
     let mut reset_attack_work = false;

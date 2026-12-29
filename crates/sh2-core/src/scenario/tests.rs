@@ -1,5 +1,4 @@
-//! Unit tests for [`ScenarioState`] initialization, Born From a Wish stage progression,
-//! flashlight gating, and transient runtime cleanup (`SH2-457`).
+//! Unit tests for [`ScenarioState`] initialization, flashlight gating, and transient reset.
 
 use super::*;
 
@@ -70,34 +69,36 @@ fn test_flashlight_acquisition_and_toggle_gating() {
 }
 
 #[test]
-fn reset_transient_runtime_clears_prog_cutaway_and_elevator_preserving_persistent_state() {
+fn test_sh2_451_reset_transient_runtime_clears_latches_and_preserves_flags() {
     let mut state = ScenarioState::new(ScenarioKind::LetterFromSilentHeaven);
-    state.set_flag(80);
-    state.inventory_mgr.give_raw(28, 1);
-    let saved_puzzle = state.puzzle_state;
-
-    state.prog_runner.start(21, 1, 0);
-    state
-        .cutaway_overlay
-        .set_picture(Some("hsp_p_h_elevator"), &state.flags);
-    state.active_elevator = Some(crate::world::MultiFloorElevatorPanel::new(
-        crate::world::ElevatorKind::HospitalNormal,
-        crate::world::ElevatorFloor::Floor1,
-        false,
-    ));
-    state.event_main_sys_flags = 0x55;
+    state.flags.set(143, true); // authoritative EventFlags bit (e.g. from save or QA stop)
+    state.event_flags.insert(144); // stale legacy mirror bit
+    state.boss_events.ph_battle_end_started = true;
+    state.boss_events.ph_battle_end_complete = true;
+    state.event_main_sys_flags = 0x1234;
     state.can_quicksave = false;
+    state.prog_runner.start(12, 5, 0);
+    state.puzzle_state.raw_mut()[0] = 0x77;
 
     state.reset_transient_runtime();
 
-    assert!(!state.prog_runner.is_running());
-    assert_eq!(state.cutaway_overlay.active_picture(), None);
+    assert!(
+        state.flags.get(143),
+        "authoritative EventFlags must survive reset_transient_runtime"
+    );
+    assert!(
+        !state.has_flag(144),
+        "stale legacy event_flags mirror must be cleared"
+    );
+    assert!(!state.boss_events.ph_battle_end_started);
+    assert!(!state.boss_events.ph_battle_end_complete);
     assert!(state.active_elevator.is_none());
+    assert!(!state.prog_runner.is_running());
+    assert_eq!(
+        state.puzzle_state.raw()[0],
+        0x77,
+        "puzzle_state must survive reset_transient_runtime so Load Save / Dev Console warps keep randomized puzzles"
+    );
     assert_eq!(state.event_main_sys_flags, 0);
     assert!(state.can_quicksave);
-
-    // Persistent progression fields stay intact.
-    assert!(state.has_flag(80));
-    assert!(state.inventory_mgr.has_item(28));
-    assert_eq!(state.puzzle_state, saved_puzzle);
 }

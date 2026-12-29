@@ -108,24 +108,11 @@ impl CampaignOrchestrator {
                         Some((sim.camera.curr_snapshot, is_warp)),
                         false,
                     );
-                } else if let Some(road_is_warp) = sim.camera.active_event_road_handoff() {
-                    sim.cam_event_road_locked = true;
-                    sim.sync_scripted_event_camera(
-                        Some((sim.camera.curr_snapshot, road_is_warp)),
-                        false,
-                    );
                 } else {
-                    let hard_restore = !sim.cam_event_road_locked;
-                    sim.cam_event_road_locked = false;
-                    sim.sync_scripted_event_camera(None, hard_restore);
+                    sync_soft_event_road_or_release(sim);
                 }
-            } else if let Some(is_warp) = sim.camera.active_event_road_handoff() {
-                sim.cam_event_road_locked = true;
-                sim.sync_scripted_event_camera(Some((sim.camera.curr_snapshot, is_warp)), false);
             } else {
-                let hard_restore = !sim.cam_event_road_locked;
-                sim.cam_event_road_locked = false;
-                sim.sync_scripted_event_camera(None, hard_restore);
+                sync_soft_event_road_or_release(sim);
             }
         }
         effects.fade_alpha = self.fade.black_alpha();
@@ -173,5 +160,34 @@ impl CampaignOrchestrator {
             }
         }
         stage_runtime_ran
+    }
+}
+
+/// Applies soft `.cam` `RoadType::Event` / warp `Effect` handoff unless overridden by `V`/`R3`
+/// for the current road index, or releases any active event-road lock (`SH2-451`).
+fn sync_soft_event_road_or_release(sim: &mut SimulationCore) {
+    if let Some((road_idx, road_is_warp)) = sim.camera.active_event_road_handoff_with_index() {
+        if sim
+            .modern_camera
+            .overridden_event_road_index
+            .is_some_and(|ov| ov != road_idx)
+        {
+            sim.modern_camera.overridden_event_road_index = None;
+        }
+        if sim.modern_camera.overridden_event_road_index == Some(road_idx) {
+            sim.cam_event_road_locked = false;
+        } else {
+            sim.cam_event_road_locked = true;
+            sim.modern_camera.sync_soft_cam_road_handoff(
+                road_idx,
+                (sim.camera.curr_snapshot, road_is_warp),
+                false,
+            );
+        }
+    } else {
+        sim.modern_camera.overridden_event_road_index = None;
+        let hard_restore = !sim.cam_event_road_locked;
+        sim.cam_event_road_locked = false;
+        sim.sync_scripted_event_camera(None, hard_restore);
     }
 }

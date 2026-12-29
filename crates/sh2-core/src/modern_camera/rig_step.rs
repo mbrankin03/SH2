@@ -34,6 +34,13 @@ impl ModernCameraRig {
             self.curr_frame.snapshot,
             self.handoff_blend_ticks,
         );
+        if matches!(
+            self.handoff,
+            ExternalCameraHandoff::BlendingIntoCutscene { .. }
+                | ExternalCameraHandoff::CutsceneLocked { .. }
+        ) {
+            self.soft_event_road_index = None;
+        }
         if let ExternalCameraHandoff::CutsceneLocked { current } = self.handoff {
             let snap = snapshot_from_cutscene(&current);
             self.curr_frame.snapshot = snap;
@@ -51,6 +58,31 @@ impl ModernCameraRig {
     /// cutscenes unconditionally override `OverTheShoulder` and `FirstPerson` and cleanly restore
     /// `active_mode` on `vcReturnPreAutoCamWork` (`0x00195ea0` / `0x0051d520`).
     pub fn sync_scripted_event(
+        &mut self,
+        active_shot: Option<(CameraSnapshot, bool)>,
+        hard_restore: bool,
+    ) {
+        self.soft_event_road_index = None;
+        self.sync_scripted_event_inner(active_shot, hard_restore);
+    }
+
+    /// Engages a soft `.cam` `RoadType::Event`/`Effect` handoff tracked by `road_index` so
+    /// `V`/`R3` can override it until the player exits that road (`SH2-451`).
+    pub(crate) fn sync_soft_cam_road_handoff(
+        &mut self,
+        road_index: usize,
+        shot: (CameraSnapshot, bool),
+        defer_frame_write: bool,
+    ) {
+        self.soft_event_road_index = Some(road_index);
+        if defer_frame_write {
+            self.sync_scripted_event_for_tick(Some(shot), false);
+        } else {
+            self.sync_scripted_event_inner(Some(shot), false);
+        }
+    }
+
+    fn sync_scripted_event_inner(
         &mut self,
         active_shot: Option<(CameraSnapshot, bool)>,
         hard_restore: bool,
@@ -88,6 +120,9 @@ impl ModernCameraRig {
         active_shot: Option<(CameraSnapshot, bool)>,
         hard_restore: bool,
     ) {
+        if active_shot.is_none() {
+            self.soft_event_road_index = None;
+        }
         let was_scripted = matches!(
             self.handoff,
             ExternalCameraHandoff::ScriptedEventLocked { .. }

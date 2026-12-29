@@ -65,6 +65,7 @@ mod core_suite {
     mod sh2_385_boss_live_pipeline_parity_test;
     mod sh2_409_boss_ai_meat_sfx_parity_test;
     mod sh2_466_ai_30hz_decay;
+    mod sh2_467_combat_ai_parity;
     mod sh2_74_ending_tracker_test;
     mod sh2_83_combat_cutscene_head_tracking;
     mod sh2_91_fullscreen_images_parity;

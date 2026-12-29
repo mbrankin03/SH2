@@ -79,6 +79,23 @@ fn participates_in_chara_separation(enemy: &EnemyActor) -> bool {
         ))
 }
 
+/// Build the standing/prone character-separation cylinder for `enemy` using exact `enSetHitColumn`
+/// bounds (`SLUS_202.28` `0x001440c0`, `Enemy/en_common.c:2249-2258` / `sh2pc.exe` `FUN_004a9680`
+/// `0x004a9680`, `sh2pc_004a0000.c:7170-7176`): `top_y = ep.y - sz.height` with no `800.0` floor.
+#[inline]
+pub(crate) fn enemy_separation_column(enemy: &EnemyActor) -> CollisionColumn {
+    let ep = enemy.position();
+    let sz = enemy.size();
+    CollisionColumn::new(
+        ep.x,
+        ep.y - 50.0,
+        ep.z,
+        ep.y - sz.height,
+        sz.radius,
+        enemy_collision_weight(enemy),
+    )
+}
+
 #[derive(Clone, Copy)]
 enum EntryTarget {
     Player,
@@ -131,16 +148,8 @@ impl CombatArena {
             post_flag_timer: self.player_post_flag_timer,
         };
         let ep = enemy.position();
-        let sz = enemy.size();
         entries[1] = CharaCollectEntry {
-            col: CollisionColumn::new(
-                ep.x,
-                ep.y - 50.0,
-                ep.z,
-                ep.y - sz.height.max(800.0),
-                sz.radius,
-                enemy_collision_weight(enemy),
-            ),
+            col: enemy_separation_column(enemy),
             move_vec: Vec3::ZERO,
             push_vec: Vec3::ZERO,
             prev_pos: ep,
@@ -240,16 +249,8 @@ impl CombatArena {
                 continue;
             }
             let ep = enemy.position();
-            let sz = enemy.size();
             entries[count] = CharaCollectEntry {
-                col: CollisionColumn::new(
-                    ep.x,
-                    ep.y - 50.0,
-                    ep.z,
-                    ep.y - sz.height.max(800.0),
-                    sz.radius,
-                    enemy_collision_weight(enemy),
-                ),
+                col: enemy_separation_column(enemy),
                 move_vec: Vec3::ZERO,
                 push_vec: Vec3::ZERO,
                 prev_pos: ep,
@@ -406,4 +407,65 @@ fn run_coupled_solver(
         entry.post_flag_timer = ctx.post_flag_timer;
         push
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ai::creatures::creeper::CreeperController;
+    use crate::ai::creatures::lying_figure::LyingFigureController;
+    use crate::ai::sensory::DifficultyLevel;
+
+    #[test]
+    fn golden_en_set_hit_column_exact_height_no_800mm_floor() {
+        let ep = Vec3::new(100.0, 200.0, 300.0);
+
+        // Creeper (`enTYUInitData` 0x00165000): height = 150 mm (no 800 mm inflation).
+        let tyu = EnemyActor::new(ActiveEnemy::Creeper(
+            CreeperController::new_with_difficulty(1, ep, 0.0, DifficultyLevel::Normal),
+        ));
+        let tyu_col = enemy_separation_column(&tyu);
+        assert_eq!(tyu_col.y_top, ep.y - 150.0);
+        assert_eq!(tyu_col.y_bottom, ep.y - 50.0);
+        assert_eq!(tyu_col.radius, 100.0);
+
+        // Downed Lying Figure (`en_scu.c` 0x001603b0): height = 200 mm (no 800 mm inflation).
+        let mut scu_ctrl = LyingFigureController::new(2, ep, 0.0, DifficultyLevel::Normal);
+        scu_ctrl.state = ScuState::Down;
+        let scu = EnemyActor::new(ActiveEnemy::LyingFigure(scu_ctrl));
+        let scu_col = enemy_separation_column(&scu);
+        assert_eq!(scu_col.y_top, ep.y - 200.0);
+        assert_eq!(scu_col.y_bottom, ep.y - 50.0);
+        assert_eq!(scu_col.radius, 250.0);
+
+        // Vertical separation: an actor whose bottom is at `ep.y - 300.0` clears the Creeper
+        // (`y_top = ep.y - 150.0`) and downed Lying Figure (`y_top = ep.y - 200.0`) without pushing.
+        let mut entries = [
+            CharaCollectEntry {
+                col: CollisionColumn::new(ep.x, ep.y - 300.0, ep.z, ep.y - 1100.0, 175.0, 2),
+                move_vec: Vec3::ZERO,
+                push_vec: Vec3::ZERO,
+                prev_pos: Vec3::new(ep.x, ep.y - 250.0, ep.z),
+                chara_type: 1,
+                post_flag_timer: 0,
+            },
+            CharaCollectEntry {
+                col: scu_col,
+                move_vec: Vec3::ZERO,
+                push_vec: Vec3::ZERO,
+                prev_pos: ep,
+                chara_type: 2,
+                post_flag_timer: 0,
+            },
+        ];
+        run_coupled_solver(
+            &mut entries,
+            &[EntryTarget::Player, EntryTarget::Enemy(0)],
+            None,
+        );
+        assert_eq!(entries[0].col.center_x, ep.x);
+        assert_eq!(entries[0].col.center_z, ep.z);
+        assert_eq!(entries[1].col.center_x, ep.x);
+        assert_eq!(entries[1].col.center_z, ep.z);
+    }
 }

@@ -148,7 +148,6 @@ pub struct LyingFigureController {
     pub state: ScuState,
     pub sub_state: u8,
     pub stats: CreatureStats,
-    pub alert_timer: f32,
     pub state_timer: f32,
     pub attack_cooldown: f32,
     pub is_crawling: bool,
@@ -277,7 +276,6 @@ impl LyingFigureController {
             state: initial_state,
             sub_state: initial_sub_state,
             stats: CreatureStats::new(hp, end, SCU_REC[idx]),
-            alert_timer: 0.0,
             state_timer: 0.0,
             attack_cooldown: 0.0,
             is_crawling,
@@ -429,5 +427,8 @@ impl LyingFigureController {
             self.state = ScuState::Damage;
         }
         self.anim.sync_lying_figure(self.state);
+        if self.state == ScuState::Damage {
+            self.stats.flinch_timer = self.anim.current_clip().duration_seconds();
+        }
     }
 }

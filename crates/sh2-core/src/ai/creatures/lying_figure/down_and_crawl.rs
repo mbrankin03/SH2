@@ -39,16 +39,14 @@ impl LyingFigureController {
                     && self.anim.is_clip_finished()
                 {
                     self.stats.no_damage = false;
-                    let (notice, _) = evaluate_sensory_with_wall_source(
+                    let notice = evaluate_sensory_with_wall_source(
                         &self.sensory,
                         self.position,
                         self.yaw,
-                        self.alert_timer,
                         target,
                         lighting,
                         difficulty,
                         wall_source,
-                        0.0,
                     );
                     self.state = if notice == SensoryNotice::None {
                         ScuState::Precaution

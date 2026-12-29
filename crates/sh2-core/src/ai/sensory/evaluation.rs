@@ -14,22 +14,18 @@ pub fn evaluate_sensory(
     profile: &SensoryProfile,
     enemy_pos: Vec3,
     enemy_yaw: f32,
-    alert_timer: f32,
     target: &PerceivableTarget,
     lighting: RoomLighting,
     difficulty: DifficultyLevel,
-    dt: f32,
-) -> (SensoryNotice, f32) {
+) -> SensoryNotice {
     evaluate_sensory_with_los(
         profile,
         enemy_pos,
         enemy_yaw,
-        alert_timer,
         target,
         lighting,
         difficulty,
         &[],
-        dt,
     )
 }
 
@@ -149,23 +145,19 @@ pub fn evaluate_sensory_with_los(
     profile: &SensoryProfile,
     enemy_pos: Vec3,
     enemy_yaw: f32,
-    alert_timer: f32,
     target: &PerceivableTarget,
     lighting: RoomLighting,
     difficulty: DifficultyLevel,
     walls: &[WallSegment],
-    dt: f32,
-) -> (SensoryNotice, f32) {
+) -> SensoryNotice {
     evaluate_sensory_with_wall_source(
         profile,
         enemy_pos,
         enemy_yaw,
-        alert_timer,
         target,
         lighting,
         difficulty,
         AiWallSource::Slice(walls),
-        dt,
     )
 }
 
@@ -176,15 +168,13 @@ pub fn evaluate_sensory_with_wall_source(
     profile: &SensoryProfile,
     enemy_pos: Vec3,
     enemy_yaw: f32,
-    mut alert_timer: f32,
     target: &PerceivableTarget,
     lighting: RoomLighting,
     difficulty: DifficultyLevel,
     wall_source: AiWallSource<'_>,
-    dt: f32,
-) -> (SensoryNotice, f32) {
+) -> SensoryNotice {
     if !target.is_alive {
-        return (SensoryNotice::None, 0.0);
+        return SensoryNotice::None;
     }
 
     let dx = target.position.x - enemy_pos.x;
@@ -201,12 +191,6 @@ pub fn evaluate_sensory_with_wall_source(
         target.is_flashlight_on,
     );
 
-    if is_lit {
-        alert_timer = (alert_timer + dt).min(3.0);
-    } else {
-        alert_timer = (alert_timer - dt).max(0.0);
-    }
-
     // Cast horizontal `enCheckPath2` (`SLUS_202.28` `0x00145440` / `sh2pc.exe` `0x004a9d20`)
     // -> `enCheckHitEyes2` (`0x00145770`, `EyeRayMode::NoThru`) at `enemy_pos.y - profile.eye_y_mm`
     // (`enSCUCanSeePlayer` `0x00163b80`, `enMKNCanSeePlayer` `0x00156800`,
@@ -221,13 +205,13 @@ pub fn evaluate_sensory_with_wall_source(
         // Behind a wall: only alerted if illuminated by flashlight at night (`en*CanSeePlayer`
         // `if (lVar2 >= 2 && enCheckSeeLight()) return 1`) or within auditory feel range.
         if lighting.is_night() && is_lit {
-            return (SensoryNotice::VisualContact, alert_timer);
+            return SensoryNotice::VisualContact;
         }
         let hear_range = profile.feel_range(difficulty, lighting);
         if dist <= hear_range {
-            return (SensoryNotice::AuditoryContact, alert_timer);
+            return SensoryNotice::AuditoryContact;
         }
-        return (SensoryNotice::None, alert_timer);
+        return SensoryNotice::None;
     }
 
     let diff_idx = difficulty.as_index();
@@ -238,29 +222,29 @@ pub fn evaluate_sensory_with_wall_source(
     //    disabled in `NightLightOff`).
     if let Some((lunge_dist, lunge_angle)) = profile.lunge_cone {
         if !lighting.is_dark_no_light() && dist < lunge_dist && facing_diff < lunge_angle {
-            return (SensoryNotice::InLungeRange, alert_timer);
+            return SensoryNotice::InLungeRange;
         }
     }
 
     // 2. Primary close-combat attack cone (`en*CanSeePlayer` code `2`).
     if dist < profile.attack_ranges[diff_idx] && facing_diff < profile.attack_half_angles[diff_idx]
     {
-        return (SensoryNotice::InAttackRange, alert_timer);
+        return SensoryNotice::InAttackRange;
     }
 
     // 3. Visual contact within lighting-dependent sight range & FOV cone (or flashlight alert).
     if dist <= sight_max
         && (facing_diff <= profile.view_half_angle || (lighting.is_night() && is_lit))
     {
-        return (SensoryNotice::VisualContact, alert_timer);
+        return SensoryNotice::VisualContact;
     }
 
     // 4. Difficulty-indexed omnidirectional feel/hearing range (`en*GetFeelRange`, no `* 1.5` run hack).
     if dist <= hear_range {
-        return (SensoryNotice::AuditoryContact, alert_timer);
+        return SensoryNotice::AuditoryContact;
     }
 
-    (SensoryNotice::None, alert_timer)
+    SensoryNotice::None
 }
 
 // ============================================================================

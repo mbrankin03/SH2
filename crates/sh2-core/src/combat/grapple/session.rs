@@ -368,7 +368,7 @@ impl GrappleSession {
                     // Release enemy grab binding without teleporting it (`sh2pc.exe` uses enemy
                     // release clip motion + flinch timer; zero fabricated 250 mm teleport).
                     enemy.set_attacking(false);
-                    enemy.stats_mut().flinch_timer = 0.5;
+                    enemy.stats_mut().flinch_timer = self.breakout_flinch_secs();
                     if let Some(recoil_clip) = self.spec.creature_breakout_clip {
                         enemy.anim_mut().transition_to(
                             CreatureAnimStateKind::Flinch,
@@ -400,7 +400,7 @@ impl GrappleSession {
     ) {
         self.phase = GrapplePhase::Terminated;
         enemy.set_attacking(false);
-        enemy.stats_mut().flinch_timer = 0.5;
+        enemy.stats_mut().flinch_timer = self.breakout_flinch_secs();
         if let Some(recoil_clip) = self.spec.creature_breakout_clip {
             enemy.anim_mut().transition_to(
                 CreatureAnimStateKind::Flinch,
@@ -411,12 +411,29 @@ impl GrappleSession {
             );
         }
         if player.mode == CombatMode::Held {
+            let clip = self.active_player_clip();
             player.mode = CombatMode::Hurt;
             player.struggle_meter = 0.0;
             player.invulnerability_timer = PLAYER_POST_HURT_INVULN_SECS;
             player.anim_frame = 0.0;
-            player.clip_length = 18.0;
+            player.anim_ended = false;
+            player.clip_length = clip.frame_count() as f32;
+            player.anim_speed = if clip.fps.abs() > 0.0 {
+                (clip.fps.abs() / crate::animation::PS2_BASE_FPS)
+                    * crate::animation::PS2_SPEED_UNIT_30FPS
+            } else {
+                crate::animation::PS2_SPEED_UNIT_30FPS
+            };
         }
+    }
+
+    /// Return the creature breakout flinch duration in seconds derived from `creature_breakout_clip`
+    /// (`enCheckAnimeEnd()` / `*(int *)(work + 0x14) == -1` in `en{IKE,PAP,RED,BOS}CtrlDamage`).
+    #[inline]
+    fn breakout_flinch_secs(&self) -> f32 {
+        self.spec
+            .creature_breakout_clip
+            .map_or(0.0, |clip| clip.duration_seconds())
     }
 
     /// Terminate the grapple session and restore both characters cleanly with zero state leaks.

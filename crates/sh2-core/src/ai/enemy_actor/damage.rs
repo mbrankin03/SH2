@@ -160,14 +160,17 @@ impl EnemyActor {
                 rel_angle,
             );
         } else {
-            self.stats_mut().flinch_timer = 0.5;
-            self.apply_post_damage_state_with_reaction(
+            // `enSCUCtrlDamage` (`0x00162bf0`, `en_scu.c:1259`), `enMKNCtrlDamage` (`0x001558a0`,
+            // `en_mkn.c:1159`), `enNSECtrlDamage` (`0x00158750`, `en_nse.c:567`): flinch exits on
+            // `*(int *)(work + 0x14) == -1 && hitback_speed == 0.0` (exact clip duration).
+            let clip = self.apply_post_damage_state_with_reaction(
                 false,
                 false,
                 EnemyReactionKind::Flinch,
                 atk.id,
                 rel_angle,
             );
+            self.stats_mut().flinch_timer = clip.duration_seconds();
         }
         None
     }
@@ -219,8 +222,8 @@ impl EnemyActor {
                     self.stats_mut().down_timer = down_secs;
                     self.apply_post_damage_state(false, true, atk.id);
                 } else {
-                    self.stats_mut().flinch_timer = 0.5;
-                    self.apply_post_damage_state(false, false, atk.id);
+                    let clip = self.apply_post_damage_state(false, false, atk.id);
+                    self.stats_mut().flinch_timer = clip.duration_seconds();
                 }
             }
         }
@@ -276,12 +279,15 @@ impl EnemyActor {
     }
 
     /// Synchronize inner controller FSM state after taking damage/knockdown/death.
+    ///
+    /// Returns the resolved reaction [`crate::animation::AnimationClip`] so callers can derive
+    /// clip-accurate timers (e.g., `flinch_timer`).
     pub(super) fn apply_post_damage_state(
         &mut self,
         dead: bool,
         downed: bool,
         retail_attack_id: u32,
-    ) {
+    ) -> crate::animation::AnimationClip {
         let reaction = if dead {
             EnemyReactionKind::Death
         } else if downed {
@@ -289,18 +295,20 @@ impl EnemyActor {
         } else {
             EnemyReactionKind::Flinch
         };
-        self.apply_post_damage_state_with_reaction(dead, downed, reaction, retail_attack_id, 0.0);
+        self.apply_post_damage_state_with_reaction(dead, downed, reaction, retail_attack_id, 0.0)
     }
 
     /// Restart the exact directional `SLUS_202.28` / `sh2pc.exe` reaction animation clip without
     /// mutating inner FSM state (used by [`super::boss_damage`] after calling each boss's own
     /// 1:1 `receive_hit` handler).
+    ///
+    /// Returns the resolved reaction [`crate::animation::AnimationClip`].
     pub(super) fn apply_reaction_clip(
         &mut self,
         reaction: EnemyReactionKind,
         retail_attack_id: u32,
         rel_angle_rad: f32,
-    ) {
+    ) -> crate::animation::AnimationClip {
         let species = self.species();
         let (clip, next_lie_dir) = resolve_enemy_reaction_clip(
             species,
@@ -320,11 +328,14 @@ impl EnemyActor {
         };
         self.anim_mut()
             .restart_transition_to(target_anim_state, clip, 0.0, None, None);
+        clip
     }
 
     /// Synchronize inner controller FSM state AND restart the exact directional
     /// `SLUS_202.28` / `sh2pc.exe` reaction animation clip (`enGetDamageMotion` `0x00145c40` /
     /// `enGetDownMotion` `0x00145f00` / `en*AnimeReset`) across all 12 enemy species (`SH2-216`).
+    ///
+    /// Returns the resolved reaction [`crate::animation::AnimationClip`].
     fn apply_post_damage_state_with_reaction(
         &mut self,
         dead: bool,
@@ -332,7 +343,7 @@ impl EnemyActor {
         reaction: EnemyReactionKind,
         retail_attack_id: u32,
         rel_angle_rad: f32,
-    ) {
+    ) -> crate::animation::AnimationClip {
         let species = self.species();
         let (clip, next_lie_dir) = resolve_enemy_reaction_clip(
             species,
@@ -354,6 +365,7 @@ impl EnemyActor {
         };
         self.anim_mut()
             .restart_transition_to(target_anim_state, clip, 0.0, None, None);
+        clip
     }
 
     /// Per-species post-damage state hook for regular non-boss enemies

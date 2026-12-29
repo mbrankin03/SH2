@@ -69,16 +69,14 @@ impl PyramidHeadController {
         let dist = (dx * dx + dz * dz).sqrt();
         let target_dir = dx.atan2(dz);
 
-        let (notice, _) = evaluate_sensory_with_wall_source(
+        let notice = evaluate_sensory_with_wall_source(
             &self.sensory,
             self.position,
             self.yaw,
-            0.0,
             target,
             lighting,
             difficulty,
             wall_source,
-            dt,
         );
 
         let has_obstacles =

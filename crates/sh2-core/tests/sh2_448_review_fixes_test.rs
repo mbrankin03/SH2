@@ -69,29 +69,25 @@ fn sloped_floor_sensory_los_and_mannequin_wakeup_not_occluded() {
     );
 
     let target = PerceivableTarget::new(target_pos, std::f32::consts::PI, true, false);
-    let (scu_notice, _) = evaluate_sensory_with_wall_source(
+    let scu_notice = evaluate_sensory_with_wall_source(
         &SensoryProfile::lying_figure(),
         enemy_pos,
         0.0,
-        0.0,
         &target,
         RoomLighting::Lit,
         DifficultyLevel::Normal,
         AiWallSource::World(&world),
-        DT_60HZ,
     );
     assert_eq!(scu_notice, SensoryNotice::InAttackRange);
 
-    let (mkn_notice, _) = evaluate_sensory_with_wall_source(
+    let mkn_notice = evaluate_sensory_with_wall_source(
         &SensoryProfile::mannequin(),
         enemy_pos,
-        0.0,
         0.0,
         &target,
         RoomLighting::Lit,
         DifficultyLevel::Normal,
         AiWallSource::World(&world),
-        DT_60HZ,
     );
     assert_eq!(mkn_notice, SensoryNotice::InAttackRange);
 
@@ -208,16 +204,14 @@ fn check_path2_ray_no_thru_eye_offsets_and_column_only_sensory_guard() {
         radius: 200.0,
     });
     let far_target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 2000.0), 0.0, false, false);
-    let (notice, _) = evaluate_sensory_with_wall_source(
+    let notice = evaluate_sensory_with_wall_source(
         &SensoryProfile::lying_figure(),
         Vec3::ZERO,
-        0.0,
         0.0,
         &far_target,
         RoomLighting::Lit,
         DifficultyLevel::Normal,
         AiWallSource::World(&col_world),
-        DT_60HZ,
     );
     assert_eq!(notice, SensoryNotice::None);
 }

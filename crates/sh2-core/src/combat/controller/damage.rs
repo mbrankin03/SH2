@@ -355,7 +355,8 @@ impl CombatController {
             self.mode = CombatMode::Hurt;
             self.invulnerability_timer = PLAYER_POST_HURT_INVULN_SECS;
             self.anim_frame = 0.0;
-            self.clip_length = 18.0;
+            self.anim_ended = false;
+            self.apply_clip_timing();
         }
     }
 }

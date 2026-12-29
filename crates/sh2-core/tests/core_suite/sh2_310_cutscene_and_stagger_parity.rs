@@ -72,7 +72,7 @@ fn test_sh2_310_scu_post_hit_precaution_uses_stand_and_blocks_until_move_count_e
     ] {
         let mut scu = LyingFigureController::new(1, Vec3::ZERO, 0.0, diff);
         scu.state = ScuState::Damage;
-        scu.stats.flinch_timer = 0.5;
+        scu.stats.flinch_timer = LyingFigureAnimClips::FLINCH.duration_seconds();
         scu.stats.hitback_speed = 0.0;
         scu.anim.restart_transition_to(
             CreatureAnimStateKind::Flinch,
@@ -153,7 +153,7 @@ fn test_sh2_310_mkn_post_hit_precaution_uses_stay_and_blocks_until_move_count_ex
     ] {
         let mut mkn = MannequinController::new(2, Vec3::ZERO, 0.0, diff);
         mkn.state = MknState::Damage;
-        mkn.stats.flinch_timer = 0.5;
+        mkn.stats.flinch_timer = MannequinAnimClips::FLINCH.duration_seconds();
         mkn.stats.hitback_speed = 0.0;
         mkn.anim.restart_transition_to(
             CreatureAnimStateKind::Flinch,

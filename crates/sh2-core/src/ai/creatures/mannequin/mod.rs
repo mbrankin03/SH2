@@ -120,7 +120,6 @@ pub struct MannequinController {
     pub state: MknState,
     pub sub_state: u8,
     pub stats: CreatureStats,
-    pub alert_timer: f32,
     pub state_timer: f32,
     pub is_kick_next: bool,
     /// `false` = face-down (`lie_dir == 0`), `true` = face-up (`lie_dir == 1`; `enGetLieDirection` `0x00146160`).
@@ -225,7 +224,6 @@ impl MannequinController {
             state: initial_state,
             sub_state: 0,
             stats: CreatureStats::new(hp, end, MKN_REC[idx]),
-            alert_timer: 0.0,
             state_timer: 0.0,
             is_kick_next: false,
             lie_face_up: false,
@@ -365,6 +363,9 @@ impl MannequinController {
             self.state = MknState::Damage;
         }
         self.anim.sync_mannequin(self.state, self.is_kick_next);
+        if self.state == MknState::Damage {
+            self.stats.flinch_timer = self.anim.current_clip().duration_seconds();
+        }
     }
 
     /// SH2:EE `Patches/WoodsideMannequinState.cpp` (`0x0059BA35`):

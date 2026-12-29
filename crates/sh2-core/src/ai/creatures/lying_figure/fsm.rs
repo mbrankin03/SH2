@@ -73,18 +73,15 @@ impl LyingFigureController {
         }
 
         // Sensory evaluation with `.cld` wall LOS (`enCheckHitEyes2` `0x00145770`)
-        let (notice, new_alert) = evaluate_sensory_with_wall_source(
+        let notice = evaluate_sensory_with_wall_source(
             &self.sensory,
             self.position,
             self.yaw,
-            self.alert_timer,
             target,
             lighting,
             difficulty,
             wall_source,
-            dt,
         );
-        self.alert_timer = new_alert;
         if let Some(alert_pos) = tribe_alert_pos {
             self.tribe_alert_target = Some(alert_pos);
         }

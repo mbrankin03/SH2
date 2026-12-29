@@ -9,9 +9,9 @@ use sh2_assets::formats::texture::{generate_mipmap_chain_rgba, TextureLoader};
 
 use super::textures::{
     downsample_rgba8_to_max_dim, generate_normal_roughness_mipmap_chain_rgba,
-    prepare_map_texture_cpu_with_atlas_mode, prepare_mipmapped_texture_cpu_owned,
-    prepare_normal_roughness_texture_cpu_owned,
-    prepare_normal_roughness_texture_cpu_with_atlas_mode, PreparedGpuTexture,
+    prepare_map_texture_cpu_with_atlas_mode, prepare_map_texture_cpu_with_policy,
+    prepare_mipmapped_texture_cpu_owned, prepare_normal_roughness_texture_cpu_owned,
+    prepare_normal_roughness_texture_cpu_with_atlas_mode, MapCutoutMipPolicy, PreparedGpuTexture,
     TextureCompressionLayout, MAP_CUTOUT_NATIVE_MIP_FLOOR, RGBA8_FALLBACK_MAX_DIM,
 };
 
@@ -235,6 +235,25 @@ pub fn prepare_map_texture_from_map_tex_with_atlas_mode(
     supports_bc: bool,
     is_packed_atlas: bool,
 ) -> Option<PreparedGpuTexture> {
+    prepare_map_texture_from_map_tex_with_policy(
+        tex,
+        supports_bc,
+        is_packed_atlas,
+        MapCutoutMipPolicy::VanillaPs2,
+    )
+}
+
+/// Runs pure CPU preparation for a [`MapTexture`] separating wrapping cutouts
+/// (`has_cutout && !is_packed_atlas`) under [`MapCutoutMipPolicy::EnhancedCoveragePreserving`]
+/// from packed zero-gutter atlases (`!wrap_u && !wrap_v`) and strict `VanillaPs2` mode (`Levels = 1`
+/// / `512` cap, `use_bilinear_1x = true`) (`SH2-257`, `SH2-470`).
+#[must_use]
+pub fn prepare_map_texture_from_map_tex_with_policy(
+    tex: MapTexture,
+    supports_bc: bool,
+    is_packed_atlas: bool,
+    cutout_policy: MapCutoutMipPolicy,
+) -> Option<PreparedGpuTexture> {
     let w0 = (tex.width as u32).max(1);
     let h0 = (tex.height as u32).max(1);
     let can_use_bc =
@@ -307,7 +326,9 @@ pub fn prepare_map_texture_from_map_tex_with_atlas_mode(
                 let mut level0_bc = tex.data;
                 level0_bc.truncate(level0_len);
 
-                if has_cutout || is_packed_atlas {
+                let cap_at_512 = is_packed_atlas
+                    || (has_cutout && cutout_policy == MapCutoutMipPolicy::VanillaPs2);
+                if cap_at_512 {
                     if w0 <= MAP_CUTOUT_NATIVE_MIP_FLOOR && h0 <= MAP_CUTOUT_NATIVE_MIP_FLOOR {
                         return Some(PreparedGpuTexture {
                             width: w0,
@@ -368,127 +389,16 @@ pub fn prepare_map_texture_from_map_tex_with_atlas_mode(
     } else {
         (w0, h0, rgba)
     };
-    Some(prepare_map_texture_cpu_with_atlas_mode(
+    Some(prepare_map_texture_cpu_with_policy(
         fb_w,
         fb_h,
         fb_rgba,
         supports_bc,
         is_packed_atlas,
+        cutout_policy,
     ))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tier1_multi_mip_bc7_passes_through_without_cpu_decode() {
-        let mip0 = vec![0xAAu8; 4 * 4 * 16];
-        let mip1 = vec![0xBBu8; 2 * 2 * 16];
-        let mip2 = vec![0xCCu8; 16];
-        let dds = PrecompressedDds {
-            width: 16,
-            height: 16,
-            format: DdsBcFormat::Bc7,
-            mip_levels: vec![
-                (16, 16, mip0.clone()),
-                (8, 8, mip1.clone()),
-                (4, 4, mip2.clone()),
-            ],
-        };
-        let prepared = prepare_precompressed_dds_cpu(dds, false, true).expect("BC7 fast path");
-        assert_eq!(prepared.format, wgpu::TextureFormat::Bc7RgbaUnorm);
-        assert_eq!(prepared.mip_levels.len(), 3);
-        assert_eq!(prepared.mip_levels[0].2, mip0);
-        assert_eq!(prepared.mip_levels[1].2, mip1);
-        assert_eq!(prepared.mip_levels[2].2, mip2);
-    }
-
-    #[test]
-    fn tier2_single_mip_bc3_preserves_exact_level0_bytes() {
-        let rgba = [128u8, 128, 255, 200].repeat(16 * 16);
-        let bc3 = encode_dxt_rgba(&rgba, 16, 16, 5);
-        let dds = PrecompressedDds {
-            width: 16,
-            height: 16,
-            format: DdsBcFormat::Bc3,
-            mip_levels: vec![(16, 16, bc3.clone())],
-        };
-        let prepared =
-            prepare_precompressed_dds_cpu(dds, true, true).expect("BC3 level-0 passthrough");
-        assert_eq!(prepared.format, wgpu::TextureFormat::Bc3RgbaUnorm);
-        assert_eq!(prepared.mip_levels.len(), 3); // 16x16, 8x8, 4x4
-        assert_eq!(
-            prepared.mip_levels[0].2, bc3,
-            "Level 0 BC3 bytes must pass through untouched without CPU re-encoding"
-        );
-    }
-
-    #[test]
-    fn empty_mip_levels_returns_none_without_panicking() {
-        let dds = PrecompressedDds {
-            width: 16,
-            height: 16,
-            format: DdsBcFormat::Bc7,
-            mip_levels: Vec::new(),
-        };
-        assert!(prepare_precompressed_dds_cpu(dds, false, true).is_none());
-    }
-
-    #[test]
-    fn precompressed_dds_falls_back_to_rgba_when_bc_unsupported() {
-        let rgba = [200u8, 100, 50, 255].repeat(16 * 16);
-        let bc1 = encode_dxt_rgba(&rgba, 16, 16, 1);
-        let dds = PrecompressedDds {
-            width: 16,
-            height: 16,
-            format: DdsBcFormat::Bc1,
-            mip_levels: vec![(16, 16, bc1)],
-        };
-        let prepared = prepare_precompressed_dds_cpu(dds, false, false)
-            .expect("RGBA fallback when !supports_bc");
-        assert_eq!(prepared.format, wgpu::TextureFormat::Rgba8Unorm);
-        assert_eq!(prepared.compression, TextureCompressionLayout::Uncompressed);
-    }
-
-    #[test]
-    fn precompressed_dds_2k_rgba8_fallback_caps_resolution_to_1024_when_bc_unsupported() {
-        // 2048x2048 BC1 surface on an ASTC-only GPU (`supports_bc == false`) must box-filter
-        // down to 1024x1024 before mip generation to avoid 4x–8x RGBA8 VRAM OOM spikes.
-        let bc1_2k = vec![0xFFu8; (2048 / 4) * (2048 / 4) * 8];
-        let dds = PrecompressedDds {
-            width: 2048,
-            height: 2048,
-            format: DdsBcFormat::Bc1,
-            mip_levels: vec![(2048, 2048, bc1_2k)],
-        };
-        let prepared = prepare_precompressed_dds_cpu(dds, false, false)
-            .expect("capped RGBA8 fallback when !supports_bc");
-        assert_eq!(prepared.format, wgpu::TextureFormat::Rgba8Unorm);
-        assert_eq!(prepared.compression, TextureCompressionLayout::Uncompressed);
-        assert_eq!(prepared.width, RGBA8_FALLBACK_MAX_DIM);
-        assert_eq!(prepared.height, RGBA8_FALLBACK_MAX_DIM);
-        assert_eq!(
-            (prepared.mip_levels[0].0, prepared.mip_levels[0].1),
-            (RGBA8_FALLBACK_MAX_DIM, RGBA8_FALLBACK_MAX_DIM)
-        );
-    }
-
-    #[test]
-    fn map_texture_cutout_preserves_bilinear_1x_and_native_single_mip() {
-        let mut rgba = [120u8, 180, 90, 255].repeat(16 * 16);
-        rgba[3] = 0; // cutout transparent pixel
-        let bc3 = encode_dxt_rgba(&rgba, 16, 16, 5);
-        let map_tex = MapTexture {
-            id: 4656,
-            width: 16,
-            height: 16,
-            kind: MapTexture::KIND_DXT5,
-            data: bc3.clone(),
-        };
-        let prepared = prepare_map_texture_from_map_tex(map_tex, true).expect("BC3 native cutout");
-        assert!(prepared.use_bilinear_1x);
-        assert_eq!(prepared.mip_levels.len(), 1);
-        assert_eq!(prepared.mip_levels[0].2, bc3);
-    }
-}
+#[path = "dds_fast_path_tests.rs"]
+mod tests;

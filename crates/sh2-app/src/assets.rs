@@ -535,11 +535,17 @@ fn prepare_map_textures_cpu(
                 }
                 let item = work_slots[idx].lock().ok().and_then(|mut g| g.take());
                 if let Some((m_idx, tex_id, is_packed_atlas, tex)) = item {
+                    let cutout_policy = if quality.uses_4k_albedo() {
+                        sh2_renderer::MapCutoutMipPolicy::EnhancedCoveragePreserving
+                    } else {
+                        sh2_renderer::MapCutoutMipPolicy::VanillaPs2
+                    };
                     if let Some(diffuse) =
-                        sh2_renderer::prepare_map_texture_from_map_tex_with_atlas_mode(
+                        sh2_renderer::prepare_map_texture_from_map_tex_with_policy(
                             tex,
                             supports_bc,
                             is_packed_atlas,
+                            cutout_policy,
                         )
                     {
                         let normal = pbr_loader_ref.and_then(|tl| {

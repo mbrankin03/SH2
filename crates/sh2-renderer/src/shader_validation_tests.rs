@@ -68,10 +68,11 @@ fn validate_all_wgsl_files_on_disk() {
         // `pipeline/geometry.wgsl` and `skeletal/skinning.wgsl` are concatenated with PCSS, Shadow Atlas, and Clustered Forward+ helpers.
         let source = if rel == "pipeline/geometry.wgsl" {
             format!(
-                "{}\n{}\n{}\n{}",
+                "{}\n{}\n{}\n{}\n{}",
                 crate::shadow::WGSL_PCSS_FUNCTIONS,
                 crate::shadow::WGSL_SHADOW_ATLAS_FUNCTIONS,
                 crate::light::WGSL_CLUSTERED_LIGHT_FUNCTIONS,
+                crate::pipeline::GeometryPipeline::WGSL_PBR_WORLD_FUNCTIONS,
                 raw
             )
         } else if rel == "skeletal/skinning.wgsl" {

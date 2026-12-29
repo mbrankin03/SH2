@@ -13,7 +13,8 @@ use sh2_core::config::WorldTextureQuality;
 use sh2_core::world::OutdoorArea;
 
 use crate::context::{
-    prepare_4k_map_normal_cpu, prepare_map_texture_from_map_tex_with_atlas_mode, PreparedGpuTexture,
+    prepare_4k_map_normal_cpu, prepare_map_texture_from_map_tex_with_policy, MapCutoutMipPolicy,
+    PreparedGpuTexture,
 };
 
 use super::tex_cache::OutdoorTextureKey;
@@ -121,8 +122,17 @@ pub(super) fn prepare_single_tile_texture_cpu(
     supports_bc: bool,
     is_packed_atlas: bool,
 ) -> Option<(PreparedGpuTexture, Option<PreparedGpuTexture>)> {
-    let diffuse =
-        prepare_map_texture_from_map_tex_with_atlas_mode(tex, supports_bc, is_packed_atlas)?;
+    let cutout_policy = if texture_quality.uses_4k_albedo() {
+        MapCutoutMipPolicy::EnhancedCoveragePreserving
+    } else {
+        MapCutoutMipPolicy::VanillaPs2
+    };
+    let diffuse = prepare_map_texture_from_map_tex_with_policy(
+        tex,
+        supports_bc,
+        is_packed_atlas,
+        cutout_policy,
+    )?;
     let use_pbr = texture_quality.uses_pbr_normals();
     let prefer_neural = texture_quality.prefers_neural_pbr();
     let normal = if use_pbr {

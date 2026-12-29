@@ -218,11 +218,13 @@ fn test_nurse_and_maria_fsm_to_skeletal_sync() {
     assert_eq!(maria.anim.state(), CreatureAnimStateKind::Locomotion);
     assert_eq!(maria.anim.current_clip(), MariaAnimClips::RUN);
 
-    // Hostile enemy approaches within 1000 units -> Maria Panics & Cowers
+    // Hostile enemy approaches while Maria is idle (`idle_timer >= 6.0`) within follow distance
+    // (`MariaUpdateStatusExecPhase1` `0x00226e40`) -> Maria Panics & Cowers.
+    maria.idle_timer = sh2_core::ai::maria::MARIA_IDLE_THRESHOLD_SECS;
     maria.update(
-        glam::Vec3::new(0.0, 0.0, 2500.0),
+        maria.position,
         0.0,
-        &[glam::Vec3::new(100.0, 0.0, 100.0)],
+        &[maria.position + glam::Vec3::new(100.0, 0.0, 100.0)],
         0.016,
     );
     assert_eq!(maria.state, MariaState::Panic);

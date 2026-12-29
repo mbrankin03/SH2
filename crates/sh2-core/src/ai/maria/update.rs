@@ -115,24 +115,27 @@ impl MariaCompanionController {
         }
         let enemy_nearby = nearest_enemy_dist_sq.sqrt() < self.panic_distance;
 
-        if enemy_nearby {
-            self.panic_timer = 2.0;
-        } else if self.panic_timer > 0.0 {
-            self.panic_timer = (self.panic_timer - dt).max(0.0);
-        }
-
-        // Phase 1: Select Main State (`MariaUpdateStatusExecPhase1` `0x00226e40`)
+        // Phase 1: Select Main State (`MariaUpdateStatusExecPhase1` `SLUS_202.28` `0x00226e40:1901-1934`
+        // / `sh2pc.exe` `FUN_0052bc80` `0x0052bc80`).
+        // Priority order:
+        // 1. `Damaged` hold (`DAT_011b6e35` / `DAT_011b6e3d`)
+        // 2. `CloseTo` (`dist > 1000.0 || !has_los`)
+        // 3. `Recover` (`399 < fatigue`; retail PC `FUN_0052bc80` also checks `hp_pct < 50.0`)
+        // 4. `Alert` (`enemy_nearby && idle_timer >= 6.0`)
+        // 5. `Discover` (`_DAT_011b6e04` — unmodeled; `mar_main_discover` `0x00224d60` is a no-op)
+        // 6. `Boredom` (`idle_timer >= 6.0`)
+        // 7. `Stand`
         if self.main_state == MariaMainState::Damaged {
             if self.invuln_timer <= 0.0 {
                 self.main_state = MariaMainState::Stand;
                 self.sub_state = MariaSubState::Stand;
             }
-        } else if enemy_nearby || self.panic_timer > 0.0 {
-            self.main_state = MariaMainState::Alert;
         } else if self.distance_to_james > self.walk_distance || !self.has_los_to_james {
             self.main_state = MariaMainState::CloseTo;
         } else if self.fatigue_ticks >= MARIA_FATIGUE_TRIGGER_TICKS {
             self.main_state = MariaMainState::Recover;
+        } else if enemy_nearby && self.idle_timer >= MARIA_IDLE_THRESHOLD_SECS {
+            self.main_state = MariaMainState::Alert;
         } else if self.idle_timer >= MARIA_IDLE_THRESHOLD_SECS {
             self.main_state = MariaMainState::Boredom;
         } else {
@@ -211,10 +214,19 @@ impl MariaCompanionController {
                 }
             }
             MariaSubState::Afraid => {
+                // `mar_sub_afraid` (`SLUS_202.28` `0x002251a0:899-912` / `sh2pc.exe` `FUN_0052ab20`
+                // `0x0052ab20`) + `mar_timer_set(2)` (`0x00224a00:616-621`).
                 self.idle_timer += dt;
+                self.move_timer = 0.0;
+                self.relax_timer = 0.0;
                 self.fatigue_ticks = (self.fatigue_ticks - dt_ticks).max(0);
                 self.speed_down_to_stand(dt);
                 self.turn_towards_maria(dx.atan2(dz), dt);
+                // When the non-looping `COWER_PANIC` clip finishes (`_DAT_011b6bf4 & 1`),
+                // reset `idle_timer` (`_DAT_011b6e10 = 0.0`) so Phase 1 returns to `Stand`.
+                if self.state == MariaState::Panic && self.anim.is_clip_finished() {
+                    self.idle_timer = 0.0;
+                }
             }
             MariaSubState::Tired => {
                 self.idle_timer += dt;

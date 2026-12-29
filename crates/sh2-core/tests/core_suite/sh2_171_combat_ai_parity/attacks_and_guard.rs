@@ -191,7 +191,7 @@ fn golden_all_species_and_boss_active_attack_ids() {
         assert_eq!(arm.active_attack_id(), Some(u32::from(id)));
     }
 
-    // 12. RoomInsect (`en_insect.c`): never calls `enAttackCheck` -> `None`.
+    // 12. RoomInsect (`en_insect.c`): never calls `enAttackCheck` -> `None` and `is_attacking() == false`.
     let mut ins = EnemyActor::new(ActiveEnemy::RoomInsect(RoomInsectController::new(
         13,
         Vec3::ZERO,
@@ -202,6 +202,11 @@ fn golden_all_species_and_boss_active_attack_ids() {
         e.state = InsectState::Attack;
     }
     assert_eq!(ins.active_attack_id(), None);
+    assert!(!ins.is_attacking());
+
+    // Grapple override: `is_grappling_player` keeps `is_attacking() == true` even with no attack ID.
+    ins.is_grappling_player = true;
+    assert!(ins.is_attacking());
 }
 
 #[test]

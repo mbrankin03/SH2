@@ -5,7 +5,7 @@ use crate::formats::binary::{read_f32, read_i16, read_u16, read_u32};
 /// 64-byte spatial `_SOUND_DATA` bounding-box and 7-layer AIX mix record parsed from a PS2 `.sdb` file
 /// (`data/sound/snd_data/*.sdb`, e.g. `tgs_trial.sdb`, `apart_e1f.sdb`, or E3 2-letter stage `.sdb`s) (`SH2-62`).
 ///
-/// Mirrors `sh2pc.exe`'s compiled-in `_SOUND_DATA` struct at `0x8BC8C0` (`crates/sh2-audio/src/bgm_data.rs`).
+/// Mirrors `sh2pc.exe`'s compiled-in `_SOUND_DATA` struct at `0x8BC8C0` (`crates/sh2-audio/src/bgm_data/tables.rs`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ps2SdbSoundDataRecord {
     /// Bounding box X0 coordinate (or `9900000256.0` sentinel on record `0`).

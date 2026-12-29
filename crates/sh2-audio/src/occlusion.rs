@@ -160,6 +160,11 @@ pub struct OcclusionFilterState {
     // Elapsed seconds in active 100 ms transition (`0.0..=OCCLUSION_SMOOTH_TIME_SECS`)
     ramp_elapsed_secs: f32,
     ramp_duration_secs: f32,
+    // Raised-cosine wet/dry crossfade (`0.0` = zero-DSP bypass, `1.0` = SVF wet output) (`SH2-477`)
+    bypass_wet: f32,
+    bypass_wet_start: f32,
+    bypass_wet_target: f32,
+    bypass_elapsed_secs: f32,
     // Cached Cytomic TPT SVF coefficients (`Butterworth Q = 1 / sqrt(2)`)
     svf_a1: f32,
     svf_a2: f32,
@@ -205,6 +210,10 @@ impl OcclusionFilterState {
             target_dry_gain: gain,
             ramp_elapsed_secs: OCCLUSION_SMOOTH_TIME_SECS,
             ramp_duration_secs: OCCLUSION_SMOOTH_TIME_SECS,
+            bypass_wet: 1.0,
+            bypass_wet_start: 1.0,
+            bypass_wet_target: 1.0,
+            bypass_elapsed_secs: OCCLUSION_SMOOTH_TIME_SECS,
             svf_a1: 1.0,
             svf_a2: 0.0,
             svf_a3: 0.0,
@@ -262,6 +271,34 @@ impl OcclusionFilterState {
         self.recompute_svf_coefficients(sample_rate);
     }
 
+    /// Starts a click-free raised-cosine wet/dry crossfade over `OCCLUSION_SMOOTH_TIME_SECS`
+    /// between SVF wet output (`bypass = false`, `wet = 1.0`) and true zero-DSP bypass
+    /// (`bypass = true`, `wet = 0.0`) (`SH2-477`, `native-upgrade` smoothing).
+    #[inline]
+    pub fn set_bypass_active(&mut self, bypass: bool) {
+        let target_wet = if bypass { 0.0 } else { 1.0 };
+        if (target_wet - self.bypass_wet_target).abs() > 1e-4 {
+            if self.bypass_wet <= 0.0 && target_wet > 0.0 {
+                self.reset_integrators();
+            }
+            self.bypass_wet_start = self.bypass_wet;
+            self.bypass_wet_target = target_wet;
+            self.bypass_elapsed_secs = 0.0;
+        }
+    }
+
+    /// Snaps immediately into transparent zero-DSP bypass (`wet = 0.0`, unity gain,
+    /// `UNOCCLUDED_CUTOFF_HZ`, zeroed SVF integrators) without ramping (`SH2-477`).
+    #[inline]
+    pub fn snap_to_bypass(&mut self, sample_rate: f32) {
+        self.snap_to(UNOCCLUDED_CUTOFF_HZ, 1.0, sample_rate);
+        self.bypass_wet = 0.0;
+        self.bypass_wet_start = 0.0;
+        self.bypass_wet_target = 0.0;
+        self.bypass_elapsed_secs = self.ramp_duration_secs;
+        self.reset_integrators();
+    }
+
     /// Returns the instantaneous smoothed cutoff frequency in `Hz`.
     #[inline]
     pub fn current_cutoff_hz(&self) -> f32 {
@@ -274,16 +311,19 @@ impl OcclusionFilterState {
         self.current_dry_gain
     }
 
-    /// Returns `true` when the cutoff/gain ramp has completed at transparent unity (`1.0` gain,
-    /// `UNOCCLUDED_CUTOFF_HZ`), allowing callers to skip `process_frame` completely for a true
-    /// zero-DSP bypass (`SH2-477`).
+    /// Returns `true` when the cutoff/gain ramp AND the raised-cosine wet/dry bypass crossfade
+    /// have both completed at transparent unity (`wet == 0.0`, `1.0` gain, `UNOCCLUDED_CUTOFF_HZ`),
+    /// allowing callers to skip `process_frame` completely for a true zero-DSP bypass (`SH2-477`).
     ///
     /// Note: `current_cutoff_hz()` tracks `current_log_cutoff.exp()`, which is clamped to
     /// `UNOCCLUDED_CUTOFF_HZ` rather than `0.46 * fs`, so this check holds even when the output
-    /// sample rate is below `43,478 Hz` (e.g., `32 kHz` or `44.1 kHz`).
+    /// sample rate is below `43,478.26 Hz` (e.g., `32 kHz`, where `0.46 * fs = 14,720 Hz`).
     #[inline]
     pub fn is_at_unity_bypass(&self) -> bool {
-        self.ramp_elapsed_secs >= self.ramp_duration_secs
+        self.bypass_wet_target == 0.0
+            && self.bypass_elapsed_secs >= self.ramp_duration_secs
+            && self.bypass_wet <= 0.0
+            && self.ramp_elapsed_secs >= self.ramp_duration_secs
             && (self.current_dry_gain - 1.0).abs() < 1e-4
             && self.current_cutoff_hz() >= UNOCCLUDED_CUTOFF_HZ - 1.0
     }
@@ -359,6 +399,19 @@ impl OcclusionFilterState {
             0.0
         };
 
+        if self.bypass_elapsed_secs < self.ramp_duration_secs {
+            self.bypass_elapsed_secs = (self.bypass_elapsed_secs + dt).min(self.ramp_duration_secs);
+            if self.bypass_elapsed_secs >= self.ramp_duration_secs {
+                self.bypass_wet = self.bypass_wet_target;
+            } else {
+                let t = (self.bypass_elapsed_secs / self.ramp_duration_secs).clamp(0.0, 1.0);
+                // Raised-cosine `C^1` crossfade eliminates clicks on both `ON -> OFF` and `OFF -> ON` (`SH2-477`).
+                let smooth_t = 0.5 - 0.5 * (std::f32::consts::PI * t).cos();
+                self.bypass_wet = self.bypass_wet_start
+                    + (self.bypass_wet_target - self.bypass_wet_start) * smooth_t;
+            }
+        }
+
         // Left channel 2-pole TPT SVF low-pass
         let v3_l = in_l - self.ic2eq_l;
         let v1_l = self.svf_a1 * self.ic1eq_l + self.svf_a2 * v3_l;
@@ -373,7 +426,22 @@ impl OcclusionFilterState {
         self.ic1eq_r = 2.0 * v1_r - self.ic1eq_r;
         self.ic2eq_r = 2.0 * v2_r - self.ic2eq_r;
 
-        Frame::new(v2_l * self.current_dry_gain, v2_r * self.current_dry_gain)
+        let wet_l = v2_l * self.current_dry_gain;
+        let wet_r = v2_r * self.current_dry_gain;
+        if self.bypass_wet >= 1.0 {
+            Frame::new(wet_l, wet_r)
+        } else if self.bypass_wet <= 0.0 {
+            if self.bypass_wet_target == 0.0 {
+                self.reset_integrators();
+            }
+            Frame::new(in_l, in_r)
+        } else {
+            let dry = 1.0 - self.bypass_wet;
+            Frame::new(
+                in_l * dry + wet_l * self.bypass_wet,
+                in_r * dry + wet_r * self.bypass_wet,
+            )
+        }
     }
 }
 
@@ -382,15 +450,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unity_bypass_and_reset_integrators_cover_low_sample_rates() {
+    fn unity_bypass_and_reset_integrators_cover_sample_rates() {
         let mut filter = OcclusionFilterState::new(UNOCCLUDED_CUTOFF_HZ, 1.0);
-        for fs in [32_000.0_f32, 44_100.0, 48_000.0] {
-            filter.snap_to(UNOCCLUDED_CUTOFF_HZ, 1.0, fs);
+        for fs in [32_000.0_f32, 44_100.0, 48_000.0, 96_000.0] {
+            filter.snap_to_bypass(fs);
             assert!(
                 filter.is_at_unity_bypass(),
                 "expected unity bypass at {fs} Hz (cutoff={})",
                 filter.current_cutoff_hz()
             );
+            // `snap_to` leaves wet active (`bypass_wet == 1.0`), so zero-DSP bypass is not entered.
+            filter.snap_to(UNOCCLUDED_CUTOFF_HZ, 1.0, fs);
+            filter.set_bypass_active(false);
+            assert!(!filter.is_at_unity_bypass());
         }
 
         // Entering an occluded target clears unity bypass and populates integrators.

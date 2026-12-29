@@ -211,7 +211,11 @@ impl SpatialDryWetCore {
             (UNOCCLUDED_CUTOFF_HZ, 1.0, 1.0)
         };
         let mut occlusion_filter = OcclusionFilterState::new(init_fc, init_dry_gain);
-        occlusion_filter.snap_to(init_fc, init_dry_gain, fs);
+        if occlusion_enabled {
+            occlusion_filter.snap_to(init_fc, init_dry_gain, fs);
+        } else {
+            occlusion_filter.snap_to_bypass(fs);
+        }
         let mut hrtf = BinauralHrtfProcessor::new();
         hrtf.update_angles(init.angles.azimuth_rad, init.angles.elevation_rad, fs, true);
 
@@ -233,8 +237,10 @@ impl SpatialDryWetCore {
             let cutoff = load_f32(&control.occlusion_cutoff_hz);
             let dry_scale = load_f32(&control.occlusion_dry_scale);
             self.occlusion_filter.set_target(cutoff, dry_scale);
+            self.occlusion_filter.set_bypass_active(false);
         } else {
             self.occlusion_filter.set_target(UNOCCLUDED_CUTOFF_HZ, 1.0);
+            self.occlusion_filter.set_bypass_active(true);
         }
 
         let az = load_f32(&control.azimuth_rad);
@@ -242,8 +248,8 @@ impl SpatialDryWetCore {
         self.hrtf.update_angles(az, el, output_sample_rate, false);
     }
 
-    /// Applies `.cld` occlusion DSP when enabled or still ramping down/up; once disabled and
-    /// settled at unity, zeroes SVF integrators and returns `base_scaled` untouched (`SH2-477`).
+    /// Applies `.cld` occlusion DSP when enabled or still crossfading; once disabled and settled
+    /// at unity bypass (`wet == 0.0`), zeroes SVF integrators and returns `base_scaled` untouched (`SH2-477`).
     #[inline]
     fn apply_occlusion(
         &mut self,
@@ -256,8 +262,15 @@ impl SpatialDryWetCore {
                 self.occlusion_filter.reset_integrators();
                 return base_scaled;
             }
-            // Begin click-free ramp back to unity immediately even if the flag flipped mid-block.
+            // Begin click-free ramp and wet/dry crossfade to bypass even if flipped mid-block.
             self.occlusion_filter.set_target(UNOCCLUDED_CUTOFF_HZ, 1.0);
+            self.occlusion_filter.set_bypass_active(true);
+        } else {
+            // Begin click-free fade-in from bypass even if flipped mid-block without `sync_from_control`.
+            let cutoff = load_f32(&control.occlusion_cutoff_hz);
+            let dry_scale = load_f32(&control.occlusion_dry_scale);
+            self.occlusion_filter.set_target(cutoff, dry_scale);
+            self.occlusion_filter.set_bypass_active(false);
         }
         self.occlusion_filter.process_frame(base_scaled, out_fs)
     }

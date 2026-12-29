@@ -285,7 +285,9 @@ pub(crate) fn push_vfx_draw_batches<'a>(
         additive_batches.push((FxTextureSlot::Spark, &vfx.spark_scratch));
     }
     if !vfx.water_splash_scratch.is_empty() {
-        // `HH_Class_Prefix_Water_20` (`SLUS_202.28` `0x00266a10`): `ALPHA_1 = 0x8000000048` (additive).
+        // `HH_Class_Prefix_Water_20` (`SLUS_202.28` `0x00266a10`: `ALPHA_1 = 0x8000000048`;
+        // retail PC `sh2pc.exe` class `0x13` `0x004d6280` -> `0x004d5e68..0x004d5e7f`:
+        // `D3DBLEND_SRCALPHA, D3DBLEND_ONE`, spawned by class `0x12` `0x004e8df9`).
         additive_batches.push((FxTextureSlot::Splash, &vfx.water_splash_scratch));
     }
 
@@ -372,11 +374,11 @@ mod tests {
     }
 
     #[test]
-    fn water_step_emits_ripple_and_six_droplets() {
+    fn water_step_emits_ripple_and_ten_droplets() {
         let mut vfx = RuntimeVfxState::default();
         let mut rng = FxRng::new(13);
         emit_water_step_or_oar_fx(&mut vfx, Vec3::ZERO, Vec3::new(0.0, 800.0, 0.0), &mut rng);
         assert_eq!(vfx.water_pools.ripples.len(), 1);
-        assert_eq!(vfx.water_splashes.droplets.len(), 6);
+        assert_eq!(vfx.water_splashes.droplets.len(), 10);
     }
 }

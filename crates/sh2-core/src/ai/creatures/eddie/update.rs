@@ -157,10 +157,30 @@ impl EddieController {
                     self.timer_ticks = 60.0;
                     self.sub_state = 2;
                 }
+                1 => {
+                    // `enEDBCtrlEscape sub 1` (`SLUS_202.28` `0x0014a4a0`, `en_edb.c:615-621` /
+                    // `sh2pc.exe` `0x004b2cd3..0x004b2d39`): wait for 90° wall-escape turn clip,
+                    // then re-initialize pathing with timer `0x3c` (`60` ticks) and resume `sub 2`.
+                    if self.step_in_place_turn(dt) {
+                        self.path.init(self.yaw);
+                        self.timer_ticks = 60.0;
+                        self.sub_state = 2;
+                    }
+                }
                 2 => {
-                    let corner = EDB_ROOM2_CORNERS[self.target_corner_idx];
-                    if xz_dist(self.position, corner) < 150.0 {
-                        self.set_mark(self.target_corner_idx as i8);
+                    // `enEDBCtrlEscape sub 2` (`SLUS_202.28` `0x0014a4a0`, `en_edb.c:615-666` /
+                    // `sh2pc.exe` `0x004b2d3a..0x004b2efc`): check arrival at any unmarked Room 2
+                    // corner (`150.0` mm), else probe `1000.0` mm ahead along `yaw` (`0x447a0000`).
+                    let arrived = EDB_ROOM2_CORNERS
+                        .iter()
+                        .enumerate()
+                        .find(|(i, c_pos)| {
+                            !self.check_mark(*i as i8) && xz_dist(self.position, **c_pos) < 150.0
+                        })
+                        .map(|(i, _)| i);
+                    if let Some(corner_idx) = arrived {
+                        self.target_corner_idx = corner_idx;
+                        self.set_mark(corner_idx as i8);
                         self.add_afford(idx);
                         if self.ammo == 0 {
                             self.cartridge_eject_fx_event = true;
@@ -174,15 +194,41 @@ impl EddieController {
                         }
                         return;
                     }
+                    let fwd_goal = self.position
+                        + Vec3::new(self.yaw.sin() * 1000.0, 0.0, self.yaw.cos() * 1000.0);
                     let frame_ticks = (ticks.round() as i16).max(1);
-                    self.path.set_path(
+                    let blocked = self.path.set_path(
                         PathEnemyType::Eddie,
                         self.position,
-                        corner,
+                        fwd_goal,
                         path_sway_sample,
                         frame_ticks,
                         check_ray,
                     );
+                    if blocked {
+                        // `en_edb.c:626-638` / `sh2pc.exe` `0x004b2de0..0x004b2e52`: increment
+                        // `timer_ticks` (`work+0x94` / PC `+0x9c`); if `> 10` and wall `< 500 mm`,
+                        // pivot in place (`slot 5` TURN_RIGHT if `|yaw| < PI/2`, else `slot 4`
+                        // TURN_LEFT) in `sub 1`; otherwise clear `path.lock_timer` (`work+0x2e`).
+                        self.timer_ticks += 1.0;
+                        if self.timer_ticks > 10.0
+                            && self.path.last_hit_dist < EDB_AWAY_WALL_THRESHOLD_MM
+                        {
+                            self.start_in_place_turn(1, self.yaw.abs() >= FRAC_PI_2);
+                            return;
+                        }
+                        self.path.lock_timer = 0;
+                    }
+                    // `en_edb.c:643-652` / `sh2pc.exe` `0x004b2e5b..0x004b2e9a`.
+                    if dist < 1000.0 {
+                        self.timer_ticks -= ticks;
+                        if self.timer_ticks <= 0.0 {
+                            self.transition(EdbState::Punch);
+                            return;
+                        }
+                    } else {
+                        self.timer_ticks = 60.0;
+                    }
                     let diff = normalize_angle(self.path.target_angle - self.path.cur_angle);
                     let step = diff.clamp(-EDB_TURN_STEP_RAD * ticks, EDB_TURN_STEP_RAD * ticks);
                     self.path.cur_angle = normalize_angle(self.path.cur_angle + step);
@@ -301,6 +347,9 @@ impl EddieController {
                         if self.anim_finished {
                             self.anim_finished = false;
                             self.ammo = self.ammo.saturating_sub(1);
+                            // Unify `active_attack_id` with `gun_fire_fx_event` on the exact firing tick
+                            // so bone `0x1f` samples the un-recoiled `AIM_DRAW` `f=121` pose.
+                            self.active_attack_id = Some(EDB_ATTACK_ID_SHOOT_PC);
                             self.gun_fire_fx_event = true;
                             self.sub_state = 6;
                         }

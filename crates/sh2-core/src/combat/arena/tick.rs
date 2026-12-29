@@ -180,14 +180,14 @@ impl CombatArena {
     /// Dispatch an active enemy attack against James via `shBattleAttackByEnemy{Slash,Strike,Fog,Hug,Needle,Shot}`
     /// (`SLUS_202.28` `0x00122310..0x00122eb0`).
     fn step_enemy_attack_dispatch(&mut self, enemy_idx: usize, collision: Option<&CollisionWorld>) {
-        if self.player.god_mode
+        // Always evaluate enemy attack SFX/VFX (`shBattleAttackByEnemyShot` `SLUS_202.28`
+        // `0x00122eb0` / `sh2pc.exe` `0x00544c20`) even during `invulnerability_timer > 0.0`
+        // (`shBattleNoDamageHumanJames` `0x00124d10` only gates damage/grapple on James).
+        let player_can_take_damage = !(self.player.god_mode
             || self.player.mode == CombatMode::Held
             || self.player.mode == CombatMode::Dying
             || self.player.mode == CombatMode::Dead
-            || self.player.invulnerability_timer > 0.0
-        {
-            return;
-        }
+            || self.player.invulnerability_timer > 0.0);
 
         let Some(atk_id) = self.ai.enemies[enemy_idx].active_attack_id() else {
             return;
@@ -262,11 +262,14 @@ impl CombatArena {
         );
 
         if let Some(sfx) = outcome.sfx_id {
+            // `shBattleAttackByEnemyShot` (`SLUS_202.28` `0x00122eb0`, `sh_character_battle.c:1489`
+            // / `sh2pc.exe` `0x00544c20`): Eddie gunshot `0x4719` passes `flags = 1` (`is_3d: true`).
+            let is_3d = sfx == 0x4719;
             self.pending_enemy_sfx.push(crate::ai::EnemySfxEvent::call(
                 sfx,
                 e_pos.to_array(),
                 1.0,
-                false,
+                is_3d,
             ));
         }
 
@@ -318,7 +321,7 @@ impl CombatArena {
             }
         }
 
-        if outcome.hit_player {
+        if outcome.hit_player && player_can_take_damage {
             if outcome.is_hug {
                 if outcome.damage_ap > 0.0 && !self.player.god_mode {
                     self.player.health = (self.player.health - outcome.damage_ap).max(0.0);

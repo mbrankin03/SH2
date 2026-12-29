@@ -110,15 +110,18 @@ impl EddieController {
 
         match self.sub_state {
             2 => {
-                // `enEDBCtrlAway sub 2` (`0x00149970:342-356`, `sh2pc 0x004b1587..0x004b160f`):
-                // wait for 90° escape turn clip, then probe `500 mm` forward along new yaw.
+                // `enEDBCtrlAway sub 2` (`SLUS_202.28` `0x00149970:342-356` / `sh2pc.exe`
+                // `0x004b1587..0x004b160f`): wait for 90° escape turn clip (neither binary calls
+                // `enReduceTimer` during `sub 2`), then call `enCheckPath(pos, sin_cos(yaw, 500))`.
+                // Note: Team Silent passes the un-translated `500 mm` vector (near world origin),
+                // so in Room 1 (`ps189` at ~`100k, -100k`) the ray hits the room wall (`>= 0.0`)
+                // and exits to `EdbState::Approach` after a single blocked 90° corner turn.
                 if self.step_in_place_turn(c.dt) {
-                    let fwd_probe = self.position
-                        + Vec3::new(
-                            self.yaw.sin() * EDB_AWAY_FWD_PROBE_MM,
-                            0.0,
-                            self.yaw.cos() * EDB_AWAY_FWD_PROBE_MM,
-                        );
+                    let fwd_probe = Vec3::new(
+                        self.yaw.sin() * EDB_AWAY_FWD_PROBE_MM,
+                        self.position.y,
+                        self.yaw.cos() * EDB_AWAY_FWD_PROBE_MM,
+                    );
                     if check_ray(self.position, fwd_probe) < 0.0 {
                         self.path.init(self.yaw);
                         self.sub_state = 1;
@@ -158,7 +161,7 @@ impl EddieController {
                             if normalize_angle(self.yaw - c.player_dir).abs() < 1.396_263_4 {
                                 self.transition(EdbState::Shoot);
                                 return;
-                            } else if self.stats.endurance < self.stats.max_endurance * 0.5 {
+                            } else if self.stats.endurance <= self.stats.max_endurance * 0.5 {
                                 self.transition(EdbState::Punch);
                                 return;
                             } else {
@@ -175,9 +178,13 @@ impl EddieController {
                     }
                 }
 
-                // `enEDBCtrlAway` `0x00149970:397-423` / `sh2pc 0x004b175c..0x004b18bb`:
+                // `enEDBCtrlAway` `0x00149970:397-423` / retail PC `sh2pc.exe` `0x004b175c..0x004b18bb`:
                 // Wall within `< 500 mm` -> probe `400 mm` at `yaw - PI/2` (right) & `yaw + PI/2` (left).
-                if self.path.last_hit_dist < EDB_AWAY_WALL_THRESHOLD_MM {
+                // Retail PC drift (`0x004b1770..0x004b1786`): adds `endurance > max_endurance * 0.5`
+                // gate (`0x62fe1c` = `0.5`); `SLUS_202.28` lacked this endurance guard.
+                if self.path.last_hit_dist < EDB_AWAY_WALL_THRESHOLD_MM
+                    && self.stats.endurance > self.stats.max_endurance * 0.5
+                {
                     let right_angle = self.yaw - FRAC_PI_2;
                     let side_vec = Vec3::new(
                         right_angle.sin() * EDB_AWAY_SIDE_PROBE_MM,

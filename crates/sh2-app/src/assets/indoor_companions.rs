@@ -71,6 +71,34 @@ pub(crate) fn load_indoor_companion_maps_for_quality_with_fixes(
     quality: WorldTextureQuality,
     enable_sh2ee_world_fixes: bool,
 ) -> Vec<MapFile> {
+    let resolver = sh2_assets::AssetPathResolver::resolve();
+    let loader = sh2_assets::formats::texture::TextureLoader::new(
+        &resolver.data_dir,
+        resolver.sh2e_dir.as_deref(),
+    );
+    load_indoor_companion_maps_with_loader(
+        &resolver,
+        &loader,
+        primary_map,
+        primary_map_rel_path,
+        primary_room_id,
+        quality,
+        enable_sh2ee_world_fixes,
+    )
+}
+
+/// Reuses caller-owned `resolver` and `loader` to discover and load companion indoor `.map` files
+/// in the `2x2` indoor block (`base+1..=base+3`) without constructing a fresh `AssetPathResolver`
+/// or `TextureLoader` per companion (`SH2-456`).
+pub(crate) fn load_indoor_companion_maps_with_loader(
+    resolver: &sh2_assets::AssetPathResolver,
+    loader: &sh2_assets::formats::texture::TextureLoader,
+    primary_map: &MapFile,
+    primary_map_rel_path: &str,
+    primary_room_id: &str,
+    quality: WorldTextureQuality,
+    enable_sh2ee_world_fixes: bool,
+) -> Vec<MapFile> {
     let Some((prefix, base_num, digit_width)) = parse_room_prefix_and_id(primary_room_id) else {
         return Vec::new();
     };
@@ -78,13 +106,14 @@ pub(crate) fn load_indoor_companion_maps_for_quality_with_fixes(
         return Vec::new();
     }
 
-    let resolver = sh2_assets::AssetPathResolver::resolve();
     let norm_primary = primary_map_rel_path.replace('\\', "/");
     let parent_dir = norm_primary
         .rsplit_once('/')
         .map(|(dir, _)| dir)
         .unwrap_or("");
     let prefix_lower = prefix.to_ascii_lowercase();
+    let prefer_sh2ee = quality != WorldTextureQuality::OriginalPs2;
+    let apply_4k = quality.uses_4k_albedo();
 
     let mut companions = Vec::new();
     for offset in 1..=3u16 {
@@ -106,12 +135,31 @@ pub(crate) fn load_indoor_companion_maps_for_quality_with_fixes(
         } else {
             format!("{parent_dir}/{comp_room}.map")
         };
-        if let Some(mut comp_map) = load_map_for_quality_from_roots_with_fixes(
-            &comp_map_rel,
-            &comp_room,
-            quality,
-            enable_sh2ee_world_fixes,
-        ) {
+        let loaded = loader
+            .load_map_for_enhancement_with_fixes(
+                &comp_map_rel,
+                &comp_room,
+                prefer_sh2ee,
+                apply_4k,
+                enable_sh2ee_world_fixes,
+            )
+            .or_else(|err| match quality {
+                WorldTextureQuality::Sh2eeHd => {
+                    loader.load_map_with_hd_overrides(&comp_map_rel, &comp_room)
+                }
+                WorldTextureQuality::OriginalPs2 => loader.load_sh2e_map(&comp_map_rel, &comp_room),
+                WorldTextureQuality::Ai4kMaster | WorldTextureQuality::Ai4kNeuralPbr => Err(err),
+            })
+            .or_else(|_| {
+                load_map_for_quality_from_roots_with_fixes(
+                    &comp_map_rel,
+                    &comp_room,
+                    quality,
+                    enable_sh2ee_world_fixes,
+                )
+                .ok_or(())
+            });
+        if let Ok(mut comp_map) = loaded {
             // Geometry-only companion (`sub_count == 1`, e.g. `ru74.map`) shares the primary
             // room's embedded texture table (`ru73.map`).
             if comp_map.textures.is_empty() && !primary_map.textures.is_empty() {

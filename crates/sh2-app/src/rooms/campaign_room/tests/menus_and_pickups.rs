@@ -445,6 +445,100 @@ fn test_sh2_456_incoming_preloaded_prop_survives_tight_warm_budget_trim() {
 }
 
 #[test]
+fn test_sh2_456_frame1_demotion_triggers_combined_warm_trim() {
+    use super::super::pickups::CampaignPickupCache;
+    use super::super::props::CampaignStagePropCache;
+    use super::super::stage_models::CampaignStageModelCache;
+    use crate::assets::{load_character_asset, EnemyAssetCache};
+    use crate::async_loader::warm_cache::{combined_warm_lru_bytes, trim_warm_caches_if_grew};
+    use sh2_core::config::WorldTextureQuality;
+
+    let Some(ctx) = sh2_renderer::RenderContext::new_headless(sh2_renderer::RendererConfig {
+        width: 64,
+        height: 64,
+        ..Default::default()
+    }) else {
+        return;
+    };
+    let resolver = AssetPathResolver::resolve();
+    if !resolver.game_root.join("data/chr/item/c1b.mdl").exists()
+        || !resolver.game_root.join("data/chr/item/c2b.mdl").exists()
+    {
+        return;
+    }
+    let c1b = load_character_asset(
+        &ctx,
+        "data/chr/item/c1b.mdl",
+        &["data/chr/item/c1b.mdl"],
+        &[],
+        WorldTextureQuality::OriginalPs2,
+    )
+    .expect("load retail c1b.mdl");
+    let c2b = load_character_asset(
+        &ctx,
+        "data/chr/item/c2b.mdl",
+        &["data/chr/item/c2b.mdl"],
+        &[],
+        WorldTextureQuality::OriginalPs2,
+    )
+    .expect("load retail c2b.mdl");
+    let c1b_bytes = c1b.estimated_vram_bytes;
+    let c2b_bytes = c2b.estimated_vram_bytes;
+    let tight_budget = c1b_bytes.max(c2b_bytes);
+
+    let mut pickups = CampaignPickupCache::new();
+    let mut props = CampaignStagePropCache::new();
+    let mut stage_models = CampaignStageModelCache::new();
+    let mut enemies = EnemyAssetCache::new();
+
+    // Seed warm cache with c1b (fits), then pre-stage unused c2b as active preloaded prop.
+    props.set_warm_policy_and_budget(WorldTextureQuality::OriginalPs2, false, tight_budget);
+    props.insert_warm_asset(0x0300, c1b);
+    props.insert_active_preloaded_asset(0x0301, c2b);
+    let prev_warm = combined_warm_lru_bytes(&pickups, &props, &stage_models, &enemies);
+    assert_eq!(prev_warm, c1b_bytes);
+
+    // Frame-1 sync with empty active list demotes c2b into warm_cache; combined trim runs
+    // immediately because warm bytes grew, capping total back within `tight_budget`.
+    // Use a separate cache budget equal to `c1b_bytes + c2b_bytes` so `insert` doesn't pre-evict
+    // and we verify `trim_warm_caches_if_grew` enforces the combined cap.
+    props.set_warm_policy_and_budget(
+        WorldTextureQuality::OriginalPs2,
+        false,
+        c1b_bytes + c2b_bytes,
+    );
+    assert!(!props.sync_active_props(&ctx, &[], WorldTextureQuality::OriginalPs2));
+    assert!(
+        combined_warm_lru_bytes(&pickups, &props, &stage_models, &enemies) > prev_warm,
+        "demoting unused preloaded prop must grow warm bytes before combined trim"
+    );
+    let trimmed = trim_warm_caches_if_grew(
+        prev_warm,
+        tight_budget,
+        &mut pickups,
+        &mut props,
+        &mut stage_models,
+        &mut enemies,
+    );
+    assert!(trimmed);
+    assert!(
+        combined_warm_lru_bytes(&pickups, &props, &stage_models, &enemies) <= tight_budget,
+        "combined warm cache must be strictly trimmed back under budget immediately after demotion"
+    );
+    assert!(
+        !trim_warm_caches_if_grew(
+            combined_warm_lru_bytes(&pickups, &props, &stage_models, &enemies),
+            tight_budget,
+            &mut pickups,
+            &mut props,
+            &mut stage_models,
+            &mut enemies,
+        ),
+        "steady-state frames with no warm-cache growth must skip trimming"
+    );
+}
+
+#[test]
 fn sh2_421_new_game_resets_locked_or_dead_can_quicksave() {
     use sh2_core::campaign::evaluate_pause_quicksave;
     use sh2_core::combat::WeaponGrip;

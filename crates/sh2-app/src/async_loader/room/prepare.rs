@@ -15,9 +15,8 @@ use sh2_renderer::{extract_indoor_area_prefix, IndoorMapTextureKey};
 use sh2_ui::menu::TestRoomKind;
 
 use crate::assets::{
-    find_map_file_for_room_for_quality_with_fixes,
-    load_indoor_companion_maps_for_quality_with_fixes, prepare_character_asset_cpu, EnemyAssetSlot,
-    PreparedMapAssets,
+    find_map_file_for_room_for_quality_with_fixes, load_indoor_companion_maps_with_loader,
+    prepare_character_asset_cpu, EnemyAssetSlot, PreparedMapAssets,
 };
 
 use super::{
@@ -147,7 +146,9 @@ pub(crate) fn prepare_room_load_cpu(
             return None;
         }
         if !manifest.is_outdoor {
-            for comp in load_indoor_companion_maps_for_quality_with_fixes(
+            for comp in load_indoor_companion_maps_with_loader(
+                &resolver,
+                &loader,
                 &active_map,
                 &manifest.map_rel_path,
                 &manifest.room_id,

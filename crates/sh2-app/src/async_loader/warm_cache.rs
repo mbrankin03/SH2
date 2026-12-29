@@ -314,6 +314,41 @@ pub(crate) fn trim_combined_warm_caches(
     }
 }
 
+/// Computes the combined unpinned warm-LRU byte total across pickups, props, stage models, and
+/// enemies (`SH2-456`).
+#[inline]
+#[must_use]
+pub(crate) fn combined_warm_lru_bytes(
+    pickups: &crate::rooms::campaign_room::pickups::CampaignPickupCache,
+    props: &crate::rooms::campaign_room::props::CampaignStagePropCache,
+    stage_models: &crate::rooms::campaign_room::stage_models::CampaignStageModelCache,
+    enemies: &crate::assets::EnemyAssetCache,
+) -> usize {
+    pickups
+        .warm_lru_bytes()
+        .saturating_add(props.warm_lru_bytes())
+        .saturating_add(stage_models.warm_lru_bytes())
+        .saturating_add(enemies.warm_lru_bytes())
+}
+
+/// Trims combined warm caches immediately when frame-1 `sync_active_*` demotes unused preloaded
+/// assets into `warm_cache` (`SH2-456`), returning `true` if a trim pass ran.
+pub(crate) fn trim_warm_caches_if_grew(
+    prev_warm_bytes: usize,
+    budget_bytes: usize,
+    pickups: &mut crate::rooms::campaign_room::pickups::CampaignPickupCache,
+    props: &mut crate::rooms::campaign_room::props::CampaignStagePropCache,
+    stage_models: &mut crate::rooms::campaign_room::stage_models::CampaignStageModelCache,
+    enemies: &mut crate::assets::EnemyAssetCache,
+) -> bool {
+    if combined_warm_lru_bytes(pickups, props, stage_models, enemies) > prev_warm_bytes {
+        trim_combined_warm_caches(budget_bytes, pickups, props, stage_models, enemies);
+        true
+    } else {
+        false
+    }
+}
+
 #[cfg(test)]
 #[path = "warm_cache_tests.rs"]
 mod tests;

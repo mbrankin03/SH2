@@ -212,3 +212,45 @@ fn should_preload_adjacent_manifest_skips_outdoor_exits() {
     assert!(dispatch::should_preload_adjacent_manifest(&indoor));
     assert!(!dispatch::should_preload_adjacent_manifest(&outdoor));
 }
+
+#[test]
+fn disconnected_worker_recovers_and_clears_state_for_respawn() {
+    let mut preloader = AdjacentRoomPreloader::new();
+    let (job_tx, _job_rx) = mpsc::channel();
+    let (result_tx, result_rx) = mpsc::channel();
+    preloader.job_tx = Some(job_tx);
+    preloader.result_rx = result_rx;
+    preloader.worker = Some(std::thread::spawn(move || {
+        // Simulate worker exit/panic dropping the result sender.
+        drop(result_tx);
+    }));
+    let key = (18u16, "hp06".to_string());
+    preloader.desired_keys.insert(key.clone());
+    preloader.in_flight_keys.insert(key.clone());
+    preloader.last_query = Some((18, "hp01".to_string(), [0, 0, 0]));
+    let old_gen = preloader.current_generation();
+
+    // Join occurs inside reset_dead_worker once the sender drops; wait briefly for sender drop.
+    while !matches!(
+        preloader.result_rx.try_recv(),
+        Err(mpsc::TryRecvError::Disconnected)
+    ) {
+        std::thread::yield_now();
+    }
+    preloader.poll_completions();
+
+    assert!(
+        preloader.worker.is_none(),
+        "dead worker must be joined/cleared"
+    );
+    assert!(preloader.job_tx.is_none(), "dead job_tx must be cleared");
+    assert!(
+        preloader.in_flight_keys.is_empty(),
+        "in_flight_keys must be cleared so subsequent sync_targets retries cleanly"
+    );
+    assert!(
+        preloader.last_query.is_none(),
+        "last_query must be reset so the next update respawns the worker"
+    );
+    assert!(preloader.current_generation() > old_gen);
+}

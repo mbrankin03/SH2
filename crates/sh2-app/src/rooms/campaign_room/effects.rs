@@ -75,6 +75,12 @@ impl CampaignRoomController {
         // `0x001cafe0`) into the GPU asset cache. Record any synchronous first-time disk loads in
         // `performed_sync_load` so `shSetDFZero` (`SLUS_202.28` `0x00220220`) resets `last_frame`.
         let active_tex_quality = state.target_texture_quality();
+        let prev_warm_bytes = crate::async_loader::warm_cache::combined_warm_lru_bytes(
+            &state.campaign_pickups,
+            &state.campaign_stage_props,
+            &state.campaign_stage_models,
+            &state.enemy_assets,
+        );
         performed_sync_load |= state.campaign_npcs.sync_active_npcs(
             &state.render_ctx,
             &effects.active_npcs,
@@ -109,6 +115,22 @@ impl CampaignRoomController {
             &state.render_ctx,
             &effects.active_room_pickups,
             active_tex_quality,
+        );
+        let warm_budget = crate::async_loader::warm_cache::warm_cache_budget_bytes(
+            state
+                .menu_ctrl
+                .options_menu
+                .original_config
+                .video
+                .handheld_low_ram_mode,
+        );
+        let _ = crate::async_loader::warm_cache::trim_warm_caches_if_grew(
+            prev_warm_bytes,
+            warm_budget,
+            &mut state.campaign_pickups,
+            &mut state.campaign_stage_props,
+            &mut state.campaign_stage_models,
+            &mut state.enemy_assets,
         );
         // Apply unified per-frame `.map` display-control visibility filter (`stageparts` +
         // Act 1 `door_overrides` + `horror_triggers` `model_states`) and dynamic room fake-spot.

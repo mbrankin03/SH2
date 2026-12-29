@@ -191,46 +191,78 @@ impl AdjacentRoomPreloader {
 
     /// Polls finished preload jobs, discarding stale generations, cancelled/dropped jobs, and
     /// late completions no longer in `desired_keys` so dropped rooms can never evict desired ones.
+    ///
+    /// If the background worker panicked/disconnected while `self.worker.is_some()`, joins the
+    /// dead handle and clears `job_tx`, `result_rx`, `in_flight_keys`, and `last_query` so a
+    /// subsequent `sync_targets` cleanly respawns the worker instead of staying wedged.
     pub(crate) fn poll_completions(&mut self) {
         let cur_gen = self.current_generation();
-        while let Ok(msg) = self.result_rx.try_recv() {
-            match msg {
-                PreloadMessage::Dropped { generation, key } => {
-                    if generation == cur_gen {
-                        self.in_flight_keys.remove(&key);
+        let mut worker_disconnected = false;
+        loop {
+            match self.result_rx.try_recv() {
+                Ok(msg) => match msg {
+                    PreloadMessage::Dropped { generation, key } => {
+                        if generation == cur_gen {
+                            self.in_flight_keys.remove(&key);
+                        }
                     }
-                }
-                PreloadMessage::Completed {
-                    generation,
-                    key,
-                    estimated_bytes,
-                    prepared,
-                } => {
-                    if generation != cur_gen || !self.enabled {
-                        continue;
-                    }
-                    if !self.in_flight_keys.remove(&key) {
-                        continue;
-                    }
-                    if !self.desired_keys.contains(&key) {
-                        continue;
-                    }
-                    if estimated_bytes > self.budget_bytes {
-                        continue;
-                    }
-                    self.touch_seq = self.touch_seq.wrapping_add(1);
-                    let seq = self.touch_seq;
-                    self.preloaded_rooms.insert(
+                    PreloadMessage::Completed {
+                        generation,
                         key,
-                        PreloadedEntry {
-                            prepared: *prepared,
-                            estimated_bytes,
-                            last_touch_seq: seq,
-                        },
-                    );
-                    self.evict_over_budget();
+                        estimated_bytes,
+                        prepared,
+                    } => {
+                        if generation != cur_gen || !self.enabled {
+                            continue;
+                        }
+                        if !self.in_flight_keys.remove(&key) {
+                            continue;
+                        }
+                        if !self.desired_keys.contains(&key) {
+                            continue;
+                        }
+                        if estimated_bytes > self.budget_bytes {
+                            continue;
+                        }
+                        self.touch_seq = self.touch_seq.wrapping_add(1);
+                        let seq = self.touch_seq;
+                        self.preloaded_rooms.insert(
+                            key,
+                            PreloadedEntry {
+                                prepared: *prepared,
+                                estimated_bytes,
+                                last_touch_seq: seq,
+                            },
+                        );
+                        self.evict_over_budget();
+                    }
+                },
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    worker_disconnected = self.worker.is_some();
+                    break;
                 }
             }
+        }
+        if worker_disconnected {
+            self.reset_dead_worker();
+        }
+    }
+
+    fn reset_dead_worker(&mut self) {
+        tracing::warn!(
+            "[Preload] Background worker disconnected unexpectedly; resetting for clean respawn"
+        );
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        self.current_cancel.store(true, Ordering::Release);
+        self.current_cancel = Arc::new(AtomicBool::new(false));
+        self.job_tx = None;
+        let (_dummy_tx, dummy_rx) = mpsc::channel();
+        self.result_rx = dummy_rx;
+        self.in_flight_keys.clear();
+        self.last_query = None;
+        if let Some(handle) = self.worker.take() {
+            let _ = handle.join();
         }
     }
 

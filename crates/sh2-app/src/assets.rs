@@ -1,6 +1,8 @@
 //! Level, collision, camera, character model, texture, and animation asset loading helpers.
 
 mod character;
+mod character_bytes;
+mod character_kg1;
 mod character_loaders;
 mod character_textures;
 mod cutscene;
@@ -22,7 +24,9 @@ pub(crate) use cutscene::{
     load_cutscene_voice_wav_for_source, open_drama_demo_session, ActiveDramaDemoSession,
 };
 pub(crate) use enemies::{EnemyAssetCache, EnemyAssetSlot};
-pub(crate) use indoor_companions::load_indoor_companion_maps_for_quality_with_fixes;
+pub(crate) use indoor_companions::{
+    load_indoor_companion_maps_for_quality_with_fixes, load_indoor_companion_maps_with_loader,
+};
 
 use std::path::PathBuf;
 use std::sync::Arc;

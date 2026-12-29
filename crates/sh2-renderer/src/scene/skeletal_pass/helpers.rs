@@ -1,9 +1,59 @@
+use crate::light::jms_spot::{
+    GUN_LIGHT_DIRECTIONAL_COLOR, GUN_LIGHT_JMS_BASE_OFFSET, ITEM_0516_PARALLEL_COLOR,
+    ITEM_0516_PARALLEL_DIR, JMS_BOUNCE_LIGHT_SCALE, REVERSE_LIGHT_ROOM_Z_MIRROR,
+};
 use crate::light::{
     CharacterLightPool, CharacterLightType, SpotlightUniforms, CHARACTER_POOL_LINEAR_SCALE,
-    MODEL3_LIGHT_ENV_RADIUS_MM,
+    MODEL3_LIGHT_ENV_RADIUS_MM, PS2_DEFAULT_FLASHLIGHT_FAR_MM, PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
 };
 use crate::skeletal::{SortedTransparentRun, TransparentSortScratch};
 use crate::SkeletalDrawItem;
+
+/// Actor class for 1:1 `sh2gfw_check_LightChr` (`SLUS_202.28` `0x00130ae0`, `sh2pc.exe`
+/// `FUN_00508d50` `0x00508d50`) and Wood Side Rm 205 item `0x516` (`mne.mdl`) lighting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CharacterLightActorKind {
+    /// James (`0x100..=0x103`, `0x120..=0x123`, `0x800..=0x82c`) or Born From a Wish Maria
+    /// (`0x10e` / `0x12e`): receives `sh2gfw_set_JmsLIGHT` (`0x00130050`).
+    FlashlightCarrier,
+    /// Wood Side Apartments Rm 205 uncollected flashlight / mannequin dress (`0x516`, `mne.mdl`):
+    /// receives fixed directional light `(0, -0.1788, -0.9839)` color `(1, 1, 1)` when
+    /// `!has_flashlight` (`0x001303b0` / `0x00130710`).
+    UncollectedFlashlightProp,
+    /// All other NPCs, enemies, and props: receives `sh2gfw_set_OtherLIGHT` (`0x00130710`).
+    Other,
+}
+
+/// Classifies a skeletal mesh into its `sh2gfw_check_LightChr` (`0x00130ae0` / `0x00508d50`) role.
+#[must_use]
+pub(crate) fn classify_character_light_actor(
+    is_james: bool,
+    model_name: &str,
+    is_bfw_maria: bool,
+) -> CharacterLightActorKind {
+    if is_james {
+        return CharacterLightActorKind::FlashlightCarrier;
+    }
+    let lower = model_name.to_ascii_lowercase();
+    if is_bfw_maria
+        && (lower.contains("_mar")
+            || lower.contains("/mar/")
+            || lower.contains("\\mar\\")
+            || lower.starts_with("maria")
+            || lower.contains("xmar"))
+    {
+        return CharacterLightActorKind::FlashlightCarrier;
+    }
+    if lower.contains("mne.mdl")
+        || lower.ends_with("/mne")
+        || lower.ends_with("\\mne")
+        || lower == "mne"
+        || lower.contains("0516")
+    {
+        return CharacterLightActorKind::UncollectedFlashlightProp;
+    }
+    CharacterLightActorKind::Other
+}
 
 /// Per-frame CPU scratch & per-draw-item sorted run tables backing `RenderContext`'s shared
 /// transparent skeletal index buffers (`SH2-228`, `SH2-294`).
@@ -113,12 +163,7 @@ pub(crate) fn apply_character_light_pool_to_uniforms(
 
 /// Evaluates `Model3UpdateLightEnv` (`SLUS_202.28` `0x00128e00`) using a caller-owned
 /// `scratch_pool` so multi-character passes reuse a single [`CharacterLightPool`] (`SH2-296`).
-///
-/// Always populates `u.point_positions` and `u.point_colors` with the top-3 character-only
-/// `CharacterLightPool` point lights (`UpdateExtras` `0x00127360`, `sh2gfw_Get_DemoPointLight`
-/// `0x0017d680`) identically in gameplay and cutscenes regardless of `clustered_lighting`, because
-/// `sync_clustered_lights` excludes `DrawEnvData::point_lights` and `.dds` `DemoLightKind::Point`
-/// from BG `.map` geometry (`sh2gfw_LightSet_ForBG` `0x0017daf0` / `FUN_0047b3c0`, `SH2-412`).
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn apply_character_light_pool_to_uniforms_with_scratch(
     base_uniforms: SpotlightUniforms,
     base_pool: &CharacterLightPool,
@@ -128,7 +173,230 @@ pub(crate) fn apply_character_light_pool_to_uniforms_with_scratch(
     is_cutscene: bool,
     _clustered_lighting_enabled: bool,
 ) -> SpotlightUniforms {
+    apply_character_light_pool_for_actor(
+        base_uniforms,
+        base_pool,
+        scratch_pool,
+        char_pos,
+        is_night,
+        is_cutscene,
+        CharacterLightActorKind::Other,
+        false,
+        0.0,
+    )
+}
+
+/// Full 1:1 PS2 per-character light evaluation (`SLUS_202.28` `sh2gfw_change_lights` `0x00130c00`,
+/// `sh2gfw_set_JmsLIGHT` `0x00130050`, `sh2gfw_set_OtherLIGHT` `0x00130710`,
+/// `sh2gfw_set_OtherOtherLIGHT` `0x001303b0`, `Reverse_Light` `0x0012ff30`,
+/// `UpdateFake_DirandColor` `0x0012f450`, `UpdateParallels` `0x00126d30`,
+/// `UpdateExtras` `0x00127360`, `SH2-439`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn apply_character_light_pool_for_actor(
+    base_uniforms: SpotlightUniforms,
+    base_pool: &CharacterLightPool,
+    scratch_pool: &mut CharacterLightPool,
+    char_pos: glam::Vec3,
+    is_night: bool,
+    is_cutscene: bool,
+    actor_kind: CharacterLightActorKind,
+    is_reflected: bool,
+    jms_gun_light: f32,
+) -> SpotlightUniforms {
     scratch_pool.clone_from(base_pool);
+    let ctx = scratch_pool.frame_ctx;
+    let real_gun = (jms_gun_light - GUN_LIGHT_JMS_BASE_OFFSET).max(0.0);
+    let gun_active = real_gun > GUN_LIGHT_ACTIVE_EPSILON;
+    let gun_rgb = glam::Vec3::from_array(GUN_LIGHT_DIRECTIONAL_COLOR) * real_gun;
+
+    if ctx.active {
+        if !is_night {
+            // Daytime (`DAT_002ada80 == 1`): only non-James actors accept a `.dds` demo spotlight
+            // (`sh2gfw_set_OtherLIGHT` `0x00130710:854-859`). Slot 1 (`dir[0]`) is already gated on
+            // `BgIsOut()` by `populate_common_character_lights`.
+            if actor_kind != CharacterLightActorKind::FlashlightCarrier {
+                if let Some(demo) = ctx.demo_spot {
+                    scratch_pool.set_spot(
+                        0,
+                        demo.position,
+                        demo.direction,
+                        demo.color,
+                        demo.outer_cos,
+                        (demo.near_mm, demo.far_mm),
+                    );
+                } else {
+                    scratch_pool.delete(0);
+                }
+            } else {
+                scratch_pool.delete(0);
+            }
+        } else {
+            // Night / dark mode (`DAT_002ada80 == 2`).
+            match actor_kind {
+                CharacterLightActorKind::FlashlightCarrier => {
+                    // `sh2gfw_set_JmsLIGHT` (`SLUS_202.28` `0x00130050`, `sh2pc.exe` `0x00508410`):
+                    // suppress James's own forward pocket spotlight (`LightDelete(0)`), and inject
+                    // Slot 1 reversed parallel bounce (`dir = -fl_dir`, `color = raw_fl * 0.075`
+                    // + `[7, 7, 7] * (gun_light - 0.075)`).
+                    scratch_pool.delete(0);
+                    if ctx.bg_spot.is_none() {
+                        if let Some(fl) = ctx.james_flashlight {
+                            let bounce_col = fl.color * JMS_BOUNCE_LIGHT_SCALE
+                                + if gun_active {
+                                    gun_rgb
+                                } else {
+                                    glam::Vec3::ZERO
+                                };
+                            scratch_pool.set_parallel(1, -fl.direction, bounce_col);
+                        } else if gun_active {
+                            let fl_dir = glam::Vec3::new(
+                                base_uniforms.direction_inner[0],
+                                base_uniforms.direction_inner[1],
+                                base_uniforms.direction_inner[2],
+                            )
+                            .normalize_or(glam::Vec3::Z);
+                            scratch_pool.set_parallel(1, -fl_dir, gun_rgb);
+                        } else {
+                            scratch_pool.delete(1);
+                        }
+                        if ctx.james_flashlight.is_none() {
+                            if let Some(demo) = ctx.demo_spot {
+                                scratch_pool.set_spot(
+                                    0,
+                                    demo.position,
+                                    demo.direction,
+                                    demo.color,
+                                    demo.outer_cos,
+                                    (demo.near_mm, demo.far_mm),
+                                );
+                            }
+                        }
+                    } else {
+                        if gun_active {
+                            let fl_dir = ctx
+                                .james_flashlight
+                                .map(|fl| fl.direction)
+                                .unwrap_or(glam::Vec3::Z);
+                            let fl_col = ctx
+                                .james_flashlight
+                                .map(|fl| fl.color * JMS_BOUNCE_LIGHT_SCALE)
+                                .unwrap_or(glam::Vec3::ZERO);
+                            scratch_pool.set_parallel(1, -fl_dir, fl_col + gun_rgb);
+                        } else {
+                            scratch_pool.delete(1);
+                        }
+                        if let Some(bg) = ctx.bg_spot {
+                            scratch_pool.set_spot(
+                                0,
+                                bg.position,
+                                bg.direction,
+                                bg.color,
+                                bg.outer_cos,
+                                (bg.near_mm, bg.far_mm),
+                            );
+                        }
+                    }
+                }
+                CharacterLightActorKind::UncollectedFlashlightProp
+                | CharacterLightActorKind::Other => {
+                    // `sh2gfw_set_OtherLIGHT` (`0x00130710`) / `sh2gfw_set_OtherOtherLIGHT`
+                    // (`0x001303b0`): Wood Side Rm 205 item `0x516` (`mne.mdl`) receives fixed
+                    // parallel light `(0, -0.1788, -0.9839)` color `(1, 1, 1)` before pickup.
+                    if actor_kind == CharacterLightActorKind::UncollectedFlashlightProp
+                        && !ctx.has_flashlight
+                    {
+                        scratch_pool.set_parallel(
+                            1,
+                            glam::Vec3::from_array(ITEM_0516_PARALLEL_DIR),
+                            glam::Vec3::from_array(ITEM_0516_PARALLEL_COLOR),
+                        );
+                    } else {
+                        scratch_pool.delete(1);
+                    }
+
+                    // Slot 0 spotlight: BG spot > raw pocket flashlight (+ directional gun flash) > `.dds` demo spot.
+                    if let Some(bg) = ctx.bg_spot {
+                        scratch_pool.set_spot(
+                            0,
+                            bg.position,
+                            bg.direction,
+                            bg.color,
+                            bg.outer_cos,
+                            (bg.near_mm, bg.far_mm),
+                        );
+                    } else if let Some(fl) = ctx.james_flashlight {
+                        if gun_active || ctx.fake_spot_num >= 0 {
+                            let col = fl.color
+                                + if gun_active {
+                                    gun_rgb
+                                } else {
+                                    glam::Vec3::ZERO
+                                };
+                            scratch_pool.set_spot(
+                                0,
+                                fl.position,
+                                fl.direction,
+                                col,
+                                fl.outer_cos,
+                                (fl.near_mm, fl.far_mm),
+                            );
+                        } else if let Some(demo) = ctx.demo_spot {
+                            scratch_pool.set_spot(
+                                0,
+                                demo.position,
+                                demo.direction,
+                                demo.color,
+                                demo.outer_cos,
+                                (demo.near_mm, demo.far_mm),
+                            );
+                        } else {
+                            scratch_pool.delete(0);
+                        }
+                    } else if gun_active {
+                        let pos = glam::Vec3::new(
+                            base_uniforms.position[0],
+                            base_uniforms.position[1],
+                            base_uniforms.position[2],
+                        );
+                        let dir = glam::Vec3::new(
+                            base_uniforms.direction_inner[0],
+                            base_uniforms.direction_inner[1],
+                            base_uniforms.direction_inner[2],
+                        )
+                        .normalize_or(glam::Vec3::Z);
+                        scratch_pool.set_spot(
+                            0,
+                            pos,
+                            dir,
+                            gun_rgb,
+                            base_uniforms.color_outer[3],
+                            (
+                                PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
+                                base_uniforms.fill_and_range[1].max(PS2_DEFAULT_FLASHLIGHT_FAR_MM),
+                            ),
+                        );
+                    } else if let Some(demo) = ctx.demo_spot {
+                        scratch_pool.set_spot(
+                            0,
+                            demo.position,
+                            demo.direction,
+                            demo.color,
+                            demo.outer_cos,
+                            (demo.near_mm, demo.far_mm),
+                        );
+                    } else {
+                        scratch_pool.delete(0);
+                    }
+                }
+            }
+        }
+    }
+
+    // Mirror light positions and directions for reflected characters (`Reverse_Light` `0x0012ff30`).
+    if is_reflected {
+        scratch_pool.reverse_lights(ctx.room_name_id);
+    }
+
     scratch_pool.update_fake_lights(char_pos);
     scratch_pool.update_parallels();
     scratch_pool.update_extras_with_context(
@@ -141,15 +409,49 @@ pub(crate) fn apply_character_light_pool_to_uniforms_with_scratch(
     let pool = &*scratch_pool;
 
     let mut u = base_uniforms;
-    // Reset all parallel slots so stale auxiliary slots never leak when `p_count` shrinks,
-    // and keep `parallel_dirs[0][3] == 0.0` so slot 0 is never double-counted with `color_outer`.
-    // Matches `SLUS_202.28` `sh2gfw_set_CommonCharacterLight` (`0x00130d20:1012-1075`) and
-    // `sh2pc.exe` `FUN_00508e40` (`0x00508e40:5920-5995`): `LightSetParallel(1, dir[0], col[0])`
-    // is applied only when Day && `BgIsOut() != 0` (where `u.position.w == 0.0` places `dir[0]` in
-    // `u.color_outer`); in Night and indoor rooms `dir[0]` is intentionally omitted on characters.
+    // Remove non-PS2 omnidirectional `gun_boost` on characters (`SLUS_202.28` `0x00130050` / `0x00130710`
+    // inject gun muzzle flash directionally into Slot 1 on James and Slot 0 on non-James, `SH2-439`).
+    u.gun_and_dark_trim[0] = 0.0;
+
     u.parallel_dirs = [[0.0, 0.0, 1.0, 0.0]; 3];
     u.parallel_colors = [[0.0; 4]; 3];
-    if let (Some(nlm), Some(lcm)) = (pool.nth_parallel_nlm(0), pool.nth_parallel_lcm(0)) {
+    if ctx.active {
+        // Populate primary Slot 0 spotlight strictly from `CharacterLightPool` Slot 0 (never leaking
+        // BG `dir[0]` onto indoor daytime or dark-room cutscene characters).
+        if let Some(s0) = pool.slot(0).filter(|s| s.kind == CharacterLightType::Spot) {
+            u.position = [s0.world_pos.x, s0.world_pos.y, s0.world_pos.z, 1.0];
+            u.direction_inner = [
+                s0.world_dir.x,
+                s0.world_dir.y,
+                s0.world_dir.z,
+                s0.spread_inner,
+            ];
+            u.color_outer = [s0.color.x, s0.color.y, s0.color.z, s0.spread_outer];
+            u.set_ps2_falloff(s0.falloff_near_mm, s0.falloff_far_mm, false);
+        } else {
+            u.position[3] = 0.0;
+            u.direction_inner[3] = -1.0;
+            u.color_outer = [0.0, 0.0, 0.0, -1.0];
+        }
+        // Pack ALL active character parallels (up to 3: Slot 1 + Slot 2 + Slot 3) into `parallel_dirs[0..3]`.
+        if let (Some(nlm), Some(lcm)) = (pool.nth_parallel_nlm(0), pool.nth_parallel_lcm(0)) {
+            let nlm_cols = nlm.to_cols_array_2d();
+            let lcm_cols = lcm.to_cols_array_2d();
+            let p_count = pool.valid_parallel_count().min(3);
+            for slot in 0..p_count {
+                u.parallel_dirs[slot] =
+                    [nlm_cols[0][slot], nlm_cols[1][slot], nlm_cols[2][slot], 1.0];
+                u.parallel_colors[slot] = [
+                    lcm_cols[slot][0] * CHARACTER_POOL_LINEAR_SCALE,
+                    lcm_cols[slot][1] * CHARACTER_POOL_LINEAR_SCALE,
+                    lcm_cols[slot][2] * CHARACTER_POOL_LINEAR_SCALE,
+                    0.0,
+                ];
+            }
+        }
+    } else if let (Some(nlm), Some(lcm)) = (pool.nth_parallel_nlm(0), pool.nth_parallel_lcm(0)) {
+        // Legacy synthetic unit-test pool (`frame_ctx.active == false`): preserve slot-0 skip,
+        // and still inject 1:1 directional gun flash into slot 0 for James when firing.
         let nlm_cols = nlm.to_cols_array_2d();
         let lcm_cols = lcm.to_cols_array_2d();
         let p_count = pool.valid_parallel_count().min(3);
@@ -162,39 +464,90 @@ pub(crate) fn apply_character_light_pool_to_uniforms_with_scratch(
                 0.0,
             ];
         }
+        if actor_kind == CharacterLightActorKind::FlashlightCarrier && gun_active {
+            let fl_dir = glam::Vec3::new(
+                base_uniforms.direction_inner[0],
+                base_uniforms.direction_inner[1],
+                base_uniforms.direction_inner[2],
+            )
+            .normalize_or(glam::Vec3::Z);
+            u.parallel_dirs[0] = [-fl_dir.x, -fl_dir.y, -fl_dir.z, 1.0];
+            u.parallel_colors[0] = [gun_rgb.x, gun_rgb.y, gun_rgb.z, 0.0];
+        }
     }
-    // Always apply top-3 per-character point lights (`UpdateExtras` `0x00127360`,
-    // `sh2gfw_Get_DemoPointLight` `0x0017d680`) identically in gameplay and cutscenes (`SH2-412`).
+
+    // Forward up to 5 secondary `UpdateExtras` (`0x00127360`) Point/Spot lights (+ Slot 0 = 6 total):
+    // slots 0..3 -> `point_positions`/`point_colors`, slots 3..5 -> unused `.map` `map_ambient_c19..c22`
+    // gated on `char_global_ambient[3] = 2.0` (`SH2-439`).
     u.point_positions = [[0.0; 4]; 3];
     u.point_colors = [[0.0; 4]; 3];
+    let pack_overflow_extras = u.char_global_ambient[3] > 0.5;
+    if pack_overflow_extras {
+        u.char_global_ambient[3] = 2.0;
+        u.map_ambient_c19 = [0.0; 4];
+        u.map_base_color_c20 = [0.0; 4];
+        u.map_base_ambient_c21 = [0.0; 4];
+        u.map_vertex_ambient_c22 = [0.0; 4];
+    }
+    let max_secondary = if pack_overflow_extras { 5 } else { 3 };
     let mut pt_out = 0usize;
     for ei in 0..pool.valid_extra_count() {
-        if pt_out >= 3 {
+        if pt_out >= max_secondary {
             break;
         }
-        if let Some(entry) = pool.nth_valid_extra(ei) {
-            if entry.kind == CharacterLightType::Point {
-                u.point_positions[pt_out] = [
+        if let Some((slot_idx, entry)) = pool.nth_valid_extra_with_slot(ei) {
+            if slot_idx == 0 && ctx.active {
+                continue;
+            }
+            if matches!(
+                entry.kind,
+                CharacterLightType::Point | CharacterLightType::Spot
+            ) {
+                let pos_near = [
                     entry.world_pos.x,
                     entry.world_pos.y,
                     entry.world_pos.z,
                     entry.falloff_near_mm,
                 ];
-                u.point_colors[pt_out] = [
+                let col_far = [
                     entry.color.x * CHARACTER_POOL_LINEAR_SCALE,
                     entry.color.y * CHARACTER_POOL_LINEAR_SCALE,
                     entry.color.z * CHARACTER_POOL_LINEAR_SCALE,
                     entry.falloff_far_mm,
                 ];
+                match pt_out {
+                    0..=2 => {
+                        u.point_positions[pt_out] = pos_near;
+                        u.point_colors[pt_out] = col_far;
+                    }
+                    3 => {
+                        u.map_ambient_c19 = pos_near;
+                        u.map_base_color_c20 = col_far;
+                    }
+                    4 => {
+                        u.map_base_ambient_c21 = pos_near;
+                        u.map_vertex_ambient_c22 = col_far;
+                    }
+                    _ => {}
+                }
                 pt_out += 1;
             }
         }
     }
-    // Apply `UpdateExtras` night reflection dimming (`0.2` when no extra lights active).
+
+    // Apply `UpdateExtras` night reflection dimming (`0.2` when no extra lights active) and
+    // mirror `reflection_dir` for reflected characters (`Reverse_Light` `0x0012ff30`).
     let refl = pool.reflection_color();
     u.reflection_color[0] = refl.x;
     u.reflection_color[1] = refl.y;
     u.reflection_color[2] = refl.z;
+    if is_reflected {
+        if ctx.room_name_id == REVERSE_LIGHT_ROOM_Z_MIRROR {
+            u.reflection_dir[2] = -u.reflection_dir[2];
+        } else {
+            u.reflection_dir[0] = -u.reflection_dir[0];
+        }
+    }
     u
 }
 
@@ -205,28 +558,26 @@ pub(crate) fn apply_character_light_pool_to_uniforms_with_scratch(
 /// `FUN_005087a0:5689-5690`, `FUN_00508a40:5823-5824`).
 pub(crate) const GUN_LIGHT_ACTIVE_EPSILON: f32 = 0.001;
 
-/// Applies James-only gun muzzle flash intensity (`sh2gfw_Get_JmsGunLight` `0x0028e240`,
-/// `gun_light + 0.075` base floor) minus [`crate::light::GUN_LIGHT_JMS_BASE_OFFSET`] (`0.075`) to
-/// a per-character [`SpotlightUniforms`] when `is_james` is `true` and the remainder exceeds
-/// [`GUN_LIGHT_ACTIVE_EPSILON`] (`0.001`, `SH2-424`).
-///
-/// Verified in both `SLUS_202.28` (`sh2gfw_set_JmsLIGHT` `0x00130050`, `sh2gfw_model_light.c:575,586,615`;
-/// `sh2gfw_set_OtherOtherLIGHT` `0x001303b0:702,709`; `sh2gfw_set_OtherLIGHT` `0x00130710:824,831`)
-/// and `sh2pc.exe` (`FUN_00508410:5527,5539-5541,5564`; `FUN_005087a0:5689-5690`;
-/// `FUN_00508a40:5823-5824`): every caller immediately subtracts `0.075` and gates on
-/// `> 0.001`; `0.075` is never added to James's idle ambient floor. World `.map` and all
-/// non-James characters remain on `sh2gfw_Get_GunLight` (`0x0028e290`).
+/// Applies 1:1 directional gun muzzle flash (`SLUS_202.28` `sh2gfw_set_JmsLIGHT` `0x00130050`)
+/// when no `CharacterLightPool` is installed on `RenderContext` (e.g. standalone model tests where
+/// `u.direction_inner` points from the camera/light toward the character).
 #[must_use]
-#[inline]
-pub(crate) fn apply_jms_gun_light_override(
+pub(crate) fn apply_directional_gun_flash_without_pool(
     mut u: SpotlightUniforms,
     is_james: bool,
     jms_gun_light: f32,
 ) -> SpotlightUniforms {
-    let real_gun_light = jms_gun_light - crate::light::GUN_LIGHT_JMS_BASE_OFFSET;
-    if is_james && real_gun_light > GUN_LIGHT_ACTIVE_EPSILON {
-        u.gun_and_dark_trim[0] =
-            real_gun_light * crate::light::GUN_LIGHT_NORMALIZED_AMBIENT_MULTIPLIER;
+    let real_gun = (jms_gun_light - GUN_LIGHT_JMS_BASE_OFFSET).max(0.0);
+    if is_james && real_gun > GUN_LIGHT_ACTIVE_EPSILON {
+        let light_dir = glam::Vec3::new(
+            u.direction_inner[0],
+            u.direction_inner[1],
+            u.direction_inner[2],
+        )
+        .normalize_or(glam::Vec3::NEG_Z);
+        let gun_rgb = glam::Vec3::from_array(GUN_LIGHT_DIRECTIONAL_COLOR) * real_gun;
+        u.parallel_dirs[0] = [light_dir.x, light_dir.y, light_dir.z, 1.0];
+        u.parallel_colors[0] = [gun_rgb.x, gun_rgb.y, gun_rgb.z, 0.0];
     }
     u
 }

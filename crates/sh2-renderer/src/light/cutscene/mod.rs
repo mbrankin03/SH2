@@ -24,8 +24,10 @@ use glam::Vec3;
 use sh2_assets::formats::demo::{DemoLightKind, DemoLightState};
 use sh2_core::lighting::DrawEnvData;
 
-use super::character_pool::{CharacterLightPool, CharacterLightType, MODEL3_LIGHT_ENV_RADIUS_MM};
-use super::jms_spot::{BASE_REFLECTION_HIGHLIGHT_RGB, DAYTIME_REFLECTION_HIGHLIGHT_SCALE};
+use super::character_pool::{
+    is_bg_is_out, populate_common_character_lights, CharacterLightFrameContext, CharacterLightPool,
+    CharacterLightType, CharacterSpotSnapshot, MODEL3_LIGHT_ENV_RADIUS_MM,
+};
 use super::uniforms::{
     compute_ps2_falloff_params, DemoPointLightParams, ParallelLightParams, SpotlightUniforms,
 };
@@ -136,93 +138,16 @@ pub fn build_cutscene_light_uniforms_with_profile(
         input.ambient_tint[3] * input.base_amb_scale,
     ];
 
-    // 1. Seed `CharacterLightPool` from room `DrawEnvData` (`sh2gfw_set_CommonCharacterLight` `0x00130d20`).
-    // Note (`SH2-259`): `input.flashlight_suppressed` only suppresses `DemoLightKind::Spot` / pocket
-    // flashlight — never early-return a zeroed `SpotlightUniforms`, because rooms like `bw01`
-    // (`BW_DrawEnvData` `0x00363820`, `DramaDemo #25` `bp_edi_1`) still require `DrawEnvData`,
-    // `.dds` point/parallel lights, and `set_draw_env_constants(...)`.
-    pool.delete_all();
-    let refl_scale = if input.is_dark_room {
-        1.0
-    } else {
-        DAYTIME_REFLECTION_HIGHLIGHT_SCALE
-    };
-    let refl_color = Vec3::from_array(BASE_REFLECTION_HIGHLIGHT_RGB) * refl_scale;
-    let view_dir = (input.cam_eye - input.actor_pos).normalize_or(Vec3::Z);
-
-    let mut next_point_slot = 3usize;
-    // Exact `SLUS_202.28` `sh2gfw_LightSet_ForBG` (`0x0017daf0:493-495`) & `Get_DemoOrPresetLight`
-    // (`0x0017e1e0`): `.map` BG geometry ONLY uses preset `DrawEnvData.directional_lights[0..3]`
-    // (after `para_num` suppression) plus `.dds` `DemoLightKind::Directional` overrides on slots
-    // `1..=2` — never character-only `fake_point_lights` (`+0x06`, `0x00130d20:1085-1093`).
-    let mut bg_parallels = [ParallelLightParams::default(); 3];
-    if let Some(env) = input.draw_env {
-        // Enforce `DrawEnvData +0x04` (`para_num`) directional light suppression
-        // (`SLUS_202.28` `SetupDrawEnvData` `0x00251370:308-323`, `sh2pc.exe` `FUN_0047b990:9009-9032`):
-        // `para_num == 1` (`ap72`, `ap84`, `ap199`) zeros `dir[2]`; `>= 2` zeros `dir[1..=2]`.
-        // Always register slot 0 in `CharacterLightPool` (even when `[0; 3]`, matching
-        // `sh2gfw_set_CommonCharacterLight` `0x00130d20:1012-1047`) so `update_parallels()` keeps
-        // column 0 = `dir[0]` and never shifts `fpt[0]` in slot 1 into skipped column 0.
-        for (i, dl) in env.directional_lights.iter().enumerate() {
-            let col = Vec3::from_array(env.effective_directional_light_color(i));
-            let dir = Vec3::from_array(dl.direction).normalize_or(Vec3::Z);
-            if i == 0 || col.max_element() > 1e-4 {
-                pool.set_parallel(i, dir, col);
-            }
-            if col.max_element() > 1e-4 {
-                bg_parallels[i] = ParallelLightParams {
-                    direction: dir.to_array(),
-                    color: (col * CHARACTER_POOL_LINEAR_SCALE).to_array(),
-                    enabled: true,
-                };
-            }
-        }
-        for pt in env.active_point_lights().iter().take(4) {
-            let col = Vec3::from_array(pt.color);
-            if col.max_element() > 1e-4 && pt.far_dist > pt.near_dist {
-                pool.set_point(
-                    next_point_slot,
-                    Vec3::from_array(pt.position),
-                    col,
-                    pt.near_dist,
-                    pt.far_dist,
-                );
-                next_point_slot += 1;
-            }
-        }
-        // Unpack `DrawEnvData +0x06` (`fake_point_light_count`, `SLUS_202.28` `0x00130d20:1085-1093`,
-        // `sh2pc.exe` `FUN_00508e40:6042-6060`) into character-only parallel slots `1..=2` before
-        // `.dds` overrides without polluting BG `.map` `bg_parallels`.
-        for (i, fpt) in env.active_fake_point_lights().iter().take(2).enumerate() {
-            let col = Vec3::from_array(fpt.color);
-            if col.max_element() > 1e-4 && fpt.far_dist > 0.0 && fpt.far_dist >= fpt.near_dist {
-                pool.set_fake_point(
-                    1 + i,
-                    Vec3::from_array(fpt.position),
-                    col,
-                    fpt.near_dist,
-                    fpt.far_dist,
-                );
-            }
-        }
-        pool.set_reflection(
-            7,
-            Vec3::from_array(env.directional_lights[0].direction),
-            refl_color,
-        );
-    } else {
-        pool.set_parallel(0, Vec3::Z, Vec3::ZERO);
-        pool.set_reflection(7, view_dir, refl_color);
-    }
-
-    // 2. Layer `.dds` cutscene lights preserving exact `.dds` per-kind slot indices
+    // 1. Collect `.dds` cutscene lights preserving exact `.dds` per-kind slot indices
     //    (`DramaDemoMain` `0x001b0f00` lines 444–551):
-    //    - Point (`lVar5` in `0..3`) -> `sh2gfw_Set_DemoPointLight(..., lVar5, ...)` (`slots 8..11`)
+    //    - Point (`lVar5` in `0..3`) -> `sh2gfw_Set_DemoPointLight(..., lVar5, ...)`
     //    - Spot (`lVar5`) -> `sh2gfw_Set_SpotLight` (`Spot1Parallel2` in dark rooms)
-    //    - Directional (`lVar5` in `0..2`) -> `sh2gfw_Set_PallarelLight(..., (int)lVar5 + 1)` (`slots 1..=2`)
+    //    - Directional (`lVar5` in `0..2`) -> `sh2gfw_Set_PallarelLight(..., (int)lVar5 + 1)`
     let mut demo_point_slot = 0usize;
     let mut demo_parallel_slot = 0usize;
     let mut active_demo_spot: Option<DemoLightState> = None;
+    let mut demo_parallels: Vec<(usize, Vec3, Vec3)> = Vec::with_capacity(MAX_DEMO_PARALLEL_LIGHTS);
+    let mut demo_points: Vec<(Vec3, Vec3, f32, f32)> = Vec::with_capacity(MAX_DEMO_POINT_LIGHTS);
 
     for &light in input.demo_lights {
         match light.kind {
@@ -237,13 +162,12 @@ pub fn build_cutscene_light_uniforms_with_profile(
                     continue;
                 }
                 // `DramaDemoMain` (`0x001b0f00` lines 457–461) passes `decay[0]` (near) and `decay[1]` (far) directly.
-                pool.set_point(
-                    8 + slot_idx,
+                demo_points.push((
                     Vec3::from_array(light.position),
                     col,
                     light.decay[0],
                     light.decay[1],
-                );
+                ));
             }
             DemoLightKind::Spot => {
                 if !input.flashlight_suppressed && light.visible && active_demo_spot.is_none() {
@@ -264,8 +188,24 @@ pub fn build_cutscene_light_uniforms_with_profile(
                     continue;
                 }
                 let dir = (-Vec3::from_array(light.position)).normalize_or(Vec3::Y);
-                pool.set_parallel(1 + slot_idx, dir, col);
-                bg_parallels[1 + slot_idx] = ParallelLightParams {
+                demo_parallels.push((slot_idx, dir, col));
+            }
+        }
+    }
+
+    // 2. Build BG `.map` parallels (`sh2gfw_LightSet_ForBG` `0x0017daf0:493-495`, respecting
+    //    `SetupDrawEnvData` `para_num` BG zeroing) and populate `CharacterLightPool` 1:1 per
+    //    `sh2gfw_set_CommonCharacterLight` (`0x00130d20:982-1125`, bypassing `para_num` BG zeroing,
+    //    gating `dir[0]` on `day && BgIsOut()`, seeding reflection from `dir[2]` at `0.5`/`1.0`,
+    //    and applying `.dds` directional overrides BEFORE `fake_point_lights` & `fake_spot_lights`).
+    let view_dir = (input.cam_eye - input.actor_pos).normalize_or(Vec3::Z);
+    let mut bg_parallels = [ParallelLightParams::default(); 3];
+    if let Some(env) = input.draw_env {
+        for (i, dl) in env.directional_lights.iter().enumerate() {
+            let col = Vec3::from_array(env.effective_directional_light_color(i));
+            let dir = Vec3::from_array(dl.direction).normalize_or(Vec3::Z);
+            if col.max_element() > 1e-4 {
+                bg_parallels[i] = ParallelLightParams {
                     direction: dir.to_array(),
                     color: (col * CHARACTER_POOL_LINEAR_SCALE).to_array(),
                     enabled: true,
@@ -273,12 +213,81 @@ pub fn build_cutscene_light_uniforms_with_profile(
             }
         }
     }
+    for &(slot_idx, dir, col) in &demo_parallels {
+        bg_parallels[1 + slot_idx] = ParallelLightParams {
+            direction: dir.to_array(),
+            color: (col * CHARACTER_POOL_LINEAR_SCALE).to_array(),
+            enabled: true,
+        };
+    }
 
-    // 3. Evaluate `CharacterLightPool` fake lights, parallel matrices & top-3 extra point lights
+    populate_common_character_lights(
+        pool,
+        input.draw_env,
+        input.is_dark_room,
+        view_dir,
+        &demo_parallels,
+        &demo_points,
+    );
+
+    let demo_spot_snapshot = active_demo_spot.map(|spot| {
+        let l_pos = Vec3::from_array(spot.position);
+        let l_tgt = Vec3::from_array(spot.interest);
+        let dir = (l_tgt - l_pos).normalize_or(Vec3::Z);
+        let (inner_cos, outer_cos) = super::uniforms::retail_pc_spot_cone_cos(spot.cone[0].cos());
+        CharacterSpotSnapshot {
+            position: l_pos,
+            direction: dir,
+            color: Vec3::from_array(spot.color),
+            inner_cos,
+            outer_cos,
+            near_mm: spot.decay[0],
+            far_mm: spot.decay[1],
+        }
+    });
+    let raw_fl_color = input
+        .draw_env
+        .map(|e| Vec3::from_array(e.flashlight_color))
+        .unwrap_or(Vec3::splat(7.0));
+    let jms_spot_snapshot = if !input.flashlight_suppressed {
+        james_flashlight.map(|fl| CharacterSpotSnapshot {
+            position: fl.position,
+            direction: fl.direction.normalize_or(Vec3::Z),
+            // Pass raw unattenuated `DrawEnvData.flashlight_color` (`sh2gde_getspotKTParams`
+            // `0x00175c00`), NOT the `0.15x` BG-scaled `evaluate_ps2_flashlight_rgb` (`SH2-439`).
+            color: raw_fl_color,
+            inner_cos: fl.inner_cos,
+            outer_cos: fl.outer_cos,
+            near_mm: fl.near_mm,
+            far_mm: fl.far_mm,
+        })
+    } else {
+        None
+    };
+    pool.frame_ctx = CharacterLightFrameContext {
+        active: true,
+        james_flashlight: jms_spot_snapshot,
+        bg_spot: None,
+        demo_spot: demo_spot_snapshot,
+        has_flashlight: james_flashlight.is_some(),
+        is_bfw_maria: false,
+        room_name_id: 0,
+        is_day_outdoor: !input.is_dark_room
+            && input.draw_env.is_some_and(|e| is_bg_is_out(e.stage_id)),
+        fake_spot_num: input.draw_env.map_or(0, |e| ((e.flags >> 8) & 0xff) as i8),
+    };
+
+    // 3. Evaluate `CharacterLightPool` fake lights, parallel matrices & top-6 extra lights
     pool.update_fake_lights(input.actor_pos);
     pool.update_parallels();
     pool.update_reflections(view_dir, Vec3::NEG_Y);
-    pool.update_extras(MODEL3_LIGHT_ENV_RADIUS_MM, input.actor_pos);
+    pool.update_extras_with_context(
+        MODEL3_LIGHT_ENV_RADIUS_MM,
+        input.actor_pos,
+        input.is_dark_room,
+        true,
+        false,
+    );
 
     let pool_parallels = bg_parallels;
     let aux_parallels = [
@@ -364,15 +373,17 @@ pub fn build_cutscene_light_uniforms_with_profile(
                     ..Default::default()
                 }
             } else {
+                // Dark-room cutscene with `.dds` spot hidden across camera cuts (or no flashlight):
+                // never fall back to `dir[0]` (`pool_parallels[0]`, `SH2-439`).
                 build_parallel3_primary_uniforms(
-                    pool_parallels[0],
+                    ParallelLightParams::default(),
                     input.actor_pos,
                     scaled_ambient_tint,
                 )
             }
         } else {
             build_parallel3_primary_uniforms(
-                pool_parallels[0],
+                ParallelLightParams::default(),
                 input.actor_pos,
                 scaled_ambient_tint,
             )

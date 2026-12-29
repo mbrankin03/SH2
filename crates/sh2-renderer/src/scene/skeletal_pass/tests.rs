@@ -280,18 +280,18 @@ fn sh2_407_fake_point_lights_are_character_only_and_preserved_when_dir0_is_zero(
     assert!((u_bg.parallel_colors[2][0] - 1.7).abs() < 1e-4);
 
     // (b) `CharacterLightPool` evaluated for skeletal James MUST emit `fpt[0]` `[0.4, 0.42, 0.46]`
-    //     in `u.parallel_colors[1]` AND `dir[2]` `[1.7; 3]` in `u.parallel_colors[2]` even though
-    //     `dir[0] == [0; 3]` (slot 0 stays reserved so column compaction never drops `fpt[0]`).
+    //     in `u.parallel_colors[0]` AND `dir[2]` `[1.7; 3]` in `u.parallel_colors[1]` while
+    //     keeping `u.color_outer` zeroed (no `dir[0]` leaked onto indoor characters, `SH2-439`).
     let u_char = apply_character_light_pool_to_uniforms(u_bg, &pool, char_pos, false, false);
-    assert_eq!(u_char.parallel_dirs[0][3], 0.0);
+    assert_eq!(u_char.color_outer[0], 0.0);
+    assert_eq!(u_char.parallel_dirs[0][3], 1.0);
+    assert!((u_char.parallel_colors[0][0] - 0.4).abs() < 1e-4);
+    assert!((u_char.parallel_colors[0][1] - 0.42).abs() < 1e-4);
+    assert!((u_char.parallel_colors[0][2] - 0.46).abs() < 1e-4);
     assert_eq!(u_char.parallel_dirs[1][3], 1.0);
-    assert!((u_char.parallel_colors[1][0] - 0.4).abs() < 1e-4);
-    assert!((u_char.parallel_colors[1][1] - 0.42).abs() < 1e-4);
-    assert!((u_char.parallel_colors[1][2] - 0.46).abs() < 1e-4);
-    assert_eq!(u_char.parallel_dirs[2][3], 1.0);
-    assert!((u_char.parallel_colors[2][0] - 1.7).abs() < 1e-4);
-    assert!((u_char.parallel_colors[2][1] - 1.7).abs() < 1e-4);
-    assert!((u_char.parallel_colors[2][2] - 1.7).abs() < 1e-4);
+    assert!((u_char.parallel_colors[1][0] - 1.7).abs() < 1e-4);
+    assert!((u_char.parallel_colors[1][1] - 1.7).abs() < 1e-4);
+    assert!((u_char.parallel_colors[1][2] - 1.7).abs() < 1e-4);
 
     // 2. `ps189` (`PS[16]` Eddie freezer 1): BG `SpotlightUniforms` does NOT leak `fpt[0]`
     //    `[0.8, 2.0, 1.6]`, while `apply_character_light_pool_to_uniforms` DOES emit it on characters.
@@ -323,49 +323,249 @@ fn sh2_407_fake_point_lights_are_character_only_and_preserved_when_dir0_is_zero(
     }
     let u_ps_char =
         apply_character_light_pool_to_uniforms(u_ps_bg, &ps_pool, ps_fpt_pos, true, false);
-    assert_eq!(u_ps_char.parallel_dirs[1][3], 1.0);
-    assert!((u_ps_char.parallel_colors[1][0] - 0.8).abs() < 1e-4);
-    assert!((u_ps_char.parallel_colors[1][1] - 2.0).abs() < 1e-4);
-    assert!((u_ps_char.parallel_colors[1][2] - 1.6).abs() < 1e-4);
+    assert_eq!(u_ps_char.parallel_dirs[0][3], 1.0);
+    assert!((u_ps_char.parallel_colors[0][0] - 0.8).abs() < 1e-4);
+    assert!((u_ps_char.parallel_colors[0][1] - 2.0).abs() < 1e-4);
+    assert!((u_ps_char.parallel_colors[0][2] - 1.6).abs() < 1e-4);
 }
 
 #[test]
-fn sh2_424_jms_gun_light_override_subtracts_base_offset() {
+fn sh2_439_jms_light_vs_other_light_and_0516_and_directional_gun_flash() {
+    use crate::light::character_pool::{
+        populate_common_character_lights, CharacterLightFrameContext, CharacterSpotSnapshot,
+    };
+    let hp137 = sh2_core::lighting::lookup_draw_env("HP", 137).expect("HP 137");
+    let mut pool = CharacterLightPool::new();
+    populate_common_character_lights(&mut pool, Some(hp137), true, glam::Vec3::Z, &[], &[]);
+    let fl_dir = glam::Vec3::new(0.0, 0.0, -1.0);
+    pool.frame_ctx = CharacterLightFrameContext {
+        active: true,
+        james_flashlight: Some(CharacterSpotSnapshot {
+            position: glam::Vec3::new(0.0, -1200.0, 0.0),
+            direction: fl_dir,
+            color: glam::Vec3::splat(7.0),
+            inner_cos: 1.0,
+            outer_cos: std::f32::consts::FRAC_1_SQRT_2,
+            near_mm: 1500.0,
+            far_mm: 6000.0,
+        }),
+        bg_spot: None,
+        demo_spot: None,
+        has_flashlight: false,
+        is_bfw_maria: false,
+        room_name_id: 0,
+        is_day_outdoor: false,
+        fake_spot_num: 0,
+    };
     let base = SpotlightUniforms {
-        gun_and_dark_trim: [0.0, 0.25, 0.0, 1.0],
+        char_global_ambient: [0.3, 0.3, 0.3, 1.0],
         ..Default::default()
     };
-    // Idle `sh2gfw_Get_JmsGunLight` returns `0.075`, and `<= 0.001` above `0.075` stays disabled
-    // (`SLUS_202.28` `0x00130050:575`, `0x001303b0:702`, `0x00130710:824`; `sh2pc.exe`
-    // `0x00508410:5539-5541`, `0x005087a0:5689-5690`, `0x00508a40:5823-5824`).
-    let idle =
-        super::apply_jms_gun_light_override(base, true, crate::light::GUN_LIGHT_JMS_BASE_OFFSET);
-    assert_eq!(idle.gun_and_dark_trim[0], 0.0);
-    let sub_epsilon = super::apply_jms_gun_light_override(
-        base,
-        true,
-        crate::light::GUN_LIGHT_JMS_BASE_OFFSET + 0.0005,
-    );
-    assert_eq!(sub_epsilon.gun_and_dark_trim[0], 0.0);
-    let above_epsilon = super::apply_jms_gun_light_override(
-        base,
-        true,
-        crate::light::GUN_LIGHT_JMS_BASE_OFFSET + 0.002,
-    );
-    assert!((above_epsilon.gun_and_dark_trim[0] - 0.001).abs() < 1e-6);
+    let mut scratch = pool.clone();
 
-    // Firing (`0.75 + 0.075`) subtracts `0.075` and scales by `0.5` -> `0.375` for James only.
-    let firing = super::apply_jms_gun_light_override(
+    // 1. James (`sh2gfw_set_JmsLIGHT` 0x00130050): Slot 0 suppressed, Slot 1 = -fl_dir * (7.0 * 0.075 = 0.525).
+    let u_jms = apply_character_light_pool_for_actor(
         base,
+        &pool,
+        &mut scratch,
+        glam::Vec3::ZERO,
         true,
-        0.75 + crate::light::GUN_LIGHT_JMS_BASE_OFFSET,
+        false,
+        CharacterLightActorKind::FlashlightCarrier,
+        false,
+        crate::light::GUN_LIGHT_JMS_BASE_OFFSET,
     );
-    assert!((firing.gun_and_dark_trim[0] - 0.375).abs() < 1e-6);
+    assert_eq!(
+        u_jms.color_outer[0], 0.0,
+        "James must suppress Slot 0 self-spot"
+    );
+    assert_eq!(
+        u_jms.gun_and_dark_trim[0], 0.0,
+        "No omnidirectional gun_boost"
+    );
+    assert!(
+        (u_jms.parallel_dirs[0][2] - 1.0).abs() < 1e-5,
+        "Reversed bounce dir = -fl_dir"
+    );
+    assert!(
+        (u_jms.parallel_colors[0][0] - 0.525).abs() < 1e-4,
+        "Bounce color = 7.0 * 0.075"
+    );
 
-    let non_james = super::apply_jms_gun_light_override(
+    // 2. James firing (`0.75 + 0.075`): adds [7,7,7] * 0.75 = 5.25 to Slot 1 bounce -> 5.775.
+    let u_jms_gun = apply_character_light_pool_for_actor(
         base,
+        &pool,
+        &mut scratch,
+        glam::Vec3::ZERO,
+        true,
+        false,
+        CharacterLightActorKind::FlashlightCarrier,
         false,
         0.75 + crate::light::GUN_LIGHT_JMS_BASE_OFFSET,
     );
-    assert_eq!(non_james.gun_and_dark_trim[0], 0.0);
+    assert_eq!(u_jms_gun.gun_and_dark_trim[0], 0.0);
+    assert!((u_jms_gun.parallel_colors[0][0] - 5.775).abs() < 1e-4);
+
+    // 3. Non-James (`sh2gfw_set_OtherLIGHT` 0x00130710): receives raw [7,7,7] Slot 0 (+ 5.25 gun flash).
+    let u_other = apply_character_light_pool_for_actor(
+        base,
+        &pool,
+        &mut scratch,
+        glam::Vec3::ZERO,
+        true,
+        false,
+        CharacterLightActorKind::Other,
+        false,
+        0.75 + crate::light::GUN_LIGHT_JMS_BASE_OFFSET,
+    );
+    assert!((u_other.color_outer[0] - 12.25).abs() < 1e-4);
+    assert_eq!(u_other.gun_and_dark_trim[0], 0.0);
+
+    // 4. Wood Side Rm 205 item `0x516` (`mne.mdl`) uncollected: fixed dir (0, -0.1788, -0.9839), col (1,1,1).
+    let u_0516 = apply_character_light_pool_for_actor(
+        base,
+        &pool,
+        &mut scratch,
+        glam::Vec3::ZERO,
+        true,
+        false,
+        CharacterLightActorKind::UncollectedFlashlightProp,
+        false,
+        0.0,
+    );
+    assert!((u_0516.parallel_dirs[0][1] - (-0.1788)).abs() < 1e-3);
+    assert!((u_0516.parallel_dirs[0][2] - (-0.9839)).abs() < 1e-3);
+    assert!((u_0516.parallel_colors[0][0] - 1.0).abs() < 1e-4);
+}
+
+#[test]
+fn sh2_439_er01_indoor_gates_dir0_wires_fake_spot_and_reverse_light_mirrors_x_and_z() {
+    use crate::light::character_pool::{
+        populate_common_character_lights, CharacterLightFrameContext,
+    };
+    let er01 = sh2_core::lighting::lookup_draw_env("ER", 1).expect("ER 1");
+    let mut pool = CharacterLightPool::new();
+    populate_common_character_lights(&mut pool, Some(er01), false, glam::Vec3::Z, &[], &[]);
+    pool.frame_ctx = CharacterLightFrameContext {
+        active: true,
+        room_name_id: 1,
+        ..Default::default()
+    };
+    pool.update_reflections(glam::Vec3::Z, glam::Vec3::NEG_Y);
+    // Daytime reflection seeded from dir[2] at 0.5 (`0x00130d20:1020-1023`).
+    assert!((pool.reflection_color().x - 0.5).abs() < 1e-5);
+
+    let base = SpotlightUniforms {
+        char_global_ambient: [1.0, 1.0, 1.0, 1.0],
+        ..Default::default()
+    };
+    let mut scratch = pool.clone();
+    // Stand in er01 mirror cone: pos=(-18000, 0, 21000) is +3300 mm along +X from fspot (-21300, 0, 21000).
+    let pos = glam::Vec3::new(-18_000.0, 0.0, 21_000.0);
+    let u_day = apply_character_light_pool_for_actor(
+        base,
+        &pool,
+        &mut scratch,
+        pos,
+        false,
+        false,
+        CharacterLightActorKind::FlashlightCarrier,
+        false,
+        0.0,
+    );
+    // `dir[0]` (0.5) must NOT leak onto indoor daytime characters (`color_outer == 0`).
+    assert_eq!(u_day.color_outer[0], 0.0);
+    // `er01` `fake_spot_lights[0]` (`col = 2.0`, `near = 3200`, `far = 6600`) must be active!
+    assert!(
+        u_day.parallel_colors[0][0] > 1.5,
+        "er01 fake_spot[0] must illuminate James"
+    );
+
+    // Reflected James (`Reverse_Light` 0x0012ff30): X mirrored around -20000 -> -40000 - (-19250) = -20750.
+    let u_refl = apply_character_light_pool_for_actor(
+        base,
+        &pool,
+        &mut scratch,
+        glam::Vec3::new(-22_000.0, 0.0, 21_000.0),
+        false,
+        false,
+        CharacterLightActorKind::FlashlightCarrier,
+        true,
+        0.0,
+    );
+    assert!((u_refl.point_positions[0][0] - (-20_750.0)).abs() < 1.0);
+}
+
+#[test]
+fn sh2_439_ap84_para_num_bypass_and_six_extras_forwarded() {
+    use crate::light::character_pool::populate_common_character_lights;
+    // 1. `ap84` (`para_num == 1`): characters bypass BG zeroing of `dir[2]` (`Get_NowPallarelCol` 0x00251000).
+    let ap84 = sh2_core::lighting::lookup_draw_env("AP", 84).expect("AP 84");
+    assert_eq!(ap84.para_num, 1);
+    assert_eq!(ap84.effective_directional_light_color(2), [0.0; 3]);
+    let mut pool = CharacterLightPool::new();
+    populate_common_character_lights(&mut pool, Some(ap84), false, glam::Vec3::Z, &[], &[]);
+    pool.frame_ctx.active = true;
+    let mut scratch = pool.clone();
+    let u_ap84 = apply_character_light_pool_for_actor(
+        SpotlightUniforms::default(),
+        &pool,
+        &mut scratch,
+        glam::Vec3::ZERO,
+        false,
+        false,
+        CharacterLightActorKind::Other,
+        false,
+        0.0,
+    );
+    assert!(
+        (u_ap84.parallel_colors[1][0] - ap84.directional_lights[2].color[0]).abs() < 1e-4,
+        "ap84 character lighting must bypass para_num==1 BG zeroing on dir[2]"
+    );
+
+    // 2. 5 point lights + 1 primary spot = 6 UpdateExtras lights forwarded without dropping slots 4 & 5.
+    let ap22 = sh2_core::lighting::lookup_draw_env("AP", 22).expect("AP 22 (5 point lights)");
+    assert_eq!(ap22.point_light_count, 5);
+    let mut pool5 = CharacterLightPool::new();
+    populate_common_character_lights(&mut pool5, Some(ap22), true, glam::Vec3::Z, &[], &[]);
+    pool5.frame_ctx.active = true;
+    let base = SpotlightUniforms {
+        char_global_ambient: [0.3, 0.3, 0.3, 1.0],
+        ..Default::default()
+    };
+    let mut scratch5 = pool5.clone();
+    // Place all 5 points near origin so all 5 have positive influence.
+    for s in 5..10 {
+        pool5.set_point(
+            s,
+            glam::Vec3::new((s as f32) * 100.0, 0.0, 0.0),
+            glam::Vec3::ONE,
+            500.0,
+            5000.0,
+        );
+    }
+    let u5 = apply_character_light_pool_for_actor(
+        base,
+        &pool5,
+        &mut scratch5,
+        glam::Vec3::ZERO,
+        true,
+        false,
+        CharacterLightActorKind::Other,
+        false,
+        0.0,
+    );
+    assert_eq!(u5.char_global_ambient[3], 2.0);
+    assert!(u5.point_colors[0][3] > 0.0);
+    assert!(u5.point_colors[1][3] > 0.0);
+    assert!(u5.point_colors[2][3] > 0.0);
+    assert!(
+        u5.map_base_color_c20[3] > 0.0,
+        "4th point light must pack into map_ambient_c19/c20"
+    );
+    assert!(
+        u5.map_vertex_ambient_c22[3] > 0.0,
+        "5th point light must pack into map_base_ambient_c21/c22"
+    );
 }

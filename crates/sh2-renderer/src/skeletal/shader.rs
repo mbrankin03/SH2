@@ -29,23 +29,26 @@ mod tests {
     }
 
     #[test]
-    fn wgsl_skinning_shader_multiplies_gun_boost_by_material_ambient_without_unconditional_floor() {
-        assert!(WGSL_SKINNING_SHADER
-            .contains("let gun_boost = vec3<f32>(spotlight.gun_and_dark_trim.x);"));
+    fn wgsl_skinning_shader_applies_env_ambient_scale_without_omnidirectional_gun_boost() {
+        // `SLUS_202.28` `sh2gfw_set_JmsLIGHT` (`0x00130050`) / `sh2gfw_set_OtherLIGHT` (`0x00130710`):
+        // gun flash on characters is strictly directional, never omnidirectional ambient (`SH2-439`).
+        assert!(!WGSL_SKINNING_SHADER.contains("let gun_boost ="));
         assert!(!WGSL_SKINNING_SHADER.contains("jms_gun_floor"));
         assert!(WGSL_SKINNING_SHADER.contains(
-            "material.ambient_shininess.xyz * (spotlight.char_global_ambient.xyz + gun_boost)"
+            "material.ambient_shininess.xyz * (spotlight.char_global_ambient.xyz * env_ambient_scale)"
         ));
     }
 
     #[test]
     fn wgsl_skinning_shader_scales_mat4_specular_uv_and_bypasses_pbr_normal_on_eyes() {
-        // `sh2pc.exe` `FUN_00501540` (`0x00501771..0x00501800`) + `SLUS_202.28` `MakeSpecularPacket` (`0x0012d090`)
+        // `SLUS_202.28` `MakeSpecularPacket` (`0x0012d090`) + `UpdateReflections` (`0x00126f90`)
+        // + `MakeData1` (`0x0012c300:268-281`): mat4 specular uses NHM `reflection_dir` & `reflection_color`.
         assert!(WGSL_SKINNING_SHADER
             .contains("uv_scale * dot(norm, u_axis) + 0.5, uv_scale * dot(norm, v_axis) + 0.5"));
         assert!(WGSL_SKINNING_SHADER
             .contains("uv_scale * dot(norm, k_u) + 0.5, uv_scale * dot(norm, k_v) + 0.5"));
-        assert!(WGSL_SKINNING_SHADER.contains("n_dot_l > 0.0 && dot(norm, h_spot) > 0.0"));
+        assert!(WGSL_SKINNING_SHADER.contains("dot(norm, h_refl) > 0.0"));
+        assert!(WGSL_SKINNING_SHADER.contains("spotlight.reflection_color.xyz"));
         assert!(WGSL_SKINNING_SHADER.contains("k_ndotl > 0.0 && dot(norm, h_key) > 0.0"));
         assert!(WGSL_SKINNING_SHADER.contains("let has_pbr_normal = mat_type != 4u"));
     }

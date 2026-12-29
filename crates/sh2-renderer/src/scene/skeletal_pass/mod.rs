@@ -2,11 +2,14 @@
 
 mod helpers;
 
-#[cfg(test)]
-pub(crate) use helpers::apply_character_light_pool_to_uniforms;
 pub(crate) use helpers::{
-    apply_character_light_pool_to_uniforms_with_scratch, apply_jms_gun_light_override,
-    is_reflected_skin_matrices, SkeletalTransparentSortPool, GUN_LIGHT_ACTIVE_EPSILON,
+    apply_character_light_pool_for_actor, classify_character_light_actor,
+    is_reflected_skin_matrices, SkeletalTransparentSortPool,
+};
+#[cfg(test)]
+pub(crate) use helpers::{
+    apply_character_light_pool_to_uniforms, apply_character_light_pool_to_uniforms_with_scratch,
+    CharacterLightActorKind,
 };
 
 #[cfg(test)]
@@ -29,10 +32,9 @@ impl RenderContext {
             self.jms_gun_light
                 .load(std::sync::atomic::Ordering::Relaxed),
         );
-        let has_james_override = jms_gun_light - crate::light::GUN_LIGHT_JMS_BASE_OFFSET
-            > GUN_LIGHT_ACTIVE_EPSILON
-            && skeletal_meshes.iter().any(|(mesh, _, _)| mesh.is_james);
-        if pool_snapshot.is_none() && !has_james_override {
+        let has_active_gun = jms_gun_light - crate::light::GUN_LIGHT_JMS_BASE_OFFSET
+            > helpers::GUN_LIGHT_ACTIVE_EPSILON;
+        if pool_snapshot.is_none() && !has_active_gun {
             self.skeletal_light_active_slots
                 .store(0, std::sync::atomic::Ordering::Relaxed);
             return;
@@ -43,7 +45,6 @@ impl RenderContext {
             .map(|g| *g)
             .unwrap_or_default();
 
-        let clustered_lighting_enabled = self.is_clustered_lighting_enabled();
         let count = skeletal_meshes.len().min(Self::MAX_SKELETAL_LIGHT_SLOTS);
         let mut scratch_pool = pool_snapshot
             .as_ref()
@@ -57,20 +58,31 @@ impl RenderContext {
                     .first()
                     .map(|m| glam::Vec3::new(m[0][3], m[1][3], m[2][3]))
                     .unwrap_or(glam::Vec3::ZERO);
+                let actor_kind = classify_character_light_actor(
+                    mesh.is_james,
+                    &mesh.model_name,
+                    base_pool.frame_ctx.is_bfw_maria,
+                );
+                let is_reflected = is_reflected_skin_matrices(matrices);
 
-                apply_character_light_pool_to_uniforms_with_scratch(
+                apply_character_light_pool_for_actor(
                     base_uniforms,
                     base_pool,
                     scratch,
                     char_pos,
                     *is_night,
                     *is_cutscene,
-                    clustered_lighting_enabled,
+                    actor_kind,
+                    is_reflected,
+                    jms_gun_light,
                 )
             } else {
-                base_uniforms
+                helpers::apply_directional_gun_flash_without_pool(
+                    base_uniforms,
+                    mesh.is_james,
+                    jms_gun_light,
+                )
             };
-            let u = apply_jms_gun_light_override(u, mesh.is_james, jms_gun_light);
 
             self.queue
                 .write_buffer(&self.skeletal_light_buffers[i], 0, bytemuck::bytes_of(&u));

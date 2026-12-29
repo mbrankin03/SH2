@@ -62,37 +62,27 @@ pub(super) fn sync_flashlight_and_character_pool(
     let spot_active = state.jms_spot_man.spot_on;
     let spot_gain = state.jms_spot_man.normalized_spot_intensity();
 
-    // Populate & evaluate 12-slot `CharacterLightPool` (`Chacter_Draw/light_n.c` `0x001260b0..0x00127360`)
-    state.char_light_pool.delete_all();
-    // Exact `Programed_Light_Set` (`SLUS_202.28` `0x0028eaf0` lines 456-463):
-    // Daytime (`sh2gfw_Get_NightOrDay() == 0`) scales `0x0037b570` (`[1, 1, 1]`) by `0.7` (`0x3f333333`);
-    // nighttime uses `[1, 1, 1]` directly.
-    let refl_scale = if is_dark_room {
-        1.0
-    } else {
-        sh2_renderer::light::DAYTIME_REFLECTION_HIGHLIGHT_SCALE
-    };
-    let refl_color =
-        glam::Vec3::from_array(sh2_renderer::light::BASE_REFLECTION_HIGHLIGHT_RGB) * refl_scale;
+    // Populate 12-slot `CharacterLightPool` 1:1 per `sh2gfw_set_CommonCharacterLight`
+    // (`SLUS_202.28` `0x00130d20:982-1125`, `sh2pc.exe` `FUN_00508e40`): bypasses `para_num` BG
+    // zeroing for characters, gates `dir[0]` on `day && BgIsOut()`, seeds reflection from
+    // `dir[2]` at `0.5` day / `1.0` night, and wires `fake_point_lights` (+0x06) and
+    // `fake_spot_lights` (+0x05).
+    sh2_renderer::light::character_pool::populate_common_character_lights(
+        &mut state.char_light_pool,
+        draw_env.as_ref(),
+        is_dark_room,
+        light_dir,
+        &[],
+        &[],
+    );
     // Build BG `.map` directional lights strictly from `DrawEnvData.directional_lights[0..3]`
     // (`SLUS_202.28` `sh2gfw_LightSet_ForBG` `0x0017daf0:493-495`, `Get_DemoOrPresetLight`
-    // `0x0017e1e0`), keeping `DrawEnvData +0x06` `fake_point_lights` strictly character-only in
-    // `CharacterLightPool` (`sh2gfw_set_CommonCharacterLight` `0x00130d20:1085-1093`,
-    // `sh2pc.exe` `FUN_00508e40:6042-6060`).
+    // `0x0017e1e0`), keeping `DrawEnvData +0x05/+0x06` fake lights strictly character-only.
     let mut bg_parallels = [sh2_renderer::light::ParallelLightParams::default(); 3];
     if let Some(env) = draw_env {
-        // Enforce `DrawEnvData +0x04` (`para_num`) directional light suppression
-        // (`SLUS_202.28` `SetupDrawEnvData` `0x00251370:308-323`, `sh2pc.exe` `FUN_0047b990:9009-9032`):
-        // `para_num == 1` (`ap72`, `ap84`, `ap199`) zeros `dir[2]`; `>= 2` zeros `dir[1..=2]`.
-        // Always register slot 0 in `CharacterLightPool` (even when `[0; 3]`, matching
-        // `sh2gfw_set_CommonCharacterLight` `0x00130d20:1012-1047`) so `update_parallels()` keeps
-        // column 0 = `dir[0]` and never shifts `fpt[0]` in slot 1 into skipped column 0.
         for (i, dl) in env.directional_lights.iter().enumerate() {
             let col = glam::Vec3::from_array(env.effective_directional_light_color(i));
             let dir = glam::Vec3::from_array(dl.direction).normalize_or(glam::Vec3::Z);
-            if i == 0 || col.max_element() > 1e-4 {
-                state.char_light_pool.set_parallel(i, dir, col);
-            }
             if col.max_element() > 1e-4 {
                 bg_parallels[i] = sh2_renderer::light::ParallelLightParams {
                     direction: dir.to_array(),
@@ -101,47 +91,6 @@ pub(super) fn sync_flashlight_and_character_pool(
                 };
             }
         }
-        for (i, pt) in env.active_point_lights().iter().take(4).enumerate() {
-            let col = glam::Vec3::from_array(pt.color);
-            // Allow `far_dist == near_dist > 0` (e.g. SH2:EE `rr83` `500.0 == 500.0`);
-            // `compute_ps2_falloff_params` guards `denom.abs() < 1e-4` safely.
-            if col.max_element() > 1e-4 && pt.far_dist > 0.0 && pt.far_dist >= pt.near_dist {
-                state.char_light_pool.set_point(
-                    3 + i,
-                    glam::Vec3::from_array(pt.position),
-                    col,
-                    pt.near_dist,
-                    pt.far_dist,
-                );
-            }
-        }
-        // Unpack `DrawEnvData +0x06` (`fake_point_light_count`, `SLUS_202.28` `0x00130d20:1085-1093`,
-        // `sh2pc.exe` `FUN_00508e40:6042-6060`) into character-only parallel slots `1..=2`
-        // (`PS[12/16/17]`, `RU[15]`) without polluting BG `.map` `bg_parallels`.
-        for (i, fpt) in env.active_fake_point_lights().iter().take(2).enumerate() {
-            let col = glam::Vec3::from_array(fpt.color);
-            if col.max_element() > 1e-4 && fpt.far_dist > 0.0 && fpt.far_dist >= fpt.near_dist {
-                state.char_light_pool.set_fake_point(
-                    1 + i,
-                    glam::Vec3::from_array(fpt.position),
-                    col,
-                    fpt.near_dist,
-                    fpt.far_dist,
-                );
-            }
-        }
-        state.char_light_pool.set_reflection(
-            7,
-            glam::Vec3::from_array(env.directional_lights[0].direction),
-            refl_color,
-        );
-    } else {
-        state
-            .char_light_pool
-            .set_parallel(0, glam::Vec3::Z, glam::Vec3::ZERO);
-        state
-            .char_light_pool
-            .set_reflection(7, light_dir, refl_color);
     }
     // Resolve active `DrawEnvData` BG fake spotlight (`sh2gde_CheckSpot_JmsOrBG`
     // `0x00175700`, `sh2pc.exe` `0x0059bae0` Room 205 `ap30` glowing dress beam before
@@ -163,11 +112,12 @@ pub(super) fn sync_flashlight_and_character_pool(
         .original_config
         .video
         .lighting_profile;
+    let room_name_id = sh2_core::campaign::room_name::room_name_for_stage_pos(
+        state.sim_core.scenario.current_stage,
+        state.sim_core.scenario.player_position.to_array(),
+    );
     let sh2ee_room_id = {
-        let rn = u32::from(sh2_core::campaign::room_name::room_name_for_stage_pos(
-            state.sim_core.scenario.current_stage,
-            state.sim_core.scenario.player_position.to_array(),
-        ));
+        let rn = u32::from(room_name_id);
         if rn != 0 {
             rn
         } else {
@@ -180,48 +130,97 @@ pub(super) fn sync_flashlight_and_character_pool(
         lighting_profile,
     );
 
+    // Raw unattenuated `DrawEnvData.flashlight_color * spot_gain` (`sh2gde_getspotKTParams`
+    // `0x00175c00`, e.g. `[7.0, 7.0, 7.0]` / `[4.9, 4.9, 4.9]`) for 1:1 `sh2gfw_set_JmsLIGHT`
+    // (`0x00130050`) bounce & `sh2gfw_set_OtherLIGHT` (`0x00130710`) character spotlight (`SH2-439`).
+    let raw_fl_color = draw_env
+        .as_ref()
+        .map(|e| glam::Vec3::from_array(e.flashlight_color))
+        .unwrap_or(glam::Vec3::splat(7.0))
+        * spot_gain;
+    let fl_far_mm = draw_env
+        .as_ref()
+        .map(|e| e.flashlight_range)
+        .filter(|&r| r > 100.0)
+        .unwrap_or(sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_FAR_MM);
+    let jms_spot_snapshot =
+        spot_active.then(
+            || sh2_renderer::light::character_pool::CharacterSpotSnapshot {
+                position: spot_pos,
+                direction: light_dir.normalize_or(glam::Vec3::Z),
+                color: raw_fl_color,
+                inner_cos: sh2_core::lighting::PS2_FLASHLIGHT_INNER_COS,
+                outer_cos,
+                near_mm: sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
+                far_mm: fl_far_mm,
+            },
+        );
+    let bg_spot_snapshot = (!spot_active)
+        .then_some(active_bg_spot)
+        .flatten()
+        .map(
+            |bg| sh2_renderer::light::character_pool::CharacterSpotSnapshot {
+                position: glam::Vec3::from_array(bg.position),
+                direction: glam::Vec3::from_array(bg.direction).normalize_or(glam::Vec3::Z),
+                color: glam::Vec3::from_array(bg.color),
+                inner_cos: sh2_core::lighting::PS2_FLASHLIGHT_INNER_COS,
+                outer_cos: bg.cos_outer,
+                near_mm: bg.near_dist,
+                far_mm: bg.far_dist,
+            },
+        );
+    state.char_light_pool.frame_ctx =
+        sh2_renderer::light::character_pool::CharacterLightFrameContext {
+            active: true,
+            james_flashlight: jms_spot_snapshot,
+            bg_spot: bg_spot_snapshot,
+            demo_spot: None,
+            has_flashlight,
+            is_bfw_maria: state.active_maria,
+            room_name_id,
+            is_day_outdoor: !is_dark_room
+                && draw_env
+                    .as_ref()
+                    .is_some_and(|e| sh2_renderer::light::character_pool::is_bg_is_out(e.stage_id)),
+            fake_spot_num: draw_env
+                .as_ref()
+                .map_or(0, |e| ((e.flags >> 8) & 0xff) as i8),
+        };
+
     if spot_active {
-        // Exact `SLUS_202.28` `DrawEnvData.flashlight_color` (`SetupDrawEnvData` `0x00251370:305`)
-        // + `Calculate_Jms_Spot` (`0x0028e940:402-404`) + `sh2pc.exe` `FUN_0047a420` (`0x0047a420:8121`).
-        let spot_color = glam::Vec3::from_array(sh2_core::lighting::evaluate_ps2_flashlight_rgb(
-            draw_env.as_ref(),
-            spot_gain,
-            lighting_profile,
-        ));
+        // Slot 0 in the base pool holds the active flashlight for `UpdateExtras` night reflection
+        // brightness gating (`0x00127360`), while `skeletal_pass` overrides Slot 0 per actor via
+        // `sh2gfw_set_JmsLIGHT` (`0x00130050`) vs `sh2gfw_set_OtherLIGHT` (`0x00130710`).
         match transition_mode {
             sh2_core::lighting::SpotLightTransitionMode::Point => {
-                // `Patches/LightingTransition.cpp:35-72` (`sh2pc.exe` `0x0050D6F0`):
-                // emit slot 8 as Point (`2`) instead of Spot (`3`) in smooth-transition rooms.
                 state.char_light_pool.set_point(
-                    8,
+                    0,
                     spot_pos,
-                    spot_color,
+                    raw_fl_color,
                     sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
-                    sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_FAR_MM,
+                    fl_far_mm,
                 );
             }
             sh2_core::lighting::SpotLightTransitionMode::Spot => {
                 state.char_light_pool.set_spot(
-                    8,
+                    0,
                     spot_pos,
                     light_dir,
-                    spot_color,
+                    raw_fl_color,
                     outer_cos,
                     (
                         sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_NEAR_MM,
-                        sh2_renderer::light::PS2_DEFAULT_FLASHLIGHT_FAR_MM,
+                        fl_far_mm,
                     ),
                 );
             }
         }
     } else if let Some(bg) = active_bg_spot {
-        // Retail `sh2pc.exe` `FUN_0047a420` (`0x0047a420:8121`) + `EnhancedFlashlight.cpp:38-76`:
-        // BG spotlights are unattenuated (`[7, 7, 7]` in `ap30`), NOT scaled by `0.3x` (`SH2-412`).
         let bg_color = glam::Vec3::from_array(bg.color);
         match transition_mode {
             sh2_core::lighting::SpotLightTransitionMode::Point => {
                 state.char_light_pool.set_point(
-                    8,
+                    0,
                     glam::Vec3::from_array(bg.position),
                     bg_color,
                     bg.near_dist,
@@ -230,7 +229,7 @@ pub(super) fn sync_flashlight_and_character_pool(
             }
             sh2_core::lighting::SpotLightTransitionMode::Spot => {
                 state.char_light_pool.set_spot(
-                    8,
+                    0,
                     glam::Vec3::from_array(bg.position),
                     glam::Vec3::from_array(bg.direction),
                     bg_color,

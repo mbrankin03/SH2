@@ -21,6 +21,7 @@ use super::bg_extrude::{
     part_passes_bg_spot_cull, strip_passes_bg_spot_cull, BG_SPOT_CULL_PULLBACK_MM,
     SHADOW_ENV_FLAG_FORCE_DRAW, SHADOW_ENV_FLAG_SUPPRESS,
 };
+/// Maximum simultaneous character `.kg1` shadow casters per frame (`sh2pc.exe` `0x5aad70`).
 pub const MAX_KG1_SHADOW_CASTERS: usize = 4;
 
 /// Default background `.kg2` shadow volume extrusion distance in PS2 world mm (`6000.0` mm),
@@ -95,8 +96,6 @@ pub struct ChrSpotCullContext {
     pub cull_behind_hemisphere_when_forced: bool,
 }
 
-/// Maximum simultaneous character `.kg1` shadow casters per frame (`sh2pc.exe` `0x5aad70`).
-/// [`extrude_kg2_stencil_volume_into`], avoiding per-part `HashMap` allocations (`SH2-182`).
 /// Reusable CPU scratch storage for [`extrude_kg1_stencil_volume_filtered_into`] and
 /// [`extrude_kg2_stencil_volume_into`], avoiding per-part `HashMap` allocations (`SH2-182`).
 #[derive(Default)]

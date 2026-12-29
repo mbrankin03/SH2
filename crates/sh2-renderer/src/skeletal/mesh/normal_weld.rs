@@ -1,12 +1,13 @@
 //! Pure opaque co-located strip- & UV-seam normal welder for skeletal character meshes (`SH2-415`, `SH2-445`).
 //!
 //! Team Silent's triangle-strip exporter splits opaque character surfaces (for example
-//! `hhh_jms.mdl` `prim#8` along the back centerline of James's hair, and `hll_jms.mdl` across
-//! the 27 cross-primitive `prim[2]` head / `prim[27]` neck UV-seam pairs plus 126 intra-`prim[2]`
-//! UV-seam pairs) into duplicate co-located vertices sharing position and primary bone while
-//! keeping slightly quantized/divergent `i16` compressed normals. Averaging those matching opaque
-//! smooth seam normals across UV seams removes visible lighting/TBN discontinuities across both
-//! Vanilla and Enhanced render modes while preserving:
+//! `hhh_jms.mdl` `prim#8` along the back centerline of James's hair, and `hll_jms.mdl` UV seams
+//! across `579` welded vertices; empirically `prim[2]` <-> `prim[27]` has `17` co-located
+//! `diff_bone == 0` pairs: `5` smooth already at `dot = 1.0000` and `12` sharp collar-lip
+//! creases with `dot` in `[-0.5628, 0.6198]`) into duplicate co-located vertices sharing position
+//! and primary bone while keeping slightly quantized/divergent `i16` compressed normals. Averaging
+//! those matching opaque smooth seam normals across UV seams removes visible lighting/TBN
+//! discontinuities across both Vanilla and Enhanced render modes while preserving:
 //! - Hard architectural/armor creases (`>= 45°`, e.g. Pyramid Head `red.mdl` helmet `>= 49.8°`),
 //! - Hair part creases, shoes, and flashlight brackets,
 //! - All transparent `tprim` hair/eyelash cards (`pr.is_transparent == true`).
@@ -20,10 +21,6 @@ use sh2_assets::formats::mdls::ModelFile;
 /// Maximum squared Euclidean distance (`(0.1 mm)^2`) between co-located opaque seam vertices
 /// (`math-derived` / `native-upgrade` strip-seam weld tolerance; no PS2/PC binary counterpart).
 pub const SEAM_WELD_MAX_POS_DIST_SQ_MM2: f32 = 0.01;
-
-/// Maximum squared UV distance (`(0.001)^2`) between co-located opaque seam vertices
-/// (`math-derived` / `native-upgrade` strip-seam weld tolerance; no PS2/PC binary counterpart).
-pub const SEAM_WELD_MAX_UV_DIST_SQ: f32 = 1e-6;
 
 /// Minimum cosine between unit normals to weld (`cos(45°) = 1 / sqrt(2)`, `math-derived` /
 /// `native-upgrade` strip-seam weld threshold; no PS2/PC binary counterpart).

@@ -33,6 +33,7 @@ pub(super) struct BilateralPipelines {
 pub(super) fn create_bilateral_pipelines(
     device: &wgpu::Device,
     hdr_color_format: wgpu::TextureFormat,
+    darken_bind_group_layout: &wgpu::BindGroupLayout,
 ) -> BilateralPipelines {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("2-Pass Separable Depth-Aware Bilateral Shadow Shader (SH2-445)"),
@@ -94,6 +95,11 @@ pub(super) fn create_bilateral_pipelines(
         bind_group_layouts: &[&bind_group_layout],
         push_constant_ranges: &[],
     });
+    let drop_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("Depth-Aware Bilateral Drop Shadow Pipeline Layout (SH2-445)"),
+        bind_group_layouts: &[&bind_group_layout, darken_bind_group_layout],
+        push_constant_ranges: &[],
+    });
 
     let horiz_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("Depth-Aware Bilateral Shadow Horizontal Pass (SH2-445)"),
@@ -121,41 +127,44 @@ pub(super) fn create_bilateral_pipelines(
         cache: None,
     });
 
-    let make_vert_pipeline =
-        |label: &str, entry: &str, hdr_blend: wgpu::BlendState, shadow_blend: wgpu::BlendState| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_fullscreen"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(entry),
-                    targets: &[
-                        Some(wgpu::ColorTargetState {
-                            format: hdr_color_format,
-                            blend: Some(hdr_blend),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                        Some(wgpu::ColorTargetState {
-                            format: ShadowBlurPipeline::WORK_FORMAT,
-                            blend: Some(shadow_blend),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                    ],
-                    compilation_options: Default::default(),
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview: None,
-                cache: None,
-            })
-        };
+    let make_vert_pipeline = |label: &str,
+                              pipeline_layout: &wgpu::PipelineLayout,
+                              entry: &str,
+                              hdr_blend: wgpu::BlendState,
+                              shadow_blend: wgpu::BlendState| {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_fullscreen"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some(entry),
+                targets: &[
+                    Some(wgpu::ColorTargetState {
+                        format: hdr_color_format,
+                        blend: Some(hdr_blend),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        format: ShadowBlurPipeline::WORK_FORMAT,
+                        blend: Some(shadow_blend),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                ],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        })
+    };
 
     let max_blend = wgpu::BlendState {
         color: wgpu::BlendComponent {
@@ -175,18 +184,21 @@ pub(super) fn create_bilateral_pipelines(
         horiz_pipeline,
         composite_mul_pipeline: make_vert_pipeline(
             "Depth-Aware Bilateral Shadow Composite Multiplicative (SH2-445)",
+            &layout,
             "fs_composite_bilateral",
             ShadowCompositeMode::Multiplicative.wgpu_blend_state(),
             wgpu::BlendState::REPLACE,
         ),
         composite_sub_pipeline: make_vert_pipeline(
             "Depth-Aware Bilateral Shadow Composite Subtractive (SH2-445)",
+            &layout,
             "fs_composite_bilateral",
             ShadowCompositeMode::Subtractive.wgpu_blend_state(),
             wgpu::BlendState::REPLACE,
         ),
         composite_drop_pipeline: make_vert_pipeline(
             "Depth-Aware Bilateral Drop Shadow Composite (SH2-445)",
+            &drop_layout,
             "fs_composite_bilateral_drop",
             wgpu::BlendState::ALPHA_BLENDING,
             max_blend,
@@ -247,6 +259,7 @@ impl ShadowBlurPipeline {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn encode_bilateral_two_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -255,6 +268,7 @@ impl ShadowBlurPipeline {
         screen_shadow_view: &wgpu::TextureView,
         shadow_load_op: wgpu::LoadOp<wgpu::Color>,
         vert_pipeline: &wgpu::RenderPipeline,
+        darken_bind_group: Option<&wgpu::BindGroup>,
     ) {
         let w = ctx.width.max(1);
         let h = ctx.height.max(1);
@@ -345,6 +359,9 @@ impl ShadowBlurPipeline {
             });
             rpass.set_pipeline(vert_pipeline);
             rpass.set_bind_group(0, &temp.vert_bind_group, &[]);
+            if let Some(darken_bg) = darken_bind_group {
+                rpass.set_bind_group(1, darken_bg, &[]);
+            }
             rpass.draw(0..3, 0..1);
         }
     }
@@ -370,17 +387,21 @@ impl ShadowBlurPipeline {
             screen_shadow_view,
             wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
             vert_pipeline,
+            None,
         );
     }
 
     /// Encodes the 2-pass separable (H+V) depth-aware bilateral soft floor drop-shadow composite
-    /// when `DropShadowEnv.blur_or_mode != 0` under `EnhancedEditionSoft` (`SH2-445`).
+    /// when `DropShadowEnv.blur_or_mode != 0` under `EnhancedEditionSoft` (`SH2-445`), multiplying
+    /// the blurred mask by `darken.color_opacity` identically to `drop_composite.wgsl`.
+    #[allow(clippy::too_many_arguments)]
     pub fn encode_bilateral_drop_composite(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         ctx: &BilateralSeparableCtx<'_>,
         hdr_color_view: &wgpu::TextureView,
         screen_shadow_view: &wgpu::TextureView,
+        darken_bind_group: &wgpu::BindGroup,
         preserve_screen_shadow: bool,
     ) {
         let load_op = if preserve_screen_shadow {
@@ -395,6 +416,7 @@ impl ShadowBlurPipeline {
             screen_shadow_view,
             load_op,
             &self.composite_bilateral_drop_pipeline,
+            Some(darken_bind_group),
         );
     }
 }

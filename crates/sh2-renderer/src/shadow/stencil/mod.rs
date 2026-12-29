@@ -92,6 +92,25 @@ fn fs_darken_mrt() -> DarkenOut {
 }
 "#;
 
+    /// Creates the shared 1-entry uniform bind group layout for `ShadowDarkenUniforms`
+    /// (`@group(1)` on stencil/drop pipelines and `EnhancedEditionSoft` bilateral drop composite).
+    #[must_use]
+    pub fn create_darken_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Shadow Darken Bind Group Layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        })
+    }
+
     /// Creates the two-pass stencil shadow volume and single-hit floor drop-shadow GPU pipelines
     /// targeting `scene_depth_format` (`Depth32FloatStencil8` or `Depth24PlusStencil8`, `SH2-444`).
     #[must_use]
@@ -101,6 +120,7 @@ fn fs_darken_mrt() -> DarkenOut {
         scene_depth_format: wgpu::TextureFormat,
         camera_bind_group_layout: &wgpu::BindGroupLayout,
         mask_bind_group_layout: &wgpu::BindGroupLayout,
+        darken_bind_group_layout: wgpu::BindGroupLayout,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("PS2 Stencil & Drop Shadow Shader"),
@@ -115,24 +135,10 @@ fn fs_darken_mrt() -> DarkenOut {
             source: wgpu::ShaderSource::Wgsl(Self::WGSL_DARKEN_QUAD_SHADER.into()),
         });
 
-        let darken_bind_group_layout =
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("Shadow Darken Bind Group Layout"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                }],
-            });
-
+        let darken_bind_group_layout_ref = &darken_bind_group_layout;
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Stencil Shadow Pipeline Layout"),
-            bind_group_layouts: &[camera_bind_group_layout, &darken_bind_group_layout],
+            bind_group_layouts: &[camera_bind_group_layout, darken_bind_group_layout_ref],
             push_constant_ranges: &[],
         });
 

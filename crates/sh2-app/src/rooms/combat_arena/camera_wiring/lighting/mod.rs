@@ -499,7 +499,7 @@ mod tests {
         let s1 = resolve_flashlight_shadow_scale(false, true, false, &spot);
         assert!(
             s1 > 0.0 && s1 < 0.1,
-            "first 30Hz step should be ~0.017, got {s1}"
+            "first 30Hz step should be 2 / 60 (~0.0333), got {s1}"
         );
         for t in 2..=15 {
             spot.tick_at_sim_tick(t, true, true, 0);

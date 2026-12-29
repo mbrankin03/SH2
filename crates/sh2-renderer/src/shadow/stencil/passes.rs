@@ -285,6 +285,7 @@ impl StencilShadowPipeline {
                 ctx,
                 hdr_color_view,
                 screen_shadow_view,
+                darken_bind_group,
                 preserve_screen_shadow,
             );
             return;

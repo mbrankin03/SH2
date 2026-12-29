@@ -220,7 +220,7 @@ fn sh2_445_ps97_abstract_daddy_and_cc77_fogged_drop_shadow_proof() {
         );
     }
 
-    // === CC77 (`note_20261229_132103`): fog-attenuated drop shadow ===
+    // === CC77 (`note_20261229_132103`): grounded drop shadow (`D3DRS_FOGENABLE = 0` parity) ===
     let (cc77_map, cc77_bgs) = build_map_gpu(&ctx, &resolver.data_dir, "bg/cc/cc77.map", "cc77");
     let c_plr = Vec3::new(79_077.6, 0.0, -59_547.2);
     let c_yaw = (-78.3_f32).to_radians();
@@ -348,4 +348,66 @@ fn sh2_445_ps97_abstract_daddy_and_cc77_fogged_drop_shadow_proof() {
             &stitch_h(w, h, &[&cc_ps2, &cc_enh]),
         );
     }
+
+    // Verify drop-shadow opacity parity between `ClassicPs2Stencil` (`drop_composite.wgsl`) and
+    // `EnhancedEditionSoft` (`fs_composite_bilateral_drop`) when `darken.color_opacity.a < 1.0`
+    // while stencil `u_blur.params.z` is intentionally set to a different value (`1.0`).
+    // Measure the solid catwalk floor directly beneath James (away from `depth == 0` clear void).
+    let floor_patch_luma = |rgba: &[u8]| -> f32 {
+        let mut sum = 0.0_f64;
+        let mut n = 0_u64;
+        for y in (h * 68 / 100)..(h * 78 / 100) {
+            for x in (w * 42 / 100)..(w * 56 / 100) {
+                let idx = ((y * w + x) * 4) as usize;
+                sum += 0.2126 * f64::from(rgba[idx])
+                    + 0.7152 * f64::from(rgba[idx + 1])
+                    + 0.0722 * f64::from(rgba[idx + 2]);
+                n += 1;
+            }
+        }
+        (sum / n.max(1) as f64) as f32
+    };
+    let floor_y = 0.0_f32;
+    let half = 2_400.0_f32;
+    let make_v = |x: f32, z: f32| sh2_renderer::shadow::ShadowVolumeVertex {
+        position: [c_plr.x + x, floor_y - 40.0, c_plr.z + z],
+        alpha: 1.0,
+    };
+    let quad = [
+        make_v(-half, -half),
+        make_v(half, -half),
+        make_v(half, half),
+        make_v(-half, -half),
+        make_v(half, half),
+        make_v(-half, half),
+        make_v(-half, -half),
+        make_v(half, half),
+        make_v(half, -half),
+        make_v(-half, -half),
+        make_v(-half, half),
+        make_v(half, half),
+    ];
+    ctx.set_shadow_blur_opacity(1.0);
+    ctx.update_shadow_config(ShadowQualityMode::ClassicPs2Stencil, 0.35, 1.0);
+    ctx.update_shadow_volumes(&[], &quad, 0.35);
+    ctx.render_scene(Some(&cc77_map), Some(&cc77_bgs), &[]);
+    let ps2_035 = floor_patch_luma(&readback_ldr(&ctx));
+    ctx.update_shadow_volumes(&[], &quad, 1.0);
+    ctx.render_scene(Some(&cc77_map), Some(&cc77_bgs), &[]);
+    let ps2_100 = floor_patch_luma(&readback_ldr(&ctx));
+    ctx.update_shadow_config(ShadowQualityMode::EnhancedEditionSoft, 0.35, 0.5);
+    ctx.set_shadow_blur_opacity(1.0);
+    ctx.update_shadow_volumes(&[], &quad, 0.35);
+    ctx.render_scene(Some(&cc77_map), Some(&cc77_bgs), &[]);
+    let enh_035 = floor_patch_luma(&readback_ldr(&ctx));
+    ctx.update_shadow_volumes(&[], &quad, 1.0);
+    ctx.render_scene(Some(&cc77_map), Some(&cc77_bgs), &[]);
+    let enh_100 = floor_patch_luma(&readback_ldr(&ctx));
+    println!(
+        "[SH2-445 drop opacity floor] ps2@0.35={ps2_035:.2} ps2@1.00={ps2_100:.2} enh@0.35={enh_035:.2} enh@1.00={enh_100:.2}"
+    );
+    assert!(
+        (ps2_035 - enh_035).abs() < 2.5 && enh_035 > enh_100 + 8.0 && ps2_035 > ps2_100 + 8.0,
+        "EnhancedEditionSoft drop shadow must honor darken.color_opacity.a < 1.0 identically to ClassicPs2Stencil (ps2@0.35={ps2_035:.2}, ps2@1.00={ps2_100:.2}, enh@0.35={enh_035:.2}, enh@1.00={enh_100:.2})"
+    );
 }

@@ -5,8 +5,7 @@ mod runtime;
 mod types;
 
 pub use normal_weld::{
-    compute_welded_opaque_normals, SEAM_WELD_MAX_POS_DIST_SQ_MM2, SEAM_WELD_MAX_UV_DIST_SQ,
-    SEAM_WELD_MIN_NORMAL_DOT,
+    compute_welded_opaque_normals, SEAM_WELD_MAX_POS_DIST_SQ_MM2, SEAM_WELD_MIN_NORMAL_DOT,
 };
 pub use types::{GpuSkeletalPrimitive, SkeletalVertex, SkeletonBoneUniforms, MAX_SKELETON_BONES};
 

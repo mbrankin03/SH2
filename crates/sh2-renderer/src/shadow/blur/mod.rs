@@ -79,6 +79,7 @@ impl ShadowBlurPipeline {
         device: &wgpu::Device,
         hdr_color_format: wgpu::TextureFormat,
         stencil_format: wgpu::TextureFormat,
+        darken_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("PS2 Soft Stencil Shadow Blur Shader"),
@@ -238,7 +239,11 @@ impl ShadowBlurPipeline {
             "PS2 Shadow Composite Subtractive (0x8000000052)",
             ShadowCompositeMode::Subtractive,
         );
-        let bilateral_pipelines = bilateral::create_bilateral_pipelines(device, hdr_color_format);
+        let bilateral_pipelines = bilateral::create_bilateral_pipelines(
+            device,
+            hdr_color_format,
+            darken_bind_group_layout,
+        );
 
         let linear_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("PS2 Shadow Blur Bilinear Sampler"),

@@ -13,9 +13,11 @@ use sh2_assets::AssetPathResolver;
 use sh2_core::config::WorldTextureQuality;
 use sh2_renderer::light::SpotlightUniforms;
 use sh2_renderer::skeletal::{
-    compute_welded_opaque_normals, SEAM_WELD_MAX_POS_DIST_SQ_MM2, SEAM_WELD_MAX_UV_DIST_SQ,
-    SEAM_WELD_MIN_NORMAL_DOT,
+    compute_welded_opaque_normals, SEAM_WELD_MAX_POS_DIST_SQ_MM2, SEAM_WELD_MIN_NORMAL_DOT,
 };
+
+/// Local same-UV epsilon (`(0.001)^2`) for `SH2-415` regression assertions on non-UV-split pairs.
+const TEST_SAME_UV_EPS_SQ: f32 = 1e-6;
 use sh2_renderer::{
     GpuSkeletalMesh, RenderContext, RendererConfig, SkeletalDrawItem, SkeletalVertex,
 };
@@ -73,7 +75,7 @@ fn count_welded_pairs(
             }
             if d3_sq(model.vertices.positions[i], model.vertices.positions[j])
                 <= SEAM_WELD_MAX_POS_DIST_SQ_MM2
-                && d2_sq(model.vertices.uvs[i], model.vertices.uvs[j]) <= SEAM_WELD_MAX_UV_DIST_SQ
+                && d2_sq(model.vertices.uvs[i], model.vertices.uvs[j]) <= TEST_SAME_UV_EPS_SQ
                 && dot3(
                     norm3(model.vertices.normals[i]),
                     norm3(model.vertices.normals[j]),
@@ -155,7 +157,7 @@ fn sh2_415_retail_normal_weld_welds_hhh_jms_and_preserves_red_helmet_and_tprim()
             }
             if d3_sq(jms.vertices.positions[i], jms.vertices.positions[j])
                 > SEAM_WELD_MAX_POS_DIST_SQ_MM2
-                || d2_sq(jms.vertices.uvs[i], jms.vertices.uvs[j]) > SEAM_WELD_MAX_UV_DIST_SQ
+                || d2_sq(jms.vertices.uvs[i], jms.vertices.uvs[j]) > TEST_SAME_UV_EPS_SQ
             {
                 continue;
             }
@@ -215,7 +217,7 @@ fn sh2_415_retail_normal_weld_welds_hhh_jms_and_preserves_red_helmet_and_tprim()
             }
             if d3_sq(red.vertices.positions[i], red.vertices.positions[j])
                 > SEAM_WELD_MAX_POS_DIST_SQ_MM2
-                || d2_sq(red.vertices.uvs[i], red.vertices.uvs[j]) > SEAM_WELD_MAX_UV_DIST_SQ
+                || d2_sq(red.vertices.uvs[i], red.vertices.uvs[j]) > TEST_SAME_UV_EPS_SQ
             {
                 continue;
             }

@@ -30,10 +30,16 @@ struct BlurUniforms {
     composite_flags: vec4<f32>,
 };
 
+struct ShadowDarkenUniforms {
+    color_opacity: vec4<f32>,
+    flags: vec4<f32>,
+};
+
 @group(0) @binding(0) var mask_tex: texture_2d<f32>;
 @group(0) @binding(1) var depth_tex: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> camera: CameraUniforms;
 @group(0) @binding(3) var<uniform> u_blur: BlurUniforms;
+@group(1) @binding(0) var<uniform> darken: ShadowDarkenUniforms;
 
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
@@ -135,8 +141,9 @@ fn fs_composite_bilateral(in: VsOut) -> CompositeOut {
 }
 
 // Pass 2 (Drop Shadow when `blur_or_mode != 0` under `EnhancedEditionSoft`, `SH2-445`):
-// Uses per-vertex `DropShadowEnv` alpha already baked into the mask (never multiplied by
-// `u_blur.params.z` stencil opacity).
+// Applies `darken.color_opacity` identically to `drop_composite.wgsl` (`ClassicPs2Stencil` /
+// `blur_or_mode == 0`) rather than `u_blur.params.z` stencil opacity, so both modes stay aligned
+// for any `darken.color_opacity.a` while `DropShadowEnv` per-vertex alpha stays baked in `mask`.
 @fragment
 fn fs_composite_bilateral_drop(in: VsOut) -> CompositeOut {
     let dims = textureDimensions(mask_tex);
@@ -144,9 +151,9 @@ fn fs_composite_bilateral_drop(in: VsOut) -> CompositeOut {
     let center_px = clamp(vec2<i32>(in.pos.xy), vec2<i32>(0), max_coord);
     let mask = bilateral_blur_1d(center_px, vec2<i32>(0, 1), dims);
 
-    let a = clamp(mask, 0.0, 1.0);
+    let a = clamp(darken.color_opacity.a * mask, 0.0, 1.0);
     var out: CompositeOut;
-    out.hdr = vec4<f32>(0.0, 0.0, 0.0, a);
-    out.screen_shadow = vec4<f32>(a, 0.0, u_blur.composite_flags.y, 1.0);
+    out.hdr = vec4<f32>(darken.color_opacity.rgb, a);
+    out.screen_shadow = vec4<f32>(a, 0.0, darken.flags.x, 1.0);
     return out;
 }

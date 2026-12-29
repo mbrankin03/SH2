@@ -157,6 +157,7 @@ pub fn run_headless_trace_diff(
         sim.snap_player_transform(start_pos, start_yaw);
         sim.camera.reset_to_player(start_pos, start_yaw);
     }
+    seed_frame0_camera_if_within_deadband(&mut sim, Vec3::from_array(first.camera.eye_mm));
 
     let sample_hz = trace.header.sample_hz.max(1);
     let fallback_frame_dt = Duration::from_secs_f64(1.0 / f64::from(sample_hz));
@@ -260,6 +261,32 @@ pub fn run_headless_trace_diff(
         max_yaw_err_deg,
         max_cam_eye_err_mm,
     })
+}
+
+/// Seeds `sim.camera`'s Frame-0 eye position from `retail_eye` strictly when it lies within
+/// `vcRenewalCamData`'s XZ arrival deadband (`SLUS_202.28` `0x0019c840` / `sh2pc.exe` `FUN_0051c100`
+/// `0x0051c100`: `0.1 / 0.002 = 50.0` mm plus single-tick IEEE-754 `f32` ULP stall margin) and
+/// matches `ideal_eye.y` within half an `f32` ULP. Larger offsets are left unseeded so genuine
+/// Frame-0 camera bugs still fail loud.
+fn seed_frame0_camera_if_within_deadband(sim: &mut SimulationCore, retail_eye: Vec3) {
+    if !retail_eye.is_finite() {
+        return;
+    }
+    let ideal_eye = sim.camera.curr_snapshot.eye;
+    let max_y = ideal_eye.y.abs().max(retail_eye.y.abs());
+    let half_ulp_y = if max_y.is_finite() && max_y > 0.0 {
+        0.5 * (max_y.next_up() - max_y)
+    } else {
+        0.0
+    };
+    if (retail_eye.y - ideal_eye.y).abs() > half_ulp_y {
+        return;
+    }
+    let dist_xz = (retail_eye.x - ideal_eye.x).hypot(retail_eye.z - ideal_eye.z);
+    let stall_radius_mm = sim.camera.vc_renewal_xz_stall_radius_mm(retail_eye);
+    if dist_xz <= stall_radius_mm {
+        sim.camera.seed_trace_initial_eye(retail_eye);
+    }
 }
 
 /// Resolves the canonical retail `.cld` relative path for `room_id` (e.g. `"er01"` ->

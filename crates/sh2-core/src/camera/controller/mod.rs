@@ -419,6 +419,61 @@ impl Ps2CameraController {
     pub fn interpolated_fov(&self, alpha: f32) -> f32 {
         self.prev_snapshot.fov_y + (self.curr_snapshot.fov_y - self.prev_snapshot.fov_y) * alpha
     }
+
+    /// Returns the exact single-tick `vcRenewalCamData` (`SLUS_202.28` `0x0019c840` / `sh2pc.exe`
+    /// `FUN_0051c100` `0x0051c100`) XZ stall radius (PS2 world mm) at `eye_mm` for the currently
+    /// active road record and stage profile (`CAM_MV_PRM_*`).
+    #[must_use]
+    pub fn vc_renewal_xz_stall_radius_mm(&self, eye_mm: Vec3) -> f32 {
+        let is_outdoor = self
+            .active_road_index
+            .and_then(|idx| self.cam_file.as_ref()?.records.get(idx))
+            .is_some_and(|rec| {
+                crate::widescreen_rail::is_outdoor_room_or_record(
+                    self.active_room_id.as_deref(),
+                    rec.area_size_type,
+                )
+            });
+        let (_, cam_prm) = kinematics::vc_get_use_watch_and_cam_mv_param(
+            0.0,
+            0.0,
+            is_outdoor,
+            self.stage_id,
+            self.on_boat,
+            0.0,
+            None,
+            None,
+        );
+        kinematics::vc_renewal_xz_stall_radius_mm(eye_mm, cam_prm.accel_xz, super::SIM_DT_SECS)
+    }
+
+    /// Seeds the initial camera eye position (PS2 world mm) from Frame 0 of a mid-room retail
+    /// trace when the recorded eye lies within `vcRenewalCamData`'s XZ arrival deadband
+    /// (`SLUS_202.28` `0x0019c840` / `sh2pc.exe` `FUN_0051c100` `0x0051c100`: `dist_ofs / 0.002 =
+    /// 50.0` mm plus single-tick IEEE-754 `f32` ULP stall margin).
+    ///
+    /// Leaves `raw_state.cam_tgt_pos` at the freshly computed ideal eye (matching retail `_VC_WORK`,
+    /// where `cam_tgt_pos` has no deadband), zeroes `raw_state.cam_velo`, and shifts `FixedAngle`
+    /// watch target (`vcMakeNormalWatchTgtPos` `0x00198d80`) by `eye_mm - old_eye`.
+    /// Intended strictly for headless trace replay; never called during normal gameplay.
+    pub fn seed_trace_initial_eye(&mut self, eye_mm: Vec3) {
+        let old_eye = self.curr_snapshot.eye;
+        let delta = eye_mm - old_eye;
+        self.raw_state.cam_pos = [eye_mm.x, eye_mm.y, eye_mm.z, 1.0];
+        self.raw_state.cam_mat.m[3] = [eye_mm.x, eye_mm.y, eye_mm.z, 1.0];
+        self.raw_state.cam_velo = [0.0; 4];
+        self.ideal_eye = eye_mm;
+        self.prev_snapshot.eye = eye_mm;
+        self.curr_snapshot.eye = eye_mm;
+        if self.mv_type == CameraMovementType::FixedAngle {
+            self.raw_state.watch_tgt_pos[0] += delta.x;
+            self.raw_state.watch_tgt_pos[1] += delta.y;
+            self.raw_state.watch_tgt_pos[2] += delta.z;
+            self.ideal_target += delta;
+            self.prev_snapshot.target += delta;
+            self.curr_snapshot.target += delta;
+        }
+    }
 }
 
 /// Builds a PS2 `VbWvsMatrix` (`+X` right, `+Y` down, `+Z` forward; `SLUS_202.28` `view/vb_main.c`

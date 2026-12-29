@@ -357,7 +357,7 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     // Secondary character-only extra point lights 4 & 5 packed by `skeletal_pass` into unused
     // `.map` constant slots (`map_ambient_c19`/`c20` and `map_base_ambient_c21`/`c22`) when
     // `char_global_ambient.w > 1.5`, forwarding all 6 `UpdateExtras` (`0x00127360`) lights
-    // (1 primary spot + 5 extra points) without expanding the 432-byte `SpotlightUniforms` block (`SH2-439`).
+    // (1 primary spot + 5 extra points) inside the per-character `SpotlightUniforms` block (`SH2-439`).
     if (spotlight.char_global_ambient.w > 1.5) {
         let pt3_pos_near = spotlight.map_ambient_c19;
         let pt3_col_far = spotlight.map_base_color_c20;

@@ -33,6 +33,9 @@ struct PostUniforms {
 struct HdrOutputUniforms {
     // `[peak_nits, paper_white_nits, shoulder_knee_ratio, hdr_contrast]`
     params: vec4<f32>,
+    // `flags.x`: bit 0 = `HDR_FLAG_PREV_FRAME_VALID` (dispatch-time guard so HDR never reads
+    // uninitialized `prev_frame_hdr_in` even when allocated after `update_post`, `SH2-469`).
+    flags: vec4<u32>,
 };
 
 struct CameraUniforms {
@@ -43,6 +46,7 @@ struct CameraUniforms {
 };
 
 const SCRGB_REFERENCE_WHITE_NITS: f32 = 80.0;
+const HDR_FLAG_PREV_FRAME_VALID: u32 = 1u;
 const POST_FLAG_PS2_LCG_NOISE: u32 = 2u;
 const POST_FLAG_SH2EE_NOISE: u32 = 8u;
 const POST_FLAG_FILTER_RETAIN: u32 = 16u;
@@ -147,11 +151,13 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let hdr_contrast = select(clamp(hdr_cfg.params.w, 0.80, 1.25), 1.0, hdr_cfg.params.w <= 0.0);
     let gamma = 2.2 * hdr_contrast;
 
+    let hdr_prev_valid = (hdr_cfg.flags.x & HDR_FLAG_PREV_FRAME_VALID) != 0u;
+
     // 0. PS2 `sh2gfw_Filter_Retain` (`0x00179b10`, `ALPHA_1 = 0x8000000062`):
     //    Pause-freeze retain outputs the previous `Rgba16Float` scRGB frame directly (no double
     //    EOTF, grain, or vignette), applying any active screen fade in linear scRGB space.
-    if ((post.flags & POST_FLAG_FILTER_RETAIN) != 0u && post.frame_count > 0u) {
-        var retained = textureLoad(prev_frame_hdr_in, pixel_coords, 0).rgb;
+    if ((post.flags & POST_FLAG_FILTER_RETAIN) != 0u && post.frame_count > 0u && hdr_prev_valid) {
+        var retained = max(textureLoad(prev_frame_hdr_in, pixel_coords, 0).rgb, vec3<f32>(0.0));
         if (post.fade_rgba.a > 0.001) {
             let fade_target_scrgb = scene_to_linear_hdr(post.fade_rgba.rgb, 2.2) * paper_white_scrgb;
             retained = mix(retained, fade_target_scrgb, clamp(post.fade_rgba.a, 0.0, 1.0));
@@ -284,7 +290,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     //     Blends `prev_frame_hdr_in` in linear scRGB space (post-compression, preserving `> 1.0`
     //     HDR highlight trails and exact `0.000 nit` OLED blacks) while gating `DARK_BLUR` on
     //     pre-EOTF PS2 display-space luminance `<= post.photo_params.y`.
-    if (post.motion_blur_strength > 0.001 && post.frame_count > 0u) {
+    if (post.motion_blur_strength > 0.001 && post.frame_count > 0u && hdr_prev_valid) {
         let mb_alpha = clamp(post.motion_blur_strength, 0.0, 1.0);
         var apply_blur = true;
         if ((post.flags & POST_FLAG_DARK_BLUR) != 0u) {

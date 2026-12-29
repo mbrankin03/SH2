@@ -43,6 +43,11 @@ impl RenderContext {
         let hdr_active = self.is_hdr_output_enabled();
         if hdr_active {
             self.ensure_hdr_output_allocated();
+            // Dispatch-time guard (`SH2-469`): never let `hdr_output.wgsl` read `prev_frame_hdr_in`
+            // until a live HDR frame has actually been copied into `hdr.prev_frame_texture`.
+            let hdr_prev_valid = self.hdr_prev_frame_valid.load(Ordering::Relaxed);
+            self.hdr_output_pipeline
+                .set_prev_frame_valid(&self.queue, hdr_prev_valid);
             if let Ok(hdr_guard) = self.hdr_output_resources.read() {
                 if let Some(ref hdr) = *hdr_guard {
                     let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -187,12 +192,16 @@ impl RenderContext {
                             },
                             extent,
                         );
+                        self.hdr_prev_frame_valid.store(true, Ordering::Relaxed);
                     }
                 }
+            } else {
+                self.hdr_prev_frame_valid.store(false, Ordering::Relaxed);
             }
             self.prev_frame_valid.store(true, Ordering::Relaxed);
         } else if !retain_frozen {
             self.prev_frame_valid.store(false, Ordering::Relaxed);
+            self.hdr_prev_frame_valid.store(false, Ordering::Relaxed);
         }
     }
 }

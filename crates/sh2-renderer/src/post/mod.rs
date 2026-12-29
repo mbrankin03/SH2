@@ -4,6 +4,7 @@
 //! feedback/pause freeze (`0x00179b10`), and Black/White/Red screen fades (`0x00179d60`/`0x0017a2e0`).
 
 pub mod clear_color;
+pub mod f16;
 pub mod gtao;
 pub mod hdr;
 pub mod hdr_wizard_scenes;
@@ -20,9 +21,11 @@ pub use clear_color::{
     PS2_DEFAULT_DAY_CLEAR_RGBA, PS2_DEFAULT_NIGHT_CLEAR_RGBA,
 };
 
+pub use f16::{f16_bits_to_f32, f32_to_f16_bits};
 pub use hdr::{
-    evaluate_hdr_scrgb_luminance, nits_to_scrgb, scrgb_to_nits, HdrOutputPipeline,
-    HdrOutputResources, HdrOutputUniforms, SCRGB_REFERENCE_WHITE_NITS,
+    evaluate_hdr_scrgb_luminance, nits_to_scrgb, scrgb_to_nits, HdrBindGroupInputs,
+    HdrOutputPipeline, HdrOutputResources, HdrOutputTargetInputs, HdrOutputUniforms,
+    HDR_FLAG_PREV_FRAME_VALID, SCRGB_REFERENCE_WHITE_NITS,
 };
 pub use hdr_wizard_scenes::{
     render_hdr_wizard_scenes, RenderedWizardScenes, WIZARD_SCENE_H, WIZARD_SCENE_W,

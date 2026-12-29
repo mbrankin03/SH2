@@ -26,7 +26,7 @@ use sh2_renderer::post::{
 };
 use sh2_renderer::{GpuSkeletalMesh, RenderContext, RendererConfig};
 
-use super::harness::{readback_ldr_rgba8, save_png_rgba, upload_map_for_tier};
+use super::harness::{readback_hdr_scrgb, readback_ldr_rgba8, save_png_rgba, upload_map_for_tier};
 
 fn find_retail_data_dir() -> Option<PathBuf> {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -43,97 +43,10 @@ fn proof_dir() -> Option<PathBuf> {
     std::env::var("SH2_469_PROOF_DIR").ok().map(PathBuf::from)
 }
 
-fn f16_bits_to_f32(bits: u16) -> f32 {
-    let sign = ((bits & 0x8000) as u32) << 16;
-    let exp = ((bits >> 10) & 0x1f) as i32;
-    let mant = (bits & 0x03ff) as u32;
-    if exp == 0 {
-        if mant == 0 {
-            return f32::from_bits(sign);
-        }
-        let val = (mant as f32) * 2.0f32.powi(-24);
-        return if sign != 0 { -val } else { val };
-    }
-    if exp == 31 {
-        return f32::from_bits(sign | 0x7f80_0000 | (mant << 13));
-    }
-    let f_exp = ((exp - 15 + 127) as u32) << 23;
-    f32::from_bits(sign | f_exp | (mant << 13))
-}
-
-fn readback_hdr_scrgb(ctx: &RenderContext) -> Vec<[f32; 4]> {
-    let w = ctx.config.width;
-    let h = ctx.config.height;
-    let unpadded = w * 8;
-    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let padded = unpadded.div_ceil(align) * align;
-
-    let readback = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("SH2-469 Proof HDR Readback"),
-        size: u64::from(padded) * u64::from(h),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut enc = ctx
-        .device
-        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("SH2-469 Proof HDR Readback Encoder"),
-        });
-    ctx.with_hdr_output_resources(|hdr| {
-        enc.copy_texture_to_buffer(
-            wgpu::ImageCopyTexture {
-                texture: &hdr.output_texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::ImageCopyBuffer {
-                buffer: &readback,
-                layout: wgpu::ImageDataLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded),
-                    rows_per_image: Some(h),
-                },
-            },
-            wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-        );
-    })
-    .expect("HDR output resources allocated");
-    ctx.queue.submit(std::iter::once(enc.finish()));
-
-    let slice = readback.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |res| {
-        let _ = tx.send(res);
-    });
-    ctx.device.poll(wgpu::Maintain::Wait);
-    rx.recv().expect("map channel").expect("map ok");
-
-    let mapped = slice.get_mapped_range();
-    let mut out = Vec::with_capacity((w * h) as usize);
-    for y in 0..h {
-        let row = &mapped[(y * padded) as usize..(y * padded + unpadded) as usize];
-        for px in row.as_chunks::<8>().0 {
-            out.push([
-                f16_bits_to_f32(u16::from_le_bytes([px[0], px[1]])),
-                f16_bits_to_f32(u16::from_le_bytes([px[2], px[3]])),
-                f16_bits_to_f32(u16::from_le_bytes([px[4], px[5]])),
-                f16_bits_to_f32(u16::from_le_bytes([px[6], px[7]])),
-            ]);
-        }
-    }
-    drop(mapped);
-    readback.unmap();
-    out
-}
-
-/// Simple Reinhard-to-sRGB preview tone-mapper relative to `paper_white_nits` (`200` nits = `2.5`
-/// scRGB) so saved PNG proof images visibly convey both shadow accuracy and HDR peak headroom.
-fn tonemap_scrgb_to_rgba8(scrgb: &[[f32; 4]], paper_white_nits: f32) -> Vec<u8> {
+/// Clamps `scrgb / paper_white_scrgb` to `[0.0, 1.0]` and applies inverse Gamma 2.2 for SDR PNG
+/// previews of HDR output; HDR headroom above paper white is verified numerically via raw
+/// `Rgba16Float` readback.
+fn clamp_scrgb_to_preview_rgba8(scrgb: &[[f32; 4]], paper_white_nits: f32) -> Vec<u8> {
     let pw = paper_white_nits / 80.0;
     let mut rgba = Vec::with_capacity(scrgb.len() * 4);
     for px in scrgb {
@@ -350,8 +263,8 @@ fn sh2_469_er01_toilet_dof_hdr_visual_proof() {
     eprintln!("SH2-469 er01 DoF HDR: fg_diff={fg_diff:.5}, bg_diff={bg_diff:.5}");
 
     if let Some(dir) = proof_dir() {
-        let hdr_dof_png = tonemap_scrgb_to_rgba8(&hdr_dof, 200.0);
-        let hdr_nodof_png = tonemap_scrgb_to_rgba8(&hdr_nodof, 200.0);
+        let hdr_dof_png = clamp_scrgb_to_preview_rgba8(&hdr_dof, 200.0);
+        let hdr_nodof_png = clamp_scrgb_to_preview_rgba8(&hdr_nodof, 200.0);
         save_side_by_side(
             &dir.join("SH2-469_er01_dof_hdr_vs_sdr.png"),
             w,
@@ -390,9 +303,9 @@ fn sh2_469_rr91_glow_soft_and_pause_retain_hdr_visual_proof() {
     let loader = TextureLoader::new(&data_dir, None::<&Path>);
     let (gpu_map, tex_bgs) = upload_map_for_tier(&ctx, &loader, "bg/rr/rr91.map", "rr91", false);
     let cam_file = sh2_assets::formats::cam::parse_cam(
-        &std::fs::read(data_dir.join("bg/rr/rr91.cam")).unwrap(),
+        &std::fs::read(data_dir.join("bg/rr/rr91.cam")).expect("read rr91.cam"),
     )
-    .unwrap();
+    .expect("parse rr91.cam");
     let rec = &cam_file.records[0];
     let eye = Vec3::new(
         (rec.lim_rd.x0 + rec.lim_rd.x1) * 0.5,
@@ -484,10 +397,25 @@ fn sh2_469_rr91_glow_soft_and_pause_retain_hdr_visual_proof() {
     assert_eq!(sdr_frozen, sdr_cap);
     assert_eq!(hdr_frozen, hdr_cap);
 
+    // Frame 3: 50% black fade applied directly to frozen SDR and linear scRGB HDR frames.
+    ctx.update_post(&PostUniforms {
+        grain_intensity: 0.0,
+        exposure: 1.55,
+        frame_count: 3,
+        flags: POST_FLAG_FILTER_RETAIN,
+        fade_rgba: [0.0, 0.0, 0.0, 0.5],
+        ..Default::default()
+    });
+    ctx.render_scene(None, None, &[]);
+    let sdr_faded = readback_ldr_rgba8(&ctx);
+    let hdr_faded = readback_hdr_scrgb(&ctx);
+    assert_ne!(sdr_faded, sdr_cap);
+    assert_ne!(hdr_faded, hdr_cap);
+
     if let Some(dir) = proof_dir() {
-        let hdr_base_png = tonemap_scrgb_to_rgba8(&hdr_base, 200.0);
-        let hdr_glow_png = tonemap_scrgb_to_rgba8(&hdr_glow, 200.0);
-        let hdr_frozen_png = tonemap_scrgb_to_rgba8(&hdr_frozen, 200.0);
+        let hdr_base_png = clamp_scrgb_to_preview_rgba8(&hdr_base, 200.0);
+        let hdr_glow_png = clamp_scrgb_to_preview_rgba8(&hdr_glow, 200.0);
+        let hdr_faded_png = clamp_scrgb_to_preview_rgba8(&hdr_faded, 200.0);
         save_side_by_side(
             &dir.join("SH2-469_rr91_glow_hdr_vs_sdr.png"),
             w,
@@ -506,8 +434,8 @@ fn sh2_469_rr91_glow_soft_and_pause_retain_hdr_visual_proof() {
             &dir.join("SH2-469_retain_freeze_hdr_vs_sdr.png"),
             w,
             h,
-            &sdr_frozen,
-            &hdr_frozen_png,
+            &sdr_faded,
+            &hdr_faded_png,
         );
     }
 }

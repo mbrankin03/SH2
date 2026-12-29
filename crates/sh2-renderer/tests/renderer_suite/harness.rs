@@ -9,6 +9,107 @@ use sh2_renderer::{
     RenderContext,
 };
 
+/// Uploads RGBA32F pixels encoded as IEEE-754 binary16 into `ctx.hdr_color_texture` (`Rgba16Float`).
+pub fn write_hdr_rgba16f(ctx: &RenderContext, rgba_f32: &[[f32; 4]]) {
+    let mut half_bytes = Vec::with_capacity(rgba_f32.len() * 8);
+    for px in rgba_f32 {
+        for &c in px {
+            half_bytes.extend_from_slice(&sh2_renderer::post::f32_to_f16_bits(c).to_le_bytes());
+        }
+    }
+    ctx.queue.write_texture(
+        wgpu::ImageCopyTexture {
+            texture: &ctx.hdr_color_texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &half_bytes,
+        wgpu::ImageDataLayout {
+            offset: 0,
+            bytes_per_row: Some(ctx.config.width * 8),
+            rows_per_image: Some(ctx.config.height),
+        },
+        wgpu::Extent3d {
+            width: ctx.config.width,
+            height: ctx.config.height,
+            depth_or_array_layers: 1,
+        },
+    );
+}
+
+/// Reads back the lazily allocated `Rgba16Float` HDR scRGB output texture as `[f32; 4]` pixels.
+#[must_use]
+pub fn readback_hdr_scrgb(ctx: &RenderContext) -> Vec<[f32; 4]> {
+    let w = ctx.config.width;
+    let h = ctx.config.height;
+    let unpadded = w * 8;
+    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let padded = unpadded.div_ceil(align) * align;
+
+    let readback = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("Renderer Suite HDR Output Readback Buffer"),
+        size: u64::from(padded) * u64::from(h),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = ctx
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Renderer Suite HDR Output Readback Encoder"),
+        });
+    ctx.with_hdr_output_resources(|hdr| {
+        encoder.copy_texture_to_buffer(
+            wgpu::ImageCopyTexture {
+                texture: &hdr.output_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::ImageCopyBuffer {
+                buffer: &readback,
+                layout: wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+    })
+    .expect("HDR output resources must be allocated when HDR output is enabled");
+    ctx.queue.submit(std::iter::once(encoder.finish()));
+
+    let slice = readback.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |res| {
+        let _ = tx.send(res);
+    });
+    ctx.device.poll(wgpu::Maintain::Wait);
+    rx.recv().expect("map channel").expect("map ok");
+
+    let mapped = slice.get_mapped_range();
+    let mut out = Vec::with_capacity((w * h) as usize);
+    for y in 0..h {
+        let row = &mapped[(y * padded) as usize..(y * padded + unpadded) as usize];
+        for px in row.as_chunks::<8>().0 {
+            out.push([
+                sh2_renderer::post::f16_bits_to_f32(u16::from_le_bytes([px[0], px[1]])),
+                sh2_renderer::post::f16_bits_to_f32(u16::from_le_bytes([px[2], px[3]])),
+                sh2_renderer::post::f16_bits_to_f32(u16::from_le_bytes([px[4], px[5]])),
+                sh2_renderer::post::f16_bits_to_f32(u16::from_le_bytes([px[6], px[7]])),
+            ]);
+        }
+    }
+    drop(mapped);
+    readback.unmap();
+    out
+}
+
 /// Reads back the offscreen `ldr_output_texture` (`Rgba8Unorm`) into tightly-packed RGBA8 bytes.
 #[must_use]
 pub fn readback_ldr_rgba8(ctx: &RenderContext) -> Vec<u8> {

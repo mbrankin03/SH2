@@ -14,52 +14,7 @@ use sh2_renderer::post::{
 };
 use sh2_renderer::{RenderContext, RendererConfig};
 
-use super::harness::readback_ldr_rgba8;
-
-fn write_hdr_rgba16f(ctx: &RenderContext, rgba_f32: &[[f32; 4]]) {
-    let mut half_bytes = Vec::with_capacity(rgba_f32.len() * 8);
-    for px in rgba_f32 {
-        for &c in px {
-            half_bytes.extend_from_slice(&f32_to_f16_bits(c).to_le_bytes());
-        }
-    }
-    ctx.queue.write_texture(
-        wgpu::ImageCopyTexture {
-            texture: &ctx.hdr_color_texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        &half_bytes,
-        wgpu::ImageDataLayout {
-            offset: 0,
-            bytes_per_row: Some(ctx.config.width * 8),
-            rows_per_image: Some(ctx.config.height),
-        },
-        wgpu::Extent3d {
-            width: ctx.config.width,
-            height: ctx.config.height,
-            depth_or_array_layers: 1,
-        },
-    );
-}
-
-/// Minimal IEEE-754 binary32 -> binary16 encoder for `[0.0, 65504.0]` test HDR values.
-fn f32_to_f16_bits(val: f32) -> u16 {
-    let bits = val.to_bits();
-    let sign = ((bits >> 16) & 0x8000) as u16;
-    let exp = ((bits >> 23) & 0xff) as i32 - 127;
-    let mant = bits & 0x007f_ffff;
-    if exp <= -15 {
-        return sign;
-    }
-    if exp >= 16 {
-        return sign | 0x7c00;
-    }
-    let h_exp = ((exp + 15) as u16) << 10;
-    let h_mant = (mant >> 13) as u16;
-    sign | h_exp | h_mant
-}
+use super::harness::{readback_ldr_rgba8, write_hdr_rgba16f};
 
 fn dispatch_post_only(ctx: &RenderContext) {
     let mut encoder = ctx

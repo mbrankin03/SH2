@@ -42,6 +42,11 @@ impl RenderContext {
         self.prev_frame_texture = prev_frame_texture;
         self.prev_frame_view = prev_frame_view;
         self.prev_frame_valid.store(false, Ordering::Relaxed);
+        self.hdr_prev_frame_valid.store(false, Ordering::Relaxed);
+        if self.filter_retain_frozen.load(Ordering::Relaxed) {
+            self.prev_frame_retain_capture_pending
+                .store(true, Ordering::Relaxed);
+        }
 
         // Reallocate full-resolution Pass 1.5/1.5b screen-space shadow factor texture BEFORE
         // rebuilding GTAO, geometry, skeletal, and blood bind groups (`SH2-442`).
@@ -119,13 +124,15 @@ impl RenderContext {
                     &self.hdr_output_pipeline,
                     width,
                     height,
-                    &self.post_buffer,
-                    &self.fog_color_view,
-                    &self.hdr_color_view,
-                    &self.post_pipeline.ps2_noise_view,
-                    &self.post_pipeline.ps2_noise_sampler,
-                    &self.depth_sample_view,
-                    &self.camera_buffer,
+                    post::HdrOutputTargetInputs {
+                        post_buffer: &self.post_buffer,
+                        fog_color_view: &self.fog_color_view,
+                        hdr_color_view: &self.hdr_color_view,
+                        noise_view: &self.post_pipeline.ps2_noise_view,
+                        noise_sampler: &self.post_pipeline.ps2_noise_sampler,
+                        depth_view: &self.depth_sample_view,
+                        camera_buffer: &self.camera_buffer,
+                    },
                 ));
             }
         }

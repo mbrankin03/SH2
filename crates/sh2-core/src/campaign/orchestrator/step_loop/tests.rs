@@ -141,6 +141,18 @@ fn sh2_453_frozen_stage_models_and_room_translations_persist_across_all_resident
             exit_state: crate::campaign::state::FmvExitState::Playing,
         },
         CampaignPhase::GameOverFadeOut,
+        CampaignPhase::RoomLoading {
+            target: crate::campaign::state::RoomLoadTarget {
+                stage_id: 34,
+                room_override: Some("ps66".to_string()),
+                spawn_pos: [-20_586.55, 0.0, -99_773.19],
+                spawn_yaw: 0.0,
+                is_connected_stage: false,
+                show_loading_screen: false,
+            },
+            connect_step: ConnectStep::WaitRoomSync,
+            assets_ready: false,
+        },
     ];
 
     let input = CampaignTickInput::default();
@@ -196,7 +208,8 @@ fn sh2_453_frozen_stage_models_and_room_translations_persist_across_all_resident
 
 #[test]
 fn sh2_453_stage34_room78_init_and_reentry_latch_elevator_state() {
-    // 1. Flag 314 unset: zeroes all 8 elevator globals and does not set pause flag 653.
+    // 1. Flag 314 unset: zeroes all 10 DWORD writes (including unused `0x01d83600`) and resets
+    //    gate state without setting pause flag 653.
     let mut flags = EventFlags::new();
     let mut horror = StageEventDispatcher::new();
     let mut rng = Sh2Rng::new(1);
@@ -214,6 +227,8 @@ fn sh2_453_stage34_room78_init_and_reentry_latch_elevator_state() {
     mgr.labyrinth_elevator.open_wait_secs = 0.7;
     mgr.labyrinth_elevator.descending = true;
     mgr.labyrinth_elevator.arrived = true;
+    mgr.labyrinth_elevator.gate_open_ratio = 0.75;
+    mgr.labyrinth_elevator.gate_target_open = true;
     mgr.on_room_init(34, 0x78, &mut flags);
     assert!(!flags.get(FLAG_LABYRINTH_ELEVATOR_PAUSE));
     assert_eq!(mgr.labyrinth_elevator.cabin_y_mm, 0.0);
@@ -224,8 +239,35 @@ fn sh2_453_stage34_room78_init_and_reentry_latch_elevator_state() {
     assert_eq!(mgr.labyrinth_elevator.gate_velocity_mm_per_sec, 0.0);
     assert_eq!(mgr.labyrinth_elevator.close_wait_secs, 0.0);
     assert_eq!(mgr.labyrinth_elevator.open_wait_secs, 0.0);
+    assert_eq!(mgr.labyrinth_elevator.gate_open_ratio, 0.0);
+    assert!(!mgr.labyrinth_elevator.gate_target_open);
     assert!(!mgr.labyrinth_elevator.descending);
     assert!(!mgr.labyrinth_elevator.arrived);
+
+    // 1b. Frozen tick (`dt_secs == 0.0`) with `flag(314)` set must not mutate cabin/descending/shake.
+    let mut flags_open_frozen = EventFlags::new();
+    flags_open_frozen.set(FLAG_LABYRINTH_ELEVATOR_OPEN, true);
+    let mut mgr_frozen = crate::events::stagemdl::StageModelManager::new();
+    mgr_frozen.labyrinth_elevator.cabin_y_mm = -12_345.0;
+    mgr_frozen.labyrinth_elevator.descending = true;
+    mgr_frozen.labyrinth_elevator.shake_xz_mm = [2.0, -3.0];
+    let frozen_out = mgr_frozen.tick(&crate::events::stagemdl::StageModelTickInput {
+        stage_id: 34,
+        dt_secs: 0.0,
+        flags: &flags_open_frozen,
+        enable_sh2ee_fixes: false,
+        sixty_fps_mode: true,
+        room_id: Some(0x78),
+        camera_pos_mm: None,
+    });
+    assert_eq!(mgr_frozen.labyrinth_elevator.cabin_y_mm, -12_345.0);
+    assert!(mgr_frozen.labyrinth_elevator.descending);
+    assert_eq!(mgr_frozen.labyrinth_elevator.shake_xz_mm, [2.0, -3.0]);
+    assert!(frozen_out.audio_cues.is_empty());
+    assert_eq!(
+        frozen_out.room_translations[0].offset_mm,
+        [2.0, -12_345.0, -3.0]
+    );
 
     // 2. Flag 314 set: sets pause flag 653 and latches -45600 / 450 / 2.0 without audio replay.
     flags.set(FLAG_LABYRINTH_ELEVATOR_OPEN, true);
@@ -389,10 +431,10 @@ fn sh2_453_retail_mdl_bind_max_y_matches_floor_clip_table() {
             .fold(f32::NEG_INFINITY, f32::max);
         assert_eq!(bind_max_y, expected_max_y, "{rel} bind_max_y mismatch");
         assert_eq!(
-            crate::campaign::prop_transform::sh2ee_floor_clip_pickup_y_offset_mm(
+            crate::campaign::prop_transform::sh2ee_floor_clip_pickup_target_y_mm(
                 stage_id, flag_id, chr_id, 0.0, true
             ),
-            -bind_max_y
+            Some(-bind_max_y)
         );
     }
 }

@@ -101,7 +101,8 @@ pub fn eval_stage_init_hook(
 ///   - Room `0x89`: if `flag(327) && !flag(368)` sets `flag 328`.
 ///   - Room `0x78` (`ps66`, `0x00582a97..0x00582b66`): if `flag(314)` (`FLAG_LABYRINTH_ELEVATOR_OPEN`,
 ///     `0x01f7aa04 & 0x04000000`) sets `flag 653` (`FLAG_LABYRINTH_ELEVATOR_PAUSE`,
-///     `0x01f7aa30 |= 0x2000`); the 8 elevator runtime globals (`0x01d835dc..=0x01d8361c`) and
+///     `0x01f7aa30 |= 0x2000`); the 10 DWORD writes (`0x01d835dc`, `0x01d835e4`,
+///     `0x01d835f4..=0x01d83600` including `0x01d83600`, and `0x01d83610..=0x01d8361c`) and
 ///     companion room translations (`0xb0043..=0xb0045`) are reset/latched by
 ///     [`crate::events::stagemdl::StageModelManager::on_room_init`].
 /// - Stage 41 (`Hotel2fF`, `0x0057a240`): in Room `0x9f`, 1-in-4 chance (`rng & 3 == 0`) sets `flag 541`.

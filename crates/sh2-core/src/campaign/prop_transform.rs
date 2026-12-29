@@ -54,38 +54,41 @@ pub const fn world_screen_item_scale(chara_kind: u16) -> f32 {
     }
 }
 
-/// Optional SH2:EE/world-fix vertical lift (`-model_bind_max_y`, PS2 Y-down) for the 5 retail
-/// Labyrinth `Item_List` pickups authored with `pos_y == 0` (`sh2pc.exe` `0x008d0bf8`
-/// `STAGE_LABYRINTH_W_ITEMS[0..=3]` and `0x008cdd50` Labyrinth North `0x0323`).
+/// Optional SH2:EE/world-fix absolute target vertical position (`-model_bind_max_y`, PS2 Y-down)
+/// for the 5 retail Labyrinth `Item_List` pickups authored with `pos_y == 0` (`sh2pc.exe`
+/// `0x008d0bf8` `STAGE_LABYRINTH_W_ITEMS[0..=3]` and `0x008cdd50` Labyrinth North `0x0323`).
 ///
-/// Strictly returns `0.0` when `enable_sh2ee_world_fixes == false` (preserving 1:1 Vanilla PS2
+/// Callers must assign the returned coordinate directly (`position_mm[1] = target_y`), **not**
+/// add it as a `+=` delta.
+///
+/// Strictly returns `None` when `enable_sh2ee_world_fixes == false` (preserving 1:1 Vanilla PS2
 /// `pos_y` untouched) or when `pos_y_mm` is not raw-zero (`0.0` or `char_to_float2([0, 0])` =
 /// `f32::from_bits(0x3800_0000)` = `2^-15 mm` = `3.0517578e-5 mm`).
 ///
 /// Verified bind-space `max_y` values from retail `data/chr/item/x_*.mdl` (`initial_matrix * v`):
-/// - `(34, 0x0463, 0x0703)` `x_handbul.mdl`: `max_y = +10.625 mm` (`0x412a0000`) -> `-10.625`
-/// - `(34, 0x0465, 0x0723)` `x_riflebul.mdl`: `max_y = +7.3125 mm` (`0x40ea0000`) -> `-7.3125`
-/// - `(34, 0x0467, 0x0724)` `x_shotbul.mdl`: `max_y = +8.0 mm` (`0x41000000`) -> `-8.0`
-/// - `(34, 0x0469, 0x0701)` `x_firstaid.mdl`: `max_y = +17.375 mm` (`0x418b0000`) -> `-17.375`
-/// - `(36, 0x0323, 0x0701)` `x_firstaid.mdl`: `max_y = +17.375 mm` (`0x418b0000`) -> `-17.375`
+/// - `(34, 0x0463, 0x0703)` `x_handbul.mdl`: `max_y = +10.625 mm` (`0x412a0000`) -> `Some(-10.625)`
+/// - `(34, 0x0465, 0x0723)` `x_riflebul.mdl`: `max_y = +7.3125 mm` (`0x40ea0000`) -> `Some(-7.3125)`
+/// - `(34, 0x0467, 0x0724)` `x_shotbul.mdl`: `max_y = +8.0 mm` (`0x41000000`) -> `Some(-8.0)`
+/// - `(34, 0x0469, 0x0701)` `x_firstaid.mdl`: `max_y = +17.375 mm` (`0x418b0000`) -> `Some(-17.375)`
+/// - `(36, 0x0323, 0x0701)` `x_firstaid.mdl`: `max_y = +17.375 mm` (`0x418b0000`) -> `Some(-17.375)`
 #[must_use]
-pub const fn sh2ee_floor_clip_pickup_y_offset_mm(
+pub const fn sh2ee_floor_clip_pickup_target_y_mm(
     stage_id: u16,
     flag_id: u16,
     chr_id: u16,
     pos_y_mm: f32,
     enable_sh2ee_world_fixes: bool,
-) -> f32 {
+) -> Option<f32> {
     let is_zero_pos_y = pos_y_mm == 0.0 || pos_y_mm.to_bits() == 0x3800_0000;
     if !enable_sh2ee_world_fixes || !is_zero_pos_y {
-        return 0.0;
+        return None;
     }
     match (stage_id, flag_id, chr_id) {
-        (34, 0x0463, 0x0703) => -f32::from_bits(0x412a_0000),
-        (34, 0x0465, 0x0723) => -f32::from_bits(0x40ea_0000),
-        (34, 0x0467, 0x0724) => -f32::from_bits(0x4100_0000),
-        (34, 0x0469, 0x0701) | (36, 0x0323, 0x0701) => -f32::from_bits(0x418b_0000),
-        _ => 0.0,
+        (34, 0x0463, 0x0703) => Some(-f32::from_bits(0x412a_0000)),
+        (34, 0x0465, 0x0723) => Some(-f32::from_bits(0x40ea_0000)),
+        (34, 0x0467, 0x0724) => Some(-f32::from_bits(0x4100_0000)),
+        (34, 0x0469, 0x0701) | (36, 0x0323, 0x0701) => Some(-f32::from_bits(0x418b_0000)),
+        _ => None,
     }
 }
 
@@ -268,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn sh2ee_floor_clip_pickup_y_offset_respects_vanilla_gate_and_all_five_pickups() {
+    fn sh2ee_floor_clip_pickup_target_y_respects_vanilla_gate_and_all_five_pickups() {
         let cases = [
             (34, 0x0463, 0x0703, -10.625_f32),
             (34, 0x0465, 0x0723, -7.3125_f32),
@@ -276,33 +279,33 @@ mod tests {
             (34, 0x0469, 0x0701, -17.375_f32),
             (36, 0x0323, 0x0701, -17.375_f32),
         ];
-        for (stage_id, flag_id, chr_id, lift) in cases {
+        for (stage_id, flag_id, chr_id, target_y) in cases {
             assert_eq!(
-                sh2ee_floor_clip_pickup_y_offset_mm(stage_id, flag_id, chr_id, 0.0, false),
-                0.0
+                sh2ee_floor_clip_pickup_target_y_mm(stage_id, flag_id, chr_id, 0.0, false),
+                None
             );
             assert_eq!(
-                sh2ee_floor_clip_pickup_y_offset_mm(stage_id, flag_id, chr_id, 0.0, true),
-                lift
+                sh2ee_floor_clip_pickup_target_y_mm(stage_id, flag_id, chr_id, 0.0, true),
+                Some(target_y)
             );
             assert_eq!(
-                sh2ee_floor_clip_pickup_y_offset_mm(
+                sh2ee_floor_clip_pickup_target_y_mm(
                     stage_id,
                     flag_id,
                     chr_id,
                     f32::from_bits(0x3800_0000),
                     true
                 ),
-                lift
+                Some(target_y)
             );
             assert_eq!(
-                sh2ee_floor_clip_pickup_y_offset_mm(stage_id, flag_id, chr_id, -100.0, true),
-                0.0
+                sh2ee_floor_clip_pickup_target_y_mm(stage_id, flag_id, chr_id, -100.0, true),
+                None
             );
         }
         assert_eq!(
-            sh2ee_floor_clip_pickup_y_offset_mm(34, 0x046b, 0x0724, 0.0, true),
-            0.0
+            sh2ee_floor_clip_pickup_target_y_mm(34, 0x046b, 0x0724, 0.0, true),
+            None
         );
     }
 

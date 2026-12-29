@@ -10,7 +10,7 @@ use super::super::super::boat_state::{
 };
 use super::super::super::io::CampaignEffects;
 use super::super::super::npc_spawns::evaluate_stage_room_npcs_into;
-use super::super::super::prop_transform::sh2ee_floor_clip_pickup_y_offset_mm;
+use super::super::super::prop_transform::sh2ee_floor_clip_pickup_target_y_mm;
 use super::super::super::room_name::room_name_for_stage_pos;
 use super::super::super::stage_props::evaluate_stage_model_props_for_room_into;
 use super::super::super::stage_runtime::evaluate_map_visibility_filter;
@@ -115,15 +115,14 @@ impl CampaignOrchestrator {
                 );
                 if enable_sh2ee_world_fixes {
                     for pickup in &mut effects.active_room_pickups {
-                        let lift = sh2ee_floor_clip_pickup_y_offset_mm(
+                        if let Some(target_y) = sh2ee_floor_clip_pickup_target_y_mm(
                             sim.scenario.current_stage,
                             pickup.flag_id,
                             pickup.chr_id,
                             pickup.position_mm[1],
                             true,
-                        );
-                        if lift != 0.0 {
-                            pickup.position_mm[1] = lift;
+                        ) {
+                            pickup.position_mm[1] = target_y;
                         }
                     }
                 }

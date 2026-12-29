@@ -43,6 +43,13 @@ fn sh2_462_maria_speed_multiplier_3d_2d_and_water() {
             m_out.linear_speed,
             j_out.linear_speed
         );
+        // `speed_mps` (`+0xa8`) stays unscaled; only `effective_speed_mps` (`+0xac`) and displacement scale.
+        assert!((maria.speed_mps - james.speed_mps).abs() < 1e-6);
+        assert!(
+            (m_out.delta_position - j_out.delta_position * MARIA_PLAYABLE_SPEED_MULTIPLIER)
+                .length()
+                < 1e-3
+        );
 
         // Water wading (`FUN_005348e0` `0.65x` applied before `0x10e` `0.8x` => `0.52x`).
         let j_water = LocomotionInput {
@@ -113,6 +120,7 @@ fn sh2_462_wall_f_maria_skips_recoil_and_zeroes_from_frame_4() {
     for is_tank in [true, false] {
         for prev in [
             LocomotionState::Run2,
+            LocomotionState::Run3,
             LocomotionState::StrafeLeftRun,
             LocomotionState::StrafeRightRun,
         ] {
@@ -190,8 +198,55 @@ fn sh2_462_wall_f_maria_skips_recoil_and_zeroes_from_frame_4() {
                 "is_tank={is_tank} prev={prev:?}: James offset expected {expected_james_offset}, got {}",
                 james.direction_offset
             );
+
+            // Frame >= 10 (ticks 20..24): both zero speed_mps; `lower_anim_finished` exits to Stand.
+            for _ in 0..4 {
+                james.update(&j_in, &mut j_yaw, dt, is_tank);
+                maria.update(&m_in, &mut m_yaw, dt, is_tank);
+                assert_eq!(james.speed_mps, 0.0);
+                assert_eq!(maria.speed_mps, 0.0);
+            }
+            let done_j = LocomotionInput {
+                lower_anim_finished: true,
+                ..j_in
+            };
+            let done_m = LocomotionInput {
+                lower_anim_finished: true,
+                ..m_in
+            };
+            james.update(&done_j, &mut j_yaw, dt, is_tank);
+            maria.update(&done_m, &mut m_yaw, dt, is_tank);
+            assert_eq!(james.state, LocomotionState::Stand);
+            assert_eq!(maria.state, LocomotionState::Stand);
         }
     }
+
+    // Natural `wall_head_hit` + `wall_normal_dot <= -0.85` entry into `WallF` for playable Maria.
+    // Step 1 tick in Walk first so `DAT_006cf690[9]` transitions directly into `Run2`.
+    let mut maria = PlayerLocomotionController::new();
+    let mut yaw = 0.0f32;
+    let walk_in = LocomotionInput {
+        stick_y: 1.0,
+        is_playable_maria: true,
+        ..Default::default()
+    };
+    maria.update(&walk_in, &mut yaw, dt, true);
+    let run_in = LocomotionInput {
+        run_held: true,
+        ..walk_in
+    };
+    for _ in 0..30 {
+        maria.update(&run_in, &mut yaw, dt, true);
+    }
+    assert_eq!(maria.state, LocomotionState::Run2);
+    maria.speed_mps = WALL_F_MIN_SPEED_MPS + 0.2;
+    let hit_in = LocomotionInput {
+        wall_head_hit: true,
+        wall_normal_dot: WALL_F_NORMAL_DOT_THRESHOLD - 0.05,
+        ..run_in
+    };
+    let out = maria.update(&hit_in, &mut yaw, dt, true);
+    assert_eq!(out.state, LocomotionState::WallF);
 }
 
 #[test]

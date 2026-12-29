@@ -3,7 +3,8 @@
 
 /// Conversion factor from game velocity units (m/s) to Silent Hill 2 world units per second.
 ///
-/// In PS2/PC SH2 engine (`0x54ef10`), $1\text{ m/s} = 500\text{ world units/s}$.
+/// In PS2/PC SH2 (`sh2pc.exe` `FUN_00548fa0` `0x00548fa0` / `FUN_0054f2c0` `0x0054f2c0`),
+/// $1\text{ m/s} = 500\text{ world units/s}$.
 pub const SH2_WORLD_UNIT_SCALE: f32 = 500.0;
 
 /// Playable Maria (*Born From a Wish*, character model ID `0x10e`) speed multiplier (`0.8x`).
@@ -13,7 +14,8 @@ pub const SH2_WORLD_UNIT_SCALE: f32 = 500.0;
 /// `sh2pc_00540000.c:8188-8189`):
 /// `if (*(short *)(param_1 + 0x10) == 0x10e) { *(float *)(param_1 + 0xac) *= 0.8; }`.
 ///
-/// Applied after Great Knife / water wading (`0.65x`, `FUN_005348e0`). NPC companion Maria runs
+/// Applied after water wading (`0.65x`, `FUN_005348e0` / `PlayerWaterRoadIsOn` `0x00111360`).
+/// Great Knife uses the 24-frame `*_nata` tables instead of `0.65x`. NPC companion Maria runs
 /// `m3_maria_sub.c` and never enters `PlayerUpdatePosition2D`/`3D`.
 ///
 /// Drift note: `SLUS_202.28` (`m3_play_2d.c`, `m3_play_3d.c`) has no `0x10e` branch because

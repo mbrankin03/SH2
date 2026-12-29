@@ -5,7 +5,7 @@
 //!   - `0x52e110`: Analog cross dead-zone filter and tilt thresholds.
 //!   - `0x54e0f0`: Lower-body movement state selection & transition permissions (`STATE_NEXT`).
 //!   - `0x8bf6d8`: State movers (turn on spot, walk, back, strafe, run 1/2/3, strafe run, quick 180° turn).
-//!   - `0x54ef10`: World velocity scaling: $500\text{ units/s}$ base scalar, angle offset easing at $4\text{ rad/s}$, playable Maria (`0x10e`) at $0.8\times$.
+//!   - `FUN_00548fa0` (`0x00548fa0`) / `FUN_0054f2c0` (`0x0054f2c0`): World velocity scaling: $500\text{ units/s}$ base scalar, water wading $0.65\times$ (`FUN_005348e0`), playable Maria (`0x10e`) at $0.8\times$.
 //!   - `0x531a00`: Locomotion animation clip mapping and crossfading.
 //!   - `0x533ad0`: Stamina counter: 600 frames at full HP, run 3 stamina limit, stamina recovery when standing/walking.
 //!   - `0x5567b0`: Halting deceleration ($10\text{ m/s}^2$ normal, $20\text{ m/s}^2$ post-run).
@@ -492,14 +492,15 @@ impl PlayerLocomotionController {
         }
 
         // Playable Maria (`0x10e`, *Born From a Wish*) `0.8x` scalar, applied after water `0.65x`
-        // (`sh2pc.exe` `FUN_00548fa0` `0x00548fa0` & `FUN_0054f2c0` `0x0054f2c0`).
+        // (`sh2pc.exe` `FUN_00548fa0` `0x00548fa0` & `FUN_0054f2c0` `0x0054f2c0`): keep `speed_mps`
+        // unscaled (`+0xa8`), scale `effective_speed_mps` (`+0xac`) before multiplying by `500.0`.
         let speed_multiplier = if input.is_playable_maria {
             MARIA_PLAYABLE_SPEED_MULTIPLIER
         } else {
             1.0
         };
         let final_speed_units_per_sec =
-            effective_speed_mps * SH2_WORLD_UNIT_SCALE * speed_multiplier;
+            (effective_speed_mps * speed_multiplier) * SH2_WORLD_UNIT_SCALE;
         // `PlayerUpdatePosition2D` (`SLUS_202.28` `0x001153d0` / `sh2pc.exe` `0x00548fa0`):
         // - Locked states (`WallF`, `Fall`, `QuickTurn`): skip `PlayerChangeAngleToCameraY`, move along `yaw + offset`.
         // - Aiming (`is_aiming`): skip `PlayerChangeAngleToCameraY`, translate directly along `move_world_angle` (`+0xb8`).

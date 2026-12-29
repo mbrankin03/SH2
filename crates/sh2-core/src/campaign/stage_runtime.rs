@@ -231,22 +231,31 @@ pub fn tick_stage_runtime(
         sim.input.trigger_haptics(haptic);
     }
     for cue in mdl_out.audio_cues {
-        // Managed 2D flag (`SE_FLAG_MANAGED_2D = 8`) keeps looping `0x4654` addressable by
-        // `effects.looping_se_volumes` (`audio_dispatch.rs:303-309`).
-        let flags = if cue.sound_id == crate::events::stagemdl::SE_LABYRINTH_ELEVATOR_LOOP {
-            8
+        if cue.sound_id == crate::events::stagemdl::SE_LABYRINTH_ELEVATOR_LOOP {
+            // `sh2pc.exe` `FUN_00582d60` (`0x00582f40`): `FUN_00515580(0x4654, 0, 0)` spawns
+            // `0x4654` directly (`flags = 0`), bypassing `Se2dManager` duck-fade & slew limiting.
+            effects
+                .adxt_looping_se_starts
+                .push((u32::from(cue.sound_id), cue.volume));
         } else {
-            0
-        };
-        effects.stage_positional_sounds.push(StagePositionalSound {
-            se_id: u32::from(cue.sound_id),
-            pos: None,
-            volume: cue.volume,
-            flags,
-        });
+            effects.stage_positional_sounds.push(StagePositionalSound {
+                se_id: u32::from(cue.sound_id),
+                pos: None,
+                volume: cue.volume,
+                flags: 0,
+            });
+        }
     }
     for (se_id, volume) in mdl_out.audio_volume_updates {
-        effects.looping_se_volumes.push((u32::from(se_id), volume));
+        if se_id == crate::events::stagemdl::SE_LABYRINTH_ELEVATOR_LOOP {
+            // `sh2pc.exe` `FUN_00582d60` (`0x00582f68`): `FUN_005169f0(0x4654, vol, 0, 0)`
+            // modulates `0x4654` directly without `Se2dManager` (`flags = 0`).
+            effects
+                .adxt_looping_se_volumes
+                .push((u32::from(se_id), volume));
+        } else {
+            effects.looping_se_volumes.push((u32::from(se_id), volume));
+        }
     }
     for se_id in mdl_out.stop_sound_ids {
         effects.stop_sound_effects.push(u32::from(se_id));
@@ -260,4 +269,56 @@ pub fn tick_stage_runtime(
         numeric_room,
         sim.scenario.has_flashlight(),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::events::stagemdl::{FLAG_LABYRINTH_ELEVATOR_CLOSE, SE_LABYRINTH_ELEVATOR_LOOP};
+
+    #[test]
+    fn sh2_452_labyrinth_elevator_loop_routes_directly_via_adxt_bypassing_se2d_manager() {
+        let mut sim = SimulationCore::default();
+        sim.scenario.flags.set(FLAG_LABYRINTH_ELEVATOR_CLOSE, true);
+        let mut parts = StagePartsState::default();
+        let mut models = StageModelManager::new();
+        let mut effects = CampaignEffects::default();
+
+        tick_stage_runtime(
+            &mut sim,
+            &mut parts,
+            &mut models,
+            34,
+            66,
+            1.0 / 60.0,
+            false,
+            &[],
+            &[],
+            &mut effects,
+        );
+
+        let loop_id = u32::from(SE_LABYRINTH_ELEVATOR_LOOP);
+        assert_eq!(effects.adxt_looping_se_starts, vec![(loop_id, 0.0)]);
+        assert!(
+            effects
+                .adxt_looping_se_volumes
+                .iter()
+                .any(|&(id, _)| id == loop_id),
+            "0x4654 volume fade must route through adxt_looping_se_volumes"
+        );
+        assert!(
+            !effects
+                .stage_positional_sounds
+                .iter()
+                .any(|ps| ps.se_id == loop_id),
+            "0x4654 must not route through Se2dManager stage_positional_sounds"
+        );
+        assert!(
+            !effects
+                .looping_se_volumes
+                .iter()
+                .any(|&(id, _)| id == loop_id),
+            "0x4654 must not route through Se2dManager looping_se_volumes"
+        );
+    }
 }

@@ -114,9 +114,7 @@ impl AppState {
         self.chainsaw_sfx.stop();
         self.standalone_stage_audio.reset();
         if let Some(ref mut bank) = self.audio_bank {
-            bank.stop_all_looping_se();
-            bank.stop_all_spatial_handles();
-            bank.stop_active_cut_audio();
+            bank.stop_all_gameplay_se();
             bank.clear_non_core_voice_afs_cache();
         }
         if let Some(ref mut engine) = self.audio_engine {

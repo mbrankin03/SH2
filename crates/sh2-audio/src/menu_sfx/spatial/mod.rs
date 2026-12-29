@@ -7,7 +7,6 @@ use sh2_core::collision::CollisionWorld;
 use sh2_core::listener_head_position;
 
 use super::MenuAudioBank;
-use crate::engine::set_static_handle_paused_idempotent;
 use crate::hrtf::compute_listener_spherical_angles;
 use crate::occlusion::{evaluate_world_occlusion, OcclusionDspParams};
 use crate::sfx_bank::{
@@ -35,21 +34,6 @@ pub(crate) fn evaluate_world_occlusion_gated(
 }
 
 impl MenuAudioBank {
-    /// Prunes completed (`PlaybackState::Stopped`) 2D/panned handles and finished 3D spatial voices
-    /// so one-shot handles never accumulate across rooms (`SH2-176`).
-    pub fn prune_stopped_spatial_handles(&mut self) {
-        self.active_spatial_handles
-            .retain(|_, h| h.state() != kira::sound::PlaybackState::Stopped);
-        self.active_spatial_voices.retain(|_, v| !v.is_finished());
-    }
-
-    /// Returns `true` if a tracked 2D/panned handle for `se_id` is still playing (`!Stopped`).
-    pub fn is_2d_se_playing(&self, se_id: u32) -> bool {
-        self.active_spatial_handles
-            .get(&se_id)
-            .is_some_and(|h| h.state() != kira::sound::PlaybackState::Stopped)
-    }
-
     /// Plays a 2D/panned sound effect by `se_id` with explicit linear `volume` (`0.0..=1.0`) and
     /// `stereo_pan` (`-1.0..=1.0`), storing the handle in `active_spatial_handles` so `Update2d`
     /// (`SeCallPosChange` `0x001926e0`) can update its pan and volume every frame (`SH2-167`).
@@ -483,65 +467,6 @@ impl MenuAudioBank {
             );
         }
         (eval, occlusion)
-    }
-
-    /// Idempotently pauses or resumes all tracked 2D looping and 3D spatial sound handles
-    /// (e.g., when Pause Menu, Bug Reporter, or Dev Console is open) (`SH2-84`, `SH2-261`).
-    ///
-    /// Checks each Kira handle's live [`kira::sound::PlaybackState`] before calling `pause`/`resume`
-    /// so per-frame modal synchronization never retriggers `30 ms` fade tweens, and records
-    /// `spatial_handles_paused` so handles started while paused immediately enter the paused state.
-    pub fn set_spatial_handles_paused(&mut self, paused: bool) {
-        self.spatial_handles_paused = paused;
-        let tween = kira::tween::Tween {
-            duration: std::time::Duration::from_millis(30),
-            easing: kira::tween::Easing::Linear,
-            ..Default::default()
-        };
-        for handle in self.active_looping_2d_handles.values_mut() {
-            set_static_handle_paused_idempotent(handle, paused, tween);
-        }
-        for handle in self.active_spatial_handles.values_mut() {
-            set_static_handle_paused_idempotent(handle, paused, tween);
-        }
-        for voice in self.active_spatial_voices.values() {
-            voice.set_paused(paused);
-        }
-    }
-
-    /// Returns `true` if tracked 2D looping and 3D spatial handles are currently hard-paused (`SH2-261`).
-    #[must_use]
-    pub fn is_spatial_handles_paused(&self) -> bool {
-        self.spatial_handles_paused
-    }
-
-    /// Stops a single tracked 3D spatial sound handle or voice by `se_id` (`SeStop` `0x00193a80`).
-    pub fn stop_spatial_se(&mut self, se_id: u32) {
-        let tween = kira::tween::Tween {
-            duration: std::time::Duration::from_millis(40),
-            easing: kira::tween::Easing::Linear,
-            ..Default::default()
-        };
-        if let Some(mut handle) = self.active_spatial_handles.remove(&se_id) {
-            handle.stop(tween);
-        }
-        if let Some(voice) = self.active_spatial_voices.remove(&se_id) {
-            voice.stop();
-        }
-    }
-
-    /// Stops all tracked 3D spatial sound handles (`SH2-47` & `SH2-84`).
-    pub fn stop_all_spatial_handles(&mut self) {
-        for (_, mut handle) in self.active_spatial_handles.drain() {
-            handle.stop(kira::tween::Tween {
-                duration: std::time::Duration::from_millis(40),
-                easing: kira::tween::Easing::Linear,
-                ..Default::default()
-            });
-        }
-        for (_, voice) in self.active_spatial_voices.drain() {
-            voice.stop();
-        }
     }
 }
 

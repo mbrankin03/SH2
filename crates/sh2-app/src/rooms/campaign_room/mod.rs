@@ -279,6 +279,7 @@ impl CampaignRoomController {
         // dialogue never bleeds across session restarts or QA tour stop warps (`SH2-426`).
         if let Some(ref mut eng) = state.audio_engine {
             eng.stop_voice(Duration::ZERO);
+            eng.stop_radio_tracks();
         }
         state.campaign_ambient_voice.clear();
         crate::rooms::fmv_player::stop_active_fmv_session(state);
@@ -286,10 +287,10 @@ impl CampaignRoomController {
         state.bgm_stage_override = None;
         state.bgm_manager.stop_all(state.audio_engine.as_mut());
         state.se_pool.reset();
+        state.chainsaw_sfx.stop();
         state.standalone_stage_audio.reset();
         if let Some(ref mut bank) = state.audio_bank {
-            bank.stop_all_looping_se();
-            bank.stop_all_spatial_handles();
+            bank.stop_all_gameplay_se();
         }
         crate::audio_dispatch::sync_se_pool_3d_bank(state);
 

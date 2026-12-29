@@ -330,10 +330,13 @@ pub(super) fn tick_and_render_3d(
                 // silence active stage BGM and looping/spatial SEs when entering Game Over.
                 state.bgm_manager.stop_all(state.audio_engine.as_mut());
                 state.se_pool.reset();
+                state.chainsaw_sfx.stop();
                 state.standalone_stage_audio.reset();
+                if let Some(ref mut eng) = state.audio_engine {
+                    eng.stop_radio_tracks();
+                }
                 if let Some(ref mut bank) = state.audio_bank {
-                    bank.stop_all_looping_se();
-                    bank.stop_all_spatial_handles();
+                    bank.stop_all_gameplay_se();
                 }
             }
             state.ingame_menus.gameover.tick(dt_sec);

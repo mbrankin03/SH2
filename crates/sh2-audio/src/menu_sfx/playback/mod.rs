@@ -1,7 +1,8 @@
 //! 2D SFX, surface-material footsteps, flashlight clicks, and cut/unused audio preview playback
-//! on [`MenuAudioBank`] (`SH2-61`, `SH2-62`).
+//! on [`MenuAudioBank`] (`SH2-61`, `SH2-62`, `SH2-452`).
 
 use kira::sound::static_sound::StaticSoundHandle;
+use kira::sound::PlaybackState;
 use sh2_core::SurfaceMaterial;
 
 use super::{slice_prepared_sfx_time_range, MenuAudioBank, SoundCueKind};
@@ -30,7 +31,29 @@ impl MenuAudioBank {
         }
     }
 
-    /// Plays a game sound effect by its `se_id` (`0x5147E0` / `0x5148B0`, e.g., `11048` Handgun, `11051` Shotgun, `11032` Plank, `11040` Pipe wall hit, `11021` Kick/Stomp grunt).
+    /// Plays a `sddata.bin` entry by 0-based index (`0..417`) as a tracked preview handle in
+    /// [`Self::active_cut_audio_handle`], stopping any prior preview so looping entries
+    /// (`350..=366`, `416`) cannot leak when browsing in `SurfaceSfxRoom` (`SH2-452`).
+    pub fn play_sddata_index_mut(
+        &mut self,
+        engine: &mut AudioEngine,
+        index: usize,
+        volume: f32,
+    ) -> Result<bool, AudioError> {
+        self.stop_active_cut_audio();
+        let Some(prepared) = self.get_or_prepare_sddata(index) else {
+            tracing::warn!(
+                "[MenuAudioBank] Missing sddata.bin entry index={index}; skipping SFX playback"
+            );
+            return Ok(false);
+        };
+        let handle = engine.play_prepared_sfx_2d(&prepared, volume)?;
+        self.active_cut_audio_handle = Some(handle);
+        Ok(true)
+    }
+
+    /// Plays a game sound effect by its `se_id` (`0x5147E0` / `0x5148B0`, e.g., `11048` Handgun,
+    /// `11051` Shotgun, `11032` Plank, `11040` Pipe wall hit, `11021` Kick/Stomp grunt).
     pub fn play_se_id(
         &self,
         engine: &mut AudioEngine,
@@ -48,24 +71,45 @@ impl MenuAudioBank {
         }
     }
 
-    /// Plays a game sound effect by its `se_id`, lazily loading `voice.afs` streamed SFX entries
-    /// (such as `0x2B27` = `11047` Hyper Spray hiss at `voice.afs[37]`) on demand before playback.
+    /// Plays a game sound effect by its `se_id` (`sh2pc.exe` `FUN_005148b0` `0x005148b0` ->
+    /// `FUN_00518620` `0x00518620`), lazily loading `voice.afs` streamed SFX entries on demand
+    /// and storing the Kira handle so it can never become an unaddressable orphan (`SH2-452`):
+    /// - Stops any prior active handle for `se_id` (`FUN_00517c80` + vtable `+0x48`).
+    /// - Prunes `PlaybackState::Stopped` entries and honors the 32-slot cap
+    ///   ([`super::SE_2D_VOICE_TABLE_CAP`], `DAT_01d7f350..0x01d7f4d0` in `FUN_00518570`).
+    /// - Routes looping entries (`loop_region.is_some()`, e.g. `sddata[354]` `0x4a43`) into
+    ///   [`Self::active_looping_2d_handles`] so `stop_all_looping_se()` on stage transitions stops
+    ///   them cleanly without cutting off one-shot door SFX; non-looping entries go into
+    ///   [`Self::active_2d_se_handles`].
+    /// - Immediately pauses the handle when [`Self::spatial_handles_paused`] is active.
     pub fn play_se_id_mut(
         &mut self,
         engine: &mut AudioEngine,
         se_id: u32,
         volume: f32,
-    ) -> Result<Option<StaticSoundHandle>, AudioError> {
+    ) -> Result<bool, AudioError> {
         if let Some(afs_idx) = resolve_se_id_to_voice_afs_index(se_id) {
             if !self.voice_afs_sfx.contains_key(&afs_idx) {
                 let _ = self.load_voice_afs_entry(afs_idx);
             }
         }
-        self.play_se_id(engine, se_id, volume)
+        let Some(prepared) = self.resolve_prepared_se_id(se_id) else {
+            tracing::warn!(
+                "[MenuAudioBank] Unresolved se_id={se_id} (0x{se_id:04X}); skipping SFX playback"
+            );
+            return Ok(false);
+        };
+        let is_looping = prepared.loop_region.is_some();
+        if !self.has_2d_se_slot_for(se_id, is_looping) {
+            return Ok(false);
+        }
+        let handle = engine.play_prepared_sfx_2d(&prepared, volume)?;
+        Ok(self.track_2d_se_handle(se_id, handle, is_looping))
     }
 
     /// Starts a looping 2D ambient sound effect keyed by `se_id` (`SeCallPos` with `flags & 8 != 0`
-    /// and `pos = NULL`, e.g. Forest wind `0x2742`, Rain `0x4DB8`, Toluca Lake `0x3CF0`).
+    /// and `pos = NULL`, e.g. Forest wind `0x2742`, Rain `0x4DB8`, Toluca Lake `0x3CF0`, or direct
+    /// ADXT-routed `0x4654` per `sh2pc.exe` `FUN_00515580`).
     ///
     /// Idempotent: if `se_id` is already playing in `active_looping_2d_handles`, updates its live
     /// volume instead of stacking a duplicate voice. Lazily loads `voice.afs` streams on demand.
@@ -76,7 +120,7 @@ impl MenuAudioBank {
         volume: f32,
     ) -> Result<bool, AudioError> {
         self.active_looping_2d_handles
-            .retain(|_, h| h.state() != kira::sound::PlaybackState::Stopped);
+            .retain(|_, h| h.state() != PlaybackState::Stopped);
         if let Some(handle) = self.active_looping_2d_handles.get_mut(&se_id) {
             engine.set_sfx_2d_volume(handle, volume);
             return Ok(true);
@@ -97,90 +141,35 @@ impl MenuAudioBank {
         Ok(true)
     }
 
-    /// Smoothly modulates the linear volume of an active looping 2D ambient SE (`SeVolume`
-    /// `sh2pc.exe` `0x00516d50`). Returns `true` if `se_id` was active.
+    /// Smoothly modulates the linear volume of an active looping 2D ambient or tracked 2D gameplay
+    /// SE (`SeVolume` `sh2pc.exe` `0x00516d50` / `FUN_005169f0` `0x005169f0`).
+    /// Returns `true` if `se_id` was active.
     pub fn set_looping_se_volume(&mut self, engine: &AudioEngine, se_id: u32, volume: f32) -> bool {
         if let Some(handle) = self.active_looping_2d_handles.get_mut(&se_id) {
-            if handle.state() == kira::sound::PlaybackState::Stopped {
+            if handle.state() == PlaybackState::Stopped {
                 self.active_looping_2d_handles.remove(&se_id);
-                return false;
-            }
-            engine.set_sfx_2d_volume(handle, volume);
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Smoothly fades out and stops a single looping 2D ambient SE by `se_id` (`SeStop`
-    /// `0x00193a80` / `0x00515f10`). Returns `true` if `se_id` was active.
-    pub fn stop_looping_se_id(&mut self, se_id: u32) -> bool {
-        if let Some(mut handle) = self.active_looping_2d_handles.remove(&se_id) {
-            handle.stop(kira::tween::Tween {
-                duration: std::time::Duration::from_millis(40),
-                easing: kira::tween::Easing::Linear,
-                ..Default::default()
-            });
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Smoothly fades out and stops all active looping 2D ambient SE handles (e.g. on stage or
-    /// room transition or returning to the Title Screen).
-    pub fn stop_all_looping_se(&mut self) {
-        for (_, mut handle) in self.active_looping_2d_handles.drain() {
-            handle.stop(kira::tween::Tween {
-                duration: std::time::Duration::from_millis(40),
-                easing: kira::tween::Easing::Linear,
-                ..Default::default()
-            });
-        }
-    }
-
-    /// Returns `true` if `se_id` is currently playing as a tracked looping 2D ambient SE.
-    pub fn is_looping_2d_se_playing(&self, se_id: u32) -> bool {
-        self.active_looping_2d_handles
-            .get(&se_id)
-            .is_some_and(|h| h.state() != kira::sound::PlaybackState::Stopped)
-    }
-
-    /// Returns `true` if `se_id` is currently playing in any tracked 2D looping, 2D panned, or 3D
-    /// spatial handle (`SeCheck` `sh2pc.exe` `0x00515890`).
-    pub fn is_any_se_playing(&self, se_id: u32) -> bool {
-        self.is_looping_2d_se_playing(se_id)
-            || self.is_2d_se_playing(se_id)
-            || self
-                .active_spatial_voices
-                .get(&se_id)
-                .is_some_and(|v| !v.is_finished())
-    }
-
-    /// Appends all currently playing tracked `se_id`s (2D looping, 2D panned, and 3D spatial)
-    /// into `out` without duplicates (`SeCheck` `sh2pc.exe` `0x00515890`).
-    pub fn collect_active_se_ids(&self, out: &mut Vec<u32>) {
-        for (&se_id, handle) in &self.active_looping_2d_handles {
-            if handle.state() != kira::sound::PlaybackState::Stopped && !out.contains(&se_id) {
-                out.push(se_id);
+            } else {
+                engine.set_sfx_2d_volume(handle, volume);
+                return true;
             }
         }
-        for (&se_id, handle) in &self.active_spatial_handles {
-            if handle.state() != kira::sound::PlaybackState::Stopped && !out.contains(&se_id) {
-                out.push(se_id);
+        if let Some(handle) = self.active_2d_se_handles.get_mut(&se_id) {
+            if handle.state() == PlaybackState::Stopped {
+                self.active_2d_se_handles.remove(&se_id);
+            } else {
+                engine.set_sfx_2d_volume(handle, volume);
+                return true;
             }
         }
-        for (&se_id, voice) in &self.active_spatial_voices {
-            if !voice.is_finished() && !out.contains(&se_id) {
-                out.push(se_id);
-            }
-        }
+        false
     }
 
-    /// Plays a surface-material-specific footstep for James or Maria, alternating left/right step samples (`SH2-61`).
+    /// Plays a surface-material-specific footstep for James or Maria, alternating left/right step
+    /// samples (`SH2-61`).
     ///
-    /// Also enforces `sh2pc.exe` `0x518270` voice-replacement behavior: if the previous footstep is still
-    /// ringing, its tail is faded out (`25 ms`) before the new step triggers so footsteps never stack.
+    /// Also enforces `sh2pc.exe` `0x518270` voice-replacement behavior: if the previous footstep is
+    /// still ringing, its tail is faded out (`25 ms`) before the new step triggers so footsteps
+    /// never stack.
     ///
     /// Returns the `sddata.bin` index that was triggered.
     pub fn play_footstep(
@@ -200,20 +189,17 @@ impl MenuAudioBank {
         self.step_parity = !self.step_parity;
 
         // `0x518270`: Stop previous footstep instance if still playing so tails do not overlap
-        if let Some(mut prev_handle) = self.last_footstep_handle.take() {
-            prev_handle.stop(kira::tween::Tween {
-                duration: std::time::Duration::from_millis(25),
-                easing: kira::tween::Easing::Linear,
-                ..Default::default()
-            });
-        }
+        self.stop_last_footstep();
 
         if let Some(prepared) = self.get_or_prepare_sddata(chosen_idx).or_else(|| {
             self.footstep
                 .as_ref()
                 .and_then(|s| self.prepare_source_ref(s))
         }) {
-            let handle = engine.play_prepared_sfx_2d(&prepared, volume)?;
+            let mut handle = engine.play_prepared_sfx_2d(&prepared, volume)?;
+            if self.spatial_handles_paused {
+                handle.pause(kira::tween::Tween::default());
+            }
             self.last_footstep_handle = Some(handle);
             Ok((chosen_idx, None))
         } else {
@@ -224,7 +210,8 @@ impl MenuAudioBank {
         }
     }
 
-    /// Plays a flashlight toggle click (`FlashlightOn` when `turned_on == true`, `FlashlightOff` when `false`).
+    /// Plays a flashlight toggle click (`FlashlightOn` when `turned_on == true`, `FlashlightOff`
+    /// when `false`).
     pub fn play_flashlight_toggle(
         &self,
         engine: &mut AudioEngine,
@@ -313,8 +300,9 @@ impl MenuAudioBank {
         Ok(None)
     }
 
-    /// Resolves and plays any [`CutSfxCatalogEntry`] (`sddata.bin` unreferenced/3D cue, `voice.afs` stream,
-    /// or `sh2e/sound/extra/*.wav` bonus cue), stopping any previously auditioned cut audio first (`SH2-62`).
+    /// Resolves and plays any [`CutSfxCatalogEntry`] (`sddata.bin` unreferenced/3D cue, `voice.afs`
+    /// stream, or `sh2e/sound/extra/*.wav` bonus cue), stopping any previously auditioned cut audio
+    /// first (`SH2-62`).
     pub fn play_cut_catalog_entry(
         &mut self,
         engine: &mut AudioEngine,
@@ -388,123 +376,4 @@ impl MenuAudioBank {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::menu_sfx::SDDATA_PREPARED_LRU_CAPACITY;
-    use kira::manager::backend::mock::{MockBackend, MockBackendSettings};
-    use kira::manager::{AudioManager, AudioManagerSettings};
-    use kira::sound::static_sound::{StaticSoundData, StaticSoundSettings};
-    use kira::Frame;
-    use sh2_core::AudioPackPreference;
-    use std::sync::Arc;
-
-    fn empty_bank() -> MenuAudioBank {
-        MenuAudioBank::new_empty(AudioPackPreference::Auto, SDDATA_PREPARED_LRU_CAPACITY)
-    }
-
-    #[test]
-    fn looping_2d_se_stays_playing_past_buffer_end_and_stops_cleanly() {
-        let mut manager = AudioManager::<MockBackend>::new(AudioManagerSettings {
-            backend_settings: MockBackendSettings { sample_rate: 48000 },
-            ..Default::default()
-        })
-        .expect("MockBackend audio manager");
-
-        // 16-frame looping clip (`0x2742` Forest wind stand-in) and second looping clip (`0x4DB8` Rain)
-        let loop_wind = StaticSoundData {
-            sample_rate: 48000,
-            frames: Arc::from(vec![Frame::ZERO; 16]),
-            settings: StaticSoundSettings::new().loop_region(..),
-            slice: None,
-        };
-        let loop_rain = StaticSoundData {
-            sample_rate: 48000,
-            frames: Arc::from(vec![Frame::ZERO; 16]),
-            settings: StaticSoundSettings::new().loop_region(..),
-            slice: None,
-        };
-
-        let wind_handle = manager.play(loop_wind).expect("play looping wind");
-        let rain_handle = manager.play(loop_rain).expect("play looping rain");
-
-        let mut bank = empty_bank();
-        bank.active_looping_2d_handles.insert(0x2742, wind_handle);
-        bank.active_looping_2d_handles.insert(0x4DB8, rain_handle);
-
-        // Advance well past the 16-frame clip length: looping handles MUST stay Playing.
-        let backend = manager.backend_mut();
-        backend.on_start_processing();
-        for _ in 0..256 {
-            let _ = backend.process();
-        }
-        assert!(bank.is_looping_2d_se_playing(0x2742));
-        assert!(bank.is_looping_2d_se_playing(0x4DB8));
-        assert!(bank.is_any_se_playing(0x2742));
-
-        // Stop single looping SE (`0x2742`) while keeping `0x4DB8` active.
-        assert!(bank.stop_looping_se_id(0x2742));
-        assert!(!bank.stop_looping_se_id(0x2742));
-        assert!(!bank.is_looping_2d_se_playing(0x2742));
-        assert!(bank.is_looping_2d_se_playing(0x4DB8));
-
-        // Stop all remaining looping SEs cleanly (e.g. stage transition).
-        bank.stop_all_looping_se();
-        assert!(!bank.is_looping_2d_se_playing(0x4DB8));
-        assert!(bank.active_looping_2d_handles.is_empty());
-    }
-
-    #[test]
-    fn missing_or_unresolved_bank_lookups_return_none_headlessly() {
-        // Pure headless regression test (runs unconditionally on CI without an audio device):
-        // verifies that missing `sddata`, unresolved `se_id`, and absent menu/footstep slots
-        // resolve to `None` rather than substituting any fallback asset (`SH2-346`).
-        let bank = empty_bank();
-        assert!(bank.get_or_prepare_sddata(9999).is_none());
-        assert!(bank.resolve_prepared_se_id(0xDEAD).is_none());
-        assert!(bank.footstep.is_none());
-        assert!(bank.confirm.is_none());
-        assert!(bank.cursor_move.is_none());
-        assert!(bank.cancel.is_none());
-    }
-
-    #[test]
-    fn missing_or_unresolved_sfx_returns_none_without_synthetic_beep() {
-        // `AudioEngine` is concrete over `kira::DefaultBackend` (`cpal`) and requires a host
-        // audio device; skip gracefully on headless runners (headless lookup coverage is enforced
-        // by `missing_or_unresolved_bank_lookups_return_none_headlessly`).
-        let Ok(mut engine) = AudioEngine::new() else {
-            return;
-        };
-        let mut bank = empty_bank();
-
-        // Missing sddata index -> Ok(None), no synthetic sine-wave beep (`SH2-346`)
-        let sd = bank
-            .play_sddata_index(&mut engine, 9999, 1.0)
-            .expect("missing sddata must not error");
-        assert!(sd.is_none());
-
-        // Unresolved se_id -> Ok(None), no synthetic Confirm beep (`SH2-346`)
-        let se = bank
-            .play_se_id(&mut engine, 0xDEAD, 1.0)
-            .expect("unresolved se_id must not error");
-        assert!(se.is_none());
-
-        // Missing footstep asset -> Ok((idx, None)) and `last_footstep_handle` stays None (`SH2-346`)
-        let (_, foot) = bank
-            .play_footstep(&mut engine, false, SurfaceMaterial::Concrete, false, 1.0)
-            .expect("missing footstep must not error");
-        assert!(foot.is_none());
-        assert!(bank.last_footstep_handle.is_none());
-
-        // Missing menu cue on empty bank and `None` bank -> Ok(None) (`SH2-346`)
-        assert!(bank
-            .play(&mut engine, SoundCueKind::Confirm)
-            .expect("missing cue")
-            .is_none());
-        assert!(
-            crate::menu_sfx::play_menu_sound(&mut engine, None, SoundCueKind::Confirm)
-                .expect("none bank")
-                .is_none()
-        );
-    }
-}
+mod tests;

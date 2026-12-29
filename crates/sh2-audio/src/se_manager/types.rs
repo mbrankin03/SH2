@@ -114,6 +114,11 @@ pub struct Se2dSlot {
     pub last_attenuation_byte: u8,
     /// Last slewed direction angle in degrees (`+0x28`).
     pub last_direction_deg: i16,
+    /// Fractional remainder of `(dt_secs * SE_2D_SLEW_RATE_PER_SEC)` carried across frames so
+    /// high frame rates (> 128 FPS, where per-frame `dt * 128.0 < 1.0`) never truncate `max_step`
+    /// to `0` (`SH2-452`; preserves exact 128 units/sec rate of `SLUS_202.28` `SeCallPosChange`
+    /// `0x001926e0` / `sh2pc.exe` `FUN_005169f0` `0x005169f0`).
+    pub slew_frac_remainder: f32,
 }
 
 /// Single channel in the 8-channel `Se3dManager` pool (`se_3d_channel_data` `0x010e05d0`, `0x30` bytes/ch).

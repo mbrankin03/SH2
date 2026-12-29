@@ -130,14 +130,14 @@ fn sh2_447_ps189_away_endurance_gate_and_single_turn_corner_exit() {
     let mut exited_to_approach = false;
     let mut sub2_entries = 0u32;
     let mut prev_sub = 1u8;
-    let mut saw_step_sfx = false;
-    let mut csv = String::from("tick,x,z,yaw_deg,state,sub_state,timer_ticks,step_sfx\n");
+    let mut saw_shoot_sfx = false;
+    let mut csv = String::from("tick,x,z,yaw_deg,state,sub_state,timer_ticks,shoot_sfx\n");
 
     for tick in 0..300 {
         arena.pending_enemy_sfx.clear();
         arena.tick_with_collision(false, false, false, Some(&world), DT_60HZ);
-        let step_hit = arena.pending_enemy_sfx.iter().any(|ev| ev.se_id == 0x4718);
-        saw_step_sfx |= step_hit;
+        let shoot_hit = arena.pending_enemy_sfx.iter().any(|ev| ev.se_id == 0x4719);
+        saw_shoot_sfx |= shoot_hit;
         let e = eddie_mut(&mut arena);
         if e.state == EdbState::Away && e.sub_state == 2 && prev_sub != 2 {
             sub2_entries += 1;
@@ -165,7 +165,7 @@ fn sh2_447_ps189_away_endurance_gate_and_single_turn_corner_exit() {
             e.state,
             e.sub_state,
             e.timer_ticks,
-            u8::from(step_hit)
+            u8::from(shoot_hit)
         );
     }
     maybe_write_proof("ps189_away_escape.csv", &csv);
@@ -183,8 +183,8 @@ fn sh2_447_ps189_away_endurance_gate_and_single_turn_corner_exit() {
         "must not ping-pong back into Away sub 2 in the same corner"
     );
     assert!(
-        saw_step_sfx,
-        "Eddie footsteps (0x4718) must resume once moving out of corner"
+        saw_shoot_sfx,
+        "Eddie must re-engage combat (0x4719 gunshot via AllNoThru LOS) after exiting corner"
     );
 }
 
@@ -274,9 +274,12 @@ fn sh2_447_ps193_search_and_escape_wall_avoidance() {
 
     let mut entered_esc_sub1 = false;
     let mut resumed_sub2 = false;
+    let mut saw_step_sfx = false;
     let mut csv = String::from("tick,x,z,yaw_deg,state,sub_state,timer_ticks\n");
     for tick in 0..180 {
+        arena.pending_enemy_sfx.clear();
         arena.tick_with_collision(false, false, false, Some(&world), DT_60HZ);
+        saw_step_sfx |= arena.pending_enemy_sfx.iter().any(|ev| ev.se_id == 0x4718);
         let e = eddie_mut(&mut arena);
         if e.state == EdbState::Escape && e.sub_state == 1 {
             entered_esc_sub1 = true;
@@ -322,5 +325,9 @@ fn sh2_447_ps193_search_and_escape_wall_avoidance() {
     assert!(
         final_x < 142_500.0,
         "Eddie must turn and run away from east wall x=142850, got x={final_x:.1}"
+    );
+    assert!(
+        saw_step_sfx,
+        "Eddie footsteps (0x4718) must resume once running away from east wall"
     );
 }

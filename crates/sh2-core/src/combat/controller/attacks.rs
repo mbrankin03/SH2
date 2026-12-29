@@ -12,6 +12,7 @@ impl CombatController {
         self.anim_frame = 0.0;
         self.anim_ended = false;
         self.combo_requested = false;
+        self.shot_discharged = false;
         self.is_heavy_attack = false;
         self.active_attack = Some(ATK_PIPE_LUNGE);
         self.apply_clip_timing();
@@ -46,6 +47,10 @@ impl CombatController {
         self.anim_ended = false;
         self.combo_requested = false;
         self.handgun_rapid_chained = false;
+        // `shBattleAttackHitCheckInit` (`SLUS_202.28` `0x00123130` / `sh2pc.exe` `FUN_00544dd0`
+        // `0x00544dd0`), invoked on Kick/Stomp entry in `PlayerCheckAttack` (`0x0021c920` L611 /
+        // `FUN_00556d60` L3790), clears `*(chara + 0x140)` / `*(chara + 0x124)`.
+        self.shot_discharged = false;
         self.is_heavy_attack = is_stomp;
         self.stomp_sfx_fired = false;
 
@@ -71,6 +76,7 @@ impl CombatController {
         self.anim_frame = 0.0;
         self.anim_ended = false;
         self.combo_requested = false;
+        self.shot_discharged = false;
         self.is_heavy_attack = is_heavy;
 
         match self.weapon {
@@ -162,6 +168,7 @@ impl CombatController {
         self.anim_frame = 0.0;
         self.anim_ended = false;
         self.combo_requested = false;
+        self.shot_discharged = false;
         self.active_attack = Some(if is_sustained {
             ATK_HYPER_SPRAY_2
         } else {
@@ -228,6 +235,7 @@ impl CombatController {
         self.anim_ended = false;
         self.combo_requested = false;
         self.handgun_rapid_chained = false;
+        self.shot_discharged = false;
         self.reload_transferred = false;
 
         match self.weapon {

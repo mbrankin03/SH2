@@ -335,21 +335,4 @@ impl CombatController {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_fog_spray_flinches_player_1_to_1_per_player_check_damage() {
-        let mut ctrl = CombatController::new(false, false);
-        ctrl.weapon = WeaponGrip::WoodenPlank;
-        ctrl.mode = CombatMode::Swing;
-        ctrl.active_attack = Some(ATK_PLANK_LIGHT);
-        let initial_hp = ctrl.health;
-
-        ctrl.apply_damage(10.0, true);
-        assert_eq!(ctrl.mode, CombatMode::Hurt);
-        assert!(ctrl.active_attack.is_none());
-        assert!((ctrl.health - (initial_hp - 10.0)).abs() < 1e-4);
-        assert!(ctrl.pending_sfx.is_some());
-    }
-}
+mod tests;

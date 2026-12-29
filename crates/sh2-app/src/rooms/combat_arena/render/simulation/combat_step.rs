@@ -384,53 +384,22 @@ pub(super) fn step_combat_arena_ticks(
                 sh2_core::combat::FIREARM_HIT_SFX_DELAY_SECS,
             );
         }
-        let just_discharged = state.combat_arena.player.shot_discharged
-            && (!prev_shot_discharged
-                || state.combat_arena.player.attack_sequence != prev_attack_sequence);
-        if just_discharged {
-            let fallback_aim = state.combat_arena.aim_dir_override.unwrap_or_else(|| {
-                glam::Vec3::new(
-                    state.combat_arena.player_yaw.sin(),
-                    0.0,
-                    state.combat_arena.player_yaw.cos(),
-                )
-                .normalize_or(glam::Vec3::Z)
-            });
-            let (weapon_start_pos, _) = sh2_core::combat::james_weapon_start_ray(
-                &state.combat_arena.player_bone_pose,
-                state.combat_arena.player_position,
-                fallback_aim,
-            );
-            let (muzzle_pos, muzzle_dir) = sh2_core::combat::james_weapon_end_ray(
-                active_weapon,
-                &state.combat_arena.player_bone_pose,
-                state.combat_arena.player_position,
-                fallback_aim,
-                state.combat_arena.aim_dir_override.is_some(),
-            );
-            let max_range_mm = state.combat_arena.player.active_attack.map_or_else(
-                || super::super::vfx::firearm_max_range_mm(active_weapon),
-                |a| a.max_range,
-            );
-            let enable_spark_lights = state
-                .menu_ctrl
-                .options_menu
-                .original_config
-                .video
-                .enable_spark_flash_lights;
-            super::super::vfx::emit_firearm_ballistic_fx(
-                &mut state.vfx,
-                active_weapon,
-                weapon_start_pos,
-                muzzle_pos,
-                muzzle_dir,
-                max_range_mm,
-                any_enemy_damaged,
-                Some(&state.sim_core.collision),
-                enable_spark_lights,
-                &mut state.fx_rng,
-            );
-        }
+        let enable_spark_lights = state
+            .menu_ctrl
+            .options_menu
+            .original_config
+            .video
+            .enable_spark_flash_lights;
+        maybe_emit_firearm_ballistic_fx(
+            &mut state.vfx,
+            &state.combat_arena,
+            prev_shot_discharged,
+            prev_attack_sequence,
+            any_enemy_damaged,
+            Some(&state.sim_core.collision),
+            enable_spark_lights,
+            &mut state.fx_rng,
+        );
         atk_pressed = false;
         guard_pressed = false;
         native_light_pressed = false;
@@ -460,6 +429,57 @@ pub(super) fn step_combat_arena_ticks(
         chainsaw_attack_started,
         chainsaw_hit,
     }
+}
+
+/// Emits ejected shell casings, bullet impact sparks, and optional `SparkFlashLight` strictly
+/// when [`gun_fx::just_discharged_firearm`] confirms an active firearm discharge (`SH2-450`).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn maybe_emit_firearm_ballistic_fx(
+    vfx: &mut super::super::vfx::RuntimeVfxState,
+    arena: &sh2_core::combat::CombatArena,
+    prev_shot_discharged: bool,
+    prev_attack_sequence: u32,
+    any_enemy_damaged: bool,
+    collision: Option<&sh2_core::collision::CollisionWorld>,
+    enable_spark_lights: bool,
+    rng: &mut sh2_core::effects::FxRng,
+) {
+    if !gun_fx::just_discharged_firearm(&arena.player, prev_shot_discharged, prev_attack_sequence) {
+        return;
+    }
+    let active_weapon = arena.player.weapon;
+    let fallback_aim = arena.aim_dir_override.unwrap_or_else(|| {
+        glam::Vec3::new(arena.player_yaw.sin(), 0.0, arena.player_yaw.cos())
+            .normalize_or(glam::Vec3::Z)
+    });
+    let (weapon_start_pos, _) = sh2_core::combat::james_weapon_start_ray(
+        &arena.player_bone_pose,
+        arena.player_position,
+        fallback_aim,
+    );
+    let (muzzle_pos, muzzle_dir) = sh2_core::combat::james_weapon_end_ray(
+        active_weapon,
+        &arena.player_bone_pose,
+        arena.player_position,
+        fallback_aim,
+        arena.aim_dir_override.is_some(),
+    );
+    let max_range_mm = arena.player.active_attack.map_or_else(
+        || super::super::vfx::firearm_max_range_mm(active_weapon),
+        |a| a.max_range,
+    );
+    super::super::vfx::emit_firearm_ballistic_fx(
+        vfx,
+        active_weapon,
+        weapon_start_pos,
+        muzzle_pos,
+        muzzle_dir,
+        max_range_mm,
+        any_enemy_damaged,
+        collision,
+        enable_spark_lights,
+        rng,
+    );
 }
 
 /// Converts `r2_analog_pressure` into a PS2 `0..=255` melee attack pressure sample **only** when

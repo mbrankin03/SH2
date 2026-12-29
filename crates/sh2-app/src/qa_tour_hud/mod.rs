@@ -3,6 +3,8 @@
 //! Zero overhead and zero impact on normal gameplay when `--qa-tour` is not passed (`state.qa_tour == None`).
 
 mod render;
+#[cfg(test)]
+mod tests;
 
 use std::str::FromStr;
 
@@ -12,11 +14,13 @@ use sh2_core::campaign::{
 use sh2_core::combat::{CombatController, CombatMode, WeaponGrip};
 use sh2_core::cutscene::find_drama_demo_by_id;
 use sh2_core::event_camera::PostSequenceRestorePolicy;
-use sh2_core::events::{EventFlags, PROG_KEY_LEFT, PROG_KEY_RIGHT};
+use sh2_core::events::{
+    init_new_game, init_new_game_wish, ClearData, Sh2Rng, PROG_KEY_LEFT, PROG_KEY_RIGHT,
+};
 use sh2_core::inventory::InventoryManager;
-use sh2_core::scenario::ScenarioKind;
+use sh2_core::scenario::{player_base_max_hp, PlayableCharacter, ScenarioKind, ScenarioState};
 use sh2_core::GamepadSnapshot;
-use sh2_debug::{QaTourPlaylistKind, QaTourSession};
+use sh2_debug::{QaTourPlaylistKind, QaTourSession, QaTourStop};
 use winit::keyboard::KeyCode;
 
 use crate::state::AppState;
@@ -110,6 +114,62 @@ fn reset_and_sync_combat_ammo(state: &mut AppState) {
     state.sim_core.scenario.sync_legacy_views();
 }
 
+/// Deterministically resets transient runtime state, event flags, boss events, puzzle seeds,
+/// inventory, and active character/scenario for a clean [`QaTourStop`] warp (`SH2-457`).
+///
+/// Calls [`ScenarioState::reset_transient_runtime`] to clear `prog_runner`, `cutaway_overlay`,
+/// `active_elevator`, `event_main_sys_flags`, and restore `can_quicksave = true`, then re-seeds
+/// `flags` and `puzzle_state` via `init_new_game` / `init_new_game_wish` (using deterministic seed
+/// `0x1999_0901`, matching `ScenarioState::new`) so puzzle cutaways never inherit stale or zeroed
+/// codes across `PgUp`/`PgDn` warps.
+pub(crate) fn reset_scenario_for_qa_tour_stop(
+    scenario: &mut ScenarioState,
+    stop: &QaTourStop,
+) -> ScenarioKind {
+    let scenario_kind = if stop.stage_id >= 53 {
+        ScenarioKind::BornFromAWish
+    } else {
+        ScenarioKind::LetterFromSilentHeaven
+    };
+
+    scenario.reset_transient_runtime();
+    scenario.event_flags.clear();
+    scenario.boss_events = Default::default();
+    scenario.inventory_mgr = InventoryManager::new();
+    if scenario_kind == ScenarioKind::BornFromAWish {
+        init_new_game_wish(&mut scenario.flags, &mut scenario.puzzle_state);
+    } else {
+        let mut rng = Sh2Rng::new(0x1999_0901);
+        init_new_game(
+            &mut scenario.flags,
+            &mut scenario.puzzle_state,
+            &mut rng,
+            scenario.riddle_difficulty,
+            scenario.action_difficulty,
+            ClearData::default(),
+        );
+    }
+    scenario.scenario = scenario_kind;
+    scenario.character = if scenario_kind == ScenarioKind::BornFromAWish {
+        PlayableCharacter::Maria
+    } else {
+        PlayableCharacter::James
+    };
+    let base_max_hp = player_base_max_hp(scenario_kind, scenario.action_difficulty);
+    scenario.max_health = base_max_hp;
+    scenario.health = base_max_hp;
+    scenario.flashlight_on = false;
+    scenario.radio_on = false;
+    for &flag_id in stop.pre_set_flags {
+        scenario.flags.set(flag_id, true);
+    }
+    for &(item_id, qty) in stop.pre_grant_items {
+        scenario.inventory_mgr.give_raw(item_id, i32::from(qty));
+    }
+    scenario.sync_legacy_views();
+    scenario_kind
+}
+
 /// Loads the currently selected [`QaTourStop`](sh2_debug::QaTourStop) cleanly (even mid-cutscene or
 /// mid-boss-fight), resetting flags/inventory/ammo, loading stage/room, and queuing post-room-load
 /// boss spawns and DramaDemo cutscenes until async `RoomLoading` finishes.
@@ -139,21 +199,10 @@ pub(crate) fn load_current_qa_tour_stop(state: &mut AppState) {
     state.dev_console_surface = None;
     state.clear_held_gameplay_keys();
 
-    // Reset scenario flags, inventory, and player combat state for deterministic stop entry.
-    state.sim_core.scenario.flags = EventFlags::default();
-    state.sim_core.scenario.inventory_mgr = InventoryManager::new();
-    // Retail PC `FUN_00408260` (`sh2pc.exe` `0x00408315`): restore `DAT_0079b830 = 1` on warp.
-    state.sim_core.scenario.can_quicksave = true;
-    for &flag_id in stop.pre_set_flags {
-        state.sim_core.scenario.flags.set(flag_id, true);
-    }
-    for &(item_id, qty) in stop.pre_grant_items {
-        state
-            .sim_core
-            .scenario
-            .inventory_mgr
-            .give_raw(item_id, i32::from(qty));
-    }
+    // Reset transient cutaway/elevator/program state, puzzle seeds, flags, and inventory cleanly
+    // so previous stop state never bleeds across `PgUp`/`PgDn` warps (`SH2-457`).
+    let scenario = reset_scenario_for_qa_tour_stop(&mut state.sim_core.scenario, stop);
+    state.active_maria = scenario == ScenarioKind::BornFromAWish;
 
     state.sim_core.scenario.health = state.sim_core.scenario.max_health;
     state.combat_arena.player.health = state.sim_core.scenario.health;
@@ -161,17 +210,11 @@ pub(crate) fn load_current_qa_tour_stop(state: &mut AppState) {
     state.combat_arena.player.mode = CombatMode::Free;
     state.sim_core.animation_locked = false;
 
-    if let Some(on) = stop.flashlight_on {
-        state.sim_core.scenario.flashlight_on = on;
-        state.combat_arena.flashlight_on = on;
-    }
+    let flashlight_on = stop.flashlight_on.unwrap_or(false);
+    state.sim_core.scenario.flashlight_on = flashlight_on;
+    state.combat_arena.flashlight_on = flashlight_on;
 
     let (pos, yaw) = stop.resolve_spawn_pose();
-    let scenario = if stop.stage_id >= 53 {
-        ScenarioKind::BornFromAWish
-    } else {
-        ScenarioKind::LetterFromSilentHeaven
-    };
     let room_override = resolve_qa_tour_room_override(stop);
     crate::dev_console_hud::warp_to_stage_raw(
         state,
@@ -182,11 +225,10 @@ pub(crate) fn load_current_qa_tour_stop(state: &mut AppState) {
         scenario,
     );
 
-    // Re-apply explicit flashlight, weapon loadout, and magazine/spare ammo after `start_session`.
-    if let Some(on) = stop.flashlight_on {
-        state.sim_core.scenario.flashlight_on = on;
-        state.combat_arena.flashlight_on = on;
-    }
+    // Re-apply explicit flashlight (defaulting `None` to `false` so prior `Some(true)` never
+    // bleeds across stops), weapon loadout, and magazine/spare ammo after `start_session`.
+    state.sim_core.scenario.flashlight_on = flashlight_on;
+    state.combat_arena.flashlight_on = flashlight_on;
     reset_and_sync_combat_ammo(state);
     if let Some(grip) = stop
         .weapon_equip
@@ -411,159 +453,4 @@ pub(crate) fn handle_qa_tour_gamepad(state: &mut AppState, gp: &GamepadSnapshot)
         return true;
     }
     false
-}
-
-#[cfg(test)]
-mod tests {
-    use sh2_core::campaign::{
-        CampaignEffects, CampaignOrchestrator, DramaDemoTrigger, ScreenFadeState,
-    };
-    use sh2_core::config::OutdoorStreamingMode;
-    use sh2_core::event_camera::PostSequenceRestorePolicy;
-
-    use super::{
-        release_cutscene_fade_in_on_skip, reset_pending_cutscene_fade_in,
-        resolve_qa_tour_room_override, should_accept_qa_tour_input,
-        start_cutscene_with_held_fade_in, trigger_pending_cutscene_fade_in,
-    };
-
-    #[test]
-    fn qa_tour_room_override_defaults_to_cutscene_stage_name_when_room_id_is_none() {
-        let stop_without_room = sh2_debug::QaTourStop {
-            id: "test-cs-default",
-            title: "Test",
-            what_to_check: "Test",
-            stage_id: 5,
-            room_id: None,
-            spawn_pos_override: None,
-            cutscene_id: Some("first_battle"),
-            drop_into_gameplay_after_cutscene: true,
-            pre_grant_items: &[],
-            pre_set_flags: &[],
-            flashlight_on: None,
-            weapon_equip: None,
-            scripted_boss_spawns: &[],
-        };
-        assert_eq!(
-            resolve_qa_tour_room_override(&stop_without_room).as_deref(),
-            Some("cb54")
-        );
-
-        let stop_with_explicit_room = sh2_debug::QaTourStop {
-            room_id: Some("ap30"),
-            ..stop_without_room
-        };
-        assert_eq!(
-            resolve_qa_tour_room_override(&stop_with_explicit_room).as_deref(),
-            Some("ap30")
-        );
-    }
-
-    #[test]
-    fn qa_tour_input_gate_blocks_all_menus_and_overlays() {
-        assert!(should_accept_qa_tour_input(
-            true, false, false, false, false, false
-        ));
-        assert!(!should_accept_qa_tour_input(
-            false, false, false, false, false, false
-        ));
-        assert!(!should_accept_qa_tour_input(
-            true, true, false, false, false, false
-        ));
-        assert!(!should_accept_qa_tour_input(
-            true, false, true, false, false, false
-        ));
-        assert!(!should_accept_qa_tour_input(
-            true, false, false, true, false, false
-        ));
-        assert!(!should_accept_qa_tour_input(
-            true, false, false, false, true, false
-        ));
-        assert!(!should_accept_qa_tour_input(
-            true, false, false, false, false, true
-        ));
-    }
-
-    #[test]
-    fn qa_tour_cutscene_launch_holds_black_fade_until_media_attaches() {
-        let mut orch = CampaignOrchestrator::from_saved_stage(
-            3,
-            Some("ob01".to_string()),
-            [0.0, 0.0, 0.0],
-            0.0,
-            OutdoorStreamingMode::default(),
-            false,
-        );
-        assert_eq!(orch.fade.black_alpha(), 1.0);
-
-        let mut effects = CampaignEffects::default();
-        let mut pending_fade_in = false;
-        start_cutscene_with_held_fade_in(
-            &mut orch,
-            DramaDemoTrigger {
-                demo_no: 2,
-                demo_id: Some("tenbou"),
-                post_pos: Some([0.0, 0.0, 0.0]),
-                post_yaw: Some(0.0),
-                restore_policy: PostSequenceRestorePolicy::ReevaluateAtPlayerPose,
-            },
-            &mut effects,
-            &mut pending_fade_in,
-        );
-        assert!(pending_fade_in);
-        assert_eq!(orch.fade, ScreenFadeState::new_black());
-        // Even if async cutscene loading takes > 1s, fade stays black until frame 0 attaches.
-        orch.fade.tick(1.0);
-        assert_eq!(orch.fade.black_alpha(), 1.0);
-
-        trigger_pending_cutscene_fade_in(&mut orch, &mut pending_fade_in);
-        assert!(!pending_fade_in);
-        assert_ne!(orch.fade, ScreenFadeState::new_black());
-        orch.fade.tick(1.0);
-        assert_eq!(orch.fade.black_alpha(), 0.0);
-    }
-
-    #[test]
-    fn qa_tour_skip_cutscene_and_room_exit_clear_pending_fade_in() {
-        let mut orch = CampaignOrchestrator::from_saved_stage(
-            35,
-            Some("ps97".to_string()),
-            [0.0, 0.0, 0.0],
-            0.0,
-            OutdoorStreamingMode::default(),
-            false,
-        );
-        let mut effects = CampaignEffects::default();
-        let mut pending_fade_in = false;
-        start_cutscene_with_held_fade_in(
-            &mut orch,
-            DramaDemoTrigger {
-                demo_no: 67,
-                demo_id: Some("papa_agl_a"),
-                post_pos: None,
-                post_yaw: None,
-                restore_policy: PostSequenceRestorePolicy::ReevaluateAtPlayerPose,
-            },
-            &mut effects,
-            &mut pending_fade_in,
-        );
-        assert!(pending_fade_in);
-        assert_eq!(orch.fade.black_alpha(), 1.0);
-
-        // `DevCommand::SkipCutscene` (`F9`) must clear the latch and release black fade.
-        release_cutscene_fade_in_on_skip(Some(&mut orch), &mut pending_fade_in);
-        assert!(!pending_fade_in);
-        orch.fade.tick(1.0);
-        assert_eq!(orch.fade.black_alpha(), 0.0);
-
-        // Skipping without an active orchestrator still clears the latch safely.
-        pending_fade_in = true;
-        release_cutscene_fade_in_on_skip(None, &mut pending_fade_in);
-        assert!(!pending_fade_in);
-
-        // Returning to menu (`exit_room_to_menu_with_sfx`) clears any stale pending latch.
-        pending_fade_in = true;
-        reset_pending_cutscene_fade_in(&mut pending_fade_in);
-        assert!(!pending_fade_in);
-    }
 }

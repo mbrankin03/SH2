@@ -10,14 +10,19 @@
 
 pub(crate) mod cutscene;
 pub(crate) mod fmv;
+pub(crate) mod preload;
 pub(crate) mod room;
 pub(crate) mod texture_reload;
+pub(crate) mod warm_cache;
 
 pub(crate) use cutscene::{
     finalize_drama_demo, find_resident_cutscene_stage_map, spawn_drama_demo_load,
     PendingDramaDemoLoad,
 };
 pub(crate) use fmv::{finalize_fmv_open, spawn_fmv_open, PendingFmvOpen};
+pub(crate) use preload::{
+    dispatch_campaign_room_load, update_adjacent_room_preload, AdjacentRoomPreloader,
+};
 pub(crate) use room::{apply_prepared_room_load, spawn_room_load, PendingRoomLoad};
 pub(crate) use texture_reload::{
     spawn_texture_reload, step_prepared_texture_reload_upload, PendingTextureReload,
@@ -58,6 +63,10 @@ pub(crate) struct AsyncLoadCoordinator {
     pub prewarm_room: Option<PrewarmRoom>,
     /// Background-prewarmed opening FMV (`toilet.bik`) during New Game's 2.0s fade-out (`SH2-219`).
     pub prewarm_fmv: Option<PrewarmFmv>,
+    /// Single low-priority background adjacent indoor room preloader (`SH2-456`).
+    pub room_preloader: AdjacentRoomPreloader,
+    /// Byte-budgeted GPU texture deduplication cache for connected indoor `.map` rooms (`SH2-456`).
+    pub indoor_tex_cache: sh2_renderer::IndoorMapTextureCache,
 }
 
 impl AsyncLoadCoordinator {
@@ -90,6 +99,8 @@ impl AsyncLoadCoordinator {
         self.pending_fmv = None;
         self.pending_texture_reload = None;
         self.pending_texture_upload = None;
+        self.room_preloader.cancel_and_clear();
+        self.indoor_tex_cache.clear();
     }
 
     /// Cancels all in-flight and pre-warmed jobs (e.g. when returning to the Title Screen).

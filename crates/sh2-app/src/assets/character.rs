@@ -1,15 +1,20 @@
 //! Character, enemy, weapon, and Model Viewer `.mdl`/`.anm`/`.cls` asset loading (`SH2-181`).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use sh2_assets::formats::anm::{compute_bind_locals, parse_anm, AnimationFile, AnimationFrame};
 use sh2_assets::formats::cls::{parse_cls, ClsFile};
-use sh2_assets::formats::kg::{companion_shadow_kg1_path, parse_kg1, KgFile};
+use sh2_assets::formats::kg::KgFile;
 use sh2_assets::formats::mdls::{companion_texture_mdl_path, parse_mdl, ModelFile};
 use sh2_core::config::WorldTextureQuality;
 use sh2_core::{FootIkSolver, SecondaryBonePhysics};
 use sh2_renderer::{GpuSkeletalMesh, RenderContext, SkeletalVertex};
+
+use super::character_bytes::{
+    estimate_character_geometry_bytes, estimate_prepared_texture_slots_bytes,
+};
+pub(crate) use super::character_kg1::load_character_kg1;
 
 use super::character_textures::{
     build_character_texture_bind_groups_for_quality, load_sh2e_model_textures,
@@ -54,6 +59,8 @@ pub(crate) struct CharacterAsset {
     pub gpu_vertex_scratch: Vec<SkeletalVertex>,
     /// Single-tier active GPU diffuse texture bind groups matching `loaded_texture_quality` (`SH2-181`).
     pub texture_bind_groups: Vec<Arc<wgpu::BindGroup>>,
+    /// Estimated GPU VRAM bytes (geometry + active mip/normal textures) for byte-budgeted warm LRU (`SH2-456`).
+    pub estimated_vram_bytes: usize,
     /// Active [`WorldTextureQuality`] tier currently resident in `texture_bind_groups` (`SH2-181`).
     pub loaded_texture_quality: WorldTextureQuality,
     /// Disk source metadata used to reload `texture_bind_groups` on demand when quality changes.
@@ -102,6 +109,8 @@ impl CharacterAsset {
         slots: &[PreparedCharacterTextureSlot],
     ) {
         self.texture_bind_groups = upload_prepared_character_textures(ctx, slots);
+        self.estimated_vram_bytes = estimate_character_geometry_bytes(&self.model)
+            .saturating_add(estimate_prepared_texture_slots_bytes(slots));
         self.loaded_texture_quality = quality;
     }
 }
@@ -122,6 +131,14 @@ pub(crate) struct PreparedCharacterAsset {
 }
 
 impl PreparedCharacterAsset {
+    /// Estimates total GPU VRAM bytes (geometry + prepared diffuse/normal textures) (`SH2-456`).
+    #[must_use]
+    pub fn estimated_vram_bytes(&self) -> usize {
+        estimate_character_geometry_bytes(&self.model).saturating_add(
+            estimate_prepared_texture_slots_bytes(&self.prepared_textures),
+        )
+    }
+
     /// Uploads the skeletal mesh buffers and pre-prepared textures to the GPU on the main thread.
     pub fn upload_to_gpu(mut self, ctx: &RenderContext) -> CharacterAsset {
         let model_name = self
@@ -129,6 +146,7 @@ impl PreparedCharacterAsset {
             .as_ref()
             .map(|s| s.mdl_rel_path.as_str())
             .unwrap_or(self.name);
+        let estimated_vram_bytes = self.estimated_vram_bytes();
         let mut gpu_mesh = ctx.compile_skeletal_mesh_named(&self.model, model_name);
         // Release CPU texture payload buffers after `compile_skeletal_mesh_named` has inspected
         // `model.is_dxt4_texture` (`SH2-181`, `SH2-348`).
@@ -174,6 +192,7 @@ impl PreparedCharacterAsset {
             morphed_positions_scratch,
             gpu_vertex_scratch,
             texture_bind_groups,
+            estimated_vram_bytes,
             loaded_texture_quality: self.quality,
             texture_source: self.texture_source,
             secondary_physics,
@@ -456,48 +475,6 @@ pub(crate) fn select_foot_ik(name: &str, model_name: &str) -> FootIkSolver {
 #[cfg(test)]
 #[path = "character_kg1_tests.rs"]
 mod character_kg1_tests;
-
-/// Loads a character's `.kg1` stencil/drop-shadow model from disk (`sh2shd_shadow_model.c`,
-/// `SH2-268`, `SH2-438`).
-///
-/// Tries the direct `<stem>.kg1` sibling first (with `sh2e/` -> `data/` fallback), and when that
-/// file is missing or a 0-byte retail placeholder (e.g. `hhl_jms.kg1`, `hll_jms.kg1`,
-/// `lll_jms.kg1`, `lll_mar.kg1`), falls back to [`companion_shadow_kg1_path`] matching
-/// `SLUS_202.28` `CharaDataLoadStage` (`0x00235fe0`) and `CharaDataLoadRoom` (`0x00236170`).
-/// Intentionally shadowless 0-byte assets (`boat.kg1`, `bos.kg1`, `tyu.kg1`, `item/*.kg1`) and
-/// mirror reflection models (`r*.mdl`) return `None`.
-pub(crate) fn load_character_kg1(base: &Path, mdl_rel: &str) -> Option<KgFile> {
-    let read_non_empty_kg1 = |rel: &str| -> Option<KgFile> {
-        let bytes = std::fs::read(base.join(rel)).ok().or_else(|| {
-            let stripped = rel.strip_prefix("sh2e/")?;
-            std::fs::read(base.join("data").join(stripped)).ok()
-        })?;
-        parse_kg1(&bytes).ok().filter(|k| !k.parts.is_empty())
-    };
-
-    if let Some(kg_rel) = mdl_rel.strip_suffix(".mdl").map(|s| format!("{s}.kg1")) {
-        if let Some(kg) = read_non_empty_kg1(&kg_rel) {
-            return Some(kg);
-        }
-    }
-
-    let companion_rel = companion_shadow_kg1_path(mdl_rel)?;
-    let mut kg = read_non_empty_kg1(companion_rel)?;
-    // Playable/companion 36-bone Maria rigs (`lll_mar.mdl` `0x105` and `lxx_mar.mdl` `0x10e`)
-    // share 73-bone NPC Maria's `hhh_mar.kg1` (`0x106`, bone IDs `0..=41`); remap every part's
-    // bone ID through `sh2shd_make_reftag_pool_char_p_maria` (`SLUS_202.28` `0x0018c420`,
-    // `sh2shd/sh2shd_char_jms.c:257-325`) so max bone ID `41 -> 32 < 36`.
-    let file_name = mdl_rel.rsplit(['/', '\\']).next().unwrap_or(mdl_rel);
-    if file_name.eq_ignore_ascii_case("lll_mar.mdl")
-        || file_name.eq_ignore_ascii_case("lxx_mar.mdl")
-    {
-        for part in &mut kg.parts {
-            part.bone_or_object_id =
-                sh2_renderer::shadow::sh2shd_remap_p_maria_bone_id(part.bone_or_object_id);
-        }
-    }
-    Some(kg)
-}
 
 /// Locate authentic character, enemy, boss, or weapon model and animation on disk for the single
 /// active [`WorldTextureQuality`] tier (`SH2-181`).

@@ -8,6 +8,7 @@
 //! - [`orchestrator`]: Deterministic [`CampaignOrchestrator`] driving `SimulationCore`, `EventEngine`,
 //!   and `OutdoorTileStreamer` while emitting typed [`CampaignEffects`] for `sh2-app`.
 
+pub mod adjacent_rooms;
 pub mod boat_state;
 pub(crate) mod connect;
 pub mod cutscene_handoff;
@@ -33,6 +34,7 @@ pub mod stage_props;
 pub mod stage_runtime;
 pub mod state;
 
+pub use adjacent_rooms::{adjacent_door_rooms, AdjacentDoorRoom};
 pub use boat_state::{
     apply_boat_water_height, boat_anim_frame_range, james_boat_anim_frame_range,
     resolve_james_boat_hand_poses, sample_clip_loop_frames, CampaignBoatPhase,

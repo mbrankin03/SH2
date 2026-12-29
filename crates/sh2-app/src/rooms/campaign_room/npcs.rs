@@ -101,6 +101,23 @@ impl CampaignNpcAssetCache {
         self.assets.len()
     }
 
+    /// Returns `true` if `(kind, anm_rel_path)` is already resident in GPU memory (`SH2-456`).
+    #[must_use]
+    pub fn has_loaded_npc(&self, kind: CampaignNpcKind, anm_rel_path: &'static str) -> bool {
+        self.assets.contains_key(&(kind, anm_rel_path))
+    }
+
+    /// Inserts an asynchronously pre-uploaded NPC asset so the first `sync_active_npcs` frame
+    /// hits resident GPU memory with zero synchronous disk I/O (`SH2-456`).
+    pub fn insert_loaded_npc(
+        &mut self,
+        kind: CampaignNpcKind,
+        anm_rel_path: &'static str,
+        asset: CharacterAsset,
+    ) {
+        self.assets.insert((kind, anm_rel_path), Some(asset));
+    }
+
     #[cfg(test)]
     pub(crate) fn anim_clock(&self, kind: CampaignNpcKind) -> Option<(u16, f32)> {
         self.anim_clocks.get(&kind).copied()

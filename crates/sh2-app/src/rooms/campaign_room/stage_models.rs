@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 
 use crate::assets::{load_character_asset, CharacterAsset};
+use crate::async_loader::warm_cache::{WarmAssetLru, WarmCachePolicy};
 use sh2_assets::formats::anm::{
     compute_skin_matrices_with_inv_into, evaluate_pose_into, interpolate_frames_into,
 };
@@ -39,6 +40,8 @@ pub(crate) struct CampaignStageModelCache {
     pub active_models: Vec<StageModelInstance>,
     /// Shared `.mdl` (and optional `.anm`) GPU assets keyed by [`StageModelKind`].
     shared_assets: HashMap<StageModelKind, Option<CharacterAsset>>,
+    /// Byte-budgeted LRU warm cache retaining evicted animated stage models (`SH2-456`).
+    warm_cache: WarmAssetLru<StageModelKind, CharacterAsset>,
     /// Per-`(kind, instance_id)` lightweight `GpuSkeletalMesh` handles + skinning matrix buffers.
     instances: HashMap<(StageModelKind, u8), StageModelGpuState>,
 }
@@ -50,12 +53,60 @@ impl CampaignStageModelCache {
         Self {
             active_models: Vec::new(),
             shared_assets: HashMap::new(),
+            warm_cache: WarmAssetLru::default_desktop(),
             instances: HashMap::new(),
         }
     }
 
-    /// Synchronizes active animated stage models from `sh2-core`, lazy-loading any newly visible
-    /// `.mdl` (and optional `.anm`) asset once and evicting unused kinds when leaving a stage.
+    /// Updates warm-cache policy and byte budget, purging stale-policy entries immediately (`SH2-456`).
+    pub fn set_warm_policy_and_budget(
+        &mut self,
+        quality: WorldTextureQuality,
+        enable_sh2ee_world_fixes: bool,
+        budget_bytes: usize,
+    ) -> bool {
+        let policy = WarmCachePolicy::new(quality, enable_sh2ee_world_fixes);
+        self.warm_cache.set_policy_and_budget(policy, budget_bytes)
+    }
+
+    /// Returns `true` if `kind` is active or warm-cached at the current policy (`SH2-456`).
+    #[must_use]
+    pub fn has_loaded_or_warm(&self, kind: StageModelKind) -> bool {
+        self.shared_assets.contains_key(&kind) || self.warm_cache.contains_key(&kind)
+    }
+
+    /// Inserts an asynchronously pre-uploaded stage model into active `shared_assets` so frame 1
+    /// hits resident GPU memory even under a tight low-RAM warm budget (`SH2-456`). Any asset
+    /// unused on frame 1 is subsequently moved into `warm_cache` by `sync_active_models`.
+    pub fn insert_active_preloaded_asset(&mut self, kind: StageModelKind, asset: CharacterAsset) {
+        self.shared_assets.insert(kind, Some(asset));
+    }
+
+    /// Inserts an asynchronously pre-uploaded stage model into warm storage (`SH2-456`).
+    pub fn insert_warm_asset(&mut self, kind: StageModelKind, asset: CharacterAsset) {
+        let bytes = asset.estimated_vram_bytes;
+        self.warm_cache.insert(kind, asset, bytes, false);
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn warm_lru_bytes(&self) -> usize {
+        self.warm_cache.lru_bytes()
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn oldest_warm_seq(&self) -> Option<u64> {
+        self.warm_cache.oldest_unpinned_seq()
+    }
+
+    pub fn evict_oldest_warm(&mut self) -> bool {
+        self.warm_cache.evict_oldest_unpinned()
+    }
+
+    /// Synchronizes active animated stage models from `sh2-core`, promoting warm-cached entries or
+    /// lazy-loading any newly visible `.mdl` (and optional `.anm`) asset once and moving unused
+    /// kinds into the bounded warm cache when leaving a stage.
     ///
     /// Returns `true` iff at least one `.mdl` synchronously loaded from disk.
     pub fn sync_active_models(
@@ -69,16 +120,36 @@ impl CampaignStageModelCache {
             self.active_models.extend_from_slice(models);
         }
 
+        if self.warm_cache.policy().quality != quality {
+            let fixes = self.warm_cache.policy().enable_sh2ee_world_fixes;
+            let budget = self.warm_cache.budget_bytes();
+            self.warm_cache
+                .set_policy_and_budget(WarmCachePolicy::new(quality, fixes), budget);
+        }
+
         self.instances.retain(|&(kind, inst_id), _| {
             self.active_models
                 .iter()
                 .any(|m| m.kind == kind && m.instance_id == inst_id && m.visible)
         });
-        self.shared_assets.retain(|&kind, _| {
-            self.active_models
-                .iter()
-                .any(|m| m.kind == kind && m.visible)
-        });
+        let evicted_kinds: Vec<StageModelKind> = self
+            .shared_assets
+            .keys()
+            .copied()
+            .filter(|&kind| {
+                !self
+                    .active_models
+                    .iter()
+                    .any(|m| m.kind == kind && m.visible)
+            })
+            .collect();
+        for kind in evicted_kinds {
+            if let Some(Some(asset)) = self.shared_assets.remove(&kind) {
+                if asset.loaded_texture_quality == quality {
+                    self.insert_warm_asset(kind, asset);
+                }
+            }
+        }
 
         let mut loaded_any = false;
         for model in &self.active_models {
@@ -88,30 +159,34 @@ impl CampaignStageModelCache {
             if let std::collections::hash_map::Entry::Vacant(vac) =
                 self.shared_assets.entry(model.kind)
             {
-                let data_prefixed = format!("data/{}", model.asset_rel_path);
-                let anm_data_prefixed = model.anm_rel_path.map(|p| format!("data/{p}"));
-                let anm_candidates: Vec<&str> = match (&anm_data_prefixed, model.anm_rel_path) {
-                    (Some(prefixed), Some(raw)) => vec![prefixed.as_str(), raw],
-                    _ => Vec::new(),
-                };
-                let loaded = load_character_asset(
-                    ctx,
-                    model.asset_rel_path,
-                    &[data_prefixed.as_str(), model.asset_rel_path],
-                    &anm_candidates,
-                    quality,
-                );
-                if loaded.is_some() {
-                    loaded_any = true;
-                    tracing::info!(
-                        "[Campaign StageModel] Loaded {:?} ({:#06x} {}, anm={:?})",
-                        model.kind,
-                        model.model_kind_id,
+                if let Some(warm_asset) = self.warm_cache.take(&model.kind) {
+                    vac.insert(Some(warm_asset));
+                } else {
+                    let data_prefixed = format!("data/{}", model.asset_rel_path);
+                    let anm_data_prefixed = model.anm_rel_path.map(|p| format!("data/{p}"));
+                    let anm_candidates: Vec<&str> = match (&anm_data_prefixed, model.anm_rel_path) {
+                        (Some(prefixed), Some(raw)) => vec![prefixed.as_str(), raw],
+                        _ => Vec::new(),
+                    };
+                    let loaded = load_character_asset(
+                        ctx,
                         model.asset_rel_path,
-                        model.anm_rel_path,
+                        &[data_prefixed.as_str(), model.asset_rel_path],
+                        &anm_candidates,
+                        quality,
                     );
+                    if loaded.is_some() {
+                        loaded_any = true;
+                        tracing::info!(
+                            "[Campaign StageModel] Loaded {:?} ({:#06x} {}, anm={:?})",
+                            model.kind,
+                            model.model_kind_id,
+                            model.asset_rel_path,
+                            model.anm_rel_path,
+                        );
+                    }
+                    vac.insert(loaded);
                 }
-                vac.insert(loaded);
             }
 
             let inst_key = (model.kind, model.instance_id);
@@ -142,11 +217,12 @@ impl CampaignStageModelCache {
         }
     }
 
-    /// Clears active models and evicts all resident GPU assets (e.g. returning to Title).
+    /// Clears active models and evicts all resident + warm-cached GPU assets (Title / Options).
     pub fn clear(&mut self) {
         self.active_models.clear();
         self.instances.clear();
         self.shared_assets.clear();
+        self.warm_cache.clear();
     }
 
     /// Evaluates world-space skinning matrices for each visible [`StageModelInstance`]:

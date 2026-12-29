@@ -216,7 +216,7 @@ pub const SPEC_MARY_BOSS: GrappleSpec = GrappleSpec {
     strike_id: 65, // Retail PC 0x41 (SLUS 59 + 6)
     hug_id: 66,    // Retail PC 0x42 (SLUS 60 + 6, ap=0.20 * 30Hz = 6.0 DPS)
     timer_col: 3,
-    // Retail PC `sh2_attack_list[66].max_range` (`sh2pc.exe` `0x00629000`).
+    // Retail PC `sh2_attack_list[66].max_range` (`sh2pc.exe` `0x00629948`).
     grab_range: 300.0,
     hold_dps: 6.0,
     // `bos_anim` `aid 5804` (`SLUS 0x00396d20` / `sh2pc 0x006b2a9c`): `89..=112` @ `2048` (30.0 fps).

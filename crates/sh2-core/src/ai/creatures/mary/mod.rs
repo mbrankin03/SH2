@@ -158,9 +158,15 @@ impl MaryBossController {
             || xz_dist(self.position, BOS_STAIR_OBSTACLE_PC.0) < BOS_STAIR_OBSTACLE_PC.1
     }
 
-    /// Evaluate `enBOSCanAttackPlayer` (`SLUS 0x00140a20` / `sh2pc 0x004b4790`) without mercy guard.
+    /// Evaluate `enBOSCanAttackPlayer` (`SLUS 0x00140a20` / `sh2pc 0x004b4790`) without mercy guard
+    /// or `enCheckNoDamageHuman` gate.
     pub fn can_attack_player(&self, target: &PerceivableTarget) -> u8 {
-        self.can_attack_player_with_guard(target, DifficultyLevel::Normal, false)
+        self.can_attack_player_with_guard_and_no_damage(
+            target,
+            DifficultyLevel::Normal,
+            false,
+            false,
+        )
     }
 
     /// Evaluate `enBOSCanAttackPlayer` (`SLUS 0x00140a20` / `sh2pc 0x004b4790`), including the
@@ -172,6 +178,28 @@ impl MaryBossController {
         difficulty: DifficultyLevel,
         player_melee_swinging: bool,
     ) -> u8 {
+        self.can_attack_player_with_guard_and_no_damage(
+            target,
+            difficulty,
+            player_melee_swinging,
+            false,
+        )
+    }
+
+    /// Evaluate `enBOSCanAttackPlayer` (`SLUS 0x00140a20` / `sh2pc 0x004b4790`) with both the
+    /// Beginner/Easy mercy guard (`FUN_004a6730`) and `enCheckNoDamageHuman` (`SLUS 0x001427e0` /
+    /// `sh2pc 0x004a6450`) gate: when `player_no_damage` is `true`, neither strangle grab (`2`) nor
+    /// tentacle whip (`1`) may initiate.
+    pub fn can_attack_player_with_guard_and_no_damage(
+        &self,
+        target: &PerceivableTarget,
+        difficulty: DifficultyLevel,
+        player_melee_swinging: bool,
+        player_no_damage: bool,
+    ) -> u8 {
+        if player_no_damage {
+            return 0;
+        }
         let dx = target.position.x - self.position.x;
         let dz = target.position.z - self.position.z;
         let dist = xz_dist(self.position, target.position);

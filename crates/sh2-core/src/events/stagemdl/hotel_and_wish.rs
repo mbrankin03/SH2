@@ -309,8 +309,23 @@ pub(super) fn tick_stage43_hotel_otherworld_elevator(
     });
 }
 
+/// Rooftop Final Boss stairwell collapse Phase 1 Y threshold (`sh2pc.exe` `.rdata` `0x006388c4`,
+/// compared at `0x0043f6be..0x0043f6cc`: `james.y < -11200.0` sets Flag `503`).
+const ROOFTOP_BED_DROP_PHASE1_Y_MM: f32 = -11_200.0;
+/// Rooftop Final Boss stairwell collapse Phase 2 Y threshold (`sh2pc.exe` `.rdata` `0x006388c0`,
+/// compared at `0x0043f6d8..0x0043f6e6`: `james.y < -16000.0`).
+const ROOFTOP_BED_DROP_PHASE2_Y_MM: f32 = -16_000.0;
+/// Stair-top landing safe box min X (`sh2pc.exe` `.rdata` `0x006388bc`, `0x0043f6e8..0x0043f6f6`).
+const ROOFTOP_STAIR_LANDING_MIN_X_MM: f32 = 61_400.0;
+/// Stair-top landing safe box max X (`sh2pc.exe` `.rdata` `0x006388b8`, `0x0043f6f8..0x0043f706`).
+const ROOFTOP_STAIR_LANDING_MAX_X_MM: f32 = 62_700.0;
+/// Stair-top landing safe box min Z (`sh2pc.exe` `.rdata` `0x006388b0`, `0x0043f718..0x0043f726`).
+const ROOFTOP_STAIR_LANDING_MIN_Z_MM: f32 = 55_000.0;
+/// Stair-top landing safe box max Z (`sh2pc.exe` `.rdata` `0x006388b4`, `0x0043f708..0x0043f716`).
+const ROOFTOP_STAIR_LANDING_MAX_Z_MM: f32 = 56_250.0;
+
 /// Advances Stages `48..=51` Final Boss Rooftop Bed/Frame (`0x0517`, `lsi.mdl`,
-/// `sh2pc.exe` `0x0043f460..0x0043f6b5`).
+/// `sh2pc.exe` `0x0043f460..0x0043f756`).
 pub(super) fn tick_stages48_51_rooftop_bed_frame(
     mgr: &mut StageModelManager,
     input: &StageModelTickInput<'_>,
@@ -318,9 +333,11 @@ pub(super) fn tick_stages48_51_rooftop_bed_frame(
     out: &mut StageModelTickOutput,
 ) {
     let mut overrides = Vec::with_capacity(8);
+    let mut phase1_active = input.flags.get(FLAG_ROOFTOP_BED_DROP_PHASE1);
+    let phase2_active = input.flags.get(FLAG_ROOFTOP_BED_DROP_PHASE2);
 
     // Phase 1 (`Flag 503`, `flag_work[15] & 0x00800000`, `sh2pc.exe` `0x0043f47d..0x0043f599`):
-    if input.flags.get(FLAG_ROOFTOP_BED_DROP_PHASE1) {
+    if phase1_active {
         mgr.rooftop_bed_frame.phase1_secs += dt;
         let t1 = mgr.rooftop_bed_frame.phase1_secs;
         let dy1 = t1 * t1 * ROOFTOP_BED_DROP_ACCEL_MM_PER_SEC2;
@@ -334,7 +351,7 @@ pub(super) fn tick_stages48_51_rooftop_bed_frame(
     }
 
     // Phase 2 (`Flag 504`, `flag_work[15] & 0x01000000`, `sh2pc.exe` `0x0043f59c..0x0043f6b5`):
-    if input.flags.get(FLAG_ROOFTOP_BED_DROP_PHASE2) {
+    if phase2_active {
         mgr.rooftop_bed_frame.phase2_secs += dt;
         let t2 = mgr.rooftop_bed_frame.phase2_secs;
         let dy2 = t2 * t2 * ROOFTOP_BED_DROP_ACCEL_MM_PER_SEC2;
@@ -345,6 +362,32 @@ pub(super) fn tick_stages48_51_rooftop_bed_frame(
                 rotation_rad: [0.0, 0.0, 0.0],
             });
         }
+    }
+
+    // Rooftop stairwell collapse triggers (`sh2pc.exe` `0x0043f6b8..0x0043f732`):
+    // - `Flag 503` when `james.y < -11200.0` (strict `<`).
+    // - `Flag 504` when `james.y < -16000.0` AND outside landing box `[61400, 62700] x [55000, 56250]`.
+    if let Some(p) = input.player_pos_mm {
+        if p[1] < ROOFTOP_BED_DROP_PHASE1_Y_MM {
+            if !phase1_active {
+                out.set_flags.push(FLAG_ROOFTOP_BED_DROP_PHASE1);
+            }
+            phase1_active = true;
+        }
+        let outside_landing = p[0] < ROOFTOP_STAIR_LANDING_MIN_X_MM
+            || p[0] > ROOFTOP_STAIR_LANDING_MAX_X_MM
+            || p[2] > ROOFTOP_STAIR_LANDING_MAX_Z_MM
+            || p[2] < ROOFTOP_STAIR_LANDING_MIN_Z_MM;
+        if p[1] < ROOFTOP_BED_DROP_PHASE2_Y_MM && outside_landing && !phase2_active {
+            out.set_flags.push(FLAG_ROOFTOP_BED_DROP_PHASE2);
+        }
+    }
+
+    // `sh2pc.exe` `0x0043f732..0x0043f752`: reset both timers (`DAT_00932910`, `DAT_0093295c`)
+    // whenever `Flag 503` is still unset after the trigger check.
+    if !phase1_active {
+        mgr.rooftop_bed_frame.phase1_secs = 0.0;
+        mgr.rooftop_bed_frame.phase2_secs = 0.0;
     }
 
     out.instances.push(StageModelInstance {

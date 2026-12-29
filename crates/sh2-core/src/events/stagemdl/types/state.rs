@@ -197,6 +197,9 @@ pub struct StageModelTickInput<'a> {
     /// Optional active camera world position in PS2 mm (`vwGetViewPosition` in `enNIKCtrlMain`
     /// `0x0014ddd0:2427-2437`) for `< 300.0 mm` camera proximity hiding.
     pub camera_pos_mm: Option<[f32; 3]>,
+    /// Optional player (James) world position in PS2 mm (`*(sh2jms + 0x1c..=0x24)` in retail PC
+    /// `sh2pc.exe` `0x0043f6b8..0x0043f732` for Rooftop Ending stairwell collapse Flags `503`/`504`).
+    pub player_pos_mm: Option<[f32; 3]>,
 }
 
 /// Per-room world-space translation override emitted by `stagemdl.c`

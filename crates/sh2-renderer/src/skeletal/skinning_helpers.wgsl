@@ -125,7 +125,7 @@ fn evaluate_skeletal_pbr_spec_term(
     let h_vec = to_light + view_dir;
     let h_len = length(h_vec);
     let half_dir = select(view_dir, h_vec / h_len, h_len > 1e-4);
-    let col_clamped = max(min(light_col, vec3<f32>(1.0)), vec3<f32>(0.0));
+    let col_clamped = clamp(light_col, vec3<f32>(0.0), vec3<f32>(1.0));
     return col_clamped * (pow(max(dot(norm, half_dir), 0.0), pbr_shininess) * n_dot_l * weight);
 }
 
@@ -133,6 +133,41 @@ struct SkeletalExtraLightsResult {
     diffuse: vec3<f32>,
     pbr_spec: vec3<f32>,
 };
+
+// Evaluates one linear-attenuated character point light (`SLUS_202.28` `UpdateExtras` `0x00127360`,
+// `sh2gfw_Get_DemoPointLight` `0x0017d680`), accumulating diffuse and optional clamped PBR specular.
+fn evaluate_skeletal_point_light(
+    pt_pos_near: vec4<f32>,
+    pt_col_far: vec4<f32>,
+    world_pos: vec3<f32>,
+    norm: vec3<f32>,
+    view_dir: vec3<f32>,
+    pbr_shininess: f32,
+    compute_pbr_spec: bool,
+) -> SkeletalExtraLightsResult {
+    if (pt_col_far.w <= pt_pos_near.w + 1e-3) {
+        return SkeletalExtraLightsResult(vec3<f32>(0.0), vec3<f32>(0.0));
+    }
+    let pt_vec = pt_pos_near.xyz - world_pos;
+    let pt_dist = length(pt_vec);
+    let pt_dir = select(vec3<f32>(0.0, 1.0, 0.0), pt_vec / pt_dist, pt_dist > 1e-4);
+    let pt_atten = clamp((pt_col_far.w - pt_dist) / max(pt_col_far.w - pt_pos_near.w, 1e-4), 0.0, 1.0);
+    let pt_ndotl = max(dot(norm, pt_dir), 0.0);
+    let pt_diff = pt_col_far.xyz * (pt_ndotl * pt_atten);
+    var pt_spec = vec3<f32>(0.0);
+    if (compute_pbr_spec && pt_ndotl > 0.0 && pt_atten > 0.0) {
+        pt_spec = evaluate_skeletal_pbr_spec_term(
+            pt_col_far.xyz,
+            pt_dir,
+            norm,
+            view_dir,
+            pt_ndotl,
+            pt_atten,
+            pbr_shininess,
+        );
+    }
+    return SkeletalExtraLightsResult(pt_diff, pt_spec);
+}
 
 // Accumulates primary parallels 0..3, Matrix 1 parallels 3..7 (`SLUS_202.28` `UpdateParallels`
 // `0x00126d30`, `MakeLambertShadingPacket` `0x00129a50`), Forward+ clustered room lights,
@@ -210,80 +245,54 @@ fn evaluate_skeletal_extra_lights(
             compute_pbr_spec,
         );
         spot_diffuse = spot_diffuse + cl_res.diffuse;
-        pbr_extra_spec = pbr_extra_spec + min(cl_res.specular, vec3<f32>(1.0));
+        pbr_extra_spec = pbr_extra_spec + clamp(cl_res.specular, vec3<f32>(0.0), vec3<f32>(1.0));
     }
     // Always evaluate character-only `CharacterLightPool` / `.dds` `DemoPointLight` slots
     // (`SLUS_202.28` `sh2gfw_Get_DemoPointLight` `0x0017d680`, `sh2gfw_model_light.c:1116`).
+    // `prepare_skeletal_light_slots` leaves `point_positions` zeroed during gameplay when
+    // `clustered_lighting` is enabled (since `sync_clustered_lights` uploads room `draw_env`
+    // point lights into `cluster_lights`), while cutscenes exclude `.dds` `DemoLightKind::Point`
+    // and `draw_env` points from `cluster_lights` so there is zero double-counting (`SH2-356`).
     for (var pti: u32 = 0u; pti < 3u; pti = pti + 1u) {
-        let pt_pos_near = spotlight.point_positions[pti];
-        let pt_col_far = spotlight.point_colors[pti];
-        if (pt_col_far.w > pt_pos_near.w + 1e-3) {
-            let pt_vec = pt_pos_near.xyz - world_pos;
-            let pt_dist = length(pt_vec);
-            let pt_dir = select(vec3<f32>(0.0, 1.0, 0.0), pt_vec / pt_dist, pt_dist > 1e-4);
-            let pt_atten = clamp((pt_col_far.w - pt_dist) / max(pt_col_far.w - pt_pos_near.w, 1e-4), 0.0, 1.0);
-            let pt_ndotl = max(dot(norm, pt_dir), 0.0);
-            spot_diffuse = spot_diffuse + pt_col_far.xyz * (pt_ndotl * pt_atten);
-            if (compute_pbr_spec && pt_ndotl > 0.0 && pt_atten > 0.0) {
-                pbr_extra_spec = pbr_extra_spec + evaluate_skeletal_pbr_spec_term(
-                    pt_col_far.xyz,
-                    pt_dir,
-                    norm,
-                    view_dir,
-                    pt_ndotl,
-                    pt_atten,
-                    pbr_shininess,
-                );
-            }
-        }
+        let pt_res = evaluate_skeletal_point_light(
+            spotlight.point_positions[pti],
+            spotlight.point_colors[pti],
+            world_pos,
+            norm,
+            view_dir,
+            pbr_shininess,
+            compute_pbr_spec,
+        );
+        spot_diffuse = spot_diffuse + pt_res.diffuse;
+        pbr_extra_spec = pbr_extra_spec + pt_res.pbr_spec;
     }
     // Secondary character-only extra point lights 4 & 5 packed by `skeletal_pass` into unused
     // `.map` constant slots (`map_ambient_c19`/`c20` and `map_base_ambient_c21`/`c22`) when
     // `char_global_ambient.w > 1.5`, forwarding all 6 `UpdateExtras` (`0x00127360`) lights
     // (1 primary spot + 5 extra points) inside the per-character `SpotlightUniforms` block (`SH2-439`).
     if (spotlight.char_global_ambient.w > 1.5) {
-        let pt3_pos_near = spotlight.map_ambient_c19;
-        let pt3_col_far = spotlight.map_base_color_c20;
-        if (pt3_col_far.w > pt3_pos_near.w + 1e-3) {
-            let pt_vec = pt3_pos_near.xyz - world_pos;
-            let pt_dist = length(pt_vec);
-            let pt_dir = select(vec3<f32>(0.0, 1.0, 0.0), pt_vec / pt_dist, pt_dist > 1e-4);
-            let pt_atten = clamp((pt3_col_far.w - pt_dist) / max(pt3_col_far.w - pt3_pos_near.w, 1e-4), 0.0, 1.0);
-            let pt_ndotl = max(dot(norm, pt_dir), 0.0);
-            spot_diffuse = spot_diffuse + pt3_col_far.xyz * (pt_ndotl * pt_atten);
-            if (compute_pbr_spec && pt_ndotl > 0.0 && pt_atten > 0.0) {
-                pbr_extra_spec = pbr_extra_spec + evaluate_skeletal_pbr_spec_term(
-                    pt3_col_far.xyz,
-                    pt_dir,
-                    norm,
-                    view_dir,
-                    pt_ndotl,
-                    pt_atten,
-                    pbr_shininess,
-                );
-            }
-        }
-        let pt4_pos_near = spotlight.map_base_ambient_c21;
-        let pt4_col_far = spotlight.map_vertex_ambient_c22;
-        if (pt4_col_far.w > pt4_pos_near.w + 1e-3) {
-            let pt_vec = pt4_pos_near.xyz - world_pos;
-            let pt_dist = length(pt_vec);
-            let pt_dir = select(vec3<f32>(0.0, 1.0, 0.0), pt_vec / pt_dist, pt_dist > 1e-4);
-            let pt_atten = clamp((pt4_col_far.w - pt_dist) / max(pt4_col_far.w - pt4_pos_near.w, 1e-4), 0.0, 1.0);
-            let pt_ndotl = max(dot(norm, pt_dir), 0.0);
-            spot_diffuse = spot_diffuse + pt4_col_far.xyz * (pt_ndotl * pt_atten);
-            if (compute_pbr_spec && pt_ndotl > 0.0 && pt_atten > 0.0) {
-                pbr_extra_spec = pbr_extra_spec + evaluate_skeletal_pbr_spec_term(
-                    pt4_col_far.xyz,
-                    pt_dir,
-                    norm,
-                    view_dir,
-                    pt_ndotl,
-                    pt_atten,
-                    pbr_shininess,
-                );
-            }
-        }
+        let pt3_res = evaluate_skeletal_point_light(
+            spotlight.map_ambient_c19,
+            spotlight.map_base_color_c20,
+            world_pos,
+            norm,
+            view_dir,
+            pbr_shininess,
+            compute_pbr_spec,
+        );
+        spot_diffuse = spot_diffuse + pt3_res.diffuse;
+        pbr_extra_spec = pbr_extra_spec + pt3_res.pbr_spec;
+        let pt4_res = evaluate_skeletal_point_light(
+            spotlight.map_base_ambient_c21,
+            spotlight.map_vertex_ambient_c22,
+            world_pos,
+            norm,
+            view_dir,
+            pbr_shininess,
+            compute_pbr_spec,
+        );
+        spot_diffuse = spot_diffuse + pt4_res.diffuse;
+        pbr_extra_spec = pbr_extra_spec + pt4_res.pbr_spec;
     }
     return SkeletalExtraLightsResult(spot_diffuse, pbr_extra_spec);
 }
@@ -315,10 +324,7 @@ fn evaluate_studio_rig(norm: vec3<f32>, spot_diffuse: vec3<f32>) -> StudioRigRes
     return StudioRigResult(key_dir, k_ndotl, studio_amb, studio_direct);
 }
 
-// Evaluates `MakeEnvironPacket` (`SLUS_202.28` `0x0012cf20`), `mat_type == 4`
-// `MakeSpecularPacket` (`0x0012d090`, `InitAllDataOne` `0x0012be90` `ALPHA_1 = 0x58`), and the
-// SH2:EE hospital glass door flashlight glint (`FlashlightReflection.cpp:150, 176-178`, `SH2-103`).
-fn evaluate_environ_and_mat4_specular(
+struct EnvironSpecInput {
     base_rgb: vec3<f32>,
     norm: vec3<f32>,
     view_dir: vec3<f32>,
@@ -337,8 +343,13 @@ fn evaluate_environ_and_mat4_specular(
     spot_cone: f32,
     attenuation: f32,
     pcss_vis: f32,
-) -> vec3<f32> {
-    var final_rgb = base_rgb;
+};
+
+// Evaluates `MakeEnvironPacket` (`SLUS_202.28` `0x0012cf20`), `mat_type == 4`
+// `MakeSpecularPacket` (`0x0012d090`, `InitAllDataOne` `0x0012be90` `ALPHA_1 = 0x58`), and the
+// SH2:EE hospital glass door flashlight glint (`FlashlightReflection.cpp:150, 176-178`, `SH2-103`).
+fn evaluate_environ_and_mat4_specular(inp: EnvironSpecInput) -> vec3<f32> {
+    var final_rgb = inp.base_rgb;
 
     // MakeEnvironPacket (`SLUS_202.28` `0x0012cf20`, dispatched by `MakeDrawPacket` `0x0012d5a0`
     // line 672 ONLY when part header byte `+0x45` (`material._reserved.x`) != 0): optional
@@ -347,14 +358,14 @@ fn evaluate_environ_and_mat4_specular(
     // whose `+0x45` byte is 0 (e.g. `hhh_jms.mdl` `prim[1]` eyes).
     if material._reserved.x > 0.001 && spotlight.reflection_color.w > 0.001 {
         let env_dir = select(
-            view_dir,
+            inp.view_dir,
             normalize(spotlight.reflection_dir.xyz),
             length(spotlight.reflection_dir.xyz) > 1e-4,
         );
         let env_ref_up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(env_dir.y) > 0.99);
         let env_u_axis = normalize(cross(env_ref_up, env_dir));
         let env_v_axis = normalize(cross(env_dir, env_u_axis));
-        let env_uv = clamp(vec2<f32>(0.5 * dot(norm, env_u_axis) + 0.5, 0.5 * dot(norm, env_v_axis) + 0.5), vec2<f32>(0.0), vec2<f32>(1.0));
+        let env_uv = clamp(vec2<f32>(0.5 * dot(inp.norm, env_u_axis) + 0.5, 0.5 * dot(inp.norm, env_v_axis) + 0.5), vec2<f32>(0.0), vec2<f32>(1.0));
         let env_sample = textureSampleLevel(specular_sphere_tex, specular_sphere_sampler, env_uv, 0.0).rgb;
         final_rgb = final_rgb + env_sample * spotlight.reflection_color.xyz * material.specular_cull.xyz * spotlight.reflection_color.w;
     }
@@ -367,13 +378,14 @@ fn evaluate_environ_and_mat4_specular(
     // (`spotlight.reflection_color.xyz`), scaled by raw `ModelPrimitive::specular_scale`
     // (`material.ambient_shininess.w`, e.g. `3.25` on James's eyes `hhh_jms.mdl` `prim[1]`) and
     // gated on `dot(norm, H) > 0.0` (`SH2-257`, `SH2-439`).
-    if mat_type == 4u {
+    if inp.mat_type == 4u {
+        let norm = inp.norm;
         let spec_rgb = material.specular_cull.xyz;
-        let gloss_mask = select(1.0, tex_alpha, pass_mode == 0u);
+        let gloss_mask = select(1.0, inp.tex_alpha, inp.pass_mode == 0u);
         let uv_scale = select(0.5, material.ambient_shininess.w, material.ambient_shininess.w > 0.0);
 
         let h_refl = select(
-            view_dir,
+            inp.view_dir,
             normalize(spotlight.reflection_dir.xyz),
             length(spotlight.reflection_dir.xyz) > 1e-4,
         );
@@ -391,7 +403,7 @@ fn evaluate_environ_and_mat4_specular(
             * spotlight.reflection_color.xyz;
 
         // Studio inspection mode (`shade_mode == 3`) also samples the exact 64x64 sphere-map
-        let h_key = normalize(key_dir + view_dir);
+        let h_key = normalize(inp.key_dir + inp.view_dir);
         let k_ref_up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(h_key.y) > 0.99);
         let k_u = normalize(cross(k_ref_up, h_key));
         let k_v = normalize(cross(h_key, k_u));
@@ -402,7 +414,7 @@ fn evaluate_environ_and_mat4_specular(
         );
         let spec_studio = textureSampleLevel(specular_sphere_tex, specular_sphere_sampler, k_uv, 0.0).rgb
             * vec3<f32>(0.90, 0.88, 0.84)
-            * select(0.0, 1.0, k_ndotl > 0.0 && dot(norm, h_key) > 0.0)
+            * select(0.0, 1.0, inp.k_ndotl > 0.0 && dot(norm, h_key) > 0.0)
             + spec_refl;
 
         // SH2:EE `SpecularFix` (`Patches/Specular.cpp:68-100`):
@@ -412,7 +424,7 @@ fn evaluate_environ_and_mat4_specular(
         //   `0.5` on other character materials).
         let per_mat_spec = select(pcss_u.params.w, material._reserved.z, material._reserved.z > 0.01);
         let spec_scale = select(1.0, select(per_mat_spec, 1.0, pcss_u.params.w > 0.99), pcss_u.params.w > 0.01);
-        let active_spec = select(spec_refl, spec_studio, shade_mode == 3) * env_tint_rgb * spec_scale * spec_rgb;
+        let active_spec = select(spec_refl, spec_studio, inp.shade_mode == 3) * inp.env_tint_rgb * spec_scale * spec_rgb;
         // Exact PS2 GS `ALPHA_1 = 0x58` (`Cs * Ad + Cd`, destination-alpha additive) from
         // `InitAllDataOne` (`SLUS_202.28` `Chacter_Draw/model3_vu1_n.c` `0x0012be90` line 93,
         // `_all_data + 0x680`) used by `MakeSpecularPacket` (`0x0012d090` line 537) for all
@@ -422,23 +434,23 @@ fn evaluate_environ_and_mat4_specular(
 
     // SH2:EE hospital glass door flashlight specular glint (`FlashlightReflection.cpp:150, 176-178`,
     // `FlashlightReflection.h` `hospitalDoorPixelShader_stage0..3:701-721`, `SH2-103`).
-    let is_primary_parallel = inner_cos <= -0.99 && outer_cos <= -0.99;
+    let is_primary_parallel = inp.inner_cos <= -0.99 && inp.outer_cos <= -0.99;
     let fl_rgb_sum = spotlight.color_outer.x + spotlight.color_outer.y + spotlight.color_outer.z;
-    if shade_mode == 0
+    if inp.shade_mode == 0
         && material._reserved.y > 0.5
         && spotlight.flashlight_reflection.y > 0.001
         && !is_primary_parallel
         && fl_rgb_sum > 0.001
     {
-        let forward_ok = select(0.0, 1.0, current_cos > 0.0 && n_dot_l > 0.0);
-        let h_vec = -l_dir + view_dir;
+        let forward_ok = select(0.0, 1.0, inp.current_cos > 0.0 && inp.n_dot_l > 0.0);
+        let h_vec = -inp.l_dir + inp.view_dir;
         let h_len = length(h_vec);
-        let half_dir = select(view_dir, h_vec / h_len, h_len > 1e-4);
-        let spec_lut = pow(clamp(dot(half_dir, norm), 0.0, 1.0), spotlight.flashlight_reflection.z);
-        let grime_mask = clamp(1.0 - tex_alpha, 0.0, 1.0);
-        let fl_mask = spot_cone * attenuation * pcss_vis * forward_ok;
+        let half_dir = select(inp.view_dir, h_vec / h_len, h_len > 1e-4);
+        let spec_lut = pow(clamp(dot(half_dir, inp.norm), 0.0, 1.0), spotlight.flashlight_reflection.z);
+        let grime_mask = clamp(1.0 - inp.tex_alpha, 0.0, 1.0);
+        let fl_mask = inp.spot_cone * inp.attenuation * inp.pcss_vis * forward_ok;
         let door_spec_color = vec3<f32>(spotlight.flashlight_reflection.w * spotlight.flashlight_reflection.y);
-        final_rgb = final_rgb + door_spec_color * (spec_lut * grime_mask * fl_mask) * env_tint_rgb;
+        final_rgb = final_rgb + door_spec_color * (spec_lut * grime_mask * fl_mask) * inp.env_tint_rgb;
     }
 
     return final_rgb;

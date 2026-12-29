@@ -108,6 +108,24 @@ pub(super) fn count_diff_pixels_gt(a: &[u8], b: &[u8], channel_threshold: u8) ->
         .count()
 }
 
+/// Computes mean Rec. 709 luma across foreground pixels differing from `bg` by more than 4/255.
+pub(super) fn mean_foreground_luma(rgba: &[u8], bg: [u8; 3]) -> f32 {
+    let mut sum = 0.0_f64;
+    let mut count = 0_u64;
+    for px in rgba.as_chunks::<4>().0 {
+        if px[0].abs_diff(bg[0]) > 4 || px[1].abs_diff(bg[1]) > 4 || px[2].abs_diff(bg[2]) > 4 {
+            sum +=
+                0.2126 * f64::from(px[0]) + 0.7152 * f64::from(px[1]) + 0.0722 * f64::from(px[2]);
+            count += 1;
+        }
+    }
+    if count == 0 {
+        0.0
+    } else {
+        (sum / count as f64) as f32
+    }
+}
+
 /// Applies daytime `DrawEnvData` lighting for `(stage_code, room_num)` to `ctx`.
 pub(super) fn setup_daytime_draw_env_lighting(
     ctx: &RenderContext,

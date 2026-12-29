@@ -366,7 +366,7 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
         final_rgb = final_rgb + (spec_primary + pbr_extra_spec) * (spec_weight * env_tint_rgb);
     }
 
-    final_rgb = evaluate_environ_and_mat4_specular(
+    final_rgb = evaluate_environ_and_mat4_specular(EnvironSpecInput(
         final_rgb,
         norm,
         view_dir,
@@ -385,7 +385,7 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
         spot_cone,
         attenuation,
         pcss_vis,
-    );
+    ));
 
     // Post-depth-fog `TransparentSortedFogged` / `TransparentSortedFoggedFringe` (`pass_mode == 2u || 4u`, `SH2-192`, `SH2-206`):
     // Apply depth fog first, then Pass 1.5/1.5b screen-space shadow darkening AFTER depth fog when

@@ -18,7 +18,9 @@ use sh2_renderer::light::{CharacterLightPool, SpotlightUniforms};
 use sh2_renderer::skeletal::GpuSkeletalMesh;
 use sh2_renderer::{RenderContext, RendererConfig};
 
-use super::harness::{count_diff_pixels_gt, readback_ldr, save_preview_png_in_env_dir};
+use super::harness::{
+    count_diff_pixels_gt, mean_foreground_luma, readback_ldr, save_preview_png_in_env_dir,
+};
 
 struct LoadedRetailMesh {
     mesh: GpuSkeletalMesh,
@@ -83,23 +85,6 @@ fn load_retail_skeletal_mesh(ctx: &RenderContext, rel_path: &str) -> Option<Load
         center,
         extent,
     })
-}
-
-fn mean_foreground_luma(rgba: &[u8], bg: [u8; 3]) -> f32 {
-    let mut sum = 0.0_f64;
-    let mut count = 0_u64;
-    for px in rgba.as_chunks::<4>().0 {
-        if px[0].abs_diff(bg[0]) > 4 || px[1].abs_diff(bg[1]) > 4 || px[2].abs_diff(bg[2]) > 4 {
-            sum +=
-                0.2126 * f64::from(px[0]) + 0.7152 * f64::from(px[1]) + 0.0722 * f64::from(px[2]);
-            count += 1;
-        }
-    }
-    if count == 0 {
-        0.0
-    } else {
-        (sum / count as f64) as f32
-    }
 }
 
 #[test]

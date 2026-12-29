@@ -60,8 +60,10 @@ fn validate_all_wgsl_files_on_disk() {
         let raw = std::fs::read_to_string(&path)
             .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
 
-        // `skeletal/skinning_helpers.wgsl` is concatenated into `WGSL_SKINNING_SHADER` and
-        // references `fog` declared in `skeletal/skinning.wgsl`, so validate them together below.
+        // `skeletal/skinning_helpers.wgsl` is concatenated after `skeletal/skinning.wgsl` inside
+        // `WGSL_SKINNING_SHADER` and references bindings (`fog`, `spotlight`, `material`,
+        // `pcss_u`, `cluster_u`, `specular_sphere_tex`, `specular_sphere_sampler`) declared in
+        // `skeletal/skinning.wgsl`, so validate them together below.
         if rel == "skeletal/skinning_helpers.wgsl" {
             continue;
         }

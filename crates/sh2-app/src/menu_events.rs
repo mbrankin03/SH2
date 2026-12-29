@@ -430,6 +430,7 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
         }
     }
 
+    let prev_sh2ee_world_fixes = state.loaded_sh2ee_world_fixes;
     state.apply_texture_quality_async(cfg.video.texture_quality);
     state.sync_warm_cache_budget(cfg.video.handheld_low_ram_mode);
 
@@ -448,14 +449,11 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
             session.stop_closet_bonus_audio();
         }
     }
-    if let Some(room_id) = state
-        .campaign_loaded_room
-        .as_ref()
-        .map(|(m, _)| sh2_core::fog::room_id_from_stage_code(&m.room_id))
-    {
-        let resolver = sh2_assets::AssetPathResolver::resolve();
-        crate::rooms::sh2ee_glb_hooks::preload_room_glb_models(state, &resolver, room_id, 0);
-    }
+    sync::refresh_room_glb_models_if_changed(
+        state,
+        prev_sh2ee_world_fixes,
+        cfg.game.enable_sh2ee_world_fixes,
+    );
     state
         .sim_core
         .set_viewport_aspect(viewport_aspect, &cfg.controls);

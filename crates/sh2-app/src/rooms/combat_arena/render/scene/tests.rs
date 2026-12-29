@@ -123,6 +123,22 @@ fn sh2_474_skip_native_closet_door_checks_all_gates_and_kind_id_or_case_insensit
         None,
         Some("DATA/CHR/ITEM/B_DOO.MDL"),
     ));
+    assert!(should_skip_native_closet_door(
+        true,
+        true,
+        CS_APT_RPT_CLOSET_DEMO_NO,
+        true,
+        None,
+        Some(r"data\chr\item\b_doo.mdl"),
+    ));
+    assert!(!should_skip_native_closet_door(
+        true,
+        true,
+        CS_APT_RPT_CLOSET_DEMO_NO,
+        true,
+        None,
+        Some("data/chr/item/not_b_doo.mdl"),
+    ));
     assert!(!should_skip_native_closet_door(
         false,
         true,

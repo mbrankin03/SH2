@@ -34,7 +34,11 @@ pub(crate) fn should_skip_native_closet_door(
         && demo_no == CS_APT_RPT_CLOSET_DEMO_NO
         && render_replacement_door
         && (actor_kind_id == Some(MODEL_KIND_CLOSET_DOOR)
-            || actor_mdl_path.is_some_and(|p| p.to_ascii_lowercase().ends_with("b_doo.mdl")))
+            || actor_mdl_path.is_some_and(|p| {
+                p.rsplit(['/', '\\'])
+                    .next()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("b_doo.mdl"))
+            }))
 }
 
 /// Returns `true` when a `StageModelManager` prop should render during an active Campaign

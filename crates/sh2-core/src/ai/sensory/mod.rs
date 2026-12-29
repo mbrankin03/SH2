@@ -24,7 +24,10 @@
 //! - **`sh_character_status.c`:** `shBattleListenHumanSound` (`0x00124b00`),
 //!   `shBattleSeeHumanLight` (`0x00124b20`).
 
-use crate::collision::raycast::intersect_segment_xz_t;
+use crate::ai::creatures::{EnemySize, EnemySpecies};
+use crate::collision::raycast::{
+    intersect_segment_xz_t, should_skip_material_for_mode, EyeRayMode,
+};
 use crate::collision::CollisionWorld;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -197,6 +200,10 @@ pub struct SensoryProfile {
     pub attack_half_angles: [f32; 4],
     /// Optional secondary long narrow lunge cone `(range_mm, half_angle_rad)` (Nurse `1500mm @ 5°`).
     pub lunge_cone: Option<(f32, f32)>,
+    /// Eye height magnitude in mm (`enSetSize` `work+0x84` SLUS / `work+0x88` PC, from
+    /// [`EnemySize::standing_for`]) used by `enCheckPath2` (`SLUS_202.28` `0x00145440` /
+    /// `sh2pc.exe` `0x004a9d20`).
+    pub eye_y_mm: f32,
 }
 
 impl SensoryProfile {
@@ -217,6 +224,7 @@ impl SensoryProfile {
             // `0x2ab190`: [5°, 8°, 10°, 20°]
             attack_half_angles: [0.087_266_46, 0.139_626_34, 0.174_532_92, 0.349_065_84],
             lunge_cone: None,
+            eye_y_mm: EnemySize::standing_for(EnemySpecies::LyingFigure).eye_y,
         }
     }
 
@@ -235,6 +243,7 @@ impl SensoryProfile {
             attack_ranges: [1100.0; 4],
             attack_half_angles: [0.261_799_4; 4], // 15°
             lunge_cone: None,
+            eye_y_mm: EnemySize::standing_for(EnemySpecies::Mannequin).eye_y,
         }
     }
 
@@ -257,6 +266,7 @@ impl SensoryProfile {
             attack_ranges: [900.0; 4],
             attack_half_angles: [FRAC_PI_6; 4], // 30° (`0.5235988`)
             lunge_cone: Some((1500.0, 0.087_266_46)), // 1500mm @ 5°
+            eye_y_mm: EnemySize::standing_for(EnemySpecies::Nurse).eye_y,
         }
     }
 
@@ -275,6 +285,7 @@ impl SensoryProfile {
             attack_ranges: [900.0; 4],
             attack_half_angles: [0.174_532_92; 4],    // 10°
             lunge_cone: Some((1500.0, 0.122_173_05)), // 1500mm @ 7° (overhead cleave)
+            eye_y_mm: EnemySize::standing_for(EnemySpecies::PyramidHead).eye_y,
         }
     }
 
@@ -293,6 +304,7 @@ impl SensoryProfile {
             attack_ranges: [150.0; 4],
             attack_half_angles: [FRAC_PI_3; 4], // 60° (`1.0471976`)
             lunge_cone: None,
+            eye_y_mm: EnemySize::standing_for(EnemySpecies::Creeper).eye_y,
         }
     }
 
@@ -378,6 +390,44 @@ pub fn check_hit_eyes(eye_from: Vec3, eye_to: Vec3, walls: &[WallSegment]) -> f3
             continue;
         }
         // Check vertical span (Y-down PS2 coordinates: y_top <= ray_y <= y_bottom)
+        if !(w.y_top <= ray_y && ray_y <= w.y_bottom) {
+            continue;
+        }
+        if let Some(t) = intersect_segment_xz_t(eye_from.x, eye_from.z, eye_to.x, eye_to.z, w) {
+            if t > 0.0 && t < 1.0 && best_t.is_none_or(|b| t < b) {
+                best_t = Some(t);
+            }
+        }
+    }
+
+    match best_t {
+        Some(t) => total_dist * t,
+        None => -total_dist,
+    }
+}
+
+/// `.cld` wall line-of-sight check matching `enCheckHitEyes2` (`SLUS_202.28` `0x00145770`),
+/// which dispatches `clCheckHitEyes(..., 0)` (`clCheckHitEyeVectorNoThru` `0x00139680`: tests
+/// `fld`/`wld`/`ced` including `group == 2` ceiling planes at sector offset `0x168`, skipping only
+/// `material == 12` and `group == 3` side walls `swd`).
+///
+/// Note: retail `sh2pc.exe` `FUN_004a7550` (`0x004a7550`) drifted to mode `1` (`Thru`, skipping
+/// `9, 11, 12`).
+pub fn check_hit_eyes_no_thru(eye_from: Vec3, eye_to: Vec3, walls: &[WallSegment]) -> f32 {
+    let total_dist = (eye_to - eye_from).length();
+    if total_dist <= 1e-4 {
+        return -total_dist;
+    }
+
+    let ray_y = (eye_from.y + eye_to.y) * 0.5;
+    let mut best_t: Option<f32> = None;
+
+    for w in walls {
+        // Matches `clCheckHitEyeVectorNoThru` (`0x00139680`) and `CollisionWorld::check_ai_los_with_mode`:
+        // include `group == 2` ceiling planes (`ced`), skipping only `group == 3` (`swd`) and `material == 12`.
+        if w.group == 3 || should_skip_material_for_mode(w.material, EyeRayMode::NoThru) {
+            continue;
+        }
         if !(w.y_top <= ray_y && ray_y <= w.y_bottom) {
             continue;
         }

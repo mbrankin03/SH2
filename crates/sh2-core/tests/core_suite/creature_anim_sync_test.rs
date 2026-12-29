@@ -116,6 +116,7 @@ fn test_lying_figure_fsm_to_skeletal_sync() {
 
     // Simulate detection and transition to Attack
     scu.state = ScuState::Attack;
+    scu.sub_state = 0;
     scu.state_timer = 0.0;
     scu.update(&target, RoomLighting::Lit, DifficultyLevel::Normal, 0.016);
     assert_eq!(scu.anim.state(), CreatureAnimStateKind::AttackPrimary);

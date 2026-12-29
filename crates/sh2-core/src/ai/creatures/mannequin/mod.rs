@@ -20,7 +20,8 @@ use crate::ai::creatures::anim::{
 use crate::ai::creatures::reaction_tables::mkn_clip_for_slot;
 use crate::ai::creatures::{apply_stage_hp_multipliers, CreatureStats, EnemySpecies, StagePlace};
 use crate::ai::pathfinding::{
-    check_path_ray_with_source, EnemyPathState, PathEnemyType, RoomForbiddenAreas,
+    check_path2_ray, check_path_ray_for_enemy, wall_source_has_geometry, EnemyPathState,
+    PathEnemyType, RoomForbiddenAreas,
 };
 use crate::ai::sensory::{
     evaluate_sensory_with_wall_source, is_lit_by_flashlight, mkn_walk_speed_scale, normalize_angle,
@@ -151,6 +152,8 @@ pub struct MannequinController {
     pub walk_loop_completed: bool,
     /// Obstacle-avoidance pathfinding state (`enInitPath` `0x00144aa0` / `enSetPath` `0x00144ae0`).
     pub path_state: EnemyPathState,
+    /// Active wander goal in PS2 mm (`work+0xb0` in `enMKNCtrlWander` `0x00154a10:770-835`).
+    pub wander_target: Vec3,
     pub sensory: SensoryProfile,
     pub anim: CreatureAnimationController,
 }
@@ -237,6 +240,7 @@ impl MannequinController {
             confuse_friendly_target: None,
             walk_loop_completed: false,
             path_state: EnemyPathState::new(yaw),
+            wander_target: position + Vec3::new(yaw.sin() * 1500.0, 0.0, yaw.cos() * 1500.0),
             sensory: SensoryProfile::mannequin(),
             anim: CreatureAnimationController::new_mannequin(),
         };

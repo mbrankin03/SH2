@@ -18,15 +18,19 @@ impl FleshLipsController {
         player_no_damage: bool,
         wall_source: AiWallSource<'_>,
         forbidden: Option<&RoomForbiddenAreas>,
+        path_sway_sample: f32,
         difficulty: DifficultyLevel,
         dt: f32,
     ) {
         let ticks = dt * 60.0;
+        let path_ticks = ticks.round().max(1.0) as i16;
         let speed = self.move_speed_mm_s(difficulty);
         let dx = target.position.x - self.position.x;
         let dz = target.position.z - self.position.z;
         let dist = xz_dist(self.position, target.position);
         let player_dir = dx.atan2(dz);
+        let has_obstacles =
+            wall_source_has_geometry(wall_source) || forbidden.is_some_and(|f| !f.rects.is_empty());
 
         self.active_attack_id = None;
 
@@ -77,9 +81,65 @@ impl FleshLipsController {
             },
 
             IkeState::Move => {
-                let path_ang = normalize_angle(self.yaw + f32::from(self.dir_quad) * FRAC_PI_2);
-                self.position.x += path_ang.sin() * speed * dt;
-                self.position.z += path_ang.cos() * speed * dt;
+                // `enIKECtrlMove` (`SLUS_202.28` `0x00151160`, `en_ike.c:336-363`):
+                // project `1000.0` mm (`0x447a0000`) along `path_yaw`, steer via `enSetPath`
+                // (`flags |= 0x42` -> `+50.0` mm Y, `150.0` mm radius).
+                if self.sub_state == 0 {
+                    self.path_yaw =
+                        normalize_angle(self.yaw + f32::from(self.dir_quad) * FRAC_PI_2);
+                    self.path.init(self.path_yaw);
+                    self.sub_state = 1;
+                }
+                if has_obstacles {
+                    let goal = self.position
+                        + Vec3::new(
+                            self.path_yaw.sin() * 1000.0,
+                            0.0,
+                            self.path_yaw.cos() * 1000.0,
+                        );
+                    self.path.cur_angle = self.path_yaw;
+                    let blocked = self.path.set_path(
+                        PathEnemyType::FleshLips,
+                        self.position,
+                        goal,
+                        path_sway_sample,
+                        path_ticks,
+                        |a, b| {
+                            check_path_ray_for_enemy(
+                                PathEnemyType::FleshLips,
+                                a,
+                                b,
+                                150.0,
+                                wall_source,
+                                forbidden,
+                            )
+                        },
+                    );
+                    if self.timer_ticks <= 0.0 {
+                        let diff = normalize_angle(self.path.target_angle - self.path_yaw);
+                        if blocked && diff.abs() > IKE_STRAFE_SWITCH_ANGLE_RAD {
+                            let step_q: i32 = if diff >= 0.0 { 1 } else { -1 };
+                            self.dir_quad = (i32::from(self.dir_quad) + step_q).rem_euclid(4) as u8;
+                            self.path_yaw =
+                                normalize_angle(self.yaw + f32::from(self.dir_quad) * FRAC_PI_2);
+                            self.path.init(self.path_yaw);
+                            self.timer_ticks = IKE_MOVE_SWITCH_COOLDOWN_TICKS;
+                        }
+                    } else {
+                        self.timer_ticks = (self.timer_ticks - ticks).max(0.0);
+                    }
+                    let diff = normalize_angle(self.path.target_angle - self.path_yaw);
+                    let turn_step = IKE_MOVE_TURN_STEP_RAD * ticks;
+                    self.path_yaw =
+                        normalize_angle(self.path_yaw + diff.clamp(-turn_step, turn_step));
+                    self.yaw =
+                        normalize_angle(self.path_yaw - f32::from(self.dir_quad) * FRAC_PI_2);
+                } else {
+                    self.path_yaw =
+                        normalize_angle(self.yaw + f32::from(self.dir_quad) * FRAC_PI_2);
+                }
+                self.position.x += self.path_yaw.sin() * speed * dt;
+                self.position.z += self.path_yaw.cos() * speed * dt;
                 // Keep Flesh Lips inside the `hp37` Examination Room ceiling grid when spawned in
                 // `hp37` (`enIKECtrlMove` `SLUS_202.28` `0x00151160`, matching `appearance_point[7]`
                 // `0x002aa300`: `x in [-141100, -138900]`, `z in [-21500, -18500]`).
@@ -115,6 +175,7 @@ impl FleshLipsController {
                     self.dir_quad = Self::nearest_dir_quad(rel);
                     self.path_yaw =
                         normalize_angle(self.yaw + f32::from(self.dir_quad) * FRAC_PI_2);
+                    self.path.init(self.path_yaw);
                     self.timer_ticks = IKE_STRAFE_SWITCH_COOLDOWN_TICKS;
                     self.sub_state = 1;
                 } else if self.timer_ticks <= 0.0 {
@@ -122,6 +183,7 @@ impl FleshLipsController {
                         if self.dir_quad != 0 {
                             self.dir_quad = 0;
                             self.path_yaw = self.yaw;
+                            self.path.init(self.path_yaw);
                             self.timer_ticks = IKE_STRAFE_SWITCH_COOLDOWN_TICKS;
                         }
                     } else {
@@ -131,6 +193,7 @@ impl FleshLipsController {
                             self.dir_quad = Self::nearest_dir_quad(rel);
                             self.path_yaw =
                                 normalize_angle(self.yaw + f32::from(self.dir_quad) * FRAC_PI_2);
+                            self.path.init(self.path_yaw);
                             self.timer_ticks = IKE_STRAFE_SWITCH_COOLDOWN_TICKS;
                         }
                     }
@@ -138,8 +201,31 @@ impl FleshLipsController {
                     self.timer_ticks = (self.timer_ticks - ticks).max(0.0);
                 }
 
-                // `enMoveAngle(0x3c8efa35, work + 0x20)` (`1°/tick` steering `path_yaw` toward `player_dir`).
-                let path_diff = normalize_angle(player_dir - self.path_yaw);
+                // `enIKECtrlChase` (`0x001516a0:461`) + `enMoveAngle(0x3c8efa35, work + 0x20)`.
+                let steer_dir = if has_obstacles {
+                    self.path.cur_angle = self.path_yaw;
+                    self.path.set_path(
+                        PathEnemyType::FleshLips,
+                        self.position,
+                        target.position,
+                        path_sway_sample,
+                        path_ticks,
+                        |a, b| {
+                            check_path_ray_for_enemy(
+                                PathEnemyType::FleshLips,
+                                a,
+                                b,
+                                150.0,
+                                wall_source,
+                                forbidden,
+                            )
+                        },
+                    );
+                    self.path.target_angle
+                } else {
+                    player_dir
+                };
+                let path_diff = normalize_angle(steer_dir - self.path_yaw);
                 let path_step = IKE_CHASE_TURN_STEP_RAD * ticks;
                 self.path_yaw =
                     normalize_angle(self.path_yaw + path_diff.clamp(-path_step, path_step));

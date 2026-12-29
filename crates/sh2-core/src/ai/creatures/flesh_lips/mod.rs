@@ -19,7 +19,10 @@ mod fsm;
 mod tests;
 
 use crate::ai::creatures::{xz_dist, CreatureStats};
-use crate::ai::pathfinding::{check_path_ray_with_source, RoomForbiddenAreas};
+use crate::ai::pathfinding::{
+    check_path_ray_for_enemy, wall_source_has_geometry, EnemyPathState, PathEnemyType,
+    RoomForbiddenAreas,
+};
 use crate::ai::sensory::{normalize_angle, AiWallSource, DifficultyLevel, PerceivableTarget};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -46,6 +49,10 @@ pub const IKE_STRAFE_SWITCH_COOLDOWN_TICKS: f32 = 30.0;
 pub const IKE_STRAFE_RESET_ANGLE_RAD: f32 = 0.872_664_63;
 /// Quadrant divergence threshold above which `enIKECtrlChase` (`0x001516a0`) picks a new quadrant (`45°` = `0.7853982`).
 pub const IKE_STRAFE_SWITCH_ANGLE_RAD: f32 = FRAC_PI_4;
+/// Angular steering rate during `enIKECtrlMove` (`0x3c0efa35` = `0.5°/tick`, `SLUS 0x00151160:359`).
+pub const IKE_MOVE_TURN_STEP_RAD: f32 = 0.008_726_646;
+/// Quadrant turn cooldown after wall deflection in `enIKECtrlMove` (`0x0f` = `15` ticks, `SLUS 0x00151160:353`).
+pub const IKE_MOVE_SWITCH_COOLDOWN_TICKS: f32 = 15.0;
 /// Angular steering rate during `enIKECtrlChase` (`0x3c8efa35` = `1°/tick`, `SLUS 0x001516a0`).
 pub const IKE_CHASE_TURN_STEP_RAD: f32 = 0.017_453_292;
 
@@ -101,6 +108,8 @@ pub struct FleshLipsController {
     pub dir_quad: u8,
     /// Active travel heading `yaw + dir_quad * PI/2` (`*(f32*)(work + 0x20)` in `enIKECtrlChase`).
     pub path_yaw: f32,
+    /// Obstacle-avoidance pathfinding state (`enInitPath` `0x00144aa0` / `enSetPath` `0x00144ae0`).
+    pub path: EnemyPathState,
     /// Swing oscillation phase in radians (`enIKECtrlSwing`).
     pub swing_phase: f32,
     /// Repeated shotgun hit counter (`work+0xbf` in `enIKECtrlDamage` `0x00152670`).
@@ -136,6 +145,7 @@ impl FleshLipsController {
             timer_ticks: 0.0,
             dir_quad: 0,
             path_yaw: norm_yaw,
+            path: EnemyPathState::new(norm_yaw),
             swing_phase: 0.0,
             shotgun_hit_cnt: 0,
             is_hugging_player: false,
@@ -244,6 +254,7 @@ impl FleshLipsController {
             false,
             AiWallSource::Slice(&[]),
             None,
+            0.0,
             difficulty,
             dt,
         );
@@ -301,10 +312,18 @@ impl FleshLipsController {
         wall_source: AiWallSource<'_>,
         forbidden: Option<&RoomForbiddenAreas>,
     ) -> bool {
-        if wall_source.is_empty() && forbidden.is_none_or(|f| f.rects.is_empty()) {
+        if !wall_source_has_geometry(wall_source) && forbidden.is_none_or(|f| f.rects.is_empty()) {
             return false;
         }
-        check_path_ray_with_source(self.position, target_pos, 150.0, wall_source, forbidden) > 0.0
+        // `enIKEInitData` (`0x00150b50:64, 67`): radius `150.0` mm, `flags |= 0x42` (`+50.0` mm ray Y).
+        check_path_ray_for_enemy(
+            PathEnemyType::FleshLips,
+            self.position,
+            target_pos,
+            150.0,
+            wall_source,
+            forbidden,
+        ) > 0.0
     }
 
     pub(crate) fn transition(&mut self, next: IkeState) {

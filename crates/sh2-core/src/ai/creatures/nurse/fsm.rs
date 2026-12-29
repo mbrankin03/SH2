@@ -128,6 +128,38 @@ impl NurseController {
                     self.state_timer = 0.0;
                     self.path_state.init(self.yaw);
                 } else {
+                    // `enNSECtrlWander` (`SLUS_202.28` `0x00157bf0:293-304`): steer along `1000.0` mm
+                    // forward lookahead (`0x447a0000`) via `enSetPath` (`150.0` mm radius), clearing
+                    // `lock_timer` when blocked so tight hospital corridors turn immediately.
+                    if wall_source_has_geometry(wall_source)
+                        || forbidden.is_some_and(|f| !f.rects.is_empty())
+                    {
+                        let goal = self.position
+                            + Vec3::new(self.yaw.sin() * 1000.0, 0.0, self.yaw.cos() * 1000.0);
+                        let ticks = (dt * 60.0).round().max(1.0) as i16;
+                        self.path_state.cur_angle = self.yaw;
+                        let blocked = self.path_state.set_path(
+                            PathEnemyType::Nurse,
+                            self.position,
+                            goal,
+                            path_sway_sample,
+                            ticks,
+                            |a, b| {
+                                check_path_ray_for_enemy(
+                                    PathEnemyType::Nurse,
+                                    a,
+                                    b,
+                                    150.0,
+                                    wall_source,
+                                    forbidden,
+                                )
+                            },
+                        );
+                        if blocked {
+                            self.path_state.lock_timer = 0;
+                        }
+                        self.turn_towards(self.path_state.target_angle, rot_speed_rad_s * dt);
+                    }
                     // Speed ramp `±0.01/tick` (`enNSECtrlWander` `0x00157bf0:282-291`)
                     let step =
                         (self.speed_target - self.speed_mod).clamp(-0.01, 0.01) * (dt * 60.0);
@@ -184,22 +216,32 @@ impl NurseController {
                     return;
                 }
 
-                let steer_dir =
-                    if !wall_source.is_empty() || forbidden.is_some_and(|f| !f.rects.is_empty()) {
-                        let ticks = (dt * 60.0).round().max(1.0) as i16;
-                        self.path_state.cur_angle = self.yaw;
-                        self.path_state.set_path(
-                            PathEnemyType::Nurse,
-                            self.position,
-                            target.position,
-                            path_sway_sample,
-                            ticks,
-                            |a, b| check_path_ray_with_source(a, b, 150.0, wall_source, forbidden),
-                        );
-                        self.path_state.target_angle
-                    } else {
-                        target_dir
-                    };
+                let steer_dir = if wall_source_has_geometry(wall_source)
+                    || forbidden.is_some_and(|f| !f.rects.is_empty())
+                {
+                    let ticks = (dt * 60.0).round().max(1.0) as i16;
+                    self.path_state.cur_angle = self.yaw;
+                    self.path_state.set_path(
+                        PathEnemyType::Nurse,
+                        self.position,
+                        target.position,
+                        path_sway_sample,
+                        ticks,
+                        |a, b| {
+                            check_path_ray_for_enemy(
+                                PathEnemyType::Nurse,
+                                a,
+                                b,
+                                150.0,
+                                wall_source,
+                                forbidden,
+                            )
+                        },
+                    );
+                    self.path_state.target_angle
+                } else {
+                    target_dir
+                };
                 self.turn_towards(steer_dir, rot_speed_rad_s * dt);
 
                 // `enCalcSpeedRate` + `±0.01/tick` ramp + `enNSEGetWalkSpeed` (`0x00158140:418-431`)

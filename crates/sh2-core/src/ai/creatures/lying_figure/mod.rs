@@ -23,7 +23,8 @@ use crate::ai::creatures::anim::{
 use crate::ai::creatures::reaction_tables::scu_clip_for_slot;
 use crate::ai::creatures::{apply_stage_hp_multipliers, CreatureStats, EnemySpecies, StagePlace};
 use crate::ai::pathfinding::{
-    check_path_ray_with_source, EnemyPathState, PathEnemyType, RoomForbiddenAreas,
+    check_path_ray_for_enemy, wall_source_has_geometry, EnemyPathState, PathEnemyType,
+    RoomForbiddenAreas,
 };
 use crate::ai::sensory::{
     evaluate_sensory_with_wall_source, normalize_angle, scu_walk_speed_scale, AiWallSource,
@@ -170,6 +171,8 @@ pub struct LyingFigureController {
     pub confuse_timer_ticks: f32,
     /// Obstacle-avoidance pathfinding state (`enInitPath` `0x00144aa0` / `enSetPath` `0x00144ae0`).
     pub path_state: EnemyPathState,
+    /// Active wander goal in PS2 mm (`work+0xb0` in `enSCUCtrlWander` `0x001609d0:400-468`).
+    pub wander_target: Vec3,
     /// Last tribe alert target received via `enCommunicateTribe` (`0x00146e40`).
     pub tribe_alert_target: Option<Vec3>,
     /// `true` when spawned with `sub_type == 0x0f` (`15`, `enSCUInitData` `SLUS_202.28` `0x001603b0`,
@@ -287,6 +290,7 @@ impl LyingFigureController {
             active_ambush: None,
             confuse_timer_ticks: 0.0,
             path_state: EnemyPathState::new(yaw),
+            wander_target: position + Vec3::new(yaw.sin() * 1000.0, 0.0, yaw.cos() * 1000.0),
             tribe_alert_target: None,
             is_event_actor,
             is_event_walk_actor,

@@ -288,9 +288,14 @@ fn verify_world_raycast_parity(world: &CollisionWorld, label: &str) {
             assert_eye_hit_eq(&format!("{label} ray#{i} mode={mode:?}"), accel, brute);
         }
 
-        // AI LOS parity (`check_ai_los` vs brute-force `ai::sensory::check_hit_eyes`)
+        // AI LOS parity (`check_ai_los` vs brute-force `clCheckHitEyes(..., AllNoThru)`)
         let ai_accel = world.check_ai_los(origin, target);
-        let ai_brute = brute_ai_check_hit_eyes(origin, target, &enabled_walls);
+        let total_dist = (target - origin).length();
+        let ai_brute =
+            match brute_force_check_hit_eyes(world, origin, target, EyeRayMode::AllNoThru) {
+                Some(hit) if total_dist > 1e-4 => total_dist * hit.t,
+                _ => -total_dist,
+            };
         assert!(
             (ai_accel - ai_brute).abs() < 1e-2,
             "{label} ray#{i}: AI LOS mismatch accel={ai_accel} brute={ai_brute}"

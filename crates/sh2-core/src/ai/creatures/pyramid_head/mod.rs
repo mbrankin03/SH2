@@ -9,7 +9,8 @@
 
 use crate::ai::creatures::CreatureStats;
 use crate::ai::pathfinding::{
-    check_path_ray_with_source, EnemyPathState, PathEnemyType, RoomForbiddenAreas,
+    check_path2_ray, check_path_ray_for_enemy, wall_source_has_geometry, EnemyPathState,
+    PathEnemyType, RoomForbiddenAreas,
 };
 use crate::ai::sensory::{
     evaluate_sensory_with_wall_source, normalize_angle, AiWallSource, DifficultyLevel,
@@ -20,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use sh2_assets::formats::cld::WallSegment;
 
 mod fsm;
+mod special_states;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum RedState {

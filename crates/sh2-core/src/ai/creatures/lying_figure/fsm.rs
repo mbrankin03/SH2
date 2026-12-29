@@ -127,15 +127,66 @@ impl LyingFigureController {
                     return;
                 }
 
+                if self.sub_state == 0 {
+                    // `enSCUCtrlWander` (`0x001609d0:390-405`): initialize wander goal `1000.0` mm ahead (`0x447a0000`).
+                    self.origin_pos = self.position;
+                    self.path_state.init(self.yaw);
+                    self.wander_target = self.position
+                        + Vec3::new(self.yaw.sin() * 1000.0, 0.0, self.yaw.cos() * 1000.0);
+                    self.sub_state = 1;
+                }
+
                 let odx = self.position.x - self.origin_pos.x;
                 let odz = self.position.z - self.origin_pos.z;
                 if odx * odx + odz * odz > 3500.0 * 3500.0 {
-                    self.turn_towards((-odx).atan2(-odz), rot_speed_rad_s * dt);
+                    self.wander_target = self.origin_pos;
                     if self.state_timer >= SCU_WANDER_RETURN_TICKS / 60.0 {
-                        // `enSCUCtrlWander` (`0x001609d0:372-383`): reset wander origin after 300 ticks
+                        // `enSCUCtrlWander` (`0x001609d0:372-383`): reset wander origin after 300 ticks.
                         self.origin_pos = self.position;
                         self.state_timer = 0.0;
                     }
+                } else {
+                    let wdx = self.wander_target.x - self.position.x;
+                    let wdz = self.wander_target.z - self.position.z;
+                    if wdx * wdx + wdz * wdz < 400.0 * 400.0 {
+                        // `enSCUCtrlWander` (`0x001609d0:412-422`): re-project goal `1000.0` mm ahead.
+                        self.wander_target = self.position
+                            + Vec3::new(self.yaw.sin() * 1000.0, 0.0, self.yaw.cos() * 1000.0);
+                    }
+                }
+
+                if wall_source_has_geometry(wall_source)
+                    || forbidden.is_some_and(|f| !f.rects.is_empty())
+                {
+                    // `enSCUCtrlWander` (`0x001609d0:461-468`): steer via `enSetPath` using standing
+                    // `150.0` mm radius (`enSCUInitData` `0x001603b0`), updating `work+0xb0` on block.
+                    let ticks = (dt * 60.0).round().max(1.0) as i16;
+                    self.path_state.cur_angle = self.yaw;
+                    let blocked = self.path_state.set_path(
+                        PathEnemyType::LyingFigure,
+                        self.position,
+                        self.wander_target,
+                        path_sway_sample,
+                        ticks,
+                        |a, b| {
+                            check_path_ray_for_enemy(
+                                PathEnemyType::LyingFigure,
+                                a,
+                                b,
+                                150.0,
+                                wall_source,
+                                forbidden,
+                            )
+                        },
+                    );
+                    if blocked {
+                        let ang = self.path_state.target_angle;
+                        self.wander_target =
+                            self.position + Vec3::new(ang.sin() * 1000.0, 0.0, ang.cos() * 1000.0);
+                    }
+                    self.turn_towards(self.path_state.target_angle, rot_speed_rad_s * dt);
+                } else if odx * odx + odz * odz > 3500.0 * 3500.0 {
+                    self.turn_towards((-odx).atan2(-odz), rot_speed_rad_s * dt);
                 }
                 self.position.x += self.yaw.sin() * 402.0 * dt;
                 self.position.z += self.yaw.cos() * 402.0 * dt;
@@ -200,22 +251,32 @@ impl LyingFigureController {
                     self.walk_loop_completed = true;
                 }
 
-                let steer_dir =
-                    if !wall_source.is_empty() || forbidden.is_some_and(|f| !f.rects.is_empty()) {
-                        let ticks = (dt * 60.0).round().max(1.0) as i16;
-                        self.path_state.cur_angle = self.yaw;
-                        self.path_state.set_path(
-                            PathEnemyType::LyingFigure,
-                            self.position,
-                            target.position,
-                            path_sway_sample,
-                            ticks,
-                            |a, b| check_path_ray_with_source(a, b, 150.0, wall_source, forbidden),
-                        );
-                        self.path_state.target_angle
-                    } else {
-                        target_dir
-                    };
+                let steer_dir = if wall_source_has_geometry(wall_source)
+                    || forbidden.is_some_and(|f| !f.rects.is_empty())
+                {
+                    let ticks = (dt * 60.0).round().max(1.0) as i16;
+                    self.path_state.cur_angle = self.yaw;
+                    self.path_state.set_path(
+                        PathEnemyType::LyingFigure,
+                        self.position,
+                        target.position,
+                        path_sway_sample,
+                        ticks,
+                        |a, b| {
+                            check_path_ray_for_enemy(
+                                PathEnemyType::LyingFigure,
+                                a,
+                                b,
+                                150.0,
+                                wall_source,
+                                forbidden,
+                            )
+                        },
+                    );
+                    self.path_state.target_angle
+                } else {
+                    target_dir
+                };
                 self.turn_towards(steer_dir, rot_speed_rad_s * dt);
 
                 // `enSCUCtrlChase` (`SLUS_202.28` `0x00161190`, `en_scu.c:588-600`):
@@ -390,7 +451,36 @@ impl LyingFigureController {
                             self.sub_state = 0;
                             self.state_timer = 0.0;
                         } else {
-                            self.turn_towards(adx.atan2(adz), 3.0 * dt);
+                            // `enSCUCtrlAmbush` (`0x00161600`, `en_scu.c:744-764`): steer toward ambush
+                            // point via `enSetPath` with standing `150.0` mm radius.
+                            let ambush_goal = Vec3::new(entry.pos_x, self.position.y, entry.pos_z);
+                            let steer_dir = if wall_source_has_geometry(wall_source)
+                                || forbidden.is_some_and(|f| !f.rects.is_empty())
+                            {
+                                let ticks = (dt * 60.0).round().max(1.0) as i16;
+                                self.path_state.cur_angle = self.yaw;
+                                self.path_state.set_path(
+                                    PathEnemyType::LyingFigure,
+                                    self.position,
+                                    ambush_goal,
+                                    path_sway_sample,
+                                    ticks,
+                                    |a, b| {
+                                        check_path_ray_for_enemy(
+                                            PathEnemyType::LyingFigure,
+                                            a,
+                                            b,
+                                            150.0,
+                                            wall_source,
+                                            forbidden,
+                                        )
+                                    },
+                                );
+                                self.path_state.target_angle
+                            } else {
+                                adx.atan2(adz)
+                            };
+                            self.turn_towards(steer_dir, rot_speed_rad_s * dt);
                             self.position.x += self.yaw.sin() * 402.0 * dt;
                             self.position.z += self.yaw.cos() * 402.0 * dt;
                             if notice == SensoryNotice::VisualContact {

@@ -155,7 +155,8 @@ impl LyingFigureController {
         path_sway_sample: f32,
         dt: f32,
     ) {
-        let steer_dir = if !wall_source.is_empty() || forbidden.is_some_and(|f| !f.rects.is_empty())
+        let steer_dir = if wall_source_has_geometry(wall_source)
+            || forbidden.is_some_and(|f| !f.rects.is_empty())
         {
             // `enSCUCtrlCrawl` (`0x00161c20:978-993`): steer via `enSetPath` using the
             // `250.0` mm prone cylinder (`enSetNewSize(250.0, 200.0, 100.0, 200.0)`).
@@ -167,7 +168,16 @@ impl LyingFigureController {
                 target.position,
                 path_sway_sample,
                 ticks,
-                |a, b| check_path_ray_with_source(a, b, 250.0, wall_source, forbidden),
+                |a, b| {
+                    check_path_ray_for_enemy(
+                        PathEnemyType::LyingFigure,
+                        a,
+                        b,
+                        250.0,
+                        wall_source,
+                        forbidden,
+                    )
+                },
             );
             self.path_state.target_angle
         } else {

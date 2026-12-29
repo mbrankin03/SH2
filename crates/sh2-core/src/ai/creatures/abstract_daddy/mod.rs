@@ -23,8 +23,11 @@ mod fsm;
 mod tests;
 
 use crate::ai::creatures::{xz_dist, CreatureStats};
-use crate::ai::pathfinding::EnemyPathState;
-use crate::ai::sensory::{normalize_angle, DifficultyLevel, PerceivableTarget};
+use crate::ai::pathfinding::{
+    check_path_ray_for_enemy, wall_source_has_geometry, EnemyPathState, PathEnemyType,
+    RoomForbiddenAreas,
+};
+use crate::ai::sensory::{normalize_angle, AiWallSource, DifficultyLevel, PerceivableTarget};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -264,7 +267,16 @@ impl AbstractDaddyController {
         difficulty: DifficultyLevel,
         dt: f32,
     ) {
-        self.update_with_no_damage(target, player_radius_mm, false, difficulty, dt);
+        self.update_with_wall_source(
+            target,
+            player_radius_mm,
+            false,
+            AiWallSource::Slice(&[]),
+            None,
+            0.0,
+            difficulty,
+            dt,
+        );
     }
 
     /// Apply incoming hit (`enReduceHP` `SLUS 0x00142200` reduces both HP and endurance by `ap`;

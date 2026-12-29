@@ -14,7 +14,8 @@ use crate::ai::creatures::anim::{
 use crate::ai::creatures::reaction_tables::nse_clip_for_slot;
 use crate::ai::creatures::{apply_stage_hp_multipliers, CreatureStats, EnemySpecies, StagePlace};
 use crate::ai::pathfinding::{
-    check_path_ray_with_source, EnemyPathState, PathEnemyType, RoomForbiddenAreas,
+    check_path_ray_for_enemy, wall_source_has_geometry, EnemyPathState, PathEnemyType,
+    RoomForbiddenAreas,
 };
 use crate::ai::sensory::{
     evaluate_sensory_with_wall_source, normalize_angle, nse_walk_speed_scale, AiWallSource,

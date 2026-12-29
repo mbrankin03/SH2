@@ -18,6 +18,7 @@
 mod fsm;
 
 use crate::ai::creatures::{xz_dist, CreatureStats};
+use crate::ai::pathfinding::EnemyPathState;
 use crate::ai::sensory::{normalize_angle, DifficultyLevel};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -116,6 +117,8 @@ pub struct TwinPyramidHeadController {
     /// Retail PC survival countdown timer (`0x0094e520`).
     pub survival_timer_sec: f32,
     pub active_attack_id: Option<u16>,
+    /// Obstacle-avoidance pathfinding state (`enInitPath` `0x00144aa0` / `enSetPath` `0x00144ae0`).
+    pub path: EnemyPathState,
     /// Set when both twins reach `Suicide` `sub_state == 4` (`_DAT_0112646c |= 8`).
     pub suicide_cutscene_ready: bool,
 }
@@ -149,6 +152,7 @@ impl TwinPyramidHeadController {
             spin_loop_rand_bits: 0,
             survival_timer_sec: ONI_SURVIVAL_TIMER_SEC_PC[idx],
             active_attack_id: None,
+            path: EnemyPathState::new(yaw),
             suicide_cutscene_ready: false,
         }
     }

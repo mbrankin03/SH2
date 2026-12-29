@@ -141,16 +141,64 @@ impl MannequinController {
             }
 
             MknState::Wander => {
-                // `enMKNCtrlWander` (`SLUS_202.28` `0x00154a10` lines 780-855):
+                // `enMKNCtrlWander` (`SLUS_202.28` `0x00154a10` lines 770-855):
                 // 5000mm leash with 300-tick return timer; direct Attack (`2`), Chase (`1`), or Precaution (`< feel_range`).
+                if self.sub_state == 0 {
+                    self.path_state.init(self.yaw);
+                    self.wander_target = self.position
+                        + Vec3::new(self.yaw.sin() * 1500.0, 0.0, self.yaw.cos() * 1500.0);
+                    self.sub_state = 1;
+                }
                 let odx = self.position.x - self.origin_pos.x;
                 let odz = self.position.z - self.origin_pos.z;
                 if odx * odx + odz * odz > 5000.0 * 5000.0 {
-                    self.turn_towards((-odx).atan2(-odz), rot_speed_rad_s * dt);
+                    self.wander_target = self.origin_pos;
                     if self.state_timer >= MKN_WANDER_RETURN_TICKS / 60.0 {
                         self.origin_pos = self.position;
                         self.state_timer = 0.0;
                     }
+                } else {
+                    let wdx = self.wander_target.x - self.position.x;
+                    let wdz = self.wander_target.z - self.position.z;
+                    if wdx * wdx + wdz * wdz < 600.0 * 600.0 {
+                        // `enMKNCtrlWander` (`0x00154a10:783-793`): re-project goal `1500.0` mm ahead (`0x44bb8000`).
+                        self.wander_target = self.position
+                            + Vec3::new(self.yaw.sin() * 1500.0, 0.0, self.yaw.cos() * 1500.0);
+                    }
+                }
+
+                if wall_source_has_geometry(wall_source)
+                    || forbidden.is_some_and(|f| !f.rects.is_empty())
+                {
+                    // `enMKNCtrlWander` (`0x00154a10:828-835`): steer via `enSetPath` using standing
+                    // `150.0` mm radius (`enMKNInitData` `0x00153410`), updating `work+0xb0` on block.
+                    let ticks = (dt * 60.0).round().max(1.0) as i16;
+                    self.path_state.cur_angle = self.yaw;
+                    let blocked = self.path_state.set_path(
+                        PathEnemyType::Mannequin,
+                        self.position,
+                        self.wander_target,
+                        path_sway_sample,
+                        ticks,
+                        |a, b| {
+                            check_path_ray_for_enemy(
+                                PathEnemyType::Mannequin,
+                                a,
+                                b,
+                                150.0,
+                                wall_source,
+                                forbidden,
+                            )
+                        },
+                    );
+                    if blocked {
+                        let ang = self.path_state.target_angle;
+                        self.wander_target =
+                            self.position + Vec3::new(ang.sin() * 1500.0, 0.0, ang.cos() * 1500.0);
+                    }
+                    self.turn_towards(self.path_state.target_angle, rot_speed_rad_s * dt);
+                } else if odx * odx + odz * odz > 5000.0 * 5000.0 {
+                    self.turn_towards((-odx).atan2(-odz), rot_speed_rad_s * dt);
                 }
 
                 let walk_speed = 576.0 * mkn_walk_speed_scale(difficulty, self.stats.hp_rate);
@@ -212,6 +260,9 @@ impl MannequinController {
                     difficulty,
                     feel_range,
                     rot_speed_rad_s,
+                    wall_source,
+                    forbidden,
+                    path_sway_sample,
                     dt,
                 );
             }

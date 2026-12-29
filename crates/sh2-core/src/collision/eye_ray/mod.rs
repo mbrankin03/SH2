@@ -373,27 +373,44 @@ impl CollisionWorld {
         best_hit
     }
 
-    /// `SpatialGrid`-accelerated AI line-of-sight check matching `enCheckHitEyes` (`SLUS_202.28`
-    /// `0x00145540`) / `enCheckHitEyes2` (`0x00145770`) and [`crate::ai::sensory::check_hit_eyes`].
+    /// `SpatialGrid`-accelerated AI line-of-sight & path probe matching `enCheckHitEyes`
+    /// (`SLUS_202.28` `0x00145540` / `sh2pc.exe` `0x004aa920`), which calls
+    /// `clCheckHitEyes(..., EyeRayMode::AllNoThru)` (`0x001398e0`): dynamic walls/floors, static
+    /// `fld`/`wld`/`swd`/`ced` planes, and static BG `self.columns`.
     ///
     /// - Returns **negative Euclidean distance** (`-dist`) when line-of-sight is **clear** (`< 0.0`).
-    /// - Returns **positive hit distance** (`+hit_dist >= 0.0`) when occluded by an active `.cld` wall.
+    /// - Returns **positive hit distance** (`+hit_dist >= 0.0`) when occluded.
     pub fn check_ai_los(&self, eye_from: Vec3, eye_to: Vec3) -> f32 {
         let total_dist = (eye_to - eye_from).length();
         if total_dist <= 1e-4 {
             return -total_dist;
         }
 
-        let ray_y = (eye_from.y + eye_to.y) * 0.5;
+        if !self.raw_walls.is_empty()
+            || !self.raw_side_walls.is_empty()
+            || !self.raw_floors.is_empty()
+            || !self.raw_ceilings.is_empty()
+        {
+            return match self.check_hit_eyes(eye_from, eye_to, EyeRayMode::AllNoThru, None, &[]) {
+                Some(hit) => total_dist * hit.t,
+                None => -total_dist,
+            };
+        }
+
+        let dy = eye_to.y - eye_from.y;
         let mut best_t: Option<f32> = None;
+        let mut best_dist_sq = total_dist * total_dist;
 
         let mut test_wall = |w: &WallSegment| {
-            if w.group == 2 || !(w.y_top <= ray_y && ray_y <= w.y_bottom) {
-                return;
-            }
             if let Some(t) = intersect_segment_xz_t(eye_from.x, eye_from.z, eye_to.x, eye_to.z, w) {
-                if t > 0.0 && t < 1.0 && best_t.is_none_or(|b| t < b) {
+                let ray_y = eye_from.y + dy * t;
+                if w.y_top <= ray_y
+                    && ray_y <= w.y_bottom
+                    && (0.0..1.0).contains(&t)
+                    && best_t.is_none_or(|b| t < b)
+                {
                     best_t = Some(t);
+                    best_dist_sq = (total_dist * t) * (total_dist * t);
                 }
             }
         };
@@ -405,6 +422,40 @@ impl CollisionWorld {
         for dw in &self.dynamic_walls {
             if dw.active {
                 test_wall(&dw.segment);
+            }
+        }
+
+        if !self.columns.is_empty() {
+            let mut col_hit: Option<EyeRayHit> = None;
+            self.for_each_active_ray_sector(eye_from.x, eye_from.z, eye_to.x, eye_to.z, |sector| {
+                if let Some(cells) = sector.active_cells {
+                    for &cell in cells {
+                        for &idx in &sector.grid.column_cells[cell] {
+                            if let Some(col) = sector.columns.get(idx) {
+                                Self::test_eye_bg_column(
+                                    eye_from,
+                                    eye_to,
+                                    col,
+                                    &mut best_dist_sq,
+                                    &mut col_hit,
+                                );
+                            }
+                        }
+                    }
+                } else {
+                    for col in sector.columns {
+                        Self::test_eye_bg_column(
+                            eye_from,
+                            eye_to,
+                            col,
+                            &mut best_dist_sq,
+                            &mut col_hit,
+                        );
+                    }
+                }
+            });
+            if let Some(hit) = col_hit {
+                best_t = Some(best_t.map_or(hit.t, |b| b.min(hit.t)));
             }
         }
 

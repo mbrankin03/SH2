@@ -76,7 +76,8 @@ impl MannequinController {
             self.walk_loop_completed = true;
         }
 
-        let steer_dir = if !wall_source.is_empty() || forbidden.is_some_and(|f| !f.rects.is_empty())
+        let steer_dir = if wall_source_has_geometry(wall_source)
+            || forbidden.is_some_and(|f| !f.rects.is_empty())
         {
             let ticks = (dt * 60.0).round().max(1.0) as i16;
             self.path_state.cur_angle = self.yaw;
@@ -86,7 +87,16 @@ impl MannequinController {
                 target.position,
                 path_sway_sample,
                 ticks,
-                |a, b| check_path_ray_with_source(a, b, 150.0, wall_source, forbidden),
+                |a, b| {
+                    check_path_ray_for_enemy(
+                        PathEnemyType::Mannequin,
+                        a,
+                        b,
+                        150.0,
+                        wall_source,
+                        forbidden,
+                    )
+                },
             );
             self.path_state.target_angle
         } else {
@@ -146,6 +156,9 @@ impl MannequinController {
         difficulty: DifficultyLevel,
         feel_range: f32,
         rot_speed_rad_s: f32,
+        wall_source: AiWallSource<'_>,
+        forbidden: Option<&RoomForbiddenAreas>,
+        path_sway_sample: f32,
         dt: f32,
     ) {
         if self.sub_state == 0 {
@@ -172,7 +185,38 @@ impl MannequinController {
         let fdx = flank_goal.x - self.position.x;
         let fdz = flank_goal.z - self.position.z;
         let fdist = (fdx * fdx + fdz * fdz).sqrt();
-        self.turn_towards(fdx.atan2(fdz), rot_speed_rad_s * dt);
+        let (steer_dir, path_near_blocked) = if wall_source_has_geometry(wall_source)
+            || forbidden.is_some_and(|f| !f.rects.is_empty())
+        {
+            // `enMKNCtrlAround` (`SLUS_202.28` `0x001553d0`, `en_mkn.c:1012-1016`):
+            // steer via `enSetPath` with standing `150.0` mm radius; return to `Chase` if `|last_hit_dist| < 500.0`.
+            let ticks = (dt * 60.0).round().max(1.0) as i16;
+            self.path_state.cur_angle = self.yaw;
+            self.path_state.set_path(
+                PathEnemyType::Mannequin,
+                self.position,
+                flank_goal,
+                path_sway_sample,
+                ticks,
+                |a, b| {
+                    check_path_ray_for_enemy(
+                        PathEnemyType::Mannequin,
+                        a,
+                        b,
+                        150.0,
+                        wall_source,
+                        forbidden,
+                    )
+                },
+            );
+            (
+                self.path_state.target_angle,
+                self.path_state.last_hit_dist.abs() < 500.0,
+            )
+        } else {
+            (fdx.atan2(fdz), fdist < 500.0)
+        };
+        self.turn_towards(steer_dir, rot_speed_rad_s * dt);
 
         let walk_speed = 576.0 * walk_scale;
         self.position.x += self.yaw.sin() * walk_speed * dt;
@@ -182,7 +226,7 @@ impl MannequinController {
             self.state = MknState::Attack;
             self.sub_state = 0;
             self.state_timer = 0.0;
-        } else if fdist < 500.0 || dist < feel_range {
+        } else if path_near_blocked || dist < feel_range {
             self.state = MknState::Chase;
             self.sub_state = 0;
             self.state_timer = 0.0;

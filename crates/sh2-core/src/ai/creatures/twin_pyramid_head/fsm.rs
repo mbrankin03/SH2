@@ -8,16 +8,45 @@ use super::{
     ONI_WALK_SPEED_MULT_PC,
 };
 use crate::ai::creatures::xz_dist;
-use crate::ai::sensory::{normalize_angle, DifficultyLevel, PerceivableTarget};
+use crate::ai::pathfinding::{
+    check_path_ray_for_enemy, wall_source_has_geometry, PathEnemyType, RoomForbiddenAreas,
+};
+use crate::ai::sensory::{normalize_angle, AiWallSource, DifficultyLevel, PerceivableTarget};
 use glam::Vec3;
 use std::f32::consts::FRAC_PI_3;
 
+/// Standing body radius from `enONIInitData` (`SLUS_202.28` `0x00228b00:75`, `0x437a0000` = `250.0` mm).
+const ONI_BODY_RADIUS_MM: f32 = 250.0;
+
 impl TwinPyramidHeadController {
-    /// Advance Twin Pyramid Head AI by `dt` seconds (`enONICtrlAutomatic` `SLUS 0x00228dd0`).
+    /// Advance Twin Pyramid Head AI by `dt` seconds without `.cld` walls (`enONICtrlAutomatic` `SLUS 0x00228dd0`).
     pub fn update(
         &mut self,
         target: &PerceivableTarget,
         partner: Option<TwinPartnerSnapshot>,
+        difficulty: DifficultyLevel,
+        dt: f32,
+    ) {
+        self.update_with_wall_source(
+            target,
+            partner,
+            AiWallSource::Slice(&[]),
+            None,
+            0.0,
+            difficulty,
+            dt,
+        );
+    }
+
+    /// Advance Twin Pyramid Head AI with `.cld` walls & forbidden areas (`enONICtrlAutomatic` `SLUS 0x00228dd0`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn update_with_wall_source(
+        &mut self,
+        target: &PerceivableTarget,
+        partner: Option<TwinPartnerSnapshot>,
+        wall_source: AiWallSource<'_>,
+        forbidden: Option<&RoomForbiddenAreas>,
+        path_sway_sample: f32,
         difficulty: DifficultyLevel,
         dt: f32,
     ) {
@@ -26,8 +55,11 @@ impl TwinPyramidHeadController {
         }
 
         let ticks = dt * 60.0;
+        let path_ticks = ticks.round().max(1.0) as i16;
         let idx = difficulty.as_index();
         self.active_attack_id = None;
+        let has_obstacles =
+            wall_source_has_geometry(wall_source) || forbidden.is_some_and(|f| !f.rects.is_empty());
 
         if self.slow_timer_ticks > 0.0 {
             self.slow_timer_ticks = (self.slow_timer_ticks - ticks).max(0.0);
@@ -57,6 +89,35 @@ impl TwinPyramidHeadController {
 
         match self.state {
             OniState::Wander => {
+                // `enONICtrlWander` (`SLUS_202.28` `0x002293d0`, `en_oni.c:376-389`):
+                // project `1500.0` mm (`0x44bb8000`) forward and steer via `enSetPath`.
+                if self.sub_state == 0 {
+                    self.path.init(self.yaw);
+                    self.sub_state = 1;
+                }
+                if has_obstacles {
+                    let goal = self.position
+                        + Vec3::new(self.yaw.sin() * 1500.0, 0.0, self.yaw.cos() * 1500.0);
+                    self.path.cur_angle = self.yaw;
+                    self.path.set_path(
+                        PathEnemyType::TwinPyramidHead,
+                        self.position,
+                        goal,
+                        path_sway_sample,
+                        path_ticks,
+                        |a, b| {
+                            check_path_ray_for_enemy(
+                                PathEnemyType::TwinPyramidHead,
+                                a,
+                                b,
+                                ONI_BODY_RADIUS_MM,
+                                wall_source,
+                                forbidden,
+                            )
+                        },
+                    );
+                    self.turn_towards(self.path.target_angle, rot_step);
+                }
                 self.anim_speed_q12 = base_q12 as i16;
                 self.apply_root_motion();
                 if see >= 2 {
@@ -67,7 +128,35 @@ impl TwinPyramidHeadController {
             }
 
             OniState::Chase => {
-                self.turn_towards(player_dir, rot_step);
+                if self.sub_state == 0 {
+                    self.path.init(self.yaw);
+                    self.sub_state = 1;
+                }
+                let steer_dir = if has_obstacles {
+                    // `enONICtrlChase` (`SLUS_202.28` `0x00229500`, `en_oni.c:440`).
+                    self.path.cur_angle = self.yaw;
+                    self.path.set_path(
+                        PathEnemyType::TwinPyramidHead,
+                        self.position,
+                        target.position,
+                        path_sway_sample,
+                        path_ticks,
+                        |a, b| {
+                            check_path_ray_for_enemy(
+                                PathEnemyType::TwinPyramidHead,
+                                a,
+                                b,
+                                ONI_BODY_RADIUS_MM,
+                                wall_source,
+                                forbidden,
+                            )
+                        },
+                    );
+                    self.path.target_angle
+                } else {
+                    player_dir
+                };
+                self.turn_towards(steer_dir, rot_step);
                 if see == 4 {
                     self.transition(OniState::Attack3);
                     return;
@@ -115,24 +204,57 @@ impl TwinPyramidHeadController {
                     return;
                 }
 
-                // Flanking pincer: 60° (`FRAC_PI_3`) off partner's angle at 2500 mm, `6/5` (`1.2x`) speed (`0x002297b0`).
+                // Flanking pincer: `sub_state == 2` approaches `500.0` mm (`0x43fa0000`) offset along
+                // partner dir (`en_oni.c:575-589`); otherwise flanks `60°` off partner at `2500.0` mm (`en_oni.c:610-620`).
                 let flank_goal = if let Some(p) = partner {
                     let partner_dir =
                         (target.position.x - p.position.x).atan2(target.position.z - p.position.z);
-                    let ang_diff = normalize_angle(player_dir - partner_dir);
-                    let sign = if ang_diff >= 0.0 { 1.0 } else { -1.0 };
-                    let flank_ang = normalize_angle(partner_dir - sign * FRAC_PI_3);
-                    Vec3::new(
-                        target.position.x + flank_ang.sin() * 2500.0,
-                        self.position.y,
-                        target.position.z + flank_ang.cos() * 2500.0,
-                    )
+                    if self.sub_state == 2 {
+                        Vec3::new(
+                            target.position.x + partner_dir.sin() * 500.0,
+                            self.position.y,
+                            target.position.z + partner_dir.cos() * 500.0,
+                        )
+                    } else {
+                        let ang_diff = normalize_angle(player_dir - partner_dir);
+                        let sign = if ang_diff >= 0.0 { 1.0 } else { -1.0 };
+                        let flank_ang = normalize_angle(partner_dir - sign * FRAC_PI_3);
+                        Vec3::new(
+                            target.position.x + flank_ang.sin() * 2500.0,
+                            self.position.y,
+                            target.position.z + flank_ang.cos() * 2500.0,
+                        )
+                    }
                 } else {
                     target.position
                 };
-                let fdx = flank_goal.x - self.position.x;
-                let fdz = flank_goal.z - self.position.z;
-                self.turn_towards(fdx.atan2(fdz), rot_step);
+                let steer_dir = if has_obstacles {
+                    self.path.cur_angle = self.yaw;
+                    let blocked = self.path.set_path(
+                        PathEnemyType::TwinPyramidHead,
+                        self.position,
+                        flank_goal,
+                        path_sway_sample,
+                        path_ticks,
+                        |a, b| {
+                            check_path_ray_for_enemy(
+                                PathEnemyType::TwinPyramidHead,
+                                a,
+                                b,
+                                ONI_BODY_RADIUS_MM,
+                                wall_source,
+                                forbidden,
+                            )
+                        },
+                    );
+                    if blocked && self.sub_state == 2 {
+                        self.sub_state = 3;
+                    }
+                    self.path.target_angle
+                } else {
+                    (flank_goal.x - self.position.x).atan2(flank_goal.z - self.position.z)
+                };
+                self.turn_towards(steer_dir, rot_step);
                 self.anim_speed_q12 = (base_q12 * 1.2) as i16;
                 self.apply_root_motion();
             }
@@ -149,7 +271,41 @@ impl TwinPyramidHeadController {
             }
 
             OniState::Berserk => {
-                self.turn_towards(player_dir, rot_step);
+                if self.sub_state == 0 {
+                    self.path.init(self.yaw);
+                    self.sub_state = 1;
+                }
+                let steer_dir = if has_obstacles {
+                    // `enONICtrlBerserk` (`SLUS_202.28` `0x00229f30`, `en_oni.c:755-775`):
+                    // steer to `250.0` mm offset from target via `enSetPath`.
+                    let goal = if dist < 250.0 {
+                        target.position
+                    } else {
+                        target.position + (self.position - target.position) * (250.0 / dist)
+                    };
+                    self.path.cur_angle = self.yaw;
+                    self.path.set_path(
+                        PathEnemyType::TwinPyramidHead,
+                        self.position,
+                        goal,
+                        path_sway_sample,
+                        path_ticks,
+                        |a, b| {
+                            check_path_ray_for_enemy(
+                                PathEnemyType::TwinPyramidHead,
+                                a,
+                                b,
+                                ONI_BODY_RADIUS_MM,
+                                wall_source,
+                                forbidden,
+                            )
+                        },
+                    );
+                    self.path.target_angle
+                } else {
+                    player_dir
+                };
+                self.turn_towards(steer_dir, rot_step);
                 if see >= 2 {
                     self.transition(OniState::Attack);
                     return;

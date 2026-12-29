@@ -4,12 +4,17 @@ use super::*;
 use std::f32::consts::FRAC_PI_2;
 
 impl AbstractDaddyController {
-    /// Advance Abstract Daddy AI by `dt` seconds with `enCheckNoDamageHuman` (`0x001427e0`) state.
-    pub(crate) fn update_with_no_damage(
+    /// Advance Abstract Daddy AI by `dt` seconds with `.cld` walls, forbidden areas, and
+    /// `enCheckNoDamageHuman` (`0x001427e0`) state (`enPAPCtrlAutomatic` `SLUS 0x0015a2f0`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn update_with_wall_source(
         &mut self,
         target: &PerceivableTarget,
         player_radius_mm: f32,
         player_no_damage: bool,
+        wall_source: AiWallSource<'_>,
+        forbidden: Option<&RoomForbiddenAreas>,
+        path_sway_sample: f32,
         difficulty: DifficultyLevel,
         dt: f32,
     ) {
@@ -18,6 +23,7 @@ impl AbstractDaddyController {
         }
 
         let ticks = dt * 60.0;
+        let path_ticks = ticks.round().max(1.0) as i16;
         let idx = difficulty.as_index();
         let rot_step = PAP_ROT_SPEED_MULT_PC[idx] * PAP_ROT_STEP_PC_RAD * ticks;
         let dx = target.position.x - self.position.x;
@@ -25,6 +31,8 @@ impl AbstractDaddyController {
         let dist = xz_dist(self.position, target.position);
         let player_dir = dx.atan2(dz);
         let see = self.can_see_player_ex(target.position, player_radius_mm, player_no_damage);
+        let has_obstacles =
+            wall_source_has_geometry(wall_source) || forbidden.is_some_and(|f| !f.rects.is_empty());
 
         self.active_attack_id = None;
 
@@ -45,10 +53,49 @@ impl AbstractDaddyController {
                         + Vec3::new(self.yaw.sin() * 1500.0, 0.0, self.yaw.cos() * 1500.0);
                     self.sub_state = 1;
                 }
+                let wdx = self.wander_target.x - self.position.x;
+                let wdz = self.wander_target.z - self.position.z;
+                if wdx * wdx + wdz * wdz < 750.0 * 750.0 {
+                    // `enPAPCtrlWander` (`0x0015a4b0`, `en_pap.c:296-306`): re-project `1500.0` mm (`0x44bb8000`).
+                    self.wander_target = self.position
+                        + Vec3::new(self.yaw.sin() * 1500.0, 0.0, self.yaw.cos() * 1500.0);
+                }
                 self.anim_speed_q12 = (self.walk_speed_scale(difficulty) * 4096.0) as i16;
-                let tdx = self.wander_target.x - self.position.x;
-                let tdz = self.wander_target.z - self.position.z;
-                self.turn_towards(tdx.atan2(tdz), rot_step);
+                let steer_dir = if has_obstacles {
+                    // `enPAPCtrlWander` (`SLUS_202.28` `0x0015a4b0`, `en_pap.c:309-317`):
+                    // steer via `enSetPath` using `self.radius_mm` (`400.0` mm normal), resetting
+                    // `lock_timer = 0` and re-projecting `wander_target` `1500.0` mm on block.
+                    let radius = self.radius_mm;
+                    self.path.cur_angle = self.yaw;
+                    let blocked = self.path.set_path(
+                        PathEnemyType::AbstractDaddy,
+                        self.position,
+                        self.wander_target,
+                        path_sway_sample,
+                        path_ticks,
+                        |a, b| {
+                            check_path_ray_for_enemy(
+                                PathEnemyType::AbstractDaddy,
+                                a,
+                                b,
+                                radius,
+                                wall_source,
+                                forbidden,
+                            )
+                        },
+                    );
+                    if blocked {
+                        let ang = self.path.target_angle;
+                        self.wander_target =
+                            self.position + Vec3::new(ang.sin() * 1500.0, 0.0, ang.cos() * 1500.0);
+                        self.path.lock_timer = 0;
+                    }
+                    self.path.target_angle
+                } else {
+                    (self.wander_target.x - self.position.x)
+                        .atan2(self.wander_target.z - self.position.z)
+                };
+                self.turn_towards(steer_dir, rot_step);
                 self.apply_root_motion();
             }
 
@@ -60,9 +107,42 @@ impl AbstractDaddyController {
                 }
                 if self.sub_state == 0 {
                     self.path.init(self.yaw);
+                    self.wander_target = self.position
+                        + Vec3::new(self.yaw.sin() * 1500.0, 0.0, self.yaw.cos() * 1500.0);
                     self.sub_state = 1;
                 }
                 self.anim_speed_q12 = (self.walk_speed_scale(difficulty) * 4096.0) as i16;
+                if has_obstacles {
+                    // `enPAPCtrlStraight` (`SLUS_202.28` `0x0015a8c0`, `en_pap.c:395-404, 437-442`):
+                    // steer via `enSetPath` using `self.radius_mm`, clearing `lock_timer = 0` on block
+                    // and projecting `wander_target` `1500.0` mm along `target_angle`.
+                    let radius = self.radius_mm;
+                    self.path.cur_angle = self.yaw;
+                    let blocked = self.path.set_path(
+                        PathEnemyType::AbstractDaddy,
+                        self.position,
+                        self.wander_target,
+                        path_sway_sample,
+                        path_ticks,
+                        |a, b| {
+                            check_path_ray_for_enemy(
+                                PathEnemyType::AbstractDaddy,
+                                a,
+                                b,
+                                radius,
+                                wall_source,
+                                forbidden,
+                            )
+                        },
+                    );
+                    if blocked {
+                        self.path.lock_timer = 0;
+                    }
+                    self.turn_towards(self.path.target_angle, rot_step);
+                    let ang = self.path.target_angle;
+                    self.wander_target =
+                        self.position + Vec3::new(ang.sin() * 1500.0, 0.0, ang.cos() * 1500.0);
+                }
                 self.apply_root_motion();
             }
 

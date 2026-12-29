@@ -18,7 +18,6 @@ use sh2_assets::formats::cld::{
     parse_cld, FloorTriangle, HitPolyColumn, HitPolyPlane, WallSegment,
 };
 use sh2_core::ai::maria::MariaCompanionController;
-use sh2_core::ai::sensory::check_hit_eyes as brute_ai_check_hit_eyes;
 use sh2_core::campaign::{resolve_outdoor_area_block, room_id_matches_outdoor_block};
 use sh2_core::collision::{
     cl_check_sub_line_to_plane, intersect_segment_bg_column, intersect_segment_xz,

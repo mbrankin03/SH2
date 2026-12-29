@@ -63,6 +63,8 @@ struct SpotlightUniforms {
     map_vertex_ambient_c22: vec4<f32>,
     char_global_ambient: vec4<f32>,
     flashlight_reflection: vec4<f32>,
+    parallel_matrix1: array<vec4<f32>, 4>,
+    char_light_flags: vec4<f32>,
 };
 
 struct ClusterGridUniforms {

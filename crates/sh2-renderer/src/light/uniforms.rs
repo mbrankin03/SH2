@@ -165,7 +165,7 @@ pub fn eval_hyperbolic_falloff(dist_mm: f32, near_mm: f32, far_mm: f32) -> f32 {
 /// (`sh2gfw_setparal3LGT_blk` `0x0017d7f0`, `sh2gfw_setsp1para2LGT_blk` `0x0017ddd0`,
 /// `sh2gfw_Set_DemoPointLight` `0x0017d600`) and `Chacter_Draw/light_n.c` (`UpdateReflections` `0x00126f90`).
 ///
-/// Strictly 16-byte aligned for WGSL uniform buffer compliance (27 × `vec4<f32>` = **432 bytes**).
+/// Strictly 16-byte aligned for WGSL uniform buffer compliance (32 × `vec4<f32>` = **512 bytes**).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct SpotlightUniforms {
@@ -241,6 +241,17 @@ pub struct SpotlightUniforms {
     /// - `z`: Blinn-Phong exponent (`SPECULAR_POWER = 400.0`, `FlashlightReflection.cpp:20`)
     /// - `w`: base specular color scalar (`specColor = 0.4`, `FlashlightReflection.cpp:19`)
     pub flashlight_reflection: [f32; 4],
+    /// `SLUS_202.28` `UpdateParallels` (`0x00126d30`) 2nd Parallel Light Matrix (`nth_parallel_nlm(1)`
+    /// / `nth_parallel_lcm(1)`, up to 4 additional parallel lights, indices `3..7`) packed as
+    /// `[r, g, b, encode_oct24_f32(dir)]` (`SH2-443`). Stored separately from `map_ambient_c19..c22`
+    /// so `SH2-439`'s 6-extra-lights packing and Matrix 1 operate simultaneously without collision.
+    pub parallel_matrix1: [[f32; 4]; 4],
+    /// Per-character lighting flags (`SH2-443`):
+    /// - `x`: `m1_count` (`0.0..=4.0`), active Matrix 1 parallel light count set by `skeletal_pass`.
+    /// - `y`: `mat1_ee_flag` (`1.0` for retail PC `LightingProfile::EnhancedEdition`
+    ///   `FUN_00501540:1024-1027`, `0.0` for PS2 `Ps2Authentic`/`NativeEnhanced` `0x0012a130:488-496`).
+    /// - `z`, `w`: reserved `0.0`.
+    pub char_light_flags: [f32; 4],
 }
 
 impl Default for SpotlightUniforms {
@@ -269,6 +280,8 @@ impl Default for SpotlightUniforms {
             map_vertex_ambient_c22: [1.0, 1.0, 1.0, 0.0],
             char_global_ambient: [0.0; 4],
             flashlight_reflection: [0.0; 4],
+            parallel_matrix1: [[0.0; 4]; 4],
+            char_light_flags: [0.0; 4],
         }
     }
 }
@@ -442,6 +455,21 @@ impl SpotlightUniforms {
             env.ambient[2] * 2.0 * stage_mult + trim_add,
             1.0,
         ];
+        self.set_mat1_retail_pc_ee(matches!(
+            lighting_profile,
+            sh2_core::config::LightingProfile::EnhancedEdition
+        ));
+    }
+
+    /// Sets the `mat_type == 1` unlit diffuse mode flag (`char_light_flags[1]`) for
+    /// `skeletal/skinning.wgsl`: `1.0` for retail PC `LightingProfile::EnhancedEdition`
+    /// (`sh2pc.exe` `FUN_00501540:1024-1027` `D3DTOP_SELECTARG1`), `0.0` for PS2
+    /// `Ps2Authentic`/`NativeEnhanced` (`SLUS_202.28` `MakeCalcPartPacket` `0x0012a130:488-496`,
+    /// `SH2-443`). Decoupled from `char_global_ambient[3]` so `SH2-439`'s 6-extra-lights
+    /// packing never collides with `mat_type == 1` shading.
+    #[inline]
+    pub fn set_mat1_retail_pc_ee(&mut self, is_ee: bool) {
+        self.char_light_flags[1] = if is_ee { 1.0 } else { 0.0 };
     }
 
     /// Marks whether `color_outer.xyz` holds James's pre-scaled pocket flashlight

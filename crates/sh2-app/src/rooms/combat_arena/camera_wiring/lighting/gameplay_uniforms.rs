@@ -21,6 +21,67 @@ pub(super) struct GameplaySpotlightContext {
     pub stage_predraw: sh2_core::lighting::stage_draw_hooks::StagePreDrawOutput,
 }
 
+/// Resolves the active `s_flash_level` / `dark_trim` factor shared across gameplay and `.dds`
+/// cutscenes (`SLUS_202.28` `Programed_Light_Set` `0x0028eaf0` / `sh2pc.exe` `FUN_0050ab80`
+/// `0x0050ab80`, `SH2-436`, `SH2-443`).
+///
+/// - Under `LightingProfile::Ps2Authentic` and `LightingProfile::NativeEnhanced`: preserves
+///   `JmsSpotManager::dark_trim_factor()` verbatim (`0x0028eaf0`, linear 450-tick ramp at 30 Hz
+///   from `0.0` to `sh2gfw_Get_MaxDarkScaleFactor`) so characters and walls stay matched in dark
+///   rooms (`SH2-442`).
+/// - Under `LightingProfile::EnhancedEdition`: ramps retail PC `darkness_flash_level`
+///   (`FUN_0050a3c0`, including `ru41`/`ru45`/`ru49`/`ru57` `8.0f` scale, paired with
+///   `FUN_0050dd00` `+0.3` character `trim_add`) over `jms_spot_man.dark_ramp_count /
+///   dark_ramp_max` (`450` ticks) when flashlight is OFF, and returns `0.0` once flashlight is
+///   steady ON (`ramp_step == 0`, `FUN_0050ab80:7249-7252`).
+#[must_use]
+pub(super) fn resolve_effective_dark_trim(
+    jms_spot_man: &sh2_renderer::light::JmsSpotManager,
+    is_dark_room: bool,
+    spot_active: bool,
+    darkness_flash_level: f32,
+    lighting_profile: sh2_core::config::LightingProfile,
+) -> f32 {
+    if !is_dark_room {
+        return 0.0;
+    }
+    if !matches!(
+        lighting_profile,
+        sh2_core::config::LightingProfile::EnhancedEdition
+    ) {
+        return jms_spot_man.dark_trim_factor();
+    }
+    if !spot_active {
+        let ramp_ratio = if jms_spot_man.dark_ramp_step == 0
+            || jms_spot_man.dark_ramp_count > jms_spot_man.dark_ramp_max
+        {
+            1.0
+        } else {
+            f32::from(jms_spot_man.dark_ramp_count) / f32::from(jms_spot_man.dark_ramp_max.max(1))
+        };
+        darkness_flash_level * ramp_ratio
+    } else if jms_spot_man.ramp_step == 0 {
+        // `sh2pc.exe` `FUN_0050ab80` (`0x0050ab80:7249-7252`): steady flashlight ON zeros `s_flash_level`.
+        0.0
+    } else {
+        jms_spot_man.dark_trim_factor()
+    }
+}
+
+/// Encodes the retail PC `EnhancedEdition` profile flag (`char_light_flags[1] = 1.0`) so
+/// `skinning.wgsl` keeps `mat_type == 1` unlit diffuse at `1.0` (`sh2pc.exe` `FUN_00501540:1024-1027`
+/// `D3DTOP_SELECTARG1`) while `Ps2Authentic` and `NativeEnhanced` (`0.0`) modulate by
+/// `material.diffuse_mtype.rgb` (`SLUS_202.28` `MakeCalcPartPacket` `0x0012a130:488-496`, `SH2-443`).
+pub(super) fn apply_lighting_profile_mat1_flag(
+    u: &mut SpotlightUniforms,
+    lighting_profile: sh2_core::config::LightingProfile,
+) {
+    u.set_mat1_retail_pc_ee(matches!(
+        lighting_profile,
+        sh2_core::config::LightingProfile::EnhancedEdition
+    ));
+}
+
 /// Evaluates `CharacterLightPool`, PS2 room darkness, and SH2:EE flashlight reflections to
 /// construct the final gameplay [`SpotlightUniforms`].
 pub(super) fn build_gameplay_spotlight_uniforms(
@@ -54,32 +115,13 @@ pub(super) fn build_gameplay_spotlight_uniforms(
         ctx.base_amb_scale
     };
 
-    // In dark rooms with flashlight OFF, retail PC `sh2pc.exe` `FUN_0050ab80` (`0x0050b054..0x0050b0c0`)
-    // drives `s_flash_level` (`0x0089ffc0`) from `FUN_0050a3c0` (`0.0`/`0.3`/`0.75`/`1.0`) and
-    // scales it by `8.0f` (`DAT_008a0038`) in `ru41`/`ru45`/`ru49`/`ru57`, ramping linearly over
-    // 450 ticks (`DAT_0089ff90 = 0x1c2`) after turning the flashlight off (`SH2-436`).
-    // Strictly scoped to retail PC `LightingProfile::EnhancedEdition` (which pairs it with
-    // `FUN_0050dd00` `+0.3` character `trim_add`); both `Ps2Authentic` and `NativeEnhanced`
-    // preserve `SLUS_202.28` `JmsSpotManager::dark_trim_factor` (`0x0028eaf0`) so characters
-    // and walls stay matched in dark rooms (`SH2-442`).
-    let effective_dark_trim = if !pool.spot_active
-        && ctx.is_dark_room
-        && matches!(
-            video.lighting_profile,
-            sh2_core::config::LightingProfile::EnhancedEdition
-        ) {
-        let ramp_ratio = if state.jms_spot_man.dark_ramp_step == 0
-            || state.jms_spot_man.dark_ramp_count > state.jms_spot_man.dark_ramp_max
-        {
-            1.0
-        } else {
-            f32::from(state.jms_spot_man.dark_ramp_count)
-                / f32::from(state.jms_spot_man.dark_ramp_max.max(1))
-        };
-        darkness.flash_level * ramp_ratio
-    } else {
-        pool.dark_trim
-    };
+    let effective_dark_trim = resolve_effective_dark_trim(
+        &state.jms_spot_man,
+        ctx.is_dark_room,
+        pool.spot_active,
+        darkness.flash_level,
+        video.lighting_profile,
+    );
 
     let mut u = if pool.spot_active {
         // Flashlight ON (including 30-frame turn-on ramp, 6-frame turn-off ramp, and LCG flicker):
@@ -256,6 +298,7 @@ pub(super) fn build_gameplay_spotlight_uniforms(
             ctx.is_dark_room,
             video.lighting_profile,
         );
+        apply_lighting_profile_mat1_flag(&mut u, video.lighting_profile);
     }
 
     // SH2:EE grimy window & hospital glass door flashlight specular glint (`SH2-103`, `SH2-256`).

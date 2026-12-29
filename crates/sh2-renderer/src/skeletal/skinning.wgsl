@@ -26,6 +26,8 @@ struct SpotlightUniforms {
     map_vertex_ambient_c22: vec4<f32>,
     char_global_ambient: vec4<f32>,
     flashlight_reflection: vec4<f32>,
+    parallel_matrix1: array<vec4<f32>, 4>,
+    char_light_flags: vec4<f32>,
 };
 
 struct SkeletonBones {
@@ -132,6 +134,27 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 // discards `alpha_u8 == 0` (`< 0.5 / 255.0`), passes all `alpha_u8 >= 1` in a single
 // 4096-bucket back-to-front sorted pass with `depth_write_enabled = true` (`SH2-206`).
 const PS2_ALPHA_TEST_THRESHOLD: f32 = 0.5 / 255.0;
+
+// Decodes a 24-bit octahedral unit direction packed by `encode_oct24_f32` in
+// `scene/skeletal_pass/helpers.rs` for `SLUS_202.28` `UpdateParallels` (`0x00126d30`) Matrix 1.
+fn decode_oct24_dir(packed_f: f32) -> vec3<f32> {
+    let packed = u32(round(packed_f));
+    let ix = i32((packed >> 12u) & 0xfffu) - 2048;
+    let iy = i32(packed & 0xfffu) - 2048;
+    let ox = f32(ix) / 2047.0;
+    let oy = f32(iy) / 2047.0;
+    var v = vec3<f32>(ox, oy, 1.0 - abs(ox) - abs(oy));
+    if v.z < 0.0 {
+        let sx = select(-1.0, 1.0, v.x >= 0.0);
+        let sy = select(-1.0, 1.0, v.y >= 0.0);
+        let nx = (1.0 - abs(v.y)) * sx;
+        let ny = (1.0 - abs(v.x)) * sy;
+        v.x = nx;
+        v.y = ny;
+    }
+    let v_len = length(v);
+    return select(vec3<f32>(0.0, 0.0, 1.0), v / v_len, v_len > 1e-4);
+}
 
 // `pass_mode`:
 // 0u = Opaque pass (`is_transparent == false`; `SLUS_202.28` `InitEnv1` `0x002a9780`
@@ -276,6 +299,22 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
             }
         }
     }
+    // 2nd Parallel Light Matrix (`SLUS_202.28` `UpdateParallels` `0x00126d30`,
+    // `MakeLambertShadingPacket` `0x00129a50`: up to 4 additional parallel lights, indices 3..7),
+    // forwarded exclusively in per-character `skeletal_light_buffers` via dedicated
+    // `spotlight.parallel_matrix1[0..4]` gated on `spotlight.char_light_flags.x > 0.5` (`SH2-443`),
+    // completely decoupled from `SH2-439`'s 6-extra-lights `map_ambient_c19..c22` packing.
+    let m1_count = u32(round(max(spotlight.char_light_flags.x, 0.0)));
+    if m1_count > 0u {
+        let n_extra = min(m1_count, 4u);
+        for (var mi: u32 = 0u; mi < n_extra; mi = mi + 1u) {
+            let packed = spotlight.parallel_matrix1[mi];
+            if packed.w > 0.5 {
+                let p_dir = decode_oct24_dir(packed.w);
+                spot_diffuse = spot_diffuse + packed.xyz * max(dot(norm, -p_dir), 0.0);
+            }
+        }
+    }
     if (cluster_u.counts.y != 0u) {
         let cl_res = evaluate_clustered_extra_lights_with_spec(
             in.clip_position.xy,
@@ -318,7 +357,7 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     // Secondary character-only extra point lights 4 & 5 packed by `skeletal_pass` into unused
     // `.map` constant slots (`map_ambient_c19`/`c20` and `map_base_ambient_c21`/`c22`) when
     // `char_global_ambient.w > 1.5`, forwarding all 6 `UpdateExtras` (`0x00127360`) lights
-    // (1 primary spot + 5 extra points) without expanding the 432-byte `SpotlightUniforms` block (`SH2-439`).
+    // (1 primary spot + 5 extra points) inside the per-character `SpotlightUniforms` block (`SH2-439`).
     if (spotlight.char_global_ambient.w > 1.5) {
         let pt3_pos_near = spotlight.map_ambient_c19;
         let pt3_col_far = spotlight.map_base_color_c20;
@@ -371,11 +410,19 @@ fn shade_skeletal_fragment(in: VertexOutput, pass_mode: u32) -> vec4<f32> {
     let env_tint_rgb = select(vec3<f32>(1.0, 1.0, 1.0), spotlight.ambient_tint.xyz, spotlight.ambient_tint.w > 0.001);
     let env_ambient_scale = select(1.0, spotlight.ambient_tint.w, spotlight.ambient_tint.w > 0.001);
 
-    // Material Type 1 (`SLUS_202.28` `DrawPart1` `0x12d934` / `MakeCalcPartPacket` `0x0012a130` /
-    // `sh2pc.exe` `0x501586` & `FUN_00503800` `0x00503800`): unlit full-bright, still subject to
-    // depth fog in `pass_mode == 2u || pass_mode == 4u` (post-depth-fog sorted transparent passes).
+    // Material Type 1 (`SLUS_202.28` `MakeCalcPartPacket` `0x0012a130`, `model3_vu0_n.c:488-496`
+    // vs `sh2pc.exe` `FUN_00501540` `0x00501540:1024-1027` & `0x0050190b..0x00501946`):
+    // - PS2 baseline (`Ps2Authentic` / `NativeEnhanced`, `spotlight.char_light_flags.y < 0.5`):
+    //   modulates unlit skeletal parts by `part + 0x60` (`material.diffuse_mtype.rgb`), falling
+    //   back to `vec3<f32>(1.0)` when all diffuse channels are zero/uninitialized (e.g. `c1b.mdl`).
+    // - Retail PC (`EnhancedEdition`, `spotlight.char_light_flags.y >= 0.5`): uses `1.0`
+    //   (`D3DTOP_SELECTARG1` pure texture, `FUN_00501540:1144-1169`).
     if mat_type == 1u {
-        var unlit_rgb = in.color.rgb * tex_color.rgb;
+        let has_diffuse = (material.diffuse_mtype.r + material.diffuse_mtype.g + material.diffuse_mtype.b) > 1e-4;
+        let ps2_mat1_diffuse = select(vec3<f32>(1.0), material.diffuse_mtype.rgb, has_diffuse);
+        let is_retail_pc_ee = spotlight.char_light_flags.y >= 0.5;
+        let mat1_tint = select(ps2_mat1_diffuse, vec3<f32>(1.0), is_retail_pc_ee);
+        var unlit_rgb = in.color.rgb * tex_color.rgb * mat1_tint;
         if (pass_mode == 2u || pass_mode == 4u) && shade_mode == 0 {
             let fog_dist = select(in.view_z, length(in.world_pos - camera.cam_pos.xyz), (fog.curve_type & 0x100u) != 0u);
             unlit_rgb = apply_skeletal_depth_fog(unlit_rgb, fog_dist, env_tint_rgb);

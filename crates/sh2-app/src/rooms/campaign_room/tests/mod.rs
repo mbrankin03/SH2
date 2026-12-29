@@ -49,5 +49,6 @@ mod sh2_439_char_lighting_visual_proof;
 mod sh2_441_world_lighting_visual_proof;
 mod sh2_442_lighting_p4_visual_proof;
 mod sh2_442_shadow_after_fog;
+mod sh2_443_character_lighting_visual_proof;
 mod stage4_visuals;
 mod stage5_visuals;

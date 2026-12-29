@@ -18,7 +18,7 @@ use sh2_core::events::{
     init_new_game, init_new_game_wish, ClearData, Sh2Rng, PROG_KEY_LEFT, PROG_KEY_RIGHT,
 };
 use sh2_core::inventory::InventoryManager;
-use sh2_core::scenario::{PlayableCharacter, ScenarioKind, ScenarioState};
+use sh2_core::scenario::{player_base_max_hp, PlayableCharacter, ScenarioKind, ScenarioState};
 use sh2_core::GamepadSnapshot;
 use sh2_debug::{QaTourPlaylistKind, QaTourSession, QaTourStop};
 use winit::keyboard::KeyCode;
@@ -155,12 +155,18 @@ pub(crate) fn reset_scenario_for_qa_tour_stop(
     } else {
         PlayableCharacter::James
     };
+    let base_max_hp = player_base_max_hp(scenario_kind, scenario.action_difficulty);
+    scenario.max_health = base_max_hp;
+    scenario.health = base_max_hp;
+    scenario.flashlight_on = false;
+    scenario.radio_on = false;
     for &flag_id in stop.pre_set_flags {
         scenario.flags.set(flag_id, true);
     }
     for &(item_id, qty) in stop.pre_grant_items {
         scenario.inventory_mgr.give_raw(item_id, i32::from(qty));
     }
+    scenario.sync_legacy_views();
     scenario_kind
 }
 
@@ -204,10 +210,9 @@ pub(crate) fn load_current_qa_tour_stop(state: &mut AppState) {
     state.combat_arena.player.mode = CombatMode::Free;
     state.sim_core.animation_locked = false;
 
-    if let Some(on) = stop.flashlight_on {
-        state.sim_core.scenario.flashlight_on = on;
-        state.combat_arena.flashlight_on = on;
-    }
+    let flashlight_on = stop.flashlight_on.unwrap_or(false);
+    state.sim_core.scenario.flashlight_on = flashlight_on;
+    state.combat_arena.flashlight_on = flashlight_on;
 
     let (pos, yaw) = stop.resolve_spawn_pose();
     let room_override = resolve_qa_tour_room_override(stop);
@@ -220,11 +225,10 @@ pub(crate) fn load_current_qa_tour_stop(state: &mut AppState) {
         scenario,
     );
 
-    // Re-apply explicit flashlight, weapon loadout, and magazine/spare ammo after `start_session`.
-    if let Some(on) = stop.flashlight_on {
-        state.sim_core.scenario.flashlight_on = on;
-        state.combat_arena.flashlight_on = on;
-    }
+    // Re-apply explicit flashlight (defaulting `None` to `false` so prior `Some(true)` never
+    // bleeds across stops), weapon loadout, and magazine/spare ammo after `start_session`.
+    state.sim_core.scenario.flashlight_on = flashlight_on;
+    state.combat_arena.flashlight_on = flashlight_on;
     reset_and_sync_combat_ammo(state);
     if let Some(grip) = stop
         .weapon_equip

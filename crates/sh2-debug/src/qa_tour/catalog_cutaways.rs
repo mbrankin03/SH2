@@ -240,7 +240,7 @@ pub const STOPS_CUTAWAYS: &[QaTourStop] = &[
         None,
     ),
     // Pre-set `2191` (`ev[2]` `PassiveIn` room-entry flag) so Action triggers `ev[5]` (`prog=10`) on frame 1
-    // (`EventMainStandard` suppresses `action_pressed` on chained `iter > 0` at `0x0048e752`).
+    // (`EventMainStandard` `FUN_0048e610` clears `param_1` at `0x0048e75a` `xor %edi, %edi`, loop guard `0x0048e75d` `cmp $0x10, %ebx`).
     cutaway_stop(
         "cut-rr83-briefcase",
         "Hotel Briefcase (htl_p_trank + carsol)",

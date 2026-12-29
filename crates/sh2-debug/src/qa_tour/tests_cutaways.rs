@@ -200,18 +200,22 @@ fn cutaways_frame1_action_resolves_expected_ev_prog() {
             } else {
                 None
             };
-            if let Some(path) = cld_path {
-                let bytes = std::fs::read(&path).expect("read room .cld");
-                let cld = sh2_assets::formats::cld::parse_cld(&bytes).expect("parse room .cld");
-                let world = sh2_core::collision::CollisionWorld::from_cld(&cld);
-                let floor_y = world.sample_floor_height(pos[0], pos[2], pos[1], 500.0, 500.0);
-                assert!(
-                    floor_y.is_some(),
-                    "Stop '{}' pose {pos:?} has no walkable floor in {}",
-                    stop.id,
-                    path.display()
-                );
-            }
+            let path = cld_path.unwrap_or_else(|| {
+                panic!(
+                    "Stop '{}' missing retail .cld under bg/ or bg2/ for room '{room_id}'",
+                    stop.id
+                )
+            });
+            let bytes = std::fs::read(&path).expect("read room .cld");
+            let cld = sh2_assets::formats::cld::parse_cld(&bytes).expect("parse room .cld");
+            let world = sh2_core::collision::CollisionWorld::from_cld(&cld);
+            let floor_y = world.sample_floor_height(pos[0], pos[2], pos[1], 500.0, 500.0);
+            assert!(
+                floor_y.is_some(),
+                "Stop '{}' pose {pos:?} has no walkable floor in {}",
+                stop.id,
+                path.display()
+            );
         }
     }
 }

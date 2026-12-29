@@ -24,7 +24,7 @@ fn qa_launcher_section_cycles_both_directions() {
 }
 
 #[test]
-fn tours_section_lists_all_10_playlists_and_live_controls_when_active() {
+fn tours_section_lists_all_11_playlists_and_live_controls_when_active() {
     let launcher = QaLauncherState::new();
     let assists = DevPlaytestAssists::default();
     let idle_ctx = QaLauncherContext {
@@ -44,6 +44,10 @@ fn tours_section_lists_all_10_playlists_and_live_controls_when_active() {
     assert_eq!(
         idle_rows[9].action,
         QaLauncherAction::StartTour(QaTourPlaylistKind::Bosses)
+    );
+    assert_eq!(
+        idle_rows[10].action,
+        QaLauncherAction::StartTour(QaTourPlaylistKind::Cutaways)
     );
 
     let mut tour = QaTourSession::new(QaTourPlaylistKind::Bosses);

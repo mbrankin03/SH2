@@ -20,10 +20,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use sh2_core::config::WorldTextureQuality;
 use sh2_core::types::event::ITEM_KIND_TABLE;
 
-/// Desktop warm-cache byte budget (`256 MiB`, shared across pickups, props, stage models, enemies).
+/// Desktop warm-cache byte budget (`256 MiB`, shared across pickups, props, stage models, enemies;
+/// `native-upgrade` streaming cache budget with no PS2 counterpart).
 pub(crate) const WARM_CACHE_BUDGET_DESKTOP_BYTES: usize = 256 * 1024 * 1024;
 
-/// Handheld / Low-RAM warm-cache byte budget (`64 MiB`).
+/// Handheld / Low-RAM warm-cache byte budget (`64 MiB`, `native-upgrade` streaming cache budget
+/// with no PS2 counterpart).
 pub(crate) const WARM_CACHE_BUDGET_LOW_RAM_BYTES: usize = 64 * 1024 * 1024;
 
 /// Global monotonic sequence counter so cross-cache LRU trimming evicts the globally oldest entry

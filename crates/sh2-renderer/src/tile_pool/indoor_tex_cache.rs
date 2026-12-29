@@ -21,10 +21,12 @@ use sh2_core::config::WorldTextureQuality;
 
 use crate::context::{PreparedGpuTexture, RenderContext};
 
-/// Default desktop VRAM byte budget for [`IndoorMapTextureCache`] (`256 MiB`).
+/// Default desktop VRAM byte budget for [`IndoorMapTextureCache`] (`256 MiB`, `native-upgrade`
+/// streaming cache budget; no PS2 counterpart).
 pub const INDOOR_TEX_CACHE_DESKTOP_BYTES: usize = 256 * 1024 * 1024;
 
-/// Handheld / Low-RAM VRAM byte budget for [`IndoorMapTextureCache`] (`64 MiB`).
+/// Handheld / Low-RAM VRAM byte budget for [`IndoorMapTextureCache`] (`64 MiB`, `native-upgrade`
+/// streaming cache budget; no PS2 counterpart).
 pub const INDOOR_TEX_CACHE_LOW_RAM_BYTES: usize = 64 * 1024 * 1024;
 
 /// Cache key identifying a unique uploaded indoor `.map` texture surface (`SH2-456`).

@@ -25,7 +25,8 @@ use super::{
 };
 
 /// Maximum parallel CPU prep workers spawned per room load to avoid thread oversubscription when
-/// a stage enters with ~30 unique `Model_List` props (e.g. Stage 5 Town East).
+/// a stage enters with ~30 unique `Model_List` props (e.g. Stage 5 Town East; `native-upgrade`
+/// async loader concurrency cap with no PS2 counterpart).
 const MAX_ROOM_PREP_WORKERS: usize = 4;
 
 enum PrepTask {

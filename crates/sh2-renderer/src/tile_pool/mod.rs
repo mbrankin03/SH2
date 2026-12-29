@@ -37,7 +37,7 @@ pub use indoor_tex_cache::{
 
 /// Pre-prepared diffuse (+ optional PBR normal) texture entry passed into
 /// [`GpuOutdoorTilePool::seed_prepared_tile`] so initial `2×2` outdoor tiles register into
-/// [`OutdoorTextureCache`] for neighbor `ReuseCached` hits (`SH2-456`).
+/// `OutdoorTextureCache` for neighbor `ReuseCached` hits (`SH2-456`).
 pub struct SeedTileTexture {
     pub tex_id: u32,
     pub wrap_u: bool,
@@ -269,7 +269,7 @@ impl GpuOutdoorTilePool {
     }
 
     /// Seeds an initial outdoor tile while registering all of its prepared textures into
-    /// [`OutdoorTextureCache`] so both sibling initial `2×2` tiles and subsequent streamed
+    /// `OutdoorTextureCache` so both sibling initial `2×2` tiles and subsequent streamed
     /// neighbor tiles hit `ReuseCached` instead of re-decoding/re-uploading shared 4K town
     /// textures from disk (`SH2-456`).
     #[allow(clippy::too_many_arguments)]

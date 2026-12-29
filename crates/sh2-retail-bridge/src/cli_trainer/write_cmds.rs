@@ -18,6 +18,7 @@ pub(super) fn cmd_warp(args: &[String]) -> Result<()> {
     let mut report_path: Option<PathBuf> = None;
     let mut in_place = false;
     let mut arm_write = false;
+    let mut force = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -57,6 +58,7 @@ pub(super) fn cmd_warp(args: &[String]) -> Result<()> {
             }
             "--in-place" => in_place = true,
             "--arm-write" => arm_write = true,
+            "--force" => force = true,
             other => {
                 return Err(BridgeError::InvalidArgs(format!(
                     "unrecognized flag `{other}`"
@@ -91,6 +93,7 @@ pub(super) fn cmd_warp(args: &[String]) -> Result<()> {
             yaw_rad: yaw_opt.unwrap_or(0.0),
             in_place,
             arm_write,
+            force,
         },
     )?;
     println!("{}", unwrap_ok_message(resp)?);

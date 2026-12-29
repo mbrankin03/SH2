@@ -9,7 +9,9 @@ use crate::process::{MemoryReader, MemoryWriter, MockMemory};
 use crate::signatures::{GameVersion, ResolvedAddresses};
 use crate::{BridgeError, Result};
 
-use super::{try_send_control_request, ControlRequest, ControlResponse, ControlServer};
+use super::{
+    execute_request, try_send_control_request, ControlRequest, ControlResponse, ControlServer,
+};
 
 fn test_addrs() -> ResolvedAddresses {
     ResolvedAddresses {
@@ -62,23 +64,6 @@ fn test_addrs() -> ResolvedAddresses {
 
 #[test]
 fn tcp_control_roundtrip_enforces_arm_write_and_executes_warp() {
-    struct SharedWriter {
-        mem: Rc<MockMemory>,
-        armed: bool,
-    }
-    impl MemoryWriter for SharedWriter {
-        fn is_armed(&self) -> bool {
-            self.armed
-        }
-        fn write_bytes(&self, va: u32, bytes: &[u8]) -> Result<()> {
-            if !self.armed {
-                return Err(BridgeError::WriteModeDisarmed);
-            }
-            self.mem.write_bytes_interior(va, bytes);
-            Ok(())
-        }
-    }
-
     let server = ControlServer::bind(SocketAddr::from(([127, 0, 0, 1], 0))).expect("bind");
     let addr = server.local_addr();
 
@@ -100,6 +85,7 @@ fn tcp_control_roundtrip_enforces_arm_write_and_executes_warp() {
                 yaw_rad: 1.5,
                 in_place: false,
                 arm_write: true,
+                force: false,
             },
         )
         .expect("send armed warp")
@@ -110,8 +96,9 @@ fn tcp_control_roundtrip_enforces_arm_write_and_executes_warp() {
     let addrs = test_addrs();
     let mem_init = MockMemory::default();
     mem_init.write_bytes_interior(addrs.stage_id, &[1]);
+    mem_init.write_bytes_interior(addrs.event_index, &4u32.to_le_bytes());
     let mem = Rc::new(mem_init);
-    let mut writer = SharedWriter {
+    let mut writer = TestSharedWriter {
         mem: Rc::clone(&mem),
         armed: false,
     };
@@ -132,4 +119,134 @@ fn tcp_control_roundtrip_enforces_arm_write_and_executes_warp() {
     assert_eq!(mem.read_u32(addrs.stage_load_substep).unwrap(), 0);
     assert_eq!(mem.read_u32(addrs.event_index).unwrap(), 1);
     assert!(!writer.armed, "server must restore disarmed state");
+}
+
+struct TestSharedWriter {
+    mem: Rc<MockMemory>,
+    armed: bool,
+}
+
+impl MemoryWriter for TestSharedWriter {
+    fn is_armed(&self) -> bool {
+        self.armed
+    }
+
+    fn write_bytes(&self, va: u32, bytes: &[u8]) -> Result<()> {
+        if !self.armed {
+            return Err(BridgeError::WriteModeDisarmed);
+        }
+        self.mem.write_bytes_interior(va, bytes);
+        Ok(())
+    }
+}
+
+fn make_warp_fixture(
+    stage_id: u8,
+    event_index: u32,
+) -> (RetailPoller, Rc<MockMemory>, TestSharedWriter) {
+    let addrs = test_addrs();
+    let mem_init = MockMemory::default();
+    mem_init.write_bytes_interior(addrs.stage_id, &[stage_id]);
+    mem_init.write_bytes_interior(addrs.event_index, &event_index.to_le_bytes());
+    let mem = Rc::new(mem_init);
+    let writer = TestSharedWriter {
+        mem: Rc::clone(&mem),
+        armed: false,
+    };
+    (RetailPoller::new(addrs), mem, writer)
+}
+
+#[test]
+fn warp_refuses_mid_fmv_0x0e_and_0x0f_without_force() {
+    for ev in [0x0eu32, 0x0f] {
+        for in_place in [false, true] {
+            let (poller, mem, mut writer) = make_warp_fixture(1, ev);
+            let resp = execute_request(
+                ControlRequest::Warp {
+                    target_stage_id: Some(5),
+                    pos_mm: [100.0, 0.0, -250.0],
+                    yaw_rad: 1.5,
+                    in_place,
+                    arm_write: true,
+                    force: false,
+                },
+                &poller,
+                mem.as_ref(),
+                &mut writer,
+                &mut |w, armed| w.armed = armed,
+            );
+            assert!(
+                matches!(resp, ControlResponse::Err { ref error } if error.contains("FMV") && error.contains("--force")),
+                "expected FMV refusal for ev={ev:#x} in_place={in_place}, got {resp:?}"
+            );
+            assert_eq!(mem.read_u8(poller.addrs().stage_id).unwrap(), 1);
+            assert_eq!(mem.read_u32(poller.addrs().event_index).unwrap(), ev);
+            assert!(mem.read_u32(poller.addrs().stage_load_substep).is_err());
+            assert!(mem.read_u32(poller.addrs().warp_spawn_pos).is_err());
+            assert!(!writer.armed, "must restore writer.armed to false on error");
+        }
+    }
+}
+
+#[test]
+fn warp_allows_mid_fmv_when_force_is_true() {
+    let (poller, mem, mut writer) = make_warp_fixture(1, 0x0f);
+    let resp = execute_request(
+        ControlRequest::Warp {
+            target_stage_id: Some(5),
+            pos_mm: [100.0, 0.0, -250.0],
+            yaw_rad: 1.5,
+            in_place: false,
+            arm_write: true,
+            force: true,
+        },
+        &poller,
+        mem.as_ref(),
+        &mut writer,
+        &mut |w, armed| w.armed = armed,
+    );
+    assert!(matches!(resp, ControlResponse::Ok { ref message } if message.contains("stage=5")));
+    assert_eq!(mem.read_u8(poller.addrs().stage_id).unwrap(), 5);
+    assert_eq!(mem.read_u32(poller.addrs().event_index).unwrap(), 1);
+    assert!(!writer.armed, "must restore writer.armed to false");
+}
+
+#[test]
+fn warp_succeeds_during_gameplay_event_0x04() {
+    let (poller, mem, mut writer) = make_warp_fixture(1, 0x04);
+    let resp = execute_request(
+        ControlRequest::Warp {
+            target_stage_id: Some(3),
+            pos_mm: [50.0, -10.0, 20.0],
+            yaw_rad: 0.75,
+            in_place: false,
+            arm_write: true,
+            force: false,
+        },
+        &poller,
+        mem.as_ref(),
+        &mut writer,
+        &mut |w, armed| w.armed = armed,
+    );
+    assert!(matches!(resp, ControlResponse::Ok { ref message } if message.contains("stage=3")));
+    assert_eq!(mem.read_u8(poller.addrs().stage_id).unwrap(), 3);
+    assert_eq!(mem.read_u32(poller.addrs().event_index).unwrap(), 1);
+    assert!(!writer.armed, "must restore writer.armed to false");
+}
+
+#[test]
+fn warp_request_json_defaults_force_to_false() {
+    let raw = r#"{"op":"warp","target_stage_id":5,"pos_mm":[0.0,0.0,0.0],"yaw_rad":0.0,"in_place":false,"arm_write":true}"#;
+    let parsed: ControlRequest = serde_json::from_str(raw).expect("deserialize legacy warp JSON");
+    assert_eq!(
+        parsed,
+        ControlRequest::Warp {
+            target_stage_id: Some(5),
+            pos_mm: [0.0, 0.0, 0.0],
+            yaw_rad: 0.0,
+            in_place: false,
+            arm_write: true,
+            force: false,
+        }
+    );
 }

@@ -500,7 +500,7 @@ fn print_usage() {
   sh2-retail-bridge effect2    [--pid <PID>] [--control <host:port>] [--filter <substr>] [--json]
   sh2-retail-bridge flags      [--pid <PID>] (--bit <N|0xHEX> | --only-set) [--set <0|1> --arm-write]
   sh2-retail-bridge item-flag  [--pid <PID>] [--bit <N|0xHEX>] [--set <0|1> --arm-write]
-  sh2-retail-bridge warp       --arm-write [--pid <PID>] (--stage <1..58> --pos <x,y,z> [--yaw <rad>] | --report <telemetry.json>) [--in-place]
+  sh2-retail-bridge warp       --arm-write [--pid <PID>] (--stage <1..58> --pos <x,y,z> [--yaw <rad>] | --report <telemetry.json>) [--in-place] [--force]
   sh2-retail-bridge set-hp     --arm-write [--pid <PID>] (--player | --slot <0..31>) --hp <f32>
   sh2-retail-bridge set-camera --arm-write [--pid <PID>] --eye <x,y,z> --target <x,y,z> [--fov <scr_z>]
   sh2-retail-bridge flashlight --arm-write [--pid <PID>] <on|off>

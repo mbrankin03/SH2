@@ -298,7 +298,7 @@ pub fn dispatch_warp_capture(args: &[String]) -> Result<()> {
     use crate::poller::RetailPoller;
     use crate::process::{LinuxProcessReader, LinuxProcessWriter};
     use crate::signatures::resolve_addresses;
-    use crate::trainer::{trigger_stage_room_warp, write_camera_pose};
+    use crate::trainer::{is_fmv_playback_event_index, trigger_stage_room_warp, write_camera_pose};
 
     let mut arm_write = false;
     let mut pid_opt: Option<u32> = None;
@@ -436,7 +436,7 @@ pub fn dispatch_warp_capture(args: &[String]) -> Result<()> {
     for (idx, target) in plan.targets.iter().enumerate() {
         let cur = poller.poll_snapshot(&reader, idx as u64, 0)?;
         // Never warp mid-FMV (`event_index` 0x0E/0x0F = Bink video playback in `FUN_00401fc0`).
-        if matches!(cur.event_index, 0x0e | 0x0f) {
+        if is_fmv_playback_event_index(u32::from(cur.event_index)) {
             eprintln!(
                 "[WARN] skipping `{}`: sh2pc.exe is in FMV playback (event_index={:#x})",
                 target.target_id, cur.event_index

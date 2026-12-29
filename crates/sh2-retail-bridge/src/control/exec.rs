@@ -4,8 +4,8 @@ use crate::poller::RetailPoller;
 use crate::process::{MemoryReader, MemoryWriter};
 use crate::signatures::GAME_FLAG_BYTES;
 use crate::trainer::{
-    get_bit, set_actor_hp, set_flashlight, set_game_flag_bit, set_item_flag_bit, teleport_player,
-    trigger_stage_room_warp, write_camera_pose,
+    get_bit, is_fmv_playback_event_index, set_actor_hp, set_flashlight, set_game_flag_bit,
+    set_item_flag_bit, teleport_player, trigger_stage_room_warp, write_camera_pose,
 };
 use crate::BridgeError;
 
@@ -65,11 +65,22 @@ where
             yaw_rad,
             in_place,
             arm_write,
+            force,
         } => {
             set_armed(writer, arm_write);
-            let out = if in_place {
-                poller.read_player_va(reader).and_then(|va_opt| {
-                    let va = va_opt.ok_or_else(|| {
+            let out = (|| {
+                // Guard both clean stage reloads and in-place teleports against mid-FMV playback
+                // (`DAT_00932178` = `0x0e`/`0x0f` in `FUN_00401fc0` / `FUN_0043dd10`).
+                if !force {
+                    let cur_event = reader.read_u32(poller.addrs().event_index)?;
+                    if is_fmv_playback_event_index(cur_event) {
+                        return Err(BridgeError::InvalidArgs(format!(
+                            "refusing warp during FMV playback (event_index={cur_event:#x}); wait for cutscene/FMV to finish or pass --force"
+                        )));
+                    }
+                }
+                if in_place {
+                    let va = poller.read_player_va(reader)?.ok_or_else(|| {
                         BridgeError::InvalidArgs("no active player SubCharacter".into())
                     })?;
                     teleport_player(writer, va, pos_mm, yaw_rad)?;
@@ -79,28 +90,25 @@ where
                             pos_mm[0], pos_mm[1], pos_mm[2], yaw_rad
                         ),
                     })
-                })
-            } else {
-                reader
-                    .read_u8(poller.addrs().stage_id)
-                    .and_then(|cur_stage| {
-                        let target = target_stage_id.unwrap_or(cur_stage);
-                        trigger_stage_room_warp(
-                            writer,
-                            poller.addrs(),
-                            cur_stage,
-                            target,
-                            pos_mm,
-                            yaw_rad,
-                        )?;
-                        Ok(ControlResponse::Ok {
-                            message: format!(
-                                "Triggered clean warp -> stage={target} pos=({:.1}, {:.1}, {:.1}) mm yaw={:.3}",
-                                pos_mm[0], pos_mm[1], pos_mm[2], yaw_rad
-                            ),
-                        })
+                } else {
+                    let cur_stage = reader.read_u8(poller.addrs().stage_id)?;
+                    let target = target_stage_id.unwrap_or(cur_stage);
+                    trigger_stage_room_warp(
+                        writer,
+                        poller.addrs(),
+                        cur_stage,
+                        target,
+                        pos_mm,
+                        yaw_rad,
+                    )?;
+                    Ok(ControlResponse::Ok {
+                        message: format!(
+                            "Triggered clean warp -> stage={target} pos=({:.1}, {:.1}, {:.1}) mm yaw={:.3}",
+                            pos_mm[0], pos_mm[1], pos_mm[2], yaw_rad
+                        ),
                     })
-            };
+                }
+            })();
             set_armed(writer, prev_armed);
             out
         }

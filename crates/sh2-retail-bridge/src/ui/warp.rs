@@ -8,7 +8,8 @@ use sh2_core::room_loader::stage_room_descriptor;
 
 use crate::schema::RetailFrameSnapshot;
 use crate::trainer::{
-    import_playtest_telemetry_json, teleport_player, trigger_stage_room_warp, PlaytestReportImport,
+    import_playtest_telemetry_json, is_fmv_playback_event_index, teleport_player,
+    trigger_stage_room_warp_guarded, PlaytestReportImport,
 };
 use crate::Result;
 
@@ -181,21 +182,33 @@ impl WarpTabState {
                 .clicked()
             {
                 if let Some(sess) = session {
-                    let cur_stage = snap.map(|s| s.stage_id).unwrap_or(0);
-                    if let Err(e) = trigger_stage_room_warp(
-                        &sess.writer,
-                        sess.poller.addrs(),
-                        cur_stage,
-                        self.target_stage_id,
-                        self.pos_mm,
-                        self.yaw_rad,
-                    ) {
-                        res = Err(e);
-                    } else {
+                    let cur_event = snap.map(|s| u32::from(s.event_index)).unwrap_or(0);
+                    if is_fmv_playback_event_index(cur_event) {
                         self.feedback = format!(
-                            "Triggered clean warp -> Stage {} at ({:.1}, {:.1}, {:.1})",
-                            self.target_stage_id, self.pos_mm[0], self.pos_mm[1], self.pos_mm[2]
+                            "Warning: refused warp during FMV playback (event_index={cur_event:#x}); wait for cutscene/FMV to finish."
                         );
+                    } else {
+                        let cur_stage = snap.map(|s| s.stage_id).unwrap_or(0);
+                        if let Err(e) = trigger_stage_room_warp_guarded(
+                            &sess.reader,
+                            &sess.writer,
+                            sess.poller.addrs(),
+                            cur_stage,
+                            self.target_stage_id,
+                            self.pos_mm,
+                            self.yaw_rad,
+                            false,
+                        ) {
+                            res = Err(e);
+                        } else {
+                            self.feedback = format!(
+                                "Triggered clean warp -> Stage {} at ({:.1}, {:.1}, {:.1})",
+                                self.target_stage_id,
+                                self.pos_mm[0],
+                                self.pos_mm[1],
+                                self.pos_mm[2]
+                            );
+                        }
                     }
                 }
             }
@@ -271,18 +284,29 @@ impl WarpTabState {
                                 Ok(imp) => {
                                     self.apply_imported_report(imp);
                                     if let Some(sess) = session {
-                                        let cur_stage = snap.map(|s| s.stage_id).unwrap_or(0);
-                                        if let Err(e) = trigger_stage_room_warp(
-                                            &sess.writer,
-                                            sess.poller.addrs(),
-                                            cur_stage,
-                                            self.target_stage_id,
-                                            self.pos_mm,
-                                            self.yaw_rad,
-                                        ) {
-                                            res = Err(e);
+                                        let cur_event =
+                                            snap.map(|s| u32::from(s.event_index)).unwrap_or(0);
+                                        if is_fmv_playback_event_index(cur_event) {
+                                            self.feedback = format!(
+                                                "Warning: refused warp during FMV playback (event_index={cur_event:#x}); wait for cutscene/FMV to finish."
+                                            );
                                         } else {
-                                            self.feedback = format!("Warped to report `{display}`");
+                                            let cur_stage = snap.map(|s| s.stage_id).unwrap_or(0);
+                                            if let Err(e) = trigger_stage_room_warp_guarded(
+                                                &sess.reader,
+                                                &sess.writer,
+                                                sess.poller.addrs(),
+                                                cur_stage,
+                                                self.target_stage_id,
+                                                self.pos_mm,
+                                                self.yaw_rad,
+                                                false,
+                                            ) {
+                                                res = Err(e);
+                                            } else {
+                                                self.feedback =
+                                                    format!("Warped to report `{display}`");
+                                            }
                                         }
                                     }
                                 }

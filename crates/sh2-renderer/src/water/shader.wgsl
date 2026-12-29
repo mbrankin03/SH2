@@ -152,6 +152,23 @@ fn ps2_hyperbolic_depth_fog(view_z: f32, fog_near: f32, fog_far: f32) -> f32 {
     return clamp((view_z - fog_near) / span, 0.0, 1.0);
 }
 
+fn apply_planar_reflection(
+    color: vec3<f32>,
+    screen_uv: vec2<f32>,
+    normal: vec3<f32>,
+    view_dir: vec3<f32>,
+) -> vec3<f32> {
+    let refl_uv = clamp(
+        screen_uv + normal.xz * 0.045,
+        vec2<f32>(0.002, 0.002),
+        vec2<f32>(0.998, 0.998),
+    );
+    let refl_rgb = textureSample(reflection_tex, reflection_samp, refl_uv).rgb;
+    let fresnel = pow(1.0 - clamp(dot(view_dir, normal), 0.0, 1.0), 3.0);
+    let blend = clamp(fresnel * u_water.fog_and_spec.z, 0.0, 0.85);
+    return mix(color, refl_rgb, blend);
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let view_vec = u_water.cam_pos.xyz - in.world_pos;
@@ -211,15 +228,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         // Planar reflection projected from clip-space NDC (matching `forest_pond.wgsl`, independent
         // of the 512x512 reflection target dimensions) and applied before fog/refraction mixing.
         if (u_water.params.z > 0.5) {
-            let refl_uv = clamp(
-                screen_uv + normal.xz * 0.045,
-                vec2<f32>(0.002, 0.002),
-                vec2<f32>(0.998, 0.998),
-            );
-            let refl_rgb = textureSample(reflection_tex, reflection_samp, refl_uv).rgb;
-            let fresnel = pow(1.0 - clamp(dot(view_dir, normal), 0.0, 1.0), 3.0);
-            let blend = clamp(fresnel * u_water.fog_and_spec.z, 0.0, 0.85);
-            color = mix(color, refl_rgb, blend);
+            color = apply_planar_reflection(color, screen_uv, normal, view_dir);
         }
 
         // `refraction_tex` is copied from `fog_color_view` (already fogged); fog only the water's
@@ -252,15 +261,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if (u_water.params.z > 0.5 && abs(in.clip_ndc.w) > 1e-4) {
         let ndc_xy = in.clip_ndc.xy / in.clip_ndc.w;
         let screen_uv = vec2<f32>(ndc_xy.x * 0.5 + 0.5, 0.5 - ndc_xy.y * 0.5);
-        let refl_uv = clamp(
-            screen_uv + normal.xz * 0.045,
-            vec2<f32>(0.002, 0.002),
-            vec2<f32>(0.998, 0.998),
-        );
-        let refl_rgb = textureSample(reflection_tex, reflection_samp, refl_uv).rgb;
-        let fresnel = pow(1.0 - clamp(dot(view_dir, normal), 0.0, 1.0), 3.0);
-        let blend = clamp(fresnel * u_water.fog_and_spec.z, 0.0, 0.85);
-        color = mix(color, refl_rgb, blend);
+        color = apply_planar_reflection(color, screen_uv, normal, view_dir);
     }
 
     let final_rgb = mix(color, u_water.fog_color.rgb, fog_t);

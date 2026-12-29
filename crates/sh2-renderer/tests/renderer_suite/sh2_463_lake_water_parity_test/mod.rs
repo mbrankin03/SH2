@@ -7,11 +7,13 @@
 //! 3. **M7 — Single-fogged refraction** (fogging only surface tint + caustics before blending with
 //!    already-fogged `refraction_tex`, matching `forest_pond.wgsl`).
 
-use std::path::{Path, PathBuf};
+mod cd01_smoke;
+
+use cd01_smoke::render_retail_stage38_proof;
+use std::path::PathBuf;
 
 use glam::{Mat4, Vec3};
 use sh2_assets::formats::map::{BatchGroup, MapBatch, MapFile, MapMaterial};
-use sh2_assets::TextureLoader;
 use sh2_core::boat::WaterGridSim;
 use sh2_core::config::WaterQualityMode;
 use sh2_core::effects::{
@@ -24,7 +26,7 @@ use sh2_renderer::water::{
 };
 use sh2_renderer::{GpuMap, RenderContext, RendererConfig};
 
-use super::harness::{readback_ldr_rgba8, save_png_rgba, upload_map_for_tier};
+use super::harness::{readback_ldr_rgba8, save_png_rgba};
 
 /// Mirrors `water/shader.wgsl` `vs_main` central-difference Y-down normal (`hh_class_water_00.c`
 /// `Object_Draw` `0x0025bd00`).
@@ -152,29 +154,30 @@ fn make_lake_parity_scene_map(water_y: f32) -> MapFile {
         name: "sh2_463_lake_parity".to_string(),
         ..Default::default()
     };
+    // `MapMaterial::color` is packed `0xAARRGGBB` in `GpuMap::from_map`.
     map.materials.push(MapMaterial {
         mode: 1,
         texture_id: 0,
-        color: 0xff80_9040, // ABGR sandy-teal lakebed
+        color: 0xff80_9040, // olive-green lakebed (`R=128, G=144, B=64`)
         overlay: 0xff00_0000,
         specularity: 0.0,
     });
     map.materials.push(MapMaterial {
         mode: 1,
         texture_id: 0,
-        color: 0xff20_20e8, // ABGR red beacon
+        color: 0xffff_2020, // red beacon
         overlay: 0xff00_0000,
         specularity: 0.0,
     });
     map.materials.push(MapMaterial {
         mode: 1,
         texture_id: 0,
-        color: 0xff18_d8f0, // ABGR amber/yellow beacon
+        color: 0xffff_d018, // yellow/amber beacon
         overlay: 0xff00_0000,
         specularity: 0.0,
     });
 
-    // Sloped sandy-teal submerged lakebed from shallow near shore (`water_y - 200`) to deep bed.
+    // Sloped submerged lakebed from shallow near shore (`water_y - 200`) to deep bed.
     map.batches.push(MapBatch {
         group: BatchGroup::Opaque,
         material_index: 0,
@@ -193,10 +196,7 @@ fn make_lake_parity_scene_map(water_y: f32) -> MapFile {
         indices: vec![0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2],
     });
 
-    // Left bright red beacon pillar (reflects onto x < 512) and right bright amber pillar (x > 640).
-    // `MapMaterial::color` is packed `0xAARRGGBB` in `GpuMap::from_map`.
-    map.materials[1].color = 0xffff_2020; // red
-    map.materials[2].color = 0xffff_d018; // amber/gold
+    // Left bright red beacon pillar (reflects onto x < 512) and right yellow/amber pillar (x > 640).
     push_box_batch(
         &mut map,
         1,
@@ -427,9 +427,19 @@ fn sh2_463_lake_water_1280x720_reflection_refraction_and_fog() {
         "Right half (>512px) must reflect yellow/amber beacon distinctly from left red beacon (left_on={left_on:?}, right_off={right_no:?}, right_on={right_on:?})"
     );
 
-    // M7 verification: EnhancedEdition preserves more green/teal submerged bed contrast than ClassicPs2.
+    // M7 verification: single-fogged `EnhancedEdition` matches hardware alpha-blended `ClassicPs2`
+    // over the submerged bed within <= 5.0 RGB units (zero double-fog collapse toward fog grey).
     assert_ne!(classic, enhanced);
     assert_ne!(native_no_refl, native_refl);
+    let bed_classic = avg_region_rgb(&classic, w, 520, 440, 760, 680);
+    let bed_enhanced = avg_region_rgb(&enhanced, w, 520, 440, 760, 680);
+    let max_ch_delta = (0..3)
+        .map(|c| (bed_enhanced[c] - bed_classic[c]).abs())
+        .fold(0.0_f32, f32::max);
+    assert!(
+        max_ch_delta <= 5.0,
+        "M7 single-fogged EnhancedEdition must match ClassicPs2 submerged bed within 5 RGB (classic={bed_classic:?}, enhanced={bed_enhanced:?})"
+    );
 
     // Verify Fresnel gradient: far grazing water reflects more strongly than near steep water.
     let near_no = avg_region_rgb(&native_no_refl, w, 240, 600, 440, 700);
@@ -444,113 +454,8 @@ fn sh2_463_lake_water_1280x720_reflection_refraction_and_fog() {
         "Grazing far water (delta={far_delta:.2}) must show stronger Fresnel reflection than steep near water (delta={near_delta:.2})"
     );
 
-    // Optional real retail Stage 38 Toluca Lake tile visual proof (skips cleanly when absent in CI).
+    // Optional retail Stage 38 `cd01.map` pier/fog no-regression smoke check exercising
+    // `toluca_water_pipeline` (`forest_pond.wgsl`) + `scene/water_pass.rs` (`clip_plane`).
+    // Skips cleanly when the retail rip is absent in GitHub CI.
     render_retail_stage38_proof(&ctx, w, h);
-}
-
-fn render_retail_stage38_proof(ctx: &RenderContext, w: u32, h: u32) {
-    let resolver = sh2_assets::AssetPathResolver::resolve();
-    if !resolver.data_dir.is_dir() {
-        return;
-    }
-    let map_rel = "bg/cd/cd01.map";
-    if !resolver.data_dir.join(map_rel).is_file() {
-        return;
-    }
-    let loader = TextureLoader::new(&resolver.data_dir, resolver.sh2e_dir.as_deref());
-    let (gpu_map, tex_bgs) = upload_map_for_tier(ctx, &loader, map_rel, "cd01", false);
-
-    // Real retail Stage 38 pier camera (from `sh2_428` / live `pier2_trace.jsonl`).
-    let eye = Vec3::new(-5_442.584, 2_425.0, -101_132.86);
-    let target = Vec3::new(-5_442.584, 3_800.0, -98_000.0);
-    let view = Mat4::look_at_rh(eye, target, Vec3::NEG_Y);
-    let (proj, inv_proj) = ctx.perspective_projection(59.49_f32.to_radians(), 50.0, 25_000.0);
-    let vp = proj * view;
-    ctx.update_camera(vp, inv_proj, eye);
-    ctx.lake_water_enabled
-        .store(false, std::sync::atomic::Ordering::Relaxed);
-
-    let fog_color = [70.0 / 255.0, 70.0 / 255.0, 70.0 / 255.0, 1.0];
-    ctx.update_fog(&FogUniforms {
-        fog_color,
-        fog_near: 6_000.0,
-        fog_far: 22_000.0,
-        density: 1.0,
-        ..FogUniforms::default()
-    });
-    let mut sim = sh2_core::effects::TolucaLakeWaterSim::new();
-    for _ in 0..30 {
-        sim.step(1.0 / 60.0, [-5_442.584, -99_000.0], false);
-    }
-    let origin = sim.grid_origin_mm(false);
-    let profile = water_room_profile(ROOM_TOWN_LAKE, 0).unwrap();
-    let timer_ms = 1_500_i64;
-    let base_uv_off = water_base_uv_offset(ROOM_TOWN_LAKE, 0, timer_ms, [origin[0], origin[2]]);
-
-    let mut frames = Vec::new();
-    for (mode, reflect, label) in [
-        (WaterQualityMode::ClassicPs2, false, "classic"),
-        (WaterQualityMode::EnhancedEdition, false, "enhanced"),
-        (WaterQualityMode::NativeEnhanced, true, "native"),
-    ] {
-        let u = sh2_renderer::water::ForestWaterUniforms {
-            origin_spacing: [
-                origin[0],
-                origin[1],
-                origin[2],
-                sh2_core::effects::LAKE_WATER_GRID_SPACING_MM,
-            ],
-            light_dir: [
-                sh2_core::effects::LAKE_WATER_LIGHT_DIR[0],
-                sh2_core::effects::LAKE_WATER_LIGHT_DIR[1],
-                sh2_core::effects::LAKE_WATER_LIGHT_DIR[2],
-                0.0,
-            ],
-            light_rgba: [
-                sh2_core::effects::FOREST_WATER_DEFAULT_SPOTLIGHT_RGB[0]
-                    * sh2_core::effects::LAKE_WATER_LIGHT_BASE_RGB[0],
-                sh2_core::effects::FOREST_WATER_DEFAULT_SPOTLIGHT_RGB[1]
-                    * sh2_core::effects::LAKE_WATER_LIGHT_BASE_RGB[1],
-                sh2_core::effects::FOREST_WATER_DEFAULT_SPOTLIGHT_RGB[2]
-                    * sh2_core::effects::LAKE_WATER_LIGHT_BASE_RGB[2],
-                sh2_core::effects::LAKE_WATER_LIGHT_ALPHA,
-            ],
-            ambient_rgba: sh2_core::effects::LAKE_WATER_AMBIENT_RGBA,
-            fog_color,
-            params: [6_000.0, 22_000.0, if reflect { 1.0 } else { 0.0 }, 0.75],
-            enhance_params: [
-                mode.shader_mode(),
-                water_dudv_uv_addition(timer_ms),
-                profile.dudv_scale,
-                profile.dudv_spec_scale,
-            ],
-            caustics_and_shore: [
-                profile.spec_mult,
-                profile.spec_uv_mult,
-                profile.shoreline_depth_mm,
-                0.0,
-            ],
-            base_uv_offset: [base_uv_off[0], base_uv_off[1], WATER_WORLD_SCALE, 0.0],
-            ..sh2_renderer::water::ForestWaterUniforms::default()
-        };
-        ctx.update_toluca_water(u, sim.heights_mm(), reflect);
-        ctx.render_scene(Some(&gpu_map), Some(&tex_bgs), &[]);
-        let rgba = readback_ldr_rgba8(ctx);
-        if let Ok(dir) = std::env::var("SH2_PREVIEW_OUT") {
-            let p = Path::new(&dir).join(format!("sh2_463_cd01_{label}.png"));
-            save_png_rgba(&p, w, h, &rgba);
-        }
-        frames.push(rgba);
-    }
-    ctx.disable_toluca_water();
-    if let Ok(dir) = std::env::var("SH2_PREVIEW_OUT") {
-        let strip =
-            stitch_side_by_side(&[(&frames[0], w, h), (&frames[1], w, h), (&frames[2], w, h)]);
-        save_png_rgba(
-            &Path::new(&dir).join("sh2_463_cd01_side_by_side.png"),
-            w * 3,
-            h,
-            &strip,
-        );
-    }
 }

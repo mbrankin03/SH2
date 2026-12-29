@@ -70,6 +70,10 @@ impl EddieController {
             check_ray,
         );
         if blocked {
+            // `enEDBCtrlSearch` (`SLUS_202.28` `0x0014ac80`, `en_edb.c:843-848` / `sh2pc.exe`
+            // `0x004b33f6..0x004b3408`): clear `lock_timer` (`work+0x2e` / PC `+0x32`) so
+            // Eddie immediately re-probes instead of walking into walls during lockout.
+            self.path.lock_timer = 0;
             self.search_sway_vel = 0.0;
             self.search_sway_ang = 0.0;
         }
@@ -134,6 +138,11 @@ impl EddieController {
                     self.radius_mm = 200.0;
                     self.ammo = self.ammo.saturating_sub(1);
                     self.punch_count = 0;
+                    // Unify `active_attack_id` with `gun_fire_fx_event` on the exact firing tick
+                    // so `shBattleAttackByEnemyShot` (`SLUS 0x00122eb0` / `sh2pc 0x00544c20`)
+                    // samples bone `0x1f` from the un-recoiled `AIM_DRAW` `f=121` pose (`+0.28°`)
+                    // rather than `SHOOT_REVOLVER` recoil (`f=122` `+25.22°` / `f=123` `+70.76°`).
+                    self.active_attack_id = Some(EDB_ATTACK_ID_SHOOT_PC);
                     self.gun_fire_fx_event = true;
                     self.sub_state = 3;
                 }
@@ -171,6 +180,9 @@ impl EddieController {
                         self.radius_mm = 200.0;
                         self.ammo = self.ammo.saturating_sub(1);
                         self.punch_count = 0;
+                        // Unify `active_attack_id` with `gun_fire_fx_event` on the exact firing tick
+                        // so bone `0x1f` samples the un-recoiled `AIM_DRAW` `f=121` pose.
+                        self.active_attack_id = Some(EDB_ATTACK_ID_SHOOT_PC);
                         self.gun_fire_fx_event = true;
                         self.sub_state = 3;
                     }

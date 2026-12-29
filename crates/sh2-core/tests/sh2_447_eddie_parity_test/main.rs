@@ -17,32 +17,46 @@ use sh2_core::combat::attack_list::WeaponGrip;
 use sh2_core::combat::enemy_attack_origin::compute_enemy_attack_start_pos;
 use sh2_core::combat::CombatArena;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 mod revolver_and_clips;
 mod wall_and_corner;
 
 pub(crate) const DT_60HZ: f32 = 1.0 / 60.0;
-const RETAIL_ROOT: &str = "../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2/data";
 
-pub(crate) fn load_eddie_col_mats(frame: usize) -> Vec<Mat4> {
-    let mdl = parse_mdl(&fs::read(format!("{RETAIL_ROOT}/chr/edi/lll_edi.mdl")).unwrap()).unwrap();
-    let anm = parse_anm(
-        &fs::read(format!("{RETAIL_ROOT}/chr/edi/lll_edi.anm")).unwrap(),
-        mdl.bone_count,
-        &mdl.parents,
-    )
-    .unwrap();
-    let bind = compute_bind_locals(&mdl.parents, &mdl.initial_matrices);
-    let pose = evaluate_pose(&mdl.parents, &bind, &anm.frames[frame]);
-    pose.iter()
-        .map(|r| Mat4::from_cols_array_2d(r).transpose())
-        .collect()
+fn retail_data_path(rel: &str) -> Option<PathBuf> {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2/data")
+        .join(rel);
+    if p.exists() {
+        return Some(p);
+    }
+    assert!(
+        std::env::var_os("SH2_REQUIRE_RETAIL").is_none(),
+        "SH2_REQUIRE_RETAIL is set but retail asset is missing: {}",
+        p.display()
+    );
+    None
 }
 
-pub(crate) fn load_room_world(room: &str) -> CollisionWorld {
-    let cld = parse_cld(&fs::read(format!("{RETAIL_ROOT}/bg/ps/{room}.cld")).unwrap()).unwrap();
-    CollisionWorld::from_cld(&cld)
+pub(crate) fn load_eddie_col_mats(frame: usize) -> Option<Vec<Mat4>> {
+    let mdl_path = retail_data_path("chr/edi/lll_edi.mdl")?;
+    let anm_path = retail_data_path("chr/edi/lll_edi.anm")?;
+    let mdl = parse_mdl(&fs::read(mdl_path).unwrap()).unwrap();
+    let anm = parse_anm(&fs::read(anm_path).unwrap(), mdl.bone_count, &mdl.parents).unwrap();
+    let bind = compute_bind_locals(&mdl.parents, &mdl.initial_matrices);
+    let pose = evaluate_pose(&mdl.parents, &bind, &anm.frames[frame]);
+    Some(
+        pose.iter()
+            .map(|r| Mat4::from_cols_array_2d(r).transpose())
+            .collect(),
+    )
+}
+
+pub(crate) fn load_room_world(room: &str) -> Option<CollisionWorld> {
+    let cld_path = retail_data_path(&format!("bg/ps/{room}.cld"))?;
+    let cld = parse_cld(&fs::read(cld_path).unwrap()).unwrap();
+    Some(CollisionWorld::from_cld(&cld))
 }
 
 pub(crate) fn maybe_write_proof(filename: &str, body: &str) {

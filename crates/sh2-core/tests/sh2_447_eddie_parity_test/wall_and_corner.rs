@@ -11,7 +11,9 @@ use std::fmt::Write as _;
 
 #[test]
 fn sh2_447_ps189_away_endurance_gate_and_single_turn_corner_exit() {
-    let world = load_room_world("ps189");
+    let Some(world) = load_room_world("ps189") else {
+        return;
+    };
     let james = PerceivableTarget::new(Vec3::new(100_173.0, 0.0, -100_014.0), 0.0, true, false);
 
     // 1. Exact `50%` endurance boundary (`sh2pc 0x004b1770..0x004b1786`):
@@ -188,7 +190,9 @@ fn sh2_447_ps189_away_endurance_gate_and_single_turn_corner_exit() {
 
 #[test]
 fn sh2_447_ps193_search_and_escape_wall_avoidance() {
-    let world = load_room_world("ps193");
+    let Some(world) = load_room_world("ps193") else {
+        return;
+    };
 
     // 1. `Search`: blocked wall ray clears `path.lock_timer = 0` (`en_edb.c:843-848`) & resets sway.
     let mut searcher = EddieController::new(

@@ -15,9 +15,13 @@ use std::fmt::Write as _;
 
 #[test]
 fn sh2_447_bone_31_aim_pitch_unified_fire_tick_and_invuln_sfx() {
-    let mats_121 = load_eddie_col_mats(121);
-    let mats_122 = load_eddie_col_mats(122);
-    let mats_123 = load_eddie_col_mats(123);
+    let (Some(mats_121), Some(mats_122), Some(mats_123)) = (
+        load_eddie_col_mats(121),
+        load_eddie_col_mats(122),
+        load_eddie_col_mats(123),
+    ) else {
+        return;
+    };
     let (p121, y121, o121, d121) = pitch_deg_for_frame(&mats_121);
     let (p122, y122, o122, d122) = pitch_deg_for_frame(&mats_122);
     let (p123, y123, o123, d123) = pitch_deg_for_frame(&mats_123);
@@ -180,7 +184,9 @@ fn sh2_447_bone_31_aim_pitch_unified_fire_tick_and_invuln_sfx() {
 
 #[test]
 fn sh2_447_live_arena_shoot_sub4_and_escape2_sub5_fire_ticks() {
-    let mats_121 = load_eddie_col_mats(121);
+    let Some(mats_121) = load_eddie_col_mats(121) else {
+        return;
+    };
 
     // Phase 2 `Shoot sub 4` live `CombatArena::tick` with `mats_121`:
     // unifies `active_attack_id = Some(58)` + `gun_fire_fx_event`, emits 3D `0x4719`, hits James.

@@ -97,7 +97,13 @@ pub fn eval_stage_init_hook(
 /// - Stage 16 (`ToHeaven`, `0x00591170`): if `flag(163)` (`0x1f7a9f4 & 0x08`), sets `flag(164)` (`0x10`).
 /// - Stage 20 (`Hospital3fF`, `0x0058edc0`): in Room `0x41`, clears `flag 15` (Maria), sets `flag 188`
 ///   (`0x1f7a9f4 |= 0x10000000`), and if `flag(186)` sets `flag 629` (`0x1f7aa2c |= 0x200000`).
-/// - Stage 34 (`LabyrinthW`, `0x00582a00`): in Room `0x89`, if `flag(327) && !flag(368)` sets `flag 328`.
+/// - Stage 34 (`LabyrinthW`, `0x00582a00`):
+///   - Room `0x89`: if `flag(327) && !flag(368)` sets `flag 328`.
+///   - Room `0x78` (`ps66`, `0x00582a97..0x00582b66`): if `flag(314)` (`FLAG_LABYRINTH_ELEVATOR_OPEN`,
+///     `0x01f7aa04 & 0x04000000`) sets `flag 653` (`FLAG_LABYRINTH_ELEVATOR_PAUSE`,
+///     `0x01f7aa30 |= 0x2000`); the 8 elevator runtime globals (`0x01d835dc..=0x01d8361c`) and
+///     companion room translations (`0xb0043..=0xb0045`) are reset/latched by
+///     [`crate::events::stagemdl::StageModelManager::on_room_init`].
 /// - Stage 41 (`Hotel2fF`, `0x0057a240`): in Room `0x9f`, 1-in-4 chance (`rng & 3 == 0`) sets `flag 541`.
 /// - Stage 42 (`Hotel3fF`, `0x00578730`): in Room `0xa2`, clears `flag 527` (`0x1f7aa20 &= 0xffff7fff`).
 /// - Stage 43 (`HotelBfB`, `0x00577430`): in Room `0xb8`, sets map bits `0x02f80400` in word `0x1f7aaf4`.
@@ -145,8 +151,15 @@ pub fn eval_room_init_hook(
             }
         }
         // `sh2pc.exe` `0x00582a00` (`stage_labyrinth_w` `room_init_fn`)
-        34 if room_id == 0x89 && flags.get(327) && !flags.get(368) => {
-            flags.set(328, true);
+        34 => {
+            if room_id == 0x89 && flags.get(327) && !flags.get(368) {
+                flags.set(328, true);
+            } else if room_id == 0x78
+                && flags.get(crate::events::stagemdl::FLAG_LABYRINTH_ELEVATOR_OPEN)
+            {
+                // `sh2pc.exe` `0x00582ad2..0x00582b5d`: latch pause flag `653` (`0x01f7aa30 |= 0x2000`).
+                flags.set(crate::events::stagemdl::FLAG_LABYRINTH_ELEVATOR_PAUSE, true);
+            }
         }
         // `sh2pc.exe` `0x005801f0` / `0x00580250` (`stage_labyrinth_n` `room_init_fn`):
         // Entering corpse room `0x8b` after pulling a wrong noose (`355..=360`) without solving

@@ -8,8 +8,8 @@ use sh2_core::room_loader::stage_room_descriptor;
 
 use crate::schema::RetailFrameSnapshot;
 use crate::trainer::{
-    import_playtest_telemetry_json, is_fmv_playback_event_index, teleport_player,
-    trigger_stage_room_warp_guarded, PlaytestReportImport,
+    check_fmv_playback_guard, import_playtest_telemetry_json, teleport_player,
+    trigger_stage_room_warp, PlaytestReportImport,
 };
 use crate::Result;
 
@@ -24,6 +24,7 @@ pub(super) struct WarpTabState {
     recent_reports: Vec<PathBuf>,
     last_import: Option<PlaytestReportImport>,
     feedback: String,
+    feedback_is_warning: bool,
 }
 
 impl WarpTabState {
@@ -40,6 +41,7 @@ impl WarpTabState {
             recent_reports: Vec::new(),
             last_import: None,
             feedback: String::new(),
+            feedback_is_warning: false,
         };
         s.refresh_recent_reports();
         s
@@ -159,17 +161,28 @@ impl WarpTabState {
                 .clicked()
             {
                 if let Some(sess) = session {
-                    match sess.poller.read_player_va(&sess.reader) {
-                        Ok(Some(player_va)) => {
-                            if let Err(e) =
-                                teleport_player(&sess.writer, player_va, self.pos_mm, self.yaw_rad)
-                            {
-                                res = Err(e);
-                            } else {
-                                self.feedback = "Teleported player in-place.".into();
-                            }
+                    match check_fmv_playback_guard(&sess.reader, sess.poller.addrs(), false) {
+                        Ok(Some(msg)) => {
+                            self.feedback = format!("Warning: {msg}");
+                            self.feedback_is_warning = true;
                         }
-                        Ok(None) => {}
+                        Ok(None) => match sess.poller.read_player_va(&sess.reader) {
+                            Ok(Some(player_va)) => {
+                                if let Err(e) = teleport_player(
+                                    &sess.writer,
+                                    player_va,
+                                    self.pos_mm,
+                                    self.yaw_rad,
+                                ) {
+                                    res = Err(e);
+                                } else {
+                                    self.feedback = "Teleported player in-place.".into();
+                                    self.feedback_is_warning = false;
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(e) => res = Err(e),
+                        },
                         Err(e) => res = Err(e),
                     }
                 }
@@ -182,40 +195,46 @@ impl WarpTabState {
                 .clicked()
             {
                 if let Some(sess) = session {
-                    let cur_event = snap.map(|s| u32::from(s.event_index)).unwrap_or(0);
-                    if is_fmv_playback_event_index(cur_event) {
-                        self.feedback = format!(
-                            "Warning: refused warp during FMV playback (event_index={cur_event:#x}); wait for cutscene/FMV to finish."
-                        );
-                    } else {
-                        let cur_stage = snap.map(|s| s.stage_id).unwrap_or(0);
-                        if let Err(e) = trigger_stage_room_warp_guarded(
-                            &sess.reader,
-                            &sess.writer,
-                            sess.poller.addrs(),
-                            cur_stage,
-                            self.target_stage_id,
-                            self.pos_mm,
-                            self.yaw_rad,
-                            false,
-                        ) {
-                            res = Err(e);
-                        } else {
-                            self.feedback = format!(
-                                "Triggered clean warp -> Stage {} at ({:.1}, {:.1}, {:.1})",
-                                self.target_stage_id,
-                                self.pos_mm[0],
-                                self.pos_mm[1],
-                                self.pos_mm[2]
-                            );
+                    match check_fmv_playback_guard(&sess.reader, sess.poller.addrs(), false) {
+                        Ok(Some(msg)) => {
+                            self.feedback = format!("Warning: {msg}");
+                            self.feedback_is_warning = true;
                         }
+                        Ok(None) => {
+                            let cur_stage = snap.map(|s| s.stage_id).unwrap_or(0);
+                            if let Err(e) = trigger_stage_room_warp(
+                                &sess.writer,
+                                sess.poller.addrs(),
+                                cur_stage,
+                                self.target_stage_id,
+                                self.pos_mm,
+                                self.yaw_rad,
+                            ) {
+                                res = Err(e);
+                            } else {
+                                self.feedback = format!(
+                                    "Triggered clean warp -> Stage {} at ({:.1}, {:.1}, {:.1})",
+                                    self.target_stage_id,
+                                    self.pos_mm[0],
+                                    self.pos_mm[1],
+                                    self.pos_mm[2]
+                                );
+                                self.feedback_is_warning = false;
+                            }
+                        }
+                        Err(e) => res = Err(e),
                     }
                 }
             }
         });
 
         if !self.feedback.is_empty() {
-            ui.colored_label(egui::Color32::from_rgb(130, 220, 150), &self.feedback);
+            let color = if self.feedback_is_warning {
+                egui::Color32::from_rgb(245, 190, 75)
+            } else {
+                egui::Color32::from_rgb(130, 220, 150)
+            };
+            ui.colored_label(color, &self.feedback);
         }
 
         ui.separator();
@@ -284,29 +303,36 @@ impl WarpTabState {
                                 Ok(imp) => {
                                     self.apply_imported_report(imp);
                                     if let Some(sess) = session {
-                                        let cur_event =
-                                            snap.map(|s| u32::from(s.event_index)).unwrap_or(0);
-                                        if is_fmv_playback_event_index(cur_event) {
-                                            self.feedback = format!(
-                                                "Warning: refused warp during FMV playback (event_index={cur_event:#x}); wait for cutscene/FMV to finish."
-                                            );
-                                        } else {
-                                            let cur_stage = snap.map(|s| s.stage_id).unwrap_or(0);
-                                            if let Err(e) = trigger_stage_room_warp_guarded(
-                                                &sess.reader,
-                                                &sess.writer,
-                                                sess.poller.addrs(),
-                                                cur_stage,
-                                                self.target_stage_id,
-                                                self.pos_mm,
-                                                self.yaw_rad,
-                                                false,
-                                            ) {
-                                                res = Err(e);
-                                            } else {
-                                                self.feedback =
-                                                    format!("Warped to report `{display}`");
+                                        match check_fmv_playback_guard(
+                                            &sess.reader,
+                                            sess.poller.addrs(),
+                                            false,
+                                        ) {
+                                            Ok(Some(msg)) => {
+                                                self.feedback = format!(
+                                                    "Report `{display}` loaded, but warp was refused: {msg}"
+                                                );
+                                                self.feedback_is_warning = true;
                                             }
+                                            Ok(None) => {
+                                                let cur_stage =
+                                                    snap.map(|s| s.stage_id).unwrap_or(0);
+                                                if let Err(e) = trigger_stage_room_warp(
+                                                    &sess.writer,
+                                                    sess.poller.addrs(),
+                                                    cur_stage,
+                                                    self.target_stage_id,
+                                                    self.pos_mm,
+                                                    self.yaw_rad,
+                                                ) {
+                                                    res = Err(e);
+                                                } else {
+                                                    self.feedback =
+                                                        format!("Warped to report `{display}`");
+                                                    self.feedback_is_warning = false;
+                                                }
+                                            }
+                                            Err(e) => res = Err(e),
                                         }
                                     }
                                 }
@@ -330,6 +356,7 @@ impl WarpTabState {
         self.pos_mm = imp.player_pos_mm;
         self.yaw_rad = imp.resolved_yaw_rad();
         self.feedback = format!("Imported telemetry from `{}`", imp.report_id);
+        self.feedback_is_warning = false;
         self.last_import = Some(imp);
     }
 }

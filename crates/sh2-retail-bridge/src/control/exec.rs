@@ -4,7 +4,7 @@ use crate::poller::RetailPoller;
 use crate::process::{MemoryReader, MemoryWriter};
 use crate::signatures::GAME_FLAG_BYTES;
 use crate::trainer::{
-    get_bit, is_fmv_playback_event_index, set_actor_hp, set_flashlight, set_game_flag_bit,
+    check_fmv_playback_guard, get_bit, set_actor_hp, set_flashlight, set_game_flag_bit,
     set_item_flag_bit, teleport_player, trigger_stage_room_warp, write_camera_pose,
 };
 use crate::BridgeError;
@@ -69,14 +69,16 @@ where
         } => {
             set_armed(writer, arm_write);
             let out = (|| {
-                // Guard both clean stage reloads and in-place teleports against mid-FMV playback
-                // (`DAT_00932178` = `0x0e`/`0x0f` in `FUN_00401fc0` / `FUN_0043dd10`).
+                // Enforce write-arm guard first so disarmed requests return WriteModeDisarmed
+                // consistently across gameplay and FMV states.
+                if !writer.is_armed() {
+                    return Err(BridgeError::WriteModeDisarmed);
+                }
+                // Guard both clean stage reloads and in-place teleports against opening movie
+                // (`DAT_00932174 == 0x0c`) and mid-FMV playback (`DAT_00932178 == 0x0e | 0x0f`).
                 if !force {
-                    let cur_event = reader.read_u32(poller.addrs().event_index)?;
-                    if is_fmv_playback_event_index(cur_event) {
-                        return Err(BridgeError::InvalidArgs(format!(
-                            "refusing warp during FMV playback (event_index={cur_event:#x}); wait for cutscene/FMV to finish or pass --force"
-                        )));
+                    if let Some(msg) = check_fmv_playback_guard(reader, poller.addrs(), true)? {
+                        return Err(BridgeError::InvalidArgs(msg));
                     }
                 }
                 if in_place {

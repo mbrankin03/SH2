@@ -1,5 +1,6 @@
 //! Write-capable headless CLI trainer subcommands (`warp`, `set-hp`, `set-camera`, `flashlight`).
 
+use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use crate::control::ControlRequest;
@@ -9,7 +10,9 @@ use crate::{BridgeError, Result};
 use super::parse::{parse_f32_arg, parse_socket_arg, parse_u32_arg, parse_vec3};
 use super::{run_request, unwrap_ok_message};
 
-pub(super) fn cmd_warp(args: &[String]) -> Result<()> {
+pub(super) fn parse_warp_args(
+    args: &[String],
+) -> Result<(Option<u32>, Option<SocketAddr>, ControlRequest)> {
     let mut pid_opt = None;
     let mut control_opt = None;
     let mut target_stage_id: Option<u8> = None;
@@ -84,7 +87,7 @@ pub(super) fn cmd_warp(args: &[String]) -> Result<()> {
     let pos_mm = pos_opt.ok_or_else(|| {
         BridgeError::InvalidArgs("warp requires --pos <x,y,z> or --report <telemetry.json>".into())
     })?;
-    let resp = run_request(
+    Ok((
         pid_opt,
         control_opt,
         ControlRequest::Warp {
@@ -95,7 +98,12 @@ pub(super) fn cmd_warp(args: &[String]) -> Result<()> {
             arm_write,
             force,
         },
-    )?;
+    ))
+}
+
+pub(super) fn cmd_warp(args: &[String]) -> Result<()> {
+    let (pid_opt, control_opt, req) = parse_warp_args(args)?;
+    let resp = run_request(pid_opt, control_opt, req)?;
     println!("{}", unwrap_ok_message(resp)?);
     Ok(())
 }
@@ -252,4 +260,52 @@ pub(super) fn cmd_flashlight(args: &[String]) -> Result<()> {
     )?;
     println!("{}", unwrap_ok_message(resp)?);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(xs: &[&str]) -> Vec<String> {
+        xs.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn parse_warp_args_handles_force_flag() {
+        let (_, _, req_default) =
+            parse_warp_args(&args(&["--arm-write", "--stage", "5", "--pos", "1,2,3"])).unwrap();
+        assert_eq!(
+            req_default,
+            ControlRequest::Warp {
+                target_stage_id: Some(5),
+                pos_mm: [1.0, 2.0, 3.0],
+                yaw_rad: 0.0,
+                in_place: false,
+                arm_write: true,
+                force: false,
+            }
+        );
+
+        let (_, _, req_forced) = parse_warp_args(&args(&[
+            "--arm-write",
+            "--stage",
+            "5",
+            "--pos",
+            "1,2,3",
+            "--in-place",
+            "--force",
+        ]))
+        .unwrap();
+        assert_eq!(
+            req_forced,
+            ControlRequest::Warp {
+                target_stage_id: Some(5),
+                pos_mm: [1.0, 2.0, 3.0],
+                yaw_rad: 0.0,
+                in_place: true,
+                arm_write: true,
+                force: true,
+            }
+        );
+    }
 }

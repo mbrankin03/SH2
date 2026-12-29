@@ -394,12 +394,14 @@ impl ActiveEnemy {
                 difficulty,
                 dt,
             ),
-            Self::MaryBoss(e) => e.update_with_leader_and_melee(
+            Self::MaryBoss(e) => e.update_with_context(
                 target,
                 ctx.player_ammo_empty,
                 ctx.mary_sway_y_sample,
                 ctx.insect_leader.map(|(st, _)| st),
                 ctx.player_melee_swinging,
+                ctx.player_no_damage,
+                wall_source,
                 difficulty,
                 dt,
             ),

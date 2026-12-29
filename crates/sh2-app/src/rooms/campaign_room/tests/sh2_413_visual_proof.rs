@@ -257,6 +257,7 @@ fn sh2_413_layer4_ap88_ps66_rr87_hp178_visual_proof() {
             sixty_fps_mode: true,
             room_id: Some(0x78),
             camera_pos_mm: Some([ps_eye.x, ps_eye.y, ps_eye.z]),
+            player_pos_mm: None,
         });
         if close_flag {
             for _ in 0..120 {
@@ -268,6 +269,7 @@ fn sh2_413_layer4_ap88_ps66_rr87_hp178_visual_proof() {
                     sixty_fps_mode: true,
                     room_id: Some(0x78),
                     camera_pos_mm: Some([ps_eye.x, ps_eye.y, ps_eye.z]),
+                    player_pos_mm: None,
                 });
             }
         }

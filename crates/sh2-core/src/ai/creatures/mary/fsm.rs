@@ -4,10 +4,59 @@
 
 use crate::ai::creatures::insects::InsectState;
 use crate::ai::creatures::xz_dist;
-use crate::ai::sensory::{normalize_angle, DifficultyLevel, PerceivableTarget};
+use crate::ai::sensory::{normalize_angle, AiWallSource, DifficultyLevel, PerceivableTarget};
+use crate::collision::{EyeRayMode, JAMES_HEAD_OFFSET_Y};
 use glam::Vec3;
 
 use super::*;
+
+/// Computes Mary's approach/orbit steering goal via `enCheckPlayerHitEyes` (`SLUS_202.28`
+/// `0x00145920` / `sh2pc.exe` `0x004a7630`):
+/// - Tests `player_pos + player_fwd * BOS_APPROACH_OFFSET_PC_MM` (`550.0` mm, `sh2pc 0x44098000`;
+///   SLUS was `600.0` mm `0x44160000`) horizontally at James's head bone `0x14` (`20`) world Y
+///   (`*(player + 0xa4)` in `SLUS 0x00108260:1174-1175` / `*(player + 0xa0)` in `sh2pc 0x0052d620`,
+///   reusing `JAMES_HEAD_OFFSET_Y = -844.6` mm from `hhh_jms.mdl` bones `15/20/22`; standing `jms_basic1.anm`
+///   `f=0` measures `-837.34` mm) with `clCheckHitEyes(..., 0)` (`EyeRayMode::NoThru` on
+///   [`AiWallSource::World`]; flat [`AiWallSource::Slice`] fallback ignores `material == 12` only
+///   in `World` mode — `ru73.cld` contains zero `Thru` walls across all `70` raw wall planes).
+/// - Returns the front goal when unobstructed (`< 0.0`), or flips behind James
+///   (`player_pos - player_fwd * 550.0`) when a wall blocks the front goal (`>= 0.0`)
+///   (`enBOSCtrlApproach` `SLUS 0x0013fcb0` / `sh2pc 0x004b50e7..0x004b517f`,
+///   `enBOSCtrlGenerate` `SLUS 0x00140090` / `sh2pc 0x004b548a..0x004b5522`).
+fn steering_goal_from_player_eye_ray(
+    target: &PerceivableTarget,
+    offset_mm: f32,
+    wall_source: AiWallSource<'_>,
+) -> Vec3 {
+    let fwd = Vec3::new(
+        target.yaw.sin() * offset_mm,
+        0.0,
+        target.yaw.cos() * offset_mm,
+    );
+    let front_goal = Vec3::new(
+        target.position.x + fwd.x,
+        target.position.y,
+        target.position.z + fwd.z,
+    );
+    let eye_y = target.position.y + JAMES_HEAD_OFFSET_Y;
+    let eye_from = Vec3::new(target.position.x, eye_y, target.position.z);
+    let eye_to = Vec3::new(front_goal.x, eye_y, front_goal.z);
+    let blocked = match wall_source {
+        AiWallSource::World(world) => world
+            .check_hit_eyes(eye_from, eye_to, EyeRayMode::NoThru, None, &[])
+            .is_some(),
+        AiWallSource::Slice(_) => wall_source.check_hit_eyes(eye_from, eye_to) >= 0.0,
+    };
+    if blocked {
+        Vec3::new(
+            target.position.x - fwd.x,
+            target.position.y,
+            target.position.z - fwd.z,
+        )
+    } else {
+        front_goal
+    }
+}
 
 impl MaryBossController {
     /// Advance Mary Boss AI by `dt` seconds without an external moth-leader snapshot.
@@ -54,7 +103,8 @@ impl MaryBossController {
     }
 
     /// Advance Mary Boss AI with live moth-swarm leader state and `FUN_004a6730` melee-swinging
-    /// flag (`sh2pc.exe` `FUN_004b4940` descent gate & `FUN_004b4790` mercy guard).
+    /// flag (`sh2pc.exe` `FUN_004b4940` descent gate & `FUN_004b4790` mercy guard), without `.cld`
+    /// walls or `enCheckNoDamageHuman`.
     #[allow(clippy::too_many_arguments)]
     pub fn update_with_leader_and_melee(
         &mut self,
@@ -63,6 +113,35 @@ impl MaryBossController {
         sway_y_sample: f32,
         insect_leader_state: Option<InsectState>,
         player_melee_swinging: bool,
+        difficulty: DifficultyLevel,
+        dt: f32,
+    ) {
+        self.update_with_context(
+            target,
+            player_ammo_empty,
+            sway_y_sample,
+            insect_leader_state,
+            player_melee_swinging,
+            false,
+            AiWallSource::Slice(&[]),
+            difficulty,
+            dt,
+        );
+    }
+
+    /// Advance Mary Boss AI with full live context: moth-swarm leader state, `FUN_004a6730`
+    /// melee-swinging flag, `enCheckNoDamageHuman` (`SLUS 0x001427e0` / `sh2pc 0x004a6450`), and
+    /// `.cld` wall source for `enCheckPlayerHitEyes` (`SLUS 0x00145920` / `sh2pc 0x004a7630`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_with_context(
+        &mut self,
+        target: &PerceivableTarget,
+        player_ammo_empty: bool,
+        sway_y_sample: f32,
+        insect_leader_state: Option<InsectState>,
+        player_melee_swinging: bool,
+        player_no_damage: bool,
+        wall_source: AiWallSource<'_>,
         difficulty: DifficultyLevel,
         dt: f32,
     ) {
@@ -90,19 +169,13 @@ impl MaryBossController {
         match self.state {
             BosState::Approach => {
                 self.hover_mode = 0;
-                // `enBOSCtrlApproach` (`SLUS 0x0013fcb0` L183-190): `enCheckPlayerHitEyes` flips
-                // target behind James when he looks directly at Mary.
-                let dir_from_player = (-dx).atan2(-dz);
-                let looking_at_mary = normalize_angle(target.yaw - dir_from_player).cos() >= 0.0;
-                let offset = if looking_at_mary {
-                    -BOS_APPROACH_OFFSET_PC_MM
-                } else {
-                    BOS_APPROACH_OFFSET_PC_MM
-                };
-                let goal = Vec3::new(
-                    target.position.x + target.yaw.sin() * offset,
-                    self.position.y,
-                    target.position.z + target.yaw.cos() * offset,
+                // `enBOSCtrlApproach` (`SLUS 0x0013fcb0` / `sh2pc 0x004b50e7..0x004b517f`):
+                // stay in front of James unless `enCheckPlayerHitEyes` reports a wall blocking
+                // `player_pos + player_fwd * 550.0` mm, in which case flank behind him.
+                let goal = steering_goal_from_player_eye_ray(
+                    target,
+                    BOS_APPROACH_OFFSET_PC_MM,
+                    wall_source,
                 );
                 let gdir = (goal.x - self.position.x).atan2(goal.z - self.position.z);
                 ang_accel = normalize_angle(gdir - self.move_angle) * 0.05;
@@ -115,7 +188,12 @@ impl MaryBossController {
                     self.vel_y_hover = 500.0;
                 }
 
-                match self.can_attack_player_with_guard(target, difficulty, player_melee_swinging) {
+                match self.can_attack_player_with_guard_and_no_damage(
+                    target,
+                    difficulty,
+                    player_melee_swinging,
+                    player_no_damage,
+                ) {
                     2 => {
                         self.transition(if self.over_floor_obstacle() {
                             BosState::Attack2
@@ -152,8 +230,12 @@ impl MaryBossController {
 
                 self.timer_ticks -= ticks;
                 if self.timer_ticks <= 0.0
-                    || self.can_attack_player_with_guard(target, difficulty, player_melee_swinging)
-                        != 0
+                    || self.can_attack_player_with_guard_and_no_damage(
+                        target,
+                        difficulty,
+                        player_melee_swinging,
+                        player_no_damage,
+                    ) != 0
                 {
                     self.transition(BosState::Approach);
                 }
@@ -185,10 +267,11 @@ impl MaryBossController {
                         }
                     }
                     3 => {
-                        if self.can_attack_player_with_guard(
+                        if self.can_attack_player_with_guard_and_no_damage(
                             target,
                             difficulty,
                             player_melee_swinging,
+                            player_no_damage,
                         ) == 2
                         {
                             self.transition(if self.over_floor_obstacle() {
@@ -202,19 +285,13 @@ impl MaryBossController {
                     _ => self.transition(BosState::Approach),
                 }
 
-                // Exact steering toward `player ± 550 mm` (`SLUS 0x00140090:397-423`, `sh2pc 0x004b5490`)
+                // Exact steering toward `player ± 550 mm` via `enCheckPlayerHitEyes`
+                // (`SLUS 0x00140090:397-423` / `sh2pc 0x004b548a..0x004b5522`)
                 // so Mary orbits the player instead of flying off the rooftop in a straight line.
-                let dir_from_player = (-dx).atan2(-dz);
-                let looking_at_mary = normalize_angle(target.yaw - dir_from_player).cos() >= 0.0;
-                let offset = if looking_at_mary {
-                    -BOS_APPROACH_OFFSET_PC_MM
-                } else {
-                    BOS_APPROACH_OFFSET_PC_MM
-                };
-                let goal = Vec3::new(
-                    target.position.x + target.yaw.sin() * offset,
-                    self.position.y,
-                    target.position.z + target.yaw.cos() * offset,
+                let goal = steering_goal_from_player_eye_ray(
+                    target,
+                    BOS_APPROACH_OFFSET_PC_MM,
+                    wall_source,
                 );
                 let gdir = (goal.x - self.position.x).atan2(goal.z - self.position.z);
                 ang_accel = normalize_angle(gdir - self.move_angle) * 0.05;
@@ -242,13 +319,17 @@ impl MaryBossController {
                 }
                 1 => {
                     self.active_attack_id = Some(BOS_ATTACK_ID_STRANGLE_GRAB_PC);
+                    // `enBOSCtrlAttack` `sub 1` (`SLUS 0x00140450:482-487` / `sh2pc 0x004b56c2..0x004b5728`):
+                    // sets `work->speed = (player_pos + player_fwd * 550.0) - mary->pos` (`speed.y = 0`),
+                    // integrated by `enBOSMoveExec` -> `enMoveExec` as `pos += speed * shGetDT()` (`1.0 * dt`).
                     let lunge = Vec3::new(
                         target.position.x + target.yaw.sin() * BOS_APPROACH_OFFSET_PC_MM,
                         self.position.y,
                         target.position.z + target.yaw.cos() * BOS_APPROACH_OFFSET_PC_MM,
                     );
-                    self.position.x += (lunge.x - self.position.x) * (dt * 4.0).min(1.0);
-                    self.position.z += (lunge.z - self.position.z) * (dt * 4.0).min(1.0);
+                    let step = dt.min(1.0);
+                    self.position.x += (lunge.x - self.position.x) * step;
+                    self.position.z += (lunge.z - self.position.z) * step;
                     if self.anim_finished {
                         self.anim_finished = false;
                         if self.is_hugging_player {
@@ -290,6 +371,9 @@ impl MaryBossController {
             },
 
             BosState::Attack2 => {
+                // Authentic 1:1 parity (`enBOSCtrlAttack2` `SLUS 0x00140720` / `sh2pc 0x004b5840`):
+                // leaves `hover_mode` unchanged (< 2) and `ang_accel = 0.0`, so `enBOSMoveExec`
+                // naturally decays `ang_vel *= 0.95` during the tentacle whip.
                 self.active_attack_id = Some(BOS_ATTACK_ID_TENTACLE_PC);
                 if self.anim_finished {
                     self.transition(BosState::Approach);

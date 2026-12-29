@@ -211,6 +211,7 @@ pub fn tick_stage_runtime(
         sixty_fps_mode: true,
         room_id: Some(numeric_room),
         camera_pos_mm: Some(camera_eye_mm),
+        player_pos_mm: Some(pos.to_array()),
     });
     effects.active_stage_models = mdl_out.instances;
     effects.room_translations = mdl_out.room_translations;

@@ -194,6 +194,7 @@ mod tests {
             sixty_fps_mode: true,
             room_id: Some(66),
             camera_pos_mm: None,
+            player_pos_mm: None,
         });
         let gate_haptic = out.haptic_rumble.expect("gate closing must emit rumble");
         assert!((gate_haptic.heavy_rumble - LABYRINTH_ELEVATOR_GATE_RUMBLE).abs() < 1e-6);
@@ -211,6 +212,7 @@ mod tests {
                 sixty_fps_mode: true,
                 room_id: Some(66),
                 camera_pos_mm: None,
+                player_pos_mm: None,
             });
             for f in &step.set_flags {
                 flags.set(*f, true);
@@ -240,6 +242,7 @@ mod tests {
             sixty_fps_mode: true,
             room_id: Some(66),
             camera_pos_mm: None,
+            player_pos_mm: None,
         });
         assert_eq!(
             arrival_step.set_camera_shake_mode,
@@ -255,6 +258,7 @@ mod tests {
                 sixty_fps_mode: true,
                 room_id: Some(66),
                 camera_pos_mm: None,
+                player_pos_mm: None,
             });
             if step.set_camera_shake_mode == Some(0) {
                 cleared = true;

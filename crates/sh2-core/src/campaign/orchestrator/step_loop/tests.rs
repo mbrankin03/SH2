@@ -259,6 +259,7 @@ fn sh2_453_stage34_room78_init_and_reentry_latch_elevator_state() {
         sixty_fps_mode: true,
         room_id: Some(0x78),
         camera_pos_mm: None,
+        player_pos_mm: None,
     });
     assert_eq!(mgr_frozen.labyrinth_elevator.cabin_y_mm, -12_345.0);
     assert!(mgr_frozen.labyrinth_elevator.descending);
@@ -301,6 +302,7 @@ fn sh2_453_stage34_room78_init_and_reentry_latch_elevator_state() {
         sixty_fps_mode: true,
         room_id: Some(0x78),
         camera_pos_mm: None,
+        player_pos_mm: None,
     });
     assert!(out.audio_cues.is_empty());
     assert_eq!(out.room_translations.len(), 3);

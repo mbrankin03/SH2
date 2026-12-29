@@ -153,6 +153,7 @@ impl CampaignOrchestrator {
                 sixty_fps_mode: true,
                 room_id: Some(numeric_room),
                 camera_pos_mm: Some(camera_eye_mm),
+                player_pos_mm: Some(sim.scenario.player_position.to_array()),
             });
             effects.active_stage_models = mdl_out.instances;
             effects.room_translations = mdl_out.room_translations;

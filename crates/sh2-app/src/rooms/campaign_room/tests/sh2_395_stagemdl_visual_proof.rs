@@ -67,6 +67,7 @@ fn sh2_395_layer4_maria_room_s3_evaluates_0x0d49_pose_not_tpose() {
         sixty_fps_mode: true,
         room_id: None,
         camera_pos_mm: None,
+        player_pos_mm: None,
     });
     assert_eq!(out.instances.len(), 1);
 
@@ -170,6 +171,7 @@ fn sh2_395_layer4_stage34_labyrinth_cube_cub_mdl_loads_and_rotates() {
         sixty_fps_mode: true,
         room_id: None,
         camera_pos_mm: None,
+        player_pos_mm: None,
     });
     assert_eq!(out0.instances.len(), 3);
 
@@ -195,6 +197,7 @@ fn sh2_395_layer4_stage34_labyrinth_cube_cub_mdl_loads_and_rotates() {
         sixty_fps_mode: true,
         room_id: None,
         camera_pos_mm: None,
+        player_pos_mm: None,
     });
     cache.sync_active_models(&ctx, &out1.instances, WorldTextureQuality::OriginalPs2);
     cache.evaluate_transforms(0.5, false);

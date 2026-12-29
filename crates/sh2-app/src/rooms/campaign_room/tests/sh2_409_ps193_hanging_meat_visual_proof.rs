@@ -64,6 +64,7 @@ fn sh2_409_layer4_stage37_ps193_hanging_meat_carcasses_animate_and_swing() {
             sixty_fps_mode: true,
             room_id: None,
             camera_pos_mm: Some(eye.to_array()),
+            player_pos_mm: None,
         })
     };
 

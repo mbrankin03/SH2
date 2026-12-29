@@ -283,6 +283,7 @@ fn sh2_409_stage37_ps193_hanging_meat_carcasses_animated_and_pendulum_driven() {
         sixty_fps_mode: true,
         room_id: Some(ps189_room),
         camera_pos_mm: None,
+        player_pos_mm: None,
     });
     assert!(out_r1.instances.is_empty());
 
@@ -299,6 +300,7 @@ fn sh2_409_stage37_ps193_hanging_meat_carcasses_animated_and_pendulum_driven() {
         sixty_fps_mode: true,
         room_id: Some(ps193_room),
         camera_pos_mm: Some(cam_near_0),
+        player_pos_mm: None,
     });
     assert_eq!(out_r2.instances.len(), EDDIE_MEAT_COUNT);
     assert!(!out_r2.instances[0].visible);
@@ -333,6 +335,7 @@ fn sh2_409_stage37_ps193_hanging_meat_carcasses_animated_and_pendulum_driven() {
             sixty_fps_mode: true,
             room_id: Some(ps193_room),
             camera_pos_mm: None,
+            player_pos_mm: None,
         });
         let r = out.instances[3].rotation_rad;
         peak_delta = peak_delta.max((r[0] - base_rot_3[0]).abs() + (r[2] - base_rot_3[2]).abs());

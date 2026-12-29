@@ -191,6 +191,7 @@ class VerifyDecompSymbolsTests(unittest.TestCase):
             ("crates/sh2-ui/src/puzzle_hud/cursor.rs", "//! `FUN_00608060` (`0x00608060`) Green tint."),
             ("crates/sh2-assets/src/formats/glb/mod.rs", "/// `0x004e4942` in sh2pc.exe."),
             ("crates/sh2-core/src/ai/fake.rs", "/// Blue (`0x00606080`)."),
+            ("crates/sh2-ui/src/puzzle_hud/cursor.rs", "/// `sh2pc.exe` `0x00606080` Blue."),
         ):
             with self.subTest(neg=(rel, line)):
                 st = vds.audit_doc_lines(rel, [line], slus=slus, slpm=slpm, sh2pc=sh2pc, pc_code_runs=runs)
@@ -200,6 +201,26 @@ class VerifyDecompSymbolsTests(unittest.TestCase):
                 else:
                     # `0x004e4942` is classified as code (`pc_text_indirect`), never `non_code_literal`.
                     self.assertEqual(st.pc_text_indirect_hits, 1)
+
+        # Mixed lines: a valid tint literal must not excuse a second code-like occurrence.
+        for line in (
+            "/// Blue (`0x00606080`), see `sh2pc.exe` `0x00606080`.",
+            "/// Blue (`0x00606080`) and calls `0x00606080`!",
+        ):
+            with self.subTest(mixed=line):
+                st = vds.audit_doc_lines(
+                    "crates/sh2-core/src/world/elevator_panel.rs",
+                    [line],
+                    slus=slus,
+                    slpm=slpm,
+                    sh2pc=sh2pc,
+                    pc_code_runs=runs,
+                )
+                self.assertEqual(st.non_code_literal_hits, 1)
+                self.assertEqual(
+                    st.pc_unmapped,
+                    [("crates/sh2-core/src/world/elevator_panel.rs", 1, "0x00606080")],
+                )
 
     def test_legacy_missing_code_runs_restricts_fallback(self) -> None:
         stats = vds.audit_doc_lines(

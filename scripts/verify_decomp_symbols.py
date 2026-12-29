@@ -118,11 +118,11 @@ def is_non_code_literal(addr: int, rel: str, line: str, match_start: int) -> boo
     # Reject lines that label this exact value as a decomp symbol or direct `sh2pc` address.
     if re.search(rf"\b(?:FUN|DAT)_{addr_hex}\b", line, re.IGNORECASE):
         return False
-    if re.search(r"\bsh2pc(?:\.exe)?\s+`?$", line[:match_start], re.IGNORECASE):
+    if re.search(r"\bsh2pc(?:\.exe)?`?\s+`?$", line[:match_start], re.IGNORECASE):
         return False
     if re.search(rf"`?0x{addr_hex}`?\s+in\s+sh2pc\b", line, re.IGNORECASE):
         return False
-    return rule.context_re.search(line) is not None
+    return any(m.start() <= match_start < m.end() for m in rule.context_re.finditer(line))
 
 
 @dataclass

@@ -16,6 +16,7 @@ fn process_until_source_frames(
     target_source_frames: u64,
 ) {
     let deadline = Instant::now() + Duration::from_secs(3);
+    let mut last_consumed = 0u64;
     loop {
         let _ = backend.process();
         let Some(secs) = handle.elapsed_secs() else {
@@ -29,10 +30,11 @@ fn process_until_source_frames(
             Instant::now() < deadline,
             "timed out waiting for {target_source_frames} source frames (at {consumed})"
         );
-        // Yield briefly only when awaiting the background reader thread (no busy-spin waste).
-        if consumed == 0 {
+        // Yield briefly whenever the background reader has not yet advanced consumed frames.
+        if consumed == last_consumed {
             thread::yield_now();
         }
+        last_consumed = consumed;
     }
 }
 
@@ -144,7 +146,91 @@ fn elapsed_secs_tracks_44100_source_resampled_to_48000_output() {
     }
     let elapsed = handle.elapsed_secs().expect("active 44.1k elapsed");
     assert!(
-        (elapsed - 1.0).abs() < 2e-3,
+        (elapsed - 1.0).abs() < 1e-3,
         "44.1 kHz stream after 48,000 @ 48 kHz callbacks should be ~1.0s, got {elapsed}"
+    );
+}
+
+#[test]
+fn resampling_preserves_phase_across_intentional_underrun() {
+    let mut manager = AudioManager::<MockBackend>::new(AudioManagerSettings {
+        backend_settings: MockBackendSettings {
+            sample_rate: 48_000,
+        },
+        ..Default::default()
+    })
+    .expect("mock AudioManager");
+    let track = manager.add_sub_track(TrackBuilder::default()).unwrap();
+
+    let emitted = Arc::new(AtomicUsize::new(0));
+    let gate_open = Arc::new(AtomicBool::new(false));
+    let emitted_c = Arc::clone(&emitted);
+    let gate_c = Arc::clone(&gate_open);
+    let total = 50_000usize;
+    let first_burst = 1_500usize;
+
+    let data = StreamingFmvSoundData::from_custom_producer(44_100, 1.0, track.id(), move |out| {
+        let done = emitted_c.load(Ordering::Acquire);
+        if done >= total {
+            return 0;
+        }
+        let limit = if gate_c.load(Ordering::Acquire) {
+            total
+        } else {
+            first_burst
+        };
+        let avail = limit.saturating_sub(done);
+        if avail == 0 {
+            // Block producer until gate opens (never return 0, which signals EOF).
+            let gate_deadline = Instant::now() + Duration::from_secs(3);
+            while !gate_c.load(Ordering::Acquire) && Instant::now() < gate_deadline {
+                thread::sleep(Duration::from_millis(1));
+            }
+            let avail_after = total.saturating_sub(done);
+            if avail_after == 0 {
+                return 0;
+            }
+            let n = avail_after.min(out.len());
+            out[..n].fill((0.1, -0.1));
+            emitted_c.fetch_add(n, Ordering::Release);
+            return n;
+        }
+        let n = avail.min(out.len());
+        out[..n].fill((0.1, -0.1));
+        emitted_c.fetch_add(n, Ordering::Release);
+        n
+    });
+    let handle = manager.play(data).expect("play 44.1k underrun fmv");
+    let backend = manager.backend_mut();
+    backend.on_start_processing();
+
+    // Wait for first burst to start playing, then drain into intentional underrun.
+    process_until_source_frames(backend, &handle, 44_100, 1);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut output_samples = 0usize;
+    let mut saw_underrun = false;
+    while output_samples < 48_000 {
+        let f = backend.process();
+        if f.left != 0.0 || f.right != 0.0 {
+            output_samples += 1;
+        } else if !saw_underrun {
+            let frozen = handle.elapsed_secs();
+            for _ in 0..20 {
+                let z = backend.process();
+                assert_eq!(z, Frame::ZERO);
+            }
+            assert_eq!(handle.elapsed_secs(), frozen);
+            saw_underrun = true;
+            gate_open.store(true, Ordering::Release);
+        } else {
+            thread::yield_now();
+        }
+        assert!(Instant::now() < deadline, "timed out at {output_samples}");
+    }
+    assert!(saw_underrun, "test should have exercised an underrun");
+    let elapsed = handle.elapsed_secs().expect("active 44.1k elapsed");
+    assert!(
+        (elapsed - 1.0).abs() < 1e-3,
+        "44.1 kHz stream across underrun after 48,000 callbacks should be ~1.0s, got {elapsed}"
     );
 }

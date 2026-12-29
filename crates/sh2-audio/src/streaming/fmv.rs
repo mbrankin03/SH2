@@ -412,6 +412,7 @@ impl Sound for StreamingFmvSound {
             self.has_started = true;
         }
 
+        let prev_phase = self.sample_phase;
         self.sample_phase += dt_clean * self.sample_rate as f64;
         while self.sample_phase >= 1.0 {
             if self.pop_next_frame() {
@@ -419,12 +420,20 @@ impl Sound for StreamingFmvSound {
             } else {
                 if self.control.eof_reached.load(Ordering::Acquire) {
                     self.finish_now();
-                } else if self.frames_consumed != prev_consumed {
-                    self.control
-                        .frames_consumed
-                        .store(self.frames_consumed, Ordering::Release);
+                } else {
+                    if self.frames_consumed != prev_consumed {
+                        self.control
+                            .frames_consumed
+                            .store(self.frames_consumed, Ordering::Release);
+                    }
+                    // Preserve fractional resampling phase across underruns so source/output
+                    // timing does not drift when the ringbuffer refills.
+                    self.sample_phase = if self.frames_consumed == prev_consumed {
+                        prev_phase
+                    } else {
+                        self.sample_phase.fract()
+                    };
                 }
-                self.sample_phase = 0.0;
                 return Frame::ZERO;
             }
         }

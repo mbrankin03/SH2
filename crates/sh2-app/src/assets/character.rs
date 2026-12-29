@@ -54,6 +54,8 @@ pub(crate) struct CharacterAsset {
     pub gpu_vertex_scratch: Vec<SkeletalVertex>,
     /// Single-tier active GPU diffuse texture bind groups matching `loaded_texture_quality` (`SH2-181`).
     pub texture_bind_groups: Vec<Arc<wgpu::BindGroup>>,
+    /// Estimated GPU VRAM bytes (geometry + active mip/normal textures) for byte-budgeted warm LRU (`SH2-456`).
+    pub estimated_vram_bytes: usize,
     /// Active [`WorldTextureQuality`] tier currently resident in `texture_bind_groups` (`SH2-181`).
     pub loaded_texture_quality: WorldTextureQuality,
     /// Disk source metadata used to reload `texture_bind_groups` on demand when quality changes.
@@ -102,8 +104,43 @@ impl CharacterAsset {
         slots: &[PreparedCharacterTextureSlot],
     ) {
         self.texture_bind_groups = upload_prepared_character_textures(ctx, slots);
+        self.estimated_vram_bytes = estimate_character_geometry_bytes(&self.model)
+            .saturating_add(estimate_prepared_texture_slots_bytes(slots));
         self.loaded_texture_quality = quality;
     }
+}
+
+/// Estimates CPU/GPU byte footprint of a parsed model's vertex and strip index buffers (`SH2-456`).
+pub(crate) fn estimate_character_geometry_bytes(model: &ModelFile) -> usize {
+    let vert_bytes = model
+        .vertices
+        .positions
+        .len()
+        .saturating_mul(std::mem::size_of::<SkeletalVertex>());
+    let idx_bytes: usize = model
+        .primitives
+        .iter()
+        .map(|p| p.length.saturating_mul(std::mem::size_of::<u32>()))
+        .sum();
+    vert_bytes.saturating_add(idx_bytes)
+}
+
+/// Estimates GPU VRAM bytes occupied by prepared character texture slots (`SH2-456`).
+pub(crate) fn estimate_prepared_texture_slots_bytes(
+    slots: &[PreparedCharacterTextureSlot],
+) -> usize {
+    slots
+        .iter()
+        .map(|slot| match slot {
+            PreparedCharacterTextureSlot::Default => 0,
+            PreparedCharacterTextureSlot::Raw2d { rgba, .. } => rgba.len(),
+            PreparedCharacterTextureSlot::MipmappedPbr {
+                diffuse, normal, ..
+            } => diffuse
+                .estimated_bytes()
+                .saturating_add(normal.as_ref().map_or(0, |n| n.estimated_bytes())),
+        })
+        .sum()
 }
 
 /// Pure-CPU prepared character asset ready for fast main-thread GPU upload (`SH2-219`).
@@ -122,6 +159,14 @@ pub(crate) struct PreparedCharacterAsset {
 }
 
 impl PreparedCharacterAsset {
+    /// Estimates total GPU VRAM bytes (geometry + prepared diffuse/normal textures) (`SH2-456`).
+    #[must_use]
+    pub fn estimated_vram_bytes(&self) -> usize {
+        estimate_character_geometry_bytes(&self.model).saturating_add(
+            estimate_prepared_texture_slots_bytes(&self.prepared_textures),
+        )
+    }
+
     /// Uploads the skeletal mesh buffers and pre-prepared textures to the GPU on the main thread.
     pub fn upload_to_gpu(mut self, ctx: &RenderContext) -> CharacterAsset {
         let model_name = self
@@ -129,6 +174,7 @@ impl PreparedCharacterAsset {
             .as_ref()
             .map(|s| s.mdl_rel_path.as_str())
             .unwrap_or(self.name);
+        let estimated_vram_bytes = self.estimated_vram_bytes();
         let mut gpu_mesh = ctx.compile_skeletal_mesh_named(&self.model, model_name);
         // Release CPU texture payload buffers after `compile_skeletal_mesh_named` has inspected
         // `model.is_dxt4_texture` (`SH2-181`, `SH2-348`).
@@ -174,6 +220,7 @@ impl PreparedCharacterAsset {
             morphed_positions_scratch,
             gpu_vertex_scratch,
             texture_bind_groups,
+            estimated_vram_bytes,
             loaded_texture_quality: self.quality,
             texture_source: self.texture_source,
             secondary_physics,

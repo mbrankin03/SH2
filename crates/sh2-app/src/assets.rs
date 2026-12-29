@@ -385,26 +385,35 @@ impl MapTierAssets {
 
 /// CPU-prepared `.map` geometry and diffuse/normal textures ready for fast main-thread GPU upload (`SH2-219`).
 pub(crate) struct PreparedMapAssets {
-    map_file: MapFile,
-    prepared_textures: Vec<PreparedMapTexEntry>,
+    pub(crate) map_file: MapFile,
+    pub(crate) prepared_textures: Vec<PreparedMapTexEntry>,
 }
 
-struct PreparedMapTexEntry {
-    m_idx: usize,
-    tex_id: u32,
-    diffuse: sh2_renderer::PreparedGpuTexture,
-    normal: Option<sh2_renderer::PreparedGpuTexture>,
+pub(crate) struct PreparedMapTexEntry {
+    pub(crate) m_idx: usize,
+    pub(crate) tex_id: u32,
+    pub(crate) diffuse: sh2_renderer::PreparedGpuTexture,
+    pub(crate) normal: Option<sh2_renderer::PreparedGpuTexture>,
 }
 
 impl PreparedMapAssets {
     /// Performs all `.map` texture decoding, 4K PBR normal loading, and parallel mipmap/BC prep
     /// on CPU threads without touching `wgpu` (`SH2-219`).
-    pub fn prepare_cpu(
+    pub fn prepare_cpu(map_file: MapFile, quality: WorldTextureQuality, supports_bc: bool) -> Self {
+        Self::prepare_cpu_skipping(map_file, quality, supports_bc, |_, _| false)
+    }
+
+    /// Variant of [`Self::prepare_cpu`] skipping CPU mip/BC/normal prep for any
+    /// `(tex_id, is_packed_atlas)` already resident in an outdoor or indoor GPU texture cache
+    /// (`SH2-456`), leaving the raw texture in `map_file.textures` for safe eviction fallback.
+    pub fn prepare_cpu_skipping(
         mut map_file: MapFile,
         quality: WorldTextureQuality,
         supports_bc: bool,
+        skip_pred: impl Fn(u32, bool) -> bool,
     ) -> Self {
-        let prepared_textures = prepare_map_textures_cpu(&mut map_file, quality, supports_bc);
+        let prepared_textures =
+            prepare_map_textures_cpu(&mut map_file, quality, supports_bc, &skip_pred);
         Self {
             map_file,
             prepared_textures,
@@ -462,6 +471,7 @@ fn prepare_map_textures_cpu(
     map_file: &mut MapFile,
     quality: WorldTextureQuality,
     supports_bc: bool,
+    skip_pred: &dyn Fn(u32, bool) -> bool,
 ) -> Vec<PreparedMapTexEntry> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
@@ -477,6 +487,9 @@ fn prepare_map_textures_cpu(
         if seen.insert(tex_id) {
             let (wrap_u, wrap_v) = map_file.texture_uv_wrap_axes(tex_id);
             let is_packed_atlas = !wrap_u && !wrap_v;
+            if skip_pred(tex_id, is_packed_atlas) {
+                continue;
+            }
             if let Some(tex) = map_file.textures.remove(&tex_id) {
                 work_items.push((m_idx, tex_id, is_packed_atlas, tex));
             }

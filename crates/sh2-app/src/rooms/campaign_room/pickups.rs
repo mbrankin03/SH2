@@ -11,6 +11,9 @@ use std::collections::HashMap;
 use crate::assets::{
     load_character_asset, CharacterAsset, CharacterTextureSource, PreparedCharacterTextureSlot,
 };
+use crate::async_loader::warm_cache::{
+    is_universal_consumable_chr_id, WarmAssetLru, WarmCachePolicy,
+};
 use sh2_core::campaign::build_prop_world_matrix;
 use sh2_core::config::WorldTextureQuality;
 use sh2_core::world::ActiveRoomPickup;
@@ -32,6 +35,9 @@ pub(crate) struct CampaignPickupCache {
     pub active_pickups: Vec<ActiveRoomPickup>,
     /// Shared `.mdl` GPU assets keyed by `chr_id` (`0x0700..=0x0749`).
     shared_assets: HashMap<u16, Option<CharacterAsset>>,
+    /// Byte-budgeted warm LRU retaining evicted pickups; the 7 `ITEM_KIND_TABLE` consumables are
+    /// pinned for the campaign session outside byte-budget eviction (`SH2-456`).
+    warm_cache: WarmAssetLru<u16, CharacterAsset>,
     /// Per-instance lightweight `GpuSkeletalMesh` handles + world-space skin matrices.
     instances: HashMap<PickupInstanceKey, PickupInstanceState>,
 }
@@ -43,12 +49,65 @@ impl CampaignPickupCache {
         Self {
             active_pickups: Vec::new(),
             shared_assets: HashMap::new(),
+            warm_cache: WarmAssetLru::default_desktop(),
             instances: HashMap::new(),
         }
     }
 
-    /// Synchronizes active uncollected pickups from `sh2-core`, lazy-loading any newly required
-    /// `chr_id` `.mdl` asset once and evicting collected or out-of-range pickups.
+    /// Updates warm-cache policy and byte budget, purging stale-policy entries immediately (`SH2-456`).
+    pub fn set_warm_policy_and_budget(
+        &mut self,
+        quality: WorldTextureQuality,
+        enable_sh2ee_world_fixes: bool,
+        budget_bytes: usize,
+    ) -> bool {
+        let policy = WarmCachePolicy::new(quality, enable_sh2ee_world_fixes);
+        self.warm_cache.set_policy_and_budget(policy, budget_bytes)
+    }
+
+    /// Returns `true` if `chr_id` is currently active or warm-cached at the active policy (`SH2-456`).
+    #[must_use]
+    pub fn has_loaded_or_warm(&self, chr_id: u16) -> bool {
+        self.shared_assets.contains_key(&chr_id) || self.warm_cache.contains_key(&chr_id)
+    }
+
+    /// Inserts an asynchronously pre-uploaded pickup into warm storage (pinned if universal consumable).
+    pub fn insert_warm_asset(&mut self, chr_id: u16, asset: CharacterAsset) {
+        let bytes = asset.estimated_vram_bytes;
+        let pinned = is_universal_consumable_chr_id(chr_id);
+        self.warm_cache.insert(chr_id, asset, bytes, pinned);
+    }
+
+    /// Global cross-cache LRU helpers (`SH2-456`).
+    #[inline]
+    #[must_use]
+    pub fn warm_lru_bytes(&self) -> usize {
+        self.warm_cache.lru_bytes()
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn oldest_warm_seq(&self) -> Option<u64> {
+        self.warm_cache.oldest_unpinned_seq()
+    }
+
+    pub fn evict_oldest_warm(&mut self) -> bool {
+        self.warm_cache.evict_oldest_unpinned()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn warm_pinned_count(&self) -> usize {
+        self.warm_cache.pinned_len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn warm_lru_count(&self) -> usize {
+        self.warm_cache.lru_len()
+    }
+
+    /// Synchronizes active uncollected pickups from `sh2-core`, promoting warm-cached entries or
+    /// lazy-loading any newly required `chr_id` `.mdl` asset once and moving unused pickups into
+    /// the bounded warm cache (with the 7 universal consumables pinned per session).
     ///
     /// Returns `true` iff at least one `chr_id` synchronously loaded an item `.mdl` from disk.
     pub fn sync_active_pickups(
@@ -62,49 +121,72 @@ impl CampaignPickupCache {
             self.active_pickups.extend_from_slice(pickups);
         }
 
+        // Purge warm cache if `quality` changed directly without going through Options apply.
+        if self.warm_cache.policy().quality != quality {
+            let fixes = self.warm_cache.policy().enable_sh2ee_world_fixes;
+            let budget = self.warm_cache.budget_bytes();
+            self.warm_cache
+                .set_policy_and_budget(WarmCachePolicy::new(quality, fixes), budget);
+        }
+
         self.instances.retain(|&(chr_id, flag_id), _| {
             self.active_pickups
                 .iter()
                 .any(|p| p.chr_id == chr_id && p.flag_id == flag_id)
         });
-        self.shared_assets
-            .retain(|&chr_id, _| self.active_pickups.iter().any(|p| p.chr_id == chr_id));
+        let evicted_keys: Vec<u16> = self
+            .shared_assets
+            .keys()
+            .copied()
+            .filter(|&chr_id| !self.active_pickups.iter().any(|p| p.chr_id == chr_id))
+            .collect();
+        for chr_id in evicted_keys {
+            if let Some(Some(asset)) = self.shared_assets.remove(&chr_id) {
+                if asset.loaded_texture_quality == quality {
+                    self.insert_warm_asset(chr_id, asset);
+                }
+            }
+        }
 
         let mut loaded_any = false;
         for pickup in &self.active_pickups {
             if let std::collections::hash_map::Entry::Vacant(vac) =
                 self.shared_assets.entry(pickup.chr_id)
             {
-                // `pickup_model_rel_path` (`sh2-core::types::event::tables`) returns paths relative
-                // to `data/` (e.g. `"chr/item/x_drink.mdl"`), whereas `load_character_asset` joins
-                // against `game_root` (`Silent Hill 2/`). Prepend `"data/"` when absent (`SH2-228`).
-                let data_prefixed = if pickup.asset_rel_path.starts_with("data/") {
-                    pickup.asset_rel_path.to_string()
+                if let Some(warm_asset) = self.warm_cache.take(&pickup.chr_id) {
+                    vac.insert(Some(warm_asset));
                 } else {
-                    format!("data/{}", pickup.asset_rel_path)
-                };
-                let loaded = load_character_asset(
-                    ctx,
-                    pickup.asset_rel_path,
-                    &[data_prefixed.as_str(), pickup.asset_rel_path],
-                    &[],
-                    quality,
-                );
-                if loaded.is_some() {
-                    loaded_any = true;
-                    tracing::info!(
-                        "[Campaign Pickup] Loaded shared chr_id={:#06x} ({})",
-                        pickup.chr_id,
-                        data_prefixed,
+                    // `pickup_model_rel_path` (`sh2-core::types::event::tables`) returns paths relative
+                    // to `data/` (e.g. `"chr/item/x_drink.mdl"`), whereas `load_character_asset` joins
+                    // against `game_root` (`Silent Hill 2/`). Prepend `"data/"` when absent (`SH2-228`).
+                    let data_prefixed = if pickup.asset_rel_path.starts_with("data/") {
+                        pickup.asset_rel_path.to_string()
+                    } else {
+                        format!("data/{}", pickup.asset_rel_path)
+                    };
+                    let loaded = load_character_asset(
+                        ctx,
+                        pickup.asset_rel_path,
+                        &[data_prefixed.as_str(), pickup.asset_rel_path],
+                        &[],
+                        quality,
                     );
-                } else {
-                    tracing::warn!(
-                        "[Campaign Pickup] Failed to load chr_id={:#06x} ({})",
-                        pickup.chr_id,
-                        data_prefixed,
-                    );
+                    if loaded.is_some() {
+                        loaded_any = true;
+                        tracing::info!(
+                            "[Campaign Pickup] Loaded shared chr_id={:#06x} ({})",
+                            pickup.chr_id,
+                            data_prefixed,
+                        );
+                    } else {
+                        tracing::warn!(
+                            "[Campaign Pickup] Failed to load chr_id={:#06x} ({})",
+                            pickup.chr_id,
+                            data_prefixed,
+                        );
+                    }
+                    vac.insert(loaded);
                 }
-                vac.insert(loaded);
             }
 
             let inst_key = (pickup.chr_id, pickup.flag_id);
@@ -180,11 +262,13 @@ impl CampaignPickupCache {
         }
     }
 
-    /// Clears active pickups and evicts all resident pickup GPU assets.
+    /// Clears active pickups and evicts all resident + warm-cached pickup GPU assets (including
+    /// session-pinned consumables on Title return or session reset; `SH2-456`).
     pub fn clear(&mut self) {
         self.active_pickups.clear();
         self.instances.clear();
         self.shared_assets.clear();
+        self.warm_cache.clear();
     }
 
     /// Writes world-space bind-pose skinning matrices into each active pickup's `skin_scratch`

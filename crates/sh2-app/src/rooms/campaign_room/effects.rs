@@ -1,7 +1,6 @@
 //! Effect dispatch from [`sh2_core::campaign::CampaignEffects`] into `AppState` (async room/FMV/cutscene
 //! loads, outdoor tile streaming, NPC/prop/pickup caches, scripted enemy spawns, and audio).
 
-use crate::assets::EnemyAssetSlot;
 use crate::rooms::fmv_player::lookup_retail_fmv_meta;
 use crate::state::AppState;
 use sh2_core::campaign::CampaignEffects;
@@ -32,76 +31,14 @@ impl CampaignRoomController {
         let enable_sh2ee_world_fixes = state.configured_sh2ee_world_fixes();
 
         if let Some(ref manifest) = effects.load_room {
-            // Offload heavy `.map` / 4K texture / `.cld` / enemy CPU preparation to a background
-            // worker thread so `RedrawRequested` keeps pumping events without OS ANR freezes
-            // (`SH2-219`, Bug #10).
-            let active_tex_quality = state.target_texture_quality();
-            if let Some(prewarm) = state.async_loader.prewarm_room.take() {
-                if prewarm.stage_id == manifest.stage_id
-                    && prewarm.room_id == manifest.room_id
-                    && prewarm.quality == active_tex_quality
-                    && (active_tex_quality != sh2_core::config::WorldTextureQuality::OriginalPs2
-                        || prewarm.enable_sh2ee_world_fixes == enable_sh2ee_world_fixes)
-                {
-                    state.async_loader.pending_room = Some(prewarm.pending);
-                }
-            }
-            if state.async_loader.pending_room.is_none() {
-                let supports_bc = state.render_ctx.supports_bc_compression();
-                let ai_diff = state.sim_core.scenario.action_difficulty.into();
-                let player_pos = state.sim_core.scenario.player_position;
-                let room_name = if manifest.is_outdoor {
-                    0
-                } else {
-                    sh2_core::campaign::room_name::room_name_for_stage_pos(
-                        manifest.stage_id,
-                        player_pos.to_array(),
-                    )
-                };
-                let spawn_ctx = sh2_core::ai::spawn::EnemySpawnConditionContext::from_flags(
-                    ai_diff,
-                    &state.sim_core.scenario.flags,
-                )
-                .with_player_x(player_pos.x)
-                .with_room_name(room_name)
-                .with_inventory(&state.sim_core.scenario.inventory_mgr);
-                let mut needed_slots = Vec::new();
-                for spawn in &manifest.enemy_spawns {
-                    if !sh2_core::ai::spawn::enemy_entry_check(manifest.stage_id, spawn, &spawn_ctx)
-                    {
-                        continue;
-                    }
-                    if let Some((species, _)) =
-                        sh2_core::ai::spawn::EnemySpawnVariant::from_kind_and_status(
-                            spawn.kind,
-                            spawn.status,
-                        )
-                    {
-                        if let Some(slot) = EnemyAssetSlot::from_species(species, false) {
-                            if !needed_slots.contains(&slot) {
-                                needed_slots.push(slot);
-                            }
-                        }
-                    }
-                }
-                let missing_slots: Vec<EnemyAssetSlot> = needed_slots
-                    .iter()
-                    .copied()
-                    .filter(|&slot| !state.enemy_assets.has_loaded_slot(slot))
-                    .collect();
-                let gen = state.async_loader.next_generation();
-                state.async_loader.pending_room = Some(crate::async_loader::spawn_room_load(
-                    gen,
-                    manifest.clone(),
-                    active_tex_quality,
-                    prefer_sh2ee,
-                    enable_sh2ee_world_fixes,
-                    supports_bc,
-                    needed_slots,
-                    missing_slots,
-                    player_pos.to_array(),
-                ));
-            }
+            // Check New Game `prewarm_room` and background `preloaded_rooms` before spawning a
+            // foreground async worker with full prop/pickup/NPC/stage-model CPU prep (`SH2-219`, `SH2-456`).
+            crate::async_loader::dispatch_campaign_room_load(
+                state,
+                manifest,
+                prefer_sh2ee,
+                enable_sh2ee_world_fixes,
+            );
         }
 
         if let Some(ref plan) = effects.outdoor_plan {
@@ -487,6 +424,12 @@ impl CampaignRoomController {
 
         if effects.return_to_title {
             state.exit_room_to_menu_silent(TitlePhase::MainMenu);
+        } else {
+            crate::async_loader::update_adjacent_room_preload(
+                state,
+                prefer_sh2ee,
+                enable_sh2ee_world_fixes,
+            );
         }
 
         // Reset wall-clock frame timer after synchronous asset/FMV/cutscene loads (`shSetDFZero`

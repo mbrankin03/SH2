@@ -49,6 +49,7 @@ impl AppState {
             self.loaded_sh2ee_world_fixes = enable_sh2ee_world_fixes;
             return;
         }
+        self.purge_warm_caches_for_policy(quality, enable_sh2ee_world_fixes);
 
         match self.active_map_source {
             ActiveMapSource::None => {}
@@ -206,6 +207,7 @@ impl AppState {
             self.loaded_sh2ee_world_fixes = enable_sh2ee_world_fixes;
             return;
         }
+        self.purge_warm_caches_for_policy(quality, enable_sh2ee_world_fixes);
         self.ingame_menus.invalidate_texture_caches();
         self.async_loader.pending_texture_upload = None;
         let gen = self.async_loader.next_generation();
@@ -214,9 +216,70 @@ impl AppState {
         self.async_loader.pending_texture_reload = Some(pending);
     }
 
+    /// Purges all warm/preloaded/indoor-texture caches when texture quality or
+    /// `enable_sh2ee_world_fixes` changes in Options (`SH2-456`).
+    pub fn purge_warm_caches_for_policy(
+        &mut self,
+        quality: sh2_core::config::WorldTextureQuality,
+        enable_sh2ee_world_fixes: bool,
+    ) {
+        let low_ram = self
+            .menu_ctrl
+            .options_menu
+            .original_config
+            .video
+            .handheld_low_ram_mode;
+        let budget = crate::async_loader::warm_cache::warm_cache_budget_bytes(low_ram);
+        self.async_loader.room_preloader.cancel_and_clear();
+        self.async_loader.indoor_tex_cache.clear();
+        self.async_loader.indoor_tex_cache.set_budget_bytes(budget);
+        self.campaign_pickups
+            .set_warm_policy_and_budget(quality, enable_sh2ee_world_fixes, budget);
+        self.campaign_stage_props.set_warm_policy_and_budget(
+            quality,
+            enable_sh2ee_world_fixes,
+            budget,
+        );
+        self.campaign_stage_models.set_warm_policy_and_budget(
+            quality,
+            enable_sh2ee_world_fixes,
+            budget,
+        );
+        self.enemy_assets
+            .set_warm_policy_and_budget(quality, enable_sh2ee_world_fixes, budget);
+    }
+
+    /// Re-applies warm-cache and preloader budgets when `handheld_low_ram_mode` changes (`SH2-456`).
+    pub fn sync_warm_cache_budget(&mut self, handheld_low_ram_mode: bool) {
+        let quality = self.target_texture_quality();
+        let fixes = self.configured_sh2ee_world_fixes();
+        let budget =
+            crate::async_loader::warm_cache::warm_cache_budget_bytes(handheld_low_ram_mode);
+        self.async_loader
+            .room_preloader
+            .configure(handheld_low_ram_mode, quality, fixes);
+        self.async_loader.indoor_tex_cache.set_budget_bytes(budget);
+        self.campaign_pickups
+            .set_warm_policy_and_budget(quality, fixes, budget);
+        self.campaign_stage_props
+            .set_warm_policy_and_budget(quality, fixes, budget);
+        self.campaign_stage_models
+            .set_warm_policy_and_budget(quality, fixes, budget);
+        self.enemy_assets
+            .set_warm_policy_and_budget(quality, fixes, budget);
+        crate::async_loader::warm_cache::trim_combined_warm_caches(
+            budget,
+            &mut self.campaign_pickups,
+            &mut self.campaign_stage_props,
+            &mut self.campaign_stage_models,
+            &mut self.enemy_assets,
+        );
+    }
+
     /// Polls all in-flight background asset preparation jobs (`room`, `fmv`, `cutscene`,
-    /// `texture_reload`) and performs fast main-thread GPU uploads when ready (`SH2-219`).
+    /// `texture_reload`, `room_preloader`) and performs fast main-thread GPU uploads (`SH2-219`, `SH2-456`).
     pub fn poll_async_loaders(&mut self) {
+        self.async_loader.room_preloader.poll_completions();
         if let Some(pending) = self.async_loader.pending_room.take() {
             match pending.rx.try_recv() {
                 Ok(prepared) => {

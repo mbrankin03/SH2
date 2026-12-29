@@ -51,4 +51,8 @@ pub use skeletal::{
     GpuSkeletalPrimitive, PoseVariantPreset, SkeletalBodyRegion, SkeletalMaterialUniforms,
     SkeletalPassStage, SkeletalPipeline, SkeletalVertex, SkeletonBoneUniforms, MAX_SKELETON_BONES,
 };
-pub use tile_pool::{GpuOutdoorTilePool, ResidentOutdoorTile};
+pub use tile_pool::{
+    extract_indoor_area_prefix, GpuOutdoorTilePool, IndoorCachedGpuTexture, IndoorMapTextureCache,
+    IndoorMapTextureKey, ResidentOutdoorTile, SeedTileTexture, INDOOR_TEX_CACHE_DESKTOP_BYTES,
+    INDOOR_TEX_CACHE_LOW_RAM_BYTES,
+};

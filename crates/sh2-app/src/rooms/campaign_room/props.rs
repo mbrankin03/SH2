@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use crate::assets::{
     load_character_asset, CharacterAsset, CharacterTextureSource, PreparedCharacterTextureSlot,
 };
+use crate::async_loader::warm_cache::{WarmAssetLru, WarmCachePolicy};
 use sh2_core::campaign::{build_prop_world_matrix, CampaignStagePropSpawn};
 use sh2_core::config::WorldTextureQuality;
 use sh2_renderer::RenderContext;
@@ -37,6 +38,8 @@ pub(crate) struct CampaignStagePropCache {
     /// Shared `.mdl` GPU assets (vertex/index buffers + 4K/PBR textures) keyed by `chara_kind`.
     /// `None` caches a missing-file probe so absent optional assets are not re-probed every frame.
     shared_assets: HashMap<u16, Option<CharacterAsset>>,
+    /// Byte-budgeted LRU warm cache retaining evicted `Model_List` props across transitions (`SH2-456`).
+    warm_cache: WarmAssetLru<u16, CharacterAsset>,
     /// Per-instance lightweight `GpuSkeletalMesh` handles (independent bone buffers) + transforms.
     instances: HashMap<PropInstanceKey, PropInstanceState>,
 }
@@ -48,13 +51,54 @@ impl CampaignStagePropCache {
         Self {
             active_props: Vec::new(),
             shared_assets: HashMap::new(),
+            warm_cache: WarmAssetLru::default_desktop(),
             instances: HashMap::new(),
         }
     }
 
-    /// Synchronizes active stage props from `sh2-core`, lazy-loading any newly required `chara_kind`
-    /// `.mdl` asset once and evicting unused kinds/instances when leaving a stage or after a flag
-    /// hides a prop (e.g. picking up the NG+ chainsaw `0x0746` sets `flag(38)`).
+    /// Updates warm-cache policy and byte budget, purging stale-policy entries immediately (`SH2-456`).
+    pub fn set_warm_policy_and_budget(
+        &mut self,
+        quality: WorldTextureQuality,
+        enable_sh2ee_world_fixes: bool,
+        budget_bytes: usize,
+    ) -> bool {
+        let policy = WarmCachePolicy::new(quality, enable_sh2ee_world_fixes);
+        self.warm_cache.set_policy_and_budget(policy, budget_bytes)
+    }
+
+    /// Returns `true` if `kind` is active or warm-cached at the current policy (`SH2-456`).
+    #[must_use]
+    pub fn has_loaded_or_warm(&self, kind: u16) -> bool {
+        self.shared_assets.contains_key(&kind) || self.warm_cache.contains_key(&kind)
+    }
+
+    /// Inserts an asynchronously pre-uploaded prop asset into warm storage (`SH2-456`).
+    pub fn insert_warm_asset(&mut self, kind: u16, asset: CharacterAsset) {
+        let bytes = asset.estimated_vram_bytes;
+        self.warm_cache.insert(kind, asset, bytes, false);
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn warm_lru_bytes(&self) -> usize {
+        self.warm_cache.lru_bytes()
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn oldest_warm_seq(&self) -> Option<u64> {
+        self.warm_cache.oldest_unpinned_seq()
+    }
+
+    pub fn evict_oldest_warm(&mut self) -> bool {
+        self.warm_cache.evict_oldest_unpinned()
+    }
+
+    /// Synchronizes active stage props from `sh2-core`, promoting warm-cached entries or
+    /// lazy-loading any newly required `chara_kind` `.mdl` asset once and moving unused kinds into
+    /// the bounded warm cache when leaving a stage or after a flag hides a prop (e.g. picking up
+    /// the NG+ chainsaw `0x0746` sets `flag(38)`).
     ///
     /// Returns `true` iff at least one `chara_kind` synchronously loaded a prop `.mdl` asset
     /// from disk so the caller can reset `last_frame` (`shSetDFZero`, `SLUS_202.28` `0x00220220`).
@@ -69,36 +113,58 @@ impl CampaignStagePropCache {
             self.active_props.extend_from_slice(spawns);
         }
 
-        // Evict per-instance handles and shared kind assets no longer referenced by the stage.
+        if self.warm_cache.policy().quality != quality {
+            let fixes = self.warm_cache.policy().enable_sh2ee_world_fixes;
+            let budget = self.warm_cache.budget_bytes();
+            self.warm_cache
+                .set_policy_and_budget(WarmCachePolicy::new(quality, fixes), budget);
+        }
+
+        // Move unused shared kind assets into the bounded warm LRU instead of immediate drop.
         self.instances.retain(|&(kind, instance_id), _| {
             self.active_props
                 .iter()
                 .any(|p| p.kind == kind && p.instance_id == instance_id)
         });
-        self.shared_assets
-            .retain(|&kind, _| self.active_props.iter().any(|p| p.kind == kind));
+        let evicted_kinds: Vec<u16> = self
+            .shared_assets
+            .keys()
+            .copied()
+            .filter(|&kind| !self.active_props.iter().any(|p| p.kind == kind))
+            .collect();
+        for kind in evicted_kinds {
+            if let Some(Some(asset)) = self.shared_assets.remove(&kind) {
+                if asset.loaded_texture_quality == quality {
+                    self.insert_warm_asset(kind, asset);
+                }
+            }
+        }
 
         let mut loaded_any = false;
         for prop in &self.active_props {
             if let std::collections::hash_map::Entry::Vacant(vac) =
                 self.shared_assets.entry(prop.kind)
             {
-                let loaded = load_character_asset(
-                    ctx,
-                    prop.mdl_rel_path,
-                    &[prop.mdl_rel_path],
-                    &[],
-                    quality,
-                );
-                if loaded.is_some() {
-                    loaded_any = true;
-                    tracing::info!(
-                        "[Campaign Prop] Loaded shared kind={:#06x} ({})",
-                        prop.kind,
+                if let Some(warm_asset) = self.warm_cache.take(&prop.kind) {
+                    vac.insert(Some(warm_asset));
+                } else {
+                    let loaded = load_character_asset(
+                        ctx,
                         prop.mdl_rel_path,
+                        &[prop.mdl_rel_path],
+                        &[],
+                        quality,
                     );
+                    if loaded.is_some() {
+                        loaded_any = true;
+                        tracing::info!(
+                            "[Campaign Prop] Loaded shared kind={:#06x} ({})",
+                            prop.kind,
+                            prop.mdl_rel_path,
+                        );
+                    }
+                    vac.insert(loaded);
                 }
-                vac.insert(loaded);
             }
 
             let inst_key = (prop.kind, prop.instance_id);
@@ -175,11 +241,12 @@ impl CampaignStagePropCache {
         }
     }
 
-    /// Clears active props and evicts all resident prop GPU assets (e.g. returning to Title).
+    /// Clears active props and evicts all resident + warm-cached prop GPU assets (Title / Options).
     pub fn clear(&mut self) {
         self.active_props.clear();
         self.instances.clear();
         self.shared_assets.clear();
+        self.warm_cache.clear();
     }
 
     /// Writes world-space bind-pose skinning matrices into each active prop's `skin_scratch`

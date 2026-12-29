@@ -369,6 +369,19 @@ fn test_sh2_220_campaign_pickup_cache_shares_vram_across_instances() {
     assert!(!cache.sync_active_pickups(&ctx, &[], WorldTextureQuality::OriginalPs2));
     assert_eq!(cache.resident_asset_count(), 0);
     assert_eq!(cache.resident_instance_count(), 0);
+    // Universal consumable `x_drink` (`0x0700`, `ITEM_KIND_TABLE[4]`) stays pinned in warm cache.
+    assert_eq!(cache.warm_pinned_count(), 1);
+    assert_eq!(cache.warm_lru_count(), 0);
+
+    // Re-entering a room with `x_drink` hits the pinned warm cache with zero disk reload.
+    assert!(!cache.sync_active_pickups(&ctx, &two_drinks[..1], WorldTextureQuality::OriginalPs2));
+    assert_eq!(cache.resident_asset_count(), 1);
+    assert_eq!(cache.warm_pinned_count(), 0);
+
+    // Returning to Title (`clear()`) purges active AND session-pinned warm assets.
+    cache.clear();
+    assert_eq!(cache.resident_asset_count(), 0);
+    assert_eq!(cache.warm_pinned_count(), 0);
 }
 
 #[test]

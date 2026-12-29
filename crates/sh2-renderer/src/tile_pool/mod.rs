@@ -27,8 +27,24 @@ use crate::context::RenderContext;
 use crate::gpu_map::GpuMap;
 use crate::scene::MapDrawItem;
 
-use loader::{spawn_tile_workers, LoadJob, LoadedTile};
+use loader::{spawn_tile_workers, LoadJob, LoadedTile, PreparedTileTexture, TileTexturePayload};
 use tex_cache::{CachedGpuTexture, OutdoorTextureCache};
+
+pub use indoor_tex_cache::{
+    extract_indoor_area_prefix, IndoorCachedGpuTexture, IndoorMapTextureCache, IndoorMapTextureKey,
+    INDOOR_TEX_CACHE_DESKTOP_BYTES, INDOOR_TEX_CACHE_LOW_RAM_BYTES,
+};
+
+/// Pre-prepared diffuse (+ optional PBR normal) texture entry passed into
+/// [`GpuOutdoorTilePool::seed_prepared_tile`] so initial `2×2` outdoor tiles register into
+/// [`OutdoorTextureCache`] for neighbor `ReuseCached` hits (`SH2-456`).
+pub struct SeedTileTexture {
+    pub tex_id: u32,
+    pub wrap_u: bool,
+    pub wrap_v: bool,
+    pub diffuse: crate::context::PreparedGpuTexture,
+    pub normal: Option<crate::context::PreparedGpuTexture>,
+}
 
 /// A single GPU-resident outdoor tile holding its compiled [`GpuMap`], per-material diffuse
 /// texture bind groups, and parsed `.cld` [`CollisionWorld`] (`SH2-183`).
@@ -252,6 +268,94 @@ impl GpuOutdoorTilePool {
         );
     }
 
+    /// Seeds an initial outdoor tile while registering all of its prepared textures into
+    /// [`OutdoorTextureCache`] so both sibling initial `2×2` tiles and subsequent streamed
+    /// neighbor tiles hit `ReuseCached` instead of re-decoding/re-uploading shared 4K town
+    /// textures from disk (`SH2-456`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn seed_prepared_tile(
+        &mut self,
+        render_ctx: &RenderContext,
+        area: OutdoorArea,
+        block_no: u16,
+        gpu_map: Arc<GpuMap>,
+        mut map: sh2_assets::formats::map::MapFile,
+        prepared_textures: Vec<SeedTileTexture>,
+        collision: Option<CollisionWorld>,
+    ) {
+        if self.active_area != Some(area) {
+            self.bump_generation_and_drain();
+            self.active_area = Some(area);
+            self.resident.clear();
+            self.in_flight.clear();
+            self.tex_cache.prune_dead();
+        }
+        self.in_flight.remove(&(area, block_no));
+        let converted: Vec<PreparedTileTexture> = prepared_textures
+            .into_iter()
+            .map(|st| PreparedTileTexture {
+                tex_id: st.tex_id,
+                wrap_u: st.wrap_u,
+                wrap_v: st.wrap_v,
+                payload: TileTexturePayload::Prepared {
+                    diffuse: st.diffuse,
+                    normal: st.normal,
+                },
+            })
+            .collect();
+        let (texture_bind_groups, cached_textures) = self.tex_cache.resolve_tile_materials(
+            render_ctx,
+            &self.texture_loader,
+            self.supports_bc,
+            area,
+            self.texture_quality,
+            self.enable_sh2ee_world_fixes,
+            &mut map,
+            &converted,
+        );
+        if collision.is_some() {
+            self.collision_dirty = true;
+        }
+        let replaced = self.resident.insert(
+            block_no,
+            ResidentOutdoorTile {
+                block_no,
+                texture_quality: self.texture_quality,
+                enable_sh2ee_world_fixes: self.enable_sh2ee_world_fixes,
+                gpu_map,
+                texture_bind_groups,
+                _cached_textures: cached_textures,
+                collision,
+            },
+        );
+        if let Some(old_tile) = replaced {
+            drop(old_tile);
+            self.tex_cache.prune_dead();
+        }
+    }
+
+    /// Returns a snapshot of the currently resident outdoor texture keys so initial stage-entry
+    /// prep can skip redundant CPU work across sibling `2×2` tiles (`SH2-456`).
+    #[must_use]
+    pub fn has_cached_texture_key(
+        &self,
+        area: OutdoorArea,
+        tex_id: u32,
+        is_packed_atlas: bool,
+    ) -> bool {
+        let key = tex_cache::OutdoorTextureKey::new(
+            area,
+            tex_id,
+            self.texture_quality,
+            self.enable_sh2ee_world_fixes,
+            is_packed_atlas,
+        );
+        self.tex_cache
+            .resident_keys_handle()
+            .read()
+            .is_ok_and(|g| g.contains(&key))
+    }
+
     /// Drains up to `max_uploads_per_frame` completed `.map` + `.cld` tiles from background
     /// workers and uploads their GPU geometry and pre-prepared textures on the render thread.
     ///
@@ -421,6 +525,9 @@ impl Drop for GpuOutdoorTilePool {
     }
 }
 
+mod indoor_tex_cache;
+#[cfg(test)]
+mod indoor_tex_cache_tests;
 mod loader;
 mod plan;
 #[cfg(test)]

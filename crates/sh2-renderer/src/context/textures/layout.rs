@@ -141,6 +141,17 @@ pub struct PreparedGpuTexture {
     pub mip_levels: Vec<(u32, u32, Vec<u8>)>,
 }
 
+impl PreparedGpuTexture {
+    /// Total estimated VRAM bytes occupied across all mip levels (`BC1`/`BC3`/`RGBA8` exact sum).
+    #[must_use]
+    pub fn estimated_bytes(&self) -> usize {
+        self.mip_levels
+            .iter()
+            .map(|(_, _, bytes)| bytes.len())
+            .sum()
+    }
+}
+
 /// Validates and packages pre-compressed ASTC (`4x4`, `6x6`, or `8x8`) mip levels into a
 /// [`PreparedGpuTexture`] ready for direct `wgpu::Queue::write_texture` upload (`SH2-298`).
 ///

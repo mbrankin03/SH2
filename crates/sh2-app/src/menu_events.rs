@@ -428,6 +428,7 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     }
 
     state.apply_texture_quality_async(cfg.video.texture_quality);
+    state.sync_warm_cache_budget(cfg.video.handheld_low_ram_mode);
 
     // 3. Control, Extra Gameplay & Modern Camera settings dispatch (`SH2-93`, `SH2-253`)
     let viewport_aspect =

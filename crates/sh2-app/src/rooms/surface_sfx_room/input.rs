@@ -155,9 +155,9 @@ pub(super) fn handle_key_input(
                     (state.surface_sfx_room.browse_sddata_idx + 1) % SDDATA_ENTRY_COUNT;
                 let idx = state.surface_sfx_room.browse_sddata_idx;
                 if let (Some(eng), Some(bank)) =
-                    (state.audio_engine.as_mut(), state.audio_bank.as_ref())
+                    (state.audio_engine.as_mut(), state.audio_bank.as_mut())
                 {
-                    let _ = bank.play_sddata_index(eng, idx, 0.95);
+                    let _ = bank.play_sddata_index_mut(eng, idx, 0.95);
                 }
                 state.surface_sfx_room.last_triggered_desc =
                     format!("Played sddata.bin[{}] (417-entry bank browser)", idx);
@@ -172,9 +172,9 @@ pub(super) fn handle_key_input(
                     };
                 let idx = state.surface_sfx_room.browse_sddata_idx;
                 if let (Some(eng), Some(bank)) =
-                    (state.audio_engine.as_mut(), state.audio_bank.as_ref())
+                    (state.audio_engine.as_mut(), state.audio_bank.as_mut())
                 {
-                    let _ = bank.play_sddata_index(eng, idx, 0.95);
+                    let _ = bank.play_sddata_index_mut(eng, idx, 0.95);
                 }
                 state.surface_sfx_room.last_triggered_desc =
                     format!("Played sddata.bin[{}] (417-entry bank browser)", idx);
@@ -183,9 +183,9 @@ pub(super) fn handle_key_input(
             KeyCode::Enter => {
                 let idx = state.surface_sfx_room.browse_sddata_idx;
                 if let (Some(eng), Some(bank)) =
-                    (state.audio_engine.as_mut(), state.audio_bank.as_ref())
+                    (state.audio_engine.as_mut(), state.audio_bank.as_mut())
                 {
-                    let _ = bank.play_sddata_index(eng, idx, 0.95);
+                    let _ = bank.play_sddata_index_mut(eng, idx, 0.95);
                 }
                 state.surface_sfx_room.last_triggered_desc =
                     format!("Replayed sddata.bin[{}]", idx);

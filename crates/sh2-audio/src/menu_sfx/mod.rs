@@ -5,6 +5,7 @@
 //! - `spatial`: 2D panned and 3D `.cld`-occluded / Binaural HRTF tracked voice playback and updates.
 //! - `playback`: 2D SFX, surface-material footsteps, flashlight clicks, and cut/unused audio previews.
 
+mod lifecycle;
 mod loader;
 mod playback;
 mod spatial;
@@ -49,6 +50,10 @@ impl SfxSourceRef {
         }
     }
 }
+
+/// Maximum number of concurrent 2D DirectSound voice slots tracked by `sh2pc.exe` (`FUN_00517c80`
+/// `0x00517c80`, `FUN_00518570` `0x00518570`: `DAT_01d7f350..0x01d7f4d0` = `0x180 / 0x0c = 32`).
+pub const SE_2D_VOICE_TABLE_CAP: usize = 32;
 
 /// Maximum number of resampled 48 kHz `sddata.bin` [`PreparedSfx`] buffers retained simultaneously
 /// in `MenuAudioBank::prepared_sddata` (`SH2-297`).
@@ -142,8 +147,13 @@ pub struct MenuAudioBank {
     pub last_footstep_handle: Option<StaticSoundHandle>,
     /// Active voiceover/cut-audio audition handle so starting a new slice cleanly fades out the previous slice (`SH2-62`).
     pub active_cut_audio_handle: Option<StaticSoundHandle>,
+    /// Active 2D gameplay SE handles started via [`Self::play_se_id_mut`] keyed by `se_id`
+    /// (`sh2pc.exe` `FUN_005148b0` -> `FUN_00518620`, `DAT_01d7f350..0x01d7f4d0` 32-slot table).
+    pub active_2d_se_handles: HashMap<u32, StaticSoundHandle>,
     /// Active 2D looping ambient sound handles keyed by `se_id` (`0x2742` Forest wind, `0x4DB8`
-    /// Rain, `0x3CF0` Toluca Lake, etc.) for live `SeVolume` modulation and clean stage-exit fadeout.
+    /// Rain, `0x3CF0` Toluca Lake, plus looping `sddata`/`voice.afs` entries triggered via
+    /// [`Self::play_se_id_mut`] such as `0x4a43`) for live `SeVolume` modulation and clean
+    /// stage-exit fadeout.
     pub active_looping_2d_handles: HashMap<u32, StaticSoundHandle>,
     /// Active 3D spatial sound handles keyed by `se_id` (`0x515910` `SePosMove` / `0x515740` `SePosSet`).
     pub active_spatial_handles: HashMap<u32, StaticSoundHandle>,
@@ -182,6 +192,7 @@ impl MenuAudioBank {
             step_parity: false,
             last_footstep_handle: None,
             active_cut_audio_handle: None,
+            active_2d_se_handles: HashMap::new(),
             active_looping_2d_handles: HashMap::new(),
             active_spatial_handles: HashMap::new(),
             active_spatial_voices: HashMap::new(),
@@ -192,11 +203,9 @@ impl MenuAudioBank {
 
 impl Drop for MenuAudioBank {
     fn drop(&mut self) {
-        // Ensure any looped 2D/3D voices (`SpatialVoiceControl`) or cut-audio previews stop cleanly
-        // when `MenuAudioBank` is replaced during live audio-pack hot-swapping (`SH2-84`).
-        self.stop_all_looping_se();
-        self.stop_all_spatial_handles();
-        self.stop_active_cut_audio();
+        // Ensure all tracked 2D/3D gameplay voices, footsteps, and cut-audio previews stop cleanly
+        // when `MenuAudioBank` is replaced during live audio-pack hot-swapping (`SH2-84`, `SH2-452`).
+        self.stop_all_gameplay_se();
     }
 }
 

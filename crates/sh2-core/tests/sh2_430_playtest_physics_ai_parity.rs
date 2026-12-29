@@ -158,6 +158,8 @@ fn sh2_430_ps66_labyrinth_elevator_full_stage34_auto_descent_scroll_and_flags() 
     let dt = 1.0 / 60.0;
     for _tick in 0..7_200 {
         effects.stage_positional_sounds.clear();
+        effects.adxt_looping_se_starts.clear();
+        effects.adxt_looping_se_volumes.clear();
         effects.stop_sound_effects.clear();
         effects.room_translations.clear();
         tick_stage_runtime(
@@ -173,12 +175,17 @@ fn sh2_430_ps66_labyrinth_elevator_full_stage34_auto_descent_scroll_and_flags() 
             &mut effects,
         );
 
+        for &(se_id, vol) in &effects.adxt_looping_se_starts {
+            if se_id as u16 == SE_LABYRINTH_ELEVATOR_LOOP {
+                assert_eq!(vol, 0.0, "0x4654 must spawn silently (0x00582f40)");
+                saw_loop_spawn_se = true;
+            }
+        }
         for cue in &effects.stage_positional_sounds {
             match cue.se_id as u16 {
                 SE_LABYRINTH_GATE_CLOSE => saw_gate_close_se = true,
                 SE_LABYRINTH_ELEVATOR_LOOP => {
-                    assert_eq!(cue.volume, 0.0, "0x4654 must spawn silently (0x00582f40)");
-                    saw_loop_spawn_se = true;
+                    panic!("0x4654 must direct-route via adxt_looping_se_starts (0x00582f40)")
                 }
                 SE_LABYRINTH_ELEVATOR_STOP => saw_arrived_se = true,
                 SE_LABYRINTH_GATE_OPEN => saw_gate_open_se = true,

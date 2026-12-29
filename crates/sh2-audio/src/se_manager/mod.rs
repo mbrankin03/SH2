@@ -177,6 +177,7 @@ impl SePoolManager {
                 duck_fade: 0.0,
                 last_attenuation_byte: 0,
                 last_direction_deg: 0,
+                slew_frac_remainder: 0.0,
             });
             managed_slot_idx = Some(free_idx);
         }
@@ -311,14 +312,38 @@ impl SePoolManager {
                 .iter_mut()
                 .find(|s| s.is_some_and(|sl| sl.se_id == se_id))
             {
-                let max_step = (dt_secs.max(0.0) * SE_2D_SLEW_RATE_PER_SEC) as i32;
+                let target_atten = atten_i32.clamp(0, 255);
+                let target_dir = dir_deg;
                 let prev_atten = slot.last_attenuation_byte as i32;
-                atten_i32 = atten_i32.clamp(prev_atten - max_step, prev_atten + max_step);
-                slot.last_attenuation_byte = atten_i32.clamp(0, 255) as u8;
-
                 let prev_dir = slot.last_direction_deg as i32;
-                dir_deg = dir_deg.clamp(prev_dir - max_step, prev_dir + max_step);
+
+                let dt_safe = if dt_secs.is_finite() {
+                    dt_secs.max(0.0)
+                } else {
+                    0.0
+                };
+                let total_step = slot.slew_frac_remainder + dt_safe * SE_2D_SLEW_RATE_PER_SEC;
+                let max_step = total_step.floor() as i32;
+
+                atten_i32 = target_atten.clamp(
+                    prev_atten.saturating_sub(max_step),
+                    prev_atten.saturating_add(max_step),
+                );
+                slot.last_attenuation_byte = atten_i32 as u8;
+
+                dir_deg = target_dir.clamp(
+                    prev_dir.saturating_sub(max_step),
+                    prev_dir.saturating_add(max_step),
+                );
                 slot.last_direction_deg = dir_deg as i16;
+
+                let atten_done = atten_i32 == target_atten;
+                let dir_done = dir_deg == target_dir;
+                slot.slew_frac_remainder = if atten_done && dir_done {
+                    0.0
+                } else {
+                    total_step - max_step as f32
+                };
             }
         }
 
@@ -329,3 +354,6 @@ impl SePoolManager {
         });
     }
 }
+
+#[cfg(test)]
+mod slew_tests;

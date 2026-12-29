@@ -25,7 +25,8 @@ pub(crate) const SD_VOICE_STOP_FADE_MS: u64 = 30;
 
 /// Routes a `shSdCall` / `SeCall` 2D sound ID through either the `voice.afs` stop opcode
 /// (`SD_VOICE_STOP = 0x03F4`, `sh2pc.exe` `FUN_00515110` `0x00515110` -> `FUN_00514b70` `0x00514b70`
-/// -> `ADXT_Stop` `0x0055c6a0`) or [`sh2_audio::MenuAudioBank::play_se_id_mut`].
+/// -> `ADXT_Stop` `0x0055c6a0`) or tracked [`sh2_audio::MenuAudioBank::play_se_id_mut`]
+/// (`FUN_005148b0` -> `FUN_00518620`, stopping prior duplicates and never orphaning looping voices).
 ///
 /// Returns `true` when `se_id` was intercepted as `SD_VOICE_STOP` (zero unresolved-SE warnings).
 pub(crate) fn dispatch_sd_call_se(state: &mut AppState, se_id: u32, volume: f32) -> bool {

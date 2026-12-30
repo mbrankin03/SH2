@@ -30,6 +30,15 @@
 //!   matches retail `sh2pc.exe` via [`se_2d_duck_target`] and [`SE_2D_DUCK_RAMP_RATE`], while
 //!   `SeBgmManager` (`SLUS_202.28` `0x00194300` / `sh2pc.exe` `0x00516430`) retains all 3 tiers
 //!   (`0.5 / 0.7 / 1.0`) at `±dt / 2.0` via [`crate::bgm_manager::BgmDuckingMode::target_volume`].
+//! - In `SLUS_202.28` (`Se2dManager` `0x001932f0`), room-change auto-stop checked only
+//!   `room_id != 0 && room_id != slot.room_id`. Retail `sh2pc.exe` (`FUN_00516b90` `0x00516b90`,
+//!   `sh2pc_00510000.c:5045-5048`) additionally gates 2D room-change auto-stop on active gameplay
+//!   mode (`DAT_00932174 == 0xd && DAT_00932178 == 4`), exposed as `is_active_gameplay` on
+//!   [`SePoolManager::tick_2d_with_finished`]. Real-time `.dds` `DramaDemo` cutscenes run inside
+//!   `DAT_00932178 == 4` (with `DAT_00932194 |= 0x40`, `DramaDemoMain` `0x001b0f00`), whereas
+//!   pre-rendered FMV cutscenes (`DAT_00932178 == 0xe / 0xf`), loading, and pause/overlay menus
+//!   (`5..=9`) are excluded. By contrast, `Se3dManager` (`SLUS_202.28` `0x00193790` / retail
+//!   `sh2pc.exe` `FUN_00516dc0` `0x00516dc0`) remains unconditionally room-gated in both binaries.
 //! - In retail `sh2pc.exe` (`FUN_00516e90` `0x00516e90`), calling `SeCallPos` with a `se_id` already
 //!   present in `se_2d_manage_data` (`0x01d7ebd8`) updates that slot in-place (resetting `timer_secs`
 //!   at `+0x20` and `duck_fade` at `+0x24` to `0.0` while preserving `last_attenuation_byte` at `+0x1b`

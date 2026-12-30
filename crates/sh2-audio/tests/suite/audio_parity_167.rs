@@ -321,6 +321,7 @@ fn test_sh2_167_se2d_manager_retail_fun_00516b90_parity() {
     pool.tick_2d_with_finished(
         &listener_below,
         BgmDuckingMode::Normal,
+        true,
         0.016,
         &finished,
         &mut actions,
@@ -329,4 +330,134 @@ fn test_sh2_167_se2d_manager_retail_fun_00516b90_parity() {
     assert!(actions.contains(&SeBackendAction::Stop2d {
         se_id: SE_2D_OVERRIDE_ID_0X3CF0
     }));
+}
+
+#[test]
+fn test_sh2_502_se2d_room_change_auto_stop_gated_on_active_gameplay() {
+    // Retail `sh2pc.exe` `FUN_00516b90` (`0x00516b90`, `sh2pc_00510000.c:5045-5048`):
+    // `Se2dManager` only auto-stops a mismatched room slot when `DAT_00932174 == 0xd &&
+    // DAT_00932178 == 4` (`is_active_gameplay == true`) and `room_id != 0`.
+    let mut pool = SePoolManager::default();
+    let room10 = SeListenerContext {
+        camera_pos: Vec3::ZERO,
+        player_pos: Vec3::ZERO,
+        wvs_matrix: Mat4::IDENTITY,
+        room_id: 10,
+    };
+    let room11 = SeListenerContext {
+        room_id: 11,
+        ..room10
+    };
+    let room0 = SeListenerContext {
+        room_id: 0,
+        ..room10
+    };
+    let not_finished = [false; SE_2D_SLOT_COUNT];
+    let mut actions = Vec::new();
+
+    // Register managed 2D SE in room 10
+    let res = pool.call_pos(
+        1.0,
+        12_009,
+        Some(Vec3::new(750.0, 0.0, 1000.0)),
+        SE_FLAG_MANAGED_2D,
+        &room10,
+        &mut actions,
+    );
+    assert_eq!(res, SeCallResult::Played2d { se_id: 12_009 });
+
+    // 1. Room mismatch with `is_active_gameplay = false` (cutscene/pause/loading): slot stays
+    //    alive, ducks normally (`PausedOrMenu` -> target 0.5 at ±dt*0.5), and emits `Update2d`.
+    actions.clear();
+    pool.tick_2d_with_finished(
+        &room11,
+        BgmDuckingMode::PausedOrMenu,
+        false,
+        0.5,
+        &not_finished,
+        &mut actions,
+    );
+    assert!(
+        pool.slots_2d[0].is_some(),
+        "2D slot must stay alive on room mismatch when is_active_gameplay == false"
+    );
+    assert!(
+        !actions
+            .iter()
+            .any(|a| matches!(a, SeBackendAction::Stop2d { .. })),
+        "must not emit Stop2d when is_active_gameplay == false"
+    );
+    assert!(
+        actions
+            .iter()
+            .any(|a| matches!(a, SeBackendAction::Update2d { se_id: 12_009, .. })),
+        "must still emit Update2d when is_active_gameplay == false"
+    );
+    assert!((pool.slots_2d[0].unwrap().duck_fade - 0.25).abs() < 1e-6);
+    assert!((pool.query_2d_timer(12_009, false) - 0.5).abs() < 1e-6);
+
+    // 2. `room_id == 0` never stops the 2D slot even when `is_active_gameplay == true`.
+    actions.clear();
+    pool.tick_2d_with_finished(
+        &room0,
+        BgmDuckingMode::Normal,
+        true,
+        0.5,
+        &not_finished,
+        &mut actions,
+    );
+    assert!(
+        pool.slots_2d[0].is_some(),
+        "room_id == 0 must never auto-stop a 2D slot"
+    );
+    assert!(!actions
+        .iter()
+        .any(|a| matches!(a, SeBackendAction::Stop2d { .. })));
+
+    // 3. Switching to `is_active_gameplay = true` with mismatched `room_id == 11` immediately
+    //    emits `Stop2d` and frees the slot.
+    actions.clear();
+    pool.tick_2d_with_finished(
+        &room11,
+        BgmDuckingMode::Normal,
+        true,
+        0.016,
+        &not_finished,
+        &mut actions,
+    );
+    assert_eq!(actions, vec![SeBackendAction::Stop2d { se_id: 12_009 }]);
+    assert!(pool.slots_2d[0].is_none());
+    assert_eq!(pool.query_2d_timer(12_009, false), -1.0);
+
+    // 4. `Se3dManager` (`SLUS_202.28` `0x00193790` / retail `sh2pc.exe` `FUN_00516dc0` `0x00516dc0`)
+    //    remains unconditionally room-gated on room mismatch.
+    let mut pool_3d = SePoolManager::new(vec![Se2d3dMapping {
+        id_2d: 12_009,
+        id_3d: 40_221,
+        bank_id: 1,
+    }]);
+    pool_3d.active_3d_bank = 1;
+    actions.clear();
+    assert_eq!(
+        pool_3d.call_pos(
+            1.0,
+            12_009,
+            Some(Vec3::new(750.0, 0.0, 1000.0)),
+            SE_FLAG_PRIO_1,
+            &room10,
+            &mut actions,
+        ),
+        SeCallResult::Played3d {
+            channel: 0,
+            se_id: 40_221,
+        }
+    );
+    actions.clear();
+    let finished_3d = [false; sh2_audio::SE_3D_CHANNEL_COUNT];
+    pool_3d.tick_3d(&room11, &finished_3d, &mut actions);
+    assert!(actions.contains(&SeBackendAction::Stop3d {
+        channel: 0,
+        se_id: 40_221,
+    }));
+    assert!(!pool_3d.is_3d_playing(40_221));
 }

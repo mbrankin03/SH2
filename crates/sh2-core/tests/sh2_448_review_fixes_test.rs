@@ -1,8 +1,8 @@
 //! SH2-448 Tech Lead review regression tests (`PR #434`):
 //! 1. Elevated `enCheckPath2` (`SLUS_202.28` `0x00145440` / `sh2pc.exe` `0x004a9d20`) sensory LOS and
 //!    Mannequin `STAY` wake-up across sloped floors/ramps and column-only worlds (`has_geometry`).
-//! 2. `check_path2_ray` `EyeRayMode::NoThru` (`0x00145770`) semantics and exact `EnemySize::eye_y`
-//!    offsets (noting `sh2pc.exe` `0x004a7550` drift to `Thru`).
+//! 2. `check_path2_ray` retail `EyeRayMode::Thru` (`sh2pc.exe` `0x004a9d20` -> `0x004a7550` ->
+//!    `0x00527c00(..., 1)`) semantics and exact `EnemySize::eye_y` offsets (plus `NoThru` coverage).
 //! 3. `PyramidHead` `Chase` `los_clear` parity (`enREDCanSeePlayer` `0x0015f530:1106`).
 //! 4. `TwinPyramidHead` `BothAttack` `sub_state` `0..=4` parity (`enONICtrlBothAttack` `0x002297b0`).
 //! 5. `CollisionWorld::check_ai_los` synthetic fallback `dynamic_floors` & `t > 0.0` handling.
@@ -155,8 +155,15 @@ fn check_path2_ray_no_thru_eye_offsets_and_column_only_sensory_guard() {
     assert_eq!(path2_ray_y_offset_mm(PathEnemyType::Mandarin), 600.0);
     assert_eq!(path2_ray_y_offset_mm(PathEnemyType::MaryBoss), 150.0);
 
-    // `NoThru` (`0x00145770`): skips `material == 12` and excludes `swd` (`raw_side_walls`).
+    // Retail `enCheckHitEyes2` (`sh2pc.exe` `0x004a7550` -> `EyeRayMode::Thru`): skips `Thru`
+    // materials `9, 11, 12` and excludes `swd` (`raw_side_walls`).
     let mut skip_world = CollisionWorld::new();
+    skip_world
+        .raw_walls
+        .push(make_wall_plane(600.0, -1500.0, 0.0, 1, 9));
+    skip_world
+        .raw_walls
+        .push(make_wall_plane(650.0, -1500.0, 0.0, 1, 11));
     skip_world
         .raw_walls
         .push(make_wall_plane(700.0, -1500.0, 0.0, 1, 12));
@@ -172,20 +179,28 @@ fn check_path2_ray_no_thru_eye_offsets_and_column_only_sensory_guard() {
         ) < 0.0
     );
 
-    // `NoThru` does NOT skip `material == 9` (`Thru` only skips 9/11/12; `SLUS` mode 0 keeps 9).
+    // `EyeRayMode::NoThru` (`enCheckPlayerHitEyes` `0x00145920` / `0x004a7630`) still blocks on
+    // `material == 9`, whereas `check_path2_ray` (`Thru`) skips it and blocks on solid `mat == 0`.
     let mut mat9_world = CollisionWorld::new();
     mat9_world
         .raw_walls
         .push(make_wall_plane(700.0, -1500.0, 0.0, 1, 9));
-    let hit9 = check_path2_ray(
-        PathEnemyType::Nurse,
-        Vec3::ZERO,
-        Vec3::new(0.0, 0.0, 1200.0),
-        AiWallSource::World(&mat9_world),
+    let no_thru_hit9 = mat9_world.check_ai_los_with_mode(
+        Vec3::new(0.0, -750.0, 0.0),
+        Vec3::new(0.0, -750.0, 1200.0),
+        EyeRayMode::NoThru,
     );
     assert!(
-        (hit9 - 700.0).abs() < 1.0,
-        "expected +700.0 hit, got {hit9}"
+        (no_thru_hit9 - 700.0).abs() < 1.0,
+        "expected NoThru +700.0 hit on mat 9, got {no_thru_hit9}"
+    );
+    assert!(
+        check_path2_ray(
+            PathEnemyType::Nurse,
+            Vec3::ZERO,
+            Vec3::new(0.0, 0.0, 1200.0),
+            AiWallSource::World(&mat9_world),
+        ) < 0.0
     );
 
     // Column-only `CollisionWorld` must trigger `has_geometry()` in `evaluate_sensory_with_wall_source`.

@@ -1,7 +1,7 @@
 use super::{
-    check_hit_eyes, check_hit_eyes_no_thru, intersect_segment_xz_t, is_lit_by_flashlight,
-    normalize_angle, DifficultyLevel, EyeRayMode, PerceivableTarget, RoomLighting, SensoryNotice,
-    SensoryProfile,
+    check_hit_eyes, check_hit_eyes_no_thru, check_hit_eyes_thru, intersect_segment_xz_t,
+    is_lit_by_flashlight, normalize_angle, DifficultyLevel, EyeRayMode, PerceivableTarget,
+    RoomLighting, SensoryNotice, SensoryProfile,
 };
 use crate::collision::CollisionWorld;
 use glam::Vec3;
@@ -82,14 +82,25 @@ impl AiWallSource<'_> {
         }
     }
 
-    /// Evaluates `enCheckHitEyes2` (`SLUS_202.28` `0x00145770`, `EyeRayMode::NoThru`) against this
-    /// wall source. Note: retail `sh2pc.exe` `FUN_004a7550` (`0x004a7550`) drifted to mode `1`
-    /// (`Thru`, skipping materials `9, 11, 12`).
+    /// Evaluates `enCheckPlayerHitEyes` (`SLUS_202.28` `0x00145920` / `sh2pc.exe` `FUN_004a7630`
+    /// `0x004a7630`, `EyeRayMode::NoThru`: skips `swd` and `material == 12`) against this wall
+    /// source.
     #[inline]
     pub fn check_hit_eyes_no_thru(self, eye_from: Vec3, eye_to: Vec3) -> f32 {
         match self {
             Self::Slice(w) => check_hit_eyes_no_thru(eye_from, eye_to, w),
             Self::World(c) => c.check_ai_los_with_mode(eye_from, eye_to, EyeRayMode::NoThru),
+        }
+    }
+
+    /// Evaluates final retail `enCheckHitEyes2` (`sh2pc.exe` `FUN_004a7550` `0x004a7550` ->
+    /// `FUN_00527c00(..., 1)`, `EyeRayMode::Thru`: skips `swd` and materials `9, 11, 12`) against
+    /// this wall source. (`SLUS_202.28` prototype `0x00145770` used mode `0` `NoThru`.)
+    #[inline]
+    pub fn check_hit_eyes_thru(self, eye_from: Vec3, eye_to: Vec3) -> f32 {
+        match self {
+            Self::Slice(w) => check_hit_eyes_thru(eye_from, eye_to, w),
+            Self::World(c) => c.check_ai_los_with_mode(eye_from, eye_to, EyeRayMode::Thru),
         }
     }
 
@@ -192,12 +203,13 @@ pub fn evaluate_sensory_with_wall_source(
     );
 
     // Cast horizontal `enCheckPath2` (`SLUS_202.28` `0x00145440` / `sh2pc.exe` `0x004a9d20`)
-    // -> `enCheckHitEyes2` (`0x00145770`, `EyeRayMode::NoThru`) at `enemy_pos.y - profile.eye_y_mm`
-    // (`enSCUCanSeePlayer` `0x00163b80`, `enMKNCanSeePlayer` `0x00156800`,
-    // `enNSECanSeePlayer` `0x00159400`, `enREDCanSeePlayer` `0x0015f530`).
+    // -> retail `enCheckHitEyes2` (`sh2pc.exe` `FUN_004a7550` `0x004a7550` -> `FUN_00527c00(..., 1)`,
+    // `EyeRayMode::Thru`) at `enemy_pos.y - profile.eye_y_mm` (`enSCUCanSeePlayer` `0x00163b80`,
+    // `enMKNCanSeePlayer` `0x00156800`, `enNSECanSeePlayer` `0x00159400`,
+    // `enREDCanSeePlayer` `0x0015f530`).
     let ray_y = enemy_pos.y - profile.eye_y_mm;
     let los_occluded = wall_source.has_geometry()
-        && wall_source.check_hit_eyes_no_thru(
+        && wall_source.check_hit_eyes_thru(
             Vec3::new(enemy_pos.x, ray_y, enemy_pos.z),
             Vec3::new(target.position.x, ray_y, target.position.z),
         ) >= 0.0;

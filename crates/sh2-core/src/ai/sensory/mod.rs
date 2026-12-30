@@ -406,14 +406,15 @@ pub fn check_hit_eyes(eye_from: Vec3, eye_to: Vec3, walls: &[WallSegment]) -> f3
     }
 }
 
-/// `.cld` wall line-of-sight check matching `enCheckHitEyes2` (`SLUS_202.28` `0x00145770`),
-/// which dispatches `clCheckHitEyes(..., 0)` (`clCheckHitEyeVectorNoThru` `0x00139680`: tests
-/// `fld`/`wld`/`ced` including `group == 2` ceiling planes at sector offset `0x168`, skipping only
-/// `material == 12` and `group == 3` side walls `swd`).
-///
-/// Note: retail `sh2pc.exe` `FUN_004a7550` (`0x004a7550`) drifted to mode `1` (`Thru`, skipping
-/// `9, 11, 12`).
-pub fn check_hit_eyes_no_thru(eye_from: Vec3, eye_to: Vec3, walls: &[WallSegment]) -> f32 {
+/// Internal flat-slice helper for `clCheckHitEyes` (`0x00138ea0` / `sh2pc.exe` `0x00527c00`)
+/// modes `NoThru` (`0`) and `Thru` (`1`): tests `fld`/`wld`/`ced` including `group == 2` ceiling
+/// planes, skipping `group == 3` side walls (`swd`) and materials filtered by `mode`.
+fn check_hit_eyes_slice_with_mode(
+    eye_from: Vec3,
+    eye_to: Vec3,
+    walls: &[WallSegment],
+    mode: EyeRayMode,
+) -> f32 {
     let total_dist = (eye_to - eye_from).length();
     if total_dist <= 1e-4 {
         return -total_dist;
@@ -423,9 +424,7 @@ pub fn check_hit_eyes_no_thru(eye_from: Vec3, eye_to: Vec3, walls: &[WallSegment
     let mut best_t: Option<f32> = None;
 
     for w in walls {
-        // Matches `clCheckHitEyeVectorNoThru` (`0x00139680`) and `CollisionWorld::check_ai_los_with_mode`:
-        // include `group == 2` ceiling planes (`ced`), skipping only `group == 3` (`swd`) and `material == 12`.
-        if w.group == 3 || should_skip_material_for_mode(w.material, EyeRayMode::NoThru) {
+        if w.group == 3 || should_skip_material_for_mode(w.material, mode) {
             continue;
         }
         if !(w.y_top <= ray_y && ray_y <= w.y_bottom) {
@@ -442,6 +441,31 @@ pub fn check_hit_eyes_no_thru(eye_from: Vec3, eye_to: Vec3, walls: &[WallSegment
         Some(t) => total_dist * t,
         None => -total_dist,
     }
+}
+
+/// `.cld` wall line-of-sight check matching `enCheckPlayerHitEyes` (`SLUS_202.28` `0x00145920` /
+/// `sh2pc.exe` `FUN_004a7630` `0x004a7630`), which dispatches `clCheckHitEyes(..., 0)`
+/// (`clCheckHitEyeVectorNoThru` `0x00139680`: tests `fld`/`wld`/`ced` including `group == 2`
+/// ceiling planes at sector offset `0x168`, skipping only `material == 12` and `group == 3` side
+/// walls `swd`).
+///
+/// Note: `SLUS_202.28` prototype `enCheckHitEyes2` (`0x00145770`) also used mode `0` (`NoThru`),
+/// but retail `sh2pc.exe` `FUN_004a7550` (`0x004a7550`) switched it to mode `1` (`Thru`; see
+/// [`check_hit_eyes_thru`]).
+pub fn check_hit_eyes_no_thru(eye_from: Vec3, eye_to: Vec3, walls: &[WallSegment]) -> f32 {
+    check_hit_eyes_slice_with_mode(eye_from, eye_to, walls, EyeRayMode::NoThru)
+}
+
+/// `.cld` wall line-of-sight check matching final retail `enCheckHitEyes2` (`sh2pc.exe`
+/// `FUN_004a7550` `0x004a7550` -> `FUN_00527c00(..., 1)` `EyeRayMode::Thru` -> `FUN_00526cd0`):
+/// tests `fld`/`wld`/`ced` including `group == 2` ceiling planes, skipping `group == 3` side
+/// walls (`swd`) and `Thru` materials `9` (chainlink fences/railings), `11` (bars/grates), and
+/// `12` (invisible walk boundaries).
+///
+/// Note: Jul 13, 2001 PS2 prototype `SLUS_202.28` `enCheckHitEyes2` (`0x00145770`) had mode `0`
+/// (`NoThru`), which Team Silent fixed to mode `1` (`Thru`) before final retail master.
+pub fn check_hit_eyes_thru(eye_from: Vec3, eye_to: Vec3, walls: &[WallSegment]) -> f32 {
+    check_hit_eyes_slice_with_mode(eye_from, eye_to, walls, EyeRayMode::Thru)
 }
 
 /// `SpatialGrid`-accelerated `.cld` wall line-of-sight check matching `enCheckHitEyes`

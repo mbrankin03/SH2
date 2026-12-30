@@ -29,7 +29,7 @@ pub use tables::{
 
 use crate::ai::creatures::{xz_dist, CreatureStats};
 use crate::ai::pathfinding::{
-    check_path_ray_with_source, EnemyPathState, PathEnemyType, RoomForbiddenAreas,
+    check_path2_ray, check_path_ray_with_source, EnemyPathState, PathEnemyType, RoomForbiddenAreas,
 };
 use crate::ai::sensory::{normalize_angle, AiWallSource, DifficultyLevel, PerceivableTarget};
 use crate::combat::attack_list::WeaponGrip;
@@ -257,20 +257,17 @@ impl EddieController {
     }
 
     /// Evaluate sight with `.cld` wall + `ps193` hanging-meat LOS check (`enEDBCanSeePlayer`
-    /// `SLUS_202.28` `0x0014ce50` / `sh2pc.exe` `0x004b1ca0`: returns `0` if `enCheckPath2` hits).
+    /// `SLUS_202.28` `0x0014ce50` / `sh2pc.exe` `FUN_004b1ca0` `0x004b1ca0`: returns `0` if
+    /// `enCheckPath2` `0x004a9d20` -> `0x004a7550` `EyeRayMode::Thru` at `self.position.y - 750.0`
+    /// mm hits; no forbidden-area check).
     pub fn can_see_player_with_walls(
         &self,
         target_pos: Vec3,
         wall_source: AiWallSource<'_>,
-        forbidden: Option<&RoomForbiddenAreas>,
+        _forbidden: Option<&RoomForbiddenAreas>,
     ) -> u8 {
-        let wall_clear = check_path_ray_with_source(
-            self.position,
-            target_pos,
-            self.radius_mm,
-            wall_source,
-            forbidden,
-        ) < 0.0;
+        let wall_clear =
+            check_path2_ray(PathEnemyType::Eddie, self.position, target_pos, wall_source) < 0.0;
         let meat_clear = if self.phase == 1 {
             let delta = Vec3::new(
                 target_pos.x - self.position.x,

@@ -69,6 +69,9 @@ pub struct CreatureAnimationController {
     /// Active Q12 playback rate scale (`work+0xc / 4096.0`, default `1.0`) so sub-tick
     /// `evaluate_*_cursor_at_alpha` interpolation matches the real tick rate (`SH2-408`).
     playback_rate_scale: f32,
+    /// Last observed `EddieController::turn_restart_seq` so `enEDBAnimeReset(4 | 5)` in
+    /// `Escape sub 5` (`sh2pc 0x004b3034` / `0x004b3064`) triggers `restart_transition_to`.
+    pub(crate) eddie_turn_restart_seq: u32,
 }
 
 impl CreatureAnimationController {
@@ -90,6 +93,7 @@ impl CreatureAnimationController {
             hit_window: None,
             particle_window: None,
             playback_rate_scale: 1.0,
+            eddie_turn_restart_seq: 0,
         }
     }
 

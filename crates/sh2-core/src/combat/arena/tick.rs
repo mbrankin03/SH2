@@ -276,12 +276,15 @@ impl CombatArena {
         );
 
         if let Some(sfx) = outcome.sfx_id {
-            // `shBattleAttackByEnemyShot` (`SLUS_202.28` `0x00122eb0`, `sh_character_battle.c:1489`
-            // / `sh2pc.exe` `0x00544c20`): Eddie gunshot `0x4719` passes `flags = 1` (`is_3d: true`).
+            // `shBattleAttackByEnemy{Slash,Strike,Fog,Needle,Shot}` (`SLUS_202.28`
+            // `0x00122310..0x00122eb0` / `sh2pc.exe` `0x00544c20`): emit from `&fStack_70`
+            // (`outcome.sfx_pos`, e.g. bone `0x1f` `(208, -26, -68)` world muzzle for Eddie);
+            // Eddie gunshot `0x4719` passes `flags = 1` (`is_3d: true`).
+            let sfx_pos = outcome.sfx_pos.unwrap_or(e_pos);
             let is_3d = sfx == 0x4719;
             self.pending_enemy_sfx.push(crate::ai::EnemySfxEvent::call(
                 sfx,
-                e_pos.to_array(),
+                sfx_pos.to_array(),
                 1.0,
                 is_3d,
             ));

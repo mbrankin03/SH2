@@ -66,6 +66,9 @@ pub struct AiSubsystem {
     pub radio_camera_pos: Option<Vec3>,
     /// Active PS2 `VbWvsMatrix` (`0x010e59d0` / `0x01f80e00`) fed into `RadioNoise` (`0x001ab300`).
     pub radio_wvs_matrix: Option<glam::Mat4>,
+    /// Active camera viewport frustum for `enCheckIntoScreen` (`SLUS 0x001432d0` /
+    /// `sh2pc FUN_004a6cb0` `0x004a6cb0`). `None` defaults to on-screen in headless tests.
+    pub screen_frustum: Option<crate::ai::creatures::eddie::ScreenFrustum>,
     /// Current room lighting condition (`enGetWorldCondition` `0x00141ca0`).
     pub lighting: RoomLighting,
     /// Game difficulty setting (`enGetMode()` `0..=3`).
@@ -134,6 +137,7 @@ impl Default for AiSubsystem {
             radio_output: RadioStaticOutput::default(),
             radio_camera_pos: None,
             radio_wvs_matrix: None,
+            screen_frustum: None,
             lighting: RoomLighting::Lit,
             difficulty: DifficultyLevel::Normal,
             stage_place: StagePlace::Default,
@@ -177,6 +181,15 @@ impl AiSubsystem {
     pub fn set_radio_listener(&mut self, camera_pos: Vec3, wvs_matrix: glam::Mat4) {
         self.radio_camera_pos = Some(camera_pos);
         self.radio_wvs_matrix = Some(wvs_matrix);
+    }
+
+    /// Updates the live camera viewport frustum consumed by `enCheckIntoScreen` (`SLUS 0x001432d0`
+    /// / `sh2pc FUN_004a6cb0` `0x004a6cb0` + `FUN_00448090` `0x00448090`).
+    #[inline]
+    pub fn set_screen_frustum(&mut self, wvs_matrix: glam::Mat4, fov_y_rad: f32, aspect: f32) {
+        self.screen_frustum = Some(crate::ai::creatures::eddie::ScreenFrustum::new(
+            wvs_matrix, fov_y_rad, aspect,
+        ));
     }
 
     /// Evaluates Pocket Radio proximity static (`RadioNoise` `0x001ab300` & `enSetRadioVolume`

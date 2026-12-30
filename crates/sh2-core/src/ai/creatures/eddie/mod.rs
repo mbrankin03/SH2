@@ -9,10 +9,17 @@
 //! - Retail PC (`sh2pc.exe`) drift: see [`tables`].
 
 mod away_hidden;
+mod escape;
 mod punch;
+pub mod screen_check;
 mod search_shoot;
 pub mod tables;
 mod update;
+
+pub use screen_check::{
+    eddie_check_into_screen, en_check_into_screen, is_point_into_screen, ScreenFrustum,
+    EDB_SCREEN_CHECK_HEIGHT_MM,
+};
 
 pub use tables::{
     eddie_meat_obstacles_for_pos, ray_nearest_eddie_meat_hit, ray_nearest_eddie_meat_hit_indexed,
@@ -88,6 +95,18 @@ pub struct EddieController {
     pub turn_dir_left: bool,
     /// Elapsed seconds in the active in-place turn clip (`0x41a0` = `7/30 s` yaw-rotation start).
     pub turn_elapsed_secs: f32,
+    /// Retail PC critical-state flag (`enFlagSetCritical` `sh2pc 0x004a6890` / `enFlagResetCritical`
+    /// `0x004a68a0`, bit 3 `0x08` on `chara+0x148`; set during `Escape sub 0 -> 1` turn-away).
+    pub is_critical_flag: bool,
+    /// Chained corner-pivot counter in `enEDBCtrlEscape sub 4/5` (`work+0xc1` `SLUS` / `work+0xc9`
+    /// `sh2pc 0x004b2fa4..0x004b2ffb`, max `3` turns).
+    pub escape_turn_count: u8,
+    /// Blocked-path stall counter cleared in `enEDBCtrlEscape sub 0/1/2` (`work+0xc3` `SLUS` /
+    /// `work+0xcb` `sh2pc 0x004b2cb0`).
+    pub escape_stall_count: u8,
+    /// Monotonic counter incremented on `enEDBAnimeReset(4 | 5)` in `Escape sub 5` (`sh2pc 0x004b3034`
+    /// / `0x004b3064`) so `boss_anim_sync/eddie_mary.rs` force-restarts the turn clip.
+    pub turn_restart_seq: u32,
     /// `enEDBCtrlSearch` (`0x0014ac80`) wander sway angle offset (`work+0xb0`) and velocity (`work+0xb4`).
     pub search_sway_ang: f32,
     pub search_sway_vel: f32,
@@ -155,6 +174,10 @@ impl EddieController {
             path: EnemyPathState::new(norm_yaw),
             turn_dir_left: true,
             turn_elapsed_secs: 0.0,
+            is_critical_flag: false,
+            escape_turn_count: 0,
+            escape_stall_count: 0,
+            turn_restart_seq: 0,
             search_sway_ang: 0.0,
             search_sway_vel: 0.0,
             hold_anim_speed_scale: 1.0,
@@ -426,6 +449,7 @@ impl EddieController {
             }
             self.speed_scale = 1.0;
             self.non_stagger_hit_pending = false;
+            self.is_critical_flag = false;
             self.state = EdbState::Damage;
             self.sub_state = 1;
             self.anim_finished = false;
@@ -448,20 +472,12 @@ impl EddieController {
         self.mark_ring[self.mark_idx] = id;
     }
 
-    pub(super) fn pick_unmarked_corner(&self, player_pos: Vec3) -> usize {
-        EDB_ROOM2_CORNERS
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| !self.mark_ring.contains(&(*i as i8)))
-            .max_by(|(_, a), (_, b)| a.distance(player_pos).total_cmp(&b.distance(player_pos)))
-            .map_or(0, |(i, _)| i)
-    }
-
     pub(super) fn transition(&mut self, next: EdbState) {
         self.state = next;
         self.sub_state = 0;
         self.anim_finished = false;
         self.turn_elapsed_secs = 0.0;
+        self.is_critical_flag = false;
     }
 
     pub(super) fn turn_towards(&mut self, desired_yaw: f32, max_step: f32) {

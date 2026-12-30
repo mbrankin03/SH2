@@ -104,6 +104,10 @@ pub struct EnemyAttackOutcome {
     /// Optional PS2 SFX ID triggered this frame (e.g. `12000` acid spit, `0x4719` Eddie shot,
     /// `0x2fdc`/`0x2fdd` randomized needle).
     pub sfx_id: Option<u32>,
+    /// World-space 3D SFX origin in PS2 mm passed to `SeCallPos(..., &fStack_70, ...)` across
+    /// `shBattleAttackByEnemy{Slash,Strike,Fog,Needle,Shot}` (`SLUS_202.28` `0x00122310..0x00122eb0`
+    /// / `sh2pc.exe` `0x00544c20`, e.g. bone `0x1f` local `(208.0, -26.0, -68.0)` muzzle for Eddie).
+    pub sfx_pos: Option<Vec3>,
 }
 
 /// Select the authentic `shBattleAttackByEnemy*` dispatcher (`shBattleExecAttackQueue` `0x00123760`).

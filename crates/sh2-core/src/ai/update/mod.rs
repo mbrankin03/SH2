@@ -320,6 +320,7 @@ impl AiSubsystem {
                     .then_some(&self.forbidden_areas),
                 tribe_alert_pos,
                 path_sway_sample,
+                screen_frustum: self.screen_frustum,
                 ..EnemyUpdateContext::default()
             };
 

@@ -58,6 +58,8 @@ pub struct EnemyUpdateContext<'a> {
     pub tribe_alert_pos: Option<Vec3>,
     /// Normalized sway sample in `[-0.5, 0.5]` for `enSetPath` wall-follow lock duration (`0x00144ae0`).
     pub path_sway_sample: f32,
+    /// Optional camera viewport frustum for `enCheckIntoScreen` (`sh2pc FUN_004a6cb0` `0x004a6cb0`).
+    pub screen_frustum: Option<crate::ai::creatures::eddie::ScreenFrustum>,
 }
 
 impl Default for EnemyUpdateContext<'_> {
@@ -84,6 +86,7 @@ impl Default for EnemyUpdateContext<'_> {
             forbidden_areas: None,
             tribe_alert_pos: None,
             path_sway_sample: 0.0,
+            screen_frustum: None,
         }
     }
 }
@@ -373,7 +376,7 @@ impl ActiveEnemy {
                 difficulty,
                 dt,
             ),
-            Self::Eddie(e) => e.update_with_search_context(
+            Self::Eddie(e) => e.update_with_full_context(
                 target,
                 difficulty,
                 wall_source,
@@ -383,6 +386,7 @@ impl ActiveEnemy {
                 ctx.eddie_search_rand_f32,
                 ctx.player_weapon,
                 ctx.player_is_aiming,
+                ctx.screen_frustum.as_ref(),
                 dt,
             ),
             Self::TwinPyramidHead(e) => e.update_with_wall_source(

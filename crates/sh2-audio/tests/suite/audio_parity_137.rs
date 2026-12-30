@@ -172,8 +172,8 @@ fn test_se_2d_manager_room_stop_ducking_and_slew() {
         SeCallResult::NotPlayed
     );
 
-    // Tick 0.25s in PausedOrMenu: duck_fade ramps 0.0 -> 0.25, slew limit = (0.25 * 128) = 32
-    // Initial last_attenuation_byte was 0; target at effective_vol = 0.25 is 191, slewed to 32!
+    // Tick 0.25s in PausedOrMenu: duck_fade ramps 0.0 -> 0.125 (`±dt * 0.5`), slew limit = (0.25 * 128) = 32
+    // Initial last_attenuation_byte was 0; target at effective_vol = 0.125 is 223, slewed to 32!
     actions.clear();
     pool.tick_2d(&listener, BgmDuckingMode::PausedOrMenu, 0.25, &mut actions);
     assert_eq!(
@@ -184,6 +184,7 @@ fn test_se_2d_manager_room_stop_ducking_and_slew() {
             attenuation_byte: 32,
         }]
     );
+    assert!((pool.slots_2d[0].unwrap().duck_fade - 0.125).abs() < 1e-6);
     assert!((pool.query_2d_timer(12_009, false) - 0.25).abs() < 1e-6);
 
     // Room change auto-stops the managed 2D slot
@@ -428,4 +429,58 @@ fn test_bgm_event_flags_from_scenario_flag_bytes() {
     assert_eq!(sh2_audio::pick_bgm_page(6, 0x1E, &bgm_flags), 4);
     assert_eq!(sh2_audio::pick_bgm_page(40, 0x90, &bgm_flags), 34);
     assert_eq!(sh2_audio::pick_bgm_page(42, 0xA2, &bgm_flags), 37);
+}
+
+#[test]
+fn test_se_2d_manager_retail_two_tier_ducking_ignores_drama_demo_tier() {
+    // Retail `sh2pc.exe` `FUN_00516b90` (`0x00516b90`, `0x00516c72..0x00516c8b`) dropped the `0.7`
+    // `DramaDemoNumber()` tier for 2D SE (`0.5` for `game_mode` `5..=9`, `1.0` otherwise), while
+    // `SeBgmManager` (`0x00516430`) kept all 3 tiers (`0.5 / 0.7 / 1.0`).
+    assert_eq!(se_2d_duck_target(BgmDuckingMode::Normal), 1.0);
+    assert_eq!(se_2d_duck_target(BgmDuckingMode::DramaDemo), 1.0);
+    assert_eq!(se_2d_duck_target(BgmDuckingMode::PausedOrMenu), 0.5);
+    assert_eq!(BgmDuckingMode::DramaDemo.target_volume(), BGM_DUCK_DEMO);
+    assert_eq!(SE_2D_DUCK_RAMP_RATE, 0.5);
+
+    let mut pool = SePoolManager::default();
+    let listener = SeListenerContext {
+        camera_pos: Vec3::ZERO,
+        player_pos: Vec3::ZERO,
+        wvs_matrix: Mat4::IDENTITY,
+        room_id: 10,
+    };
+    let mut actions = Vec::new();
+    let res = pool.call_pos(
+        1.0,
+        12_009,
+        Some(Vec3::new(750.0, 0.0, 1000.0)),
+        SE_FLAG_MANAGED_2D,
+        &listener,
+        &mut actions,
+    );
+    assert_eq!(res, SeCallResult::Played2d { se_id: 12_009 });
+
+    // Verify both `duck_fade` and emitted `Update2d` attenuation bytes: `DramaDemo` ramps straight
+    // to `1.0` (never stalls at `0.7`), `PausedOrMenu` ducks to `0.5`, and returning to `DramaDemo`
+    // ramps back to `1.0` at `±dt * 0.5` (all steps fit within `dt * 128` slew budget).
+    for (mode, dt, expected_duck, expected_atten) in [
+        (BgmDuckingMode::DramaDemo, 1.0, 0.5, 127),
+        (BgmDuckingMode::DramaDemo, 1.0, 1.0, 0),
+        (BgmDuckingMode::PausedOrMenu, 0.5, 0.75, 63),
+        (BgmDuckingMode::PausedOrMenu, 0.5, 0.5, 127),
+        (BgmDuckingMode::DramaDemo, 0.5, 0.75, 63),
+        (BgmDuckingMode::DramaDemo, 0.5, 1.0, 0),
+    ] {
+        actions.clear();
+        pool.tick_2d(&listener, mode, dt, &mut actions);
+        assert!((pool.slots_2d[0].unwrap().duck_fade - expected_duck).abs() < 1e-6);
+        assert_eq!(
+            actions,
+            vec![SeBackendAction::Update2d {
+                se_id: 12_009,
+                direction_deg: 0,
+                attenuation_byte: expected_atten,
+            }]
+        );
+    }
 }

@@ -108,7 +108,8 @@ pub struct Se2dSlot {
     pub flags: u32,
     /// Elapsed active time in seconds (`+0x2c`, queried by `Se2dManageDataTimer` `0x001936f0`).
     pub timer_secs: f32,
-    /// Current pause/demo ducking scalar (`+0x30`, ramps toward `0.5`/`0.7`/`1.0` at `±dt`).
+    /// Current pause ducking scalar (`+0x30`, retail `sh2pc.exe` `FUN_00516b90` `0x00516b90` ramps
+    /// toward `0.5`/`1.0` at `±dt * 0.5`; `SLUS_202.28` `0x001932f0` used `0.5`/`0.7`/`1.0` at `±dt`).
     pub duck_fade: f32,
     /// Last slewed driver attenuation byte `0..=255` (`+0x27`).
     pub last_attenuation_byte: u8,

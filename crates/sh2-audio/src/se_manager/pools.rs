@@ -13,8 +13,37 @@ use super::types::{
 };
 use super::SePoolManager;
 
-/// Retail `sh2pc.exe` `FUN_00516b90` (`0x00516b90`, lines 5089/5096) 2D managed ducking ramp rate (`±dt * 0.5`).
+/// Retail `sh2pc.exe` `FUN_00516b90` (`0x00516b90`, `ds:0x0062fe1c` = `0x3f000000`, lines 5089/5096)
+/// 2D managed ducking ramp rate (`±dt * 0.5`).
 pub const SE_2D_DUCK_RAMP_RATE: f32 = 0.5;
+
+/// Retail `sh2pc.exe` `FUN_00516b90` (`0x00516b90`, `0x00516c7a`: `0x3f000000`) 2D managed ducking
+/// target during pause/menu states (`game_mode` `5..=9`).
+pub const SE_2D_DUCK_PAUSED: f32 = 0.5;
+
+/// Retail `sh2pc.exe` `FUN_00516b90` (`0x00516b90`, `0x00516c84`: `0x3f800000`) 2D managed ducking
+/// target outside pause/menu states (normal gameplay and drama demos; retail PC removed the `0.7`
+/// `DramaDemoNumber()` tier for 2D SE).
+pub const SE_2D_DUCK_NORMAL: f32 = 1.0;
+
+/// Resolves the target `duck_fade` scalar for `Se2dManager` in retail `sh2pc.exe` `FUN_00516b90`
+/// (`0x00516b90`, `0x00516c72..0x00516c8b`).
+///
+/// # Prototype (`SLUS_202.28`) vs. Retail PC (`sh2pc.exe`) Drift
+/// - `SLUS_202.28` `Se2dManager` (`0x001932f0`) called `DramaDemoNumber()` and used 3 tiers
+///   (`0.5` paused / `0.7` demo / `1.0` normal), ramping at `±dt`.
+/// - Retail `sh2pc.exe` `FUN_00516b90` (`0x00516b90`, verified at `0x00516c72..0x00516c8b`) does
+///   **not** call `DramaDemoNumber()`: it selects `0.5` (`0x3f000000`) for `game_mode` in `5..=9`
+///   and `1.0` (`0x3f800000`) otherwise, ramping at `±dt * 0.5` (`ds:0x0062fe1c`).
+/// - `SeBgmManager` (`SLUS_202.28` `0x00194300` / `sh2pc.exe` `0x00516430`) kept all 3 tiers
+///   (`0.5 / 0.7 / 1.0`) and `±dt / 2.0`, so [`BgmDuckingMode::target_volume`] is unchanged.
+#[inline]
+pub const fn se_2d_duck_target(mode: BgmDuckingMode) -> f32 {
+    match mode {
+        BgmDuckingMode::PausedOrMenu => SE_2D_DUCK_PAUSED,
+        BgmDuckingMode::Normal | BgmDuckingMode::DramaDemo => SE_2D_DUCK_NORMAL,
+    }
+}
 
 /// Retail `sh2pc.exe` `FUN_00516b90` (`0x00516b90`, line 5050) room ID override (`0xa7`).
 pub const SE_2D_OVERRIDE_ROOM_0XA7: u16 = 0x00a7;
@@ -69,8 +98,11 @@ impl SePoolManager {
     ///   `flags = 0x0c`, `last_attenuation_byte -= 8` if `> 8`).
     /// - Applies retail SE `0x3cf0` override (`player_pos.z >= -10000.0` -> `Some((player_pos.x, 2400.0, -10000.0))`,
     ///   otherwise `None`).
-    /// - Ramps each slot's `duck_fade` toward `ducking_mode.target_volume()` at `±dt * 0.5`.
-    /// - Auto-stops any slot whose backend voice finished (`shSdSeChange == -1`, `FUN_00516b90` lines 5114–5116).
+    /// - Ramps each slot's `duck_fade` toward [`se_2d_duck_target`] (`0.5` for `PausedOrMenu`,
+    ///   `1.0` for `Normal | DramaDemo`) at `±dt * 0.5`.
+    /// - Auto-stops any slot whose backend voice finished (`FUN_005169f0` / `SeCallPosChange`
+    ///   returning `-1`, forwarding `FUN_00514dd0` / `shSdSeChange == -1`; `FUN_00516b90`
+    ///   lines 5112–5116).
     /// - Calls `SeCallPosChange` with `base_volume * duck_fade` and `dt * 128.0` slew limit.
     /// - Advances `timer_secs += dt`.
     pub fn tick_2d_with_finished(
@@ -83,7 +115,7 @@ impl SePoolManager {
     ) {
         let dt = dt_secs.max(0.0);
         let duck_step = dt * SE_2D_DUCK_RAMP_RATE;
-        let target_duck = ducking_mode.target_volume();
+        let target_duck = se_2d_duck_target(ducking_mode);
 
         for idx in 0..SE_2D_SLOT_COUNT {
             let Some(mut slot) = self.slots_2d[idx] else {
@@ -132,7 +164,8 @@ impl SePoolManager {
             self.slots_2d[idx] = Some(slot);
 
             if finished_slots[idx] {
-                // `shSdSeChange` returned `-1` (`FUN_00516b90` lines 5114–5116): auto-stop and free slot.
+                // `FUN_005169f0` (`SeCallPosChange`) returned `-1` (forwarding `FUN_00514dd0` /
+                // `shSdSeChange == -1`; `FUN_00516b90` lines 5112–5116): auto-stop and free slot.
                 self.stop(se_id, actions);
                 continue;
             }

@@ -123,9 +123,8 @@ jobs:
 
       - name: Run cargo-audit on workspace and sh2-reports Cargo.lock
         run: |
-          # RUSTSEC-2026-0293 (`ringbuf 0.3.3` via `kira 0.9.6`) and RUSTSEC-2026-0724 (`zbus 5.19.0` via `keepawake 0.6.1`)
-          # are documented and mitigated in deny.toml.
-          cargo audit --ignore RUSTSEC-2026-0293 --ignore RUSTSEC-2026-0724
+          # RUSTSEC-2026-0293 (`ringbuf 0.3.3` via `kira 0.9.6`) is documented and mitigated in deny.toml.
+          cargo audit --ignore RUSTSEC-2026-0293
           (cd services/sh2-reports && cargo audit)
 
       - name: Verify Offline Feature Isolation & Zero Tracked Executables

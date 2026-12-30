@@ -165,7 +165,9 @@ pub struct MariaCompanionController {
     /// `sh2pc_00520000.c:6566`) is incremented only in `Afraid` and zeroed elsewhere, never read.
     pub relax_timer: f32,
     /// Post-damage invulnerability timer (`_DAT_011b6e18` PS2 / `_DAT_01fb0f28` PC, armed to
-    /// `2.0s` on exiting `Damaged` -> `Stand` in `mar_muteki_set` `0x002249c0` / `0x0052a60c`).
+    /// `2.0s` on exiting `Damaged` -> `Stand` in `mar_muteki_set` `0x002249c0`, PC `0x0052a60c`
+    /// in `mar_main_stand` `0x0052a5a0`, `0x0052a8fb` in `mar_main_damaged` `0x0052a890`, and
+    /// helper `0x0052a470` called by `mar_main_close_to` `0x0052a630`).
     pub invuln_timer: f32,
     /// Fatigue tick counter (`_DAT_011b6e2c`, `> 399` triggers `Recover`/`Tired`).
     pub fatigue_ticks: i32,
@@ -389,9 +391,11 @@ impl MariaCompanionController {
     ///   `mar_damage_by_jms`.
     /// - Enemy attacks (`>= 0x2a`) deal full `1.0x` damage and route to `mar_damage_by_enemy`.
     pub fn receive_damage_with_attack_id(&mut self, damage: f32, attack_id: u16) {
-        // `SLUS_202.28` `sh_character_status.c:543` (`DAT_011b6e35 == 0 && _DAT_011b6e18 == 0.0`)
-        // and `sh2pc.exe` `FUN_005431e0` (`0x005431e0`, `sh2pc_00540000.c:2095`, `DAT_01fb0f4b == 0
-        // && _DAT_01fb0f28 == 0.0`) block hits while in `Damaged` or post-damage invulnerability.
+        // `FUN_0052d630` (`sh2pc_00520000.c:7285`) checks `DAT_01fb0f4b == 0 && DAT_01fb0f4c == 0`;
+        // the upstream hit-detection gate `shBattleNoDamageHumanMaria` (`SLUS_202.28` `0x00124d60`,
+        // `sh_character_status.c:543`) / `FUN_005431e0` (`0x005431e0`, `sh2pc_00540000.c:2095`)
+        // blocks hits whenever `DAT_01fb0f4b != 0 || _DAT_01fb0f28 != 0.0` (in `Damaged` or
+        // post-damage invulnerability).
         if !self.is_present
             || self.state == MariaState::Dead
             || self.main_state == MariaMainState::Damaged

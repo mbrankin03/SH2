@@ -12,7 +12,9 @@ impl EnemyActor {
     /// [`super::boss_damage::try_receive_boss_hyper_spray`] before this helper is called: only
     /// Abstract Daddy (`en_pap.c:261`), Pyramid Head (`en_red.c:300`), and Twin Pyramid Head
     /// (`en_oni.c:369`) enter `Confuse`; Flesh Lips kills outright (`en_ike.c:840-846`), Eddie
-    /// slows (`0x3f000000` = `0.5`) and ends phase 1 at `spray_power > 1` (`en_edb.c:1810-1816`),
+    /// slows to `0.1` (`0x3dcccccd`) in Room 2 on Purple (`-1`), ends Room 1 on Purple (`-1`) or
+    /// Green (`2`), and kills Room 2 on Green (`2`) (`sh2pc.exe` `FUN_004b0c60` `0x004b0c60`,
+    /// `0x004b0c81..0x004b0cd5`; `SLUS_202.28` `en_edb.c:1810-1816` used `0.5` and `spray_power > 1`),
     /// and Mary Boss has no `enCheckSpray`/`enGetSprayPower` in `SLUS_202.28` (Green Phase 1 kill
     /// is `sh2pc.exe` `0x004b4d90`).
     ///

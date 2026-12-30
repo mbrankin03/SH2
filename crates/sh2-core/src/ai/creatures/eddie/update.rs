@@ -62,6 +62,39 @@ impl EddieController {
         player_is_aiming: bool,
         dt: f32,
     ) {
+        self.update_with_full_context(
+            target,
+            difficulty,
+            wall_source,
+            forbidden,
+            path_sway_sample,
+            search_sway_sample,
+            search_rand_f32,
+            player_weapon,
+            player_is_aiming,
+            None,
+            dt,
+        );
+    }
+
+    /// Advance Eddie Boss AI with full `.cld` wall pathfinding, ANSI-LCG `Search` samples,
+    /// player weapon/aiming state, and optional camera [`ScreenFrustum`] for `enCheckIntoScreen`
+    /// (`sh2pc.exe` `FUN_004b0ed0` `0x004b0ed0` / `FUN_004a6cb0` `0x004a6cb0`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_with_full_context(
+        &mut self,
+        target: &PerceivableTarget,
+        difficulty: DifficultyLevel,
+        wall_source: AiWallSource<'_>,
+        forbidden: Option<&RoomForbiddenAreas>,
+        path_sway_sample: f32,
+        search_sway_sample: f32,
+        search_rand_f32: f32,
+        player_weapon: WeaponGrip,
+        player_is_aiming: bool,
+        screen_frustum: Option<&ScreenFrustum>,
+        dt: f32,
+    ) {
         let ticks = dt * 60.0;
         let idx = difficulty.as_index();
         self.speed_scale = (self.speed_scale + dt * 0.5).min(1.0);
@@ -73,7 +106,9 @@ impl EddieController {
         let dz = target.position.z - self.position.z;
         let dist = xz_dist(self.position, target.position);
         let player_dir = dx.atan2(dz);
-        let see = self.can_see_player_with_walls(target.position, wall_source, forbidden);
+        let in_screen = eddie_check_into_screen(self.phase, screen_frustum, self.position);
+        let raw_see = self.can_see_player_with_walls(target.position, wall_source, forbidden);
+        let see = Self::apply_into_screen_to_sight(raw_see, in_screen);
         let cond = self.check_player_condition(target, player_weapon, player_is_aiming);
         let walk_spd = self.walk_speed(difficulty);
         let run_spd = self.run_speed(difficulty);
@@ -121,6 +156,7 @@ impl EddieController {
             search_rand_f32,
             player_weapon,
             has_walls: !wall_source.is_empty(),
+            in_screen,
         };
 
         match self.state {
@@ -150,121 +186,7 @@ impl EddieController {
 
             EdbState::Hidden => self.step_hidden(&ctx, &check_ray),
 
-            EdbState::Escape => match self.sub_state {
-                0 => {
-                    self.target_corner_idx = self.pick_unmarked_corner(target.position);
-                    self.path.init(self.yaw);
-                    self.timer_ticks = 60.0;
-                    self.sub_state = 2;
-                }
-                1 => {
-                    // `enEDBCtrlEscape sub 1` (`SLUS_202.28` `0x0014a4a0`, `en_edb.c:615-621` /
-                    // `sh2pc.exe` `0x004b2cd3..0x004b2d39`): wait for 90° wall-escape turn clip,
-                    // then re-initialize pathing with timer `0x3c` (`60` ticks) and resume `sub 2`.
-                    if self.step_in_place_turn(dt) {
-                        self.path.init(self.yaw);
-                        self.timer_ticks = 60.0;
-                        self.sub_state = 2;
-                    }
-                }
-                2 => {
-                    // `enEDBCtrlEscape sub 2` (`SLUS_202.28` `0x0014a4a0`, `en_edb.c:615-666` /
-                    // `sh2pc.exe` `0x004b2d3a..0x004b2efc`): check arrival at any unmarked Room 2
-                    // corner (`150.0` mm), else probe `1000.0` mm ahead along `yaw` (`0x447a0000`).
-                    let arrived = EDB_ROOM2_CORNERS
-                        .iter()
-                        .enumerate()
-                        .find(|(i, c_pos)| {
-                            !self.check_mark(*i as i8) && xz_dist(self.position, **c_pos) < 150.0
-                        })
-                        .map(|(i, _)| i);
-                    if let Some(corner_idx) = arrived {
-                        self.target_corner_idx = corner_idx;
-                        self.set_mark(corner_idx as i8);
-                        self.add_afford(idx);
-                        if self.ammo == 0 {
-                            self.cartridge_eject_fx_event = true;
-                            self.anim_finished = false;
-                            self.sub_state = 3;
-                        } else if idx < 2 {
-                            self.transition(EdbState::Hidden);
-                        } else {
-                            self.timer_ticks = (idx as f32) * 60.0 + 180.0;
-                            self.sub_state = 6;
-                        }
-                        return;
-                    }
-                    let fwd_goal = self.position
-                        + Vec3::new(self.yaw.sin() * 1000.0, 0.0, self.yaw.cos() * 1000.0);
-                    let frame_ticks = (ticks.round() as i16).max(1);
-                    let blocked = self.path.set_path(
-                        PathEnemyType::Eddie,
-                        self.position,
-                        fwd_goal,
-                        path_sway_sample,
-                        frame_ticks,
-                        check_ray,
-                    );
-                    if blocked {
-                        // `en_edb.c:626-638` / `sh2pc.exe` `0x004b2de0..0x004b2e52`: increment
-                        // `timer_ticks` (`work+0x94` / PC `+0x9c`); if `> 10` and wall `< 500 mm`,
-                        // pivot in place (`slot 5` TURN_RIGHT if `|yaw| < PI/2`, else `slot 4`
-                        // TURN_LEFT) in `sub 1`; otherwise clear `path.lock_timer` (`work+0x2e`).
-                        self.timer_ticks += 1.0;
-                        if self.timer_ticks > 10.0
-                            && self.path.last_hit_dist < EDB_AWAY_WALL_THRESHOLD_MM
-                        {
-                            self.start_in_place_turn(1, self.yaw.abs() >= FRAC_PI_2);
-                            return;
-                        }
-                        self.path.lock_timer = 0;
-                    }
-                    // `en_edb.c:643-652` / `sh2pc.exe` `0x004b2e5b..0x004b2e9a`.
-                    if dist < 1000.0 {
-                        self.timer_ticks -= ticks;
-                        if self.timer_ticks <= 0.0 {
-                            self.transition(EdbState::Punch);
-                            return;
-                        }
-                    } else {
-                        self.timer_ticks = 60.0;
-                    }
-                    let diff = normalize_angle(self.path.target_angle - self.path.cur_angle);
-                    let step = diff.clamp(-EDB_TURN_STEP_RAD * ticks, EDB_TURN_STEP_RAD * ticks);
-                    self.path.cur_angle = normalize_angle(self.path.cur_angle + step);
-                    self.yaw = self.path.cur_angle;
-                    self.position.x += self.yaw.sin() * run_spd * dt;
-                    self.position.z += self.yaw.cos() * run_spd * dt;
-                    if see > 1 {
-                        self.transition(EdbState::Punch);
-                    }
-                }
-                3 => {
-                    if self.anim_finished {
-                        self.anim_finished = false;
-                        self.ammo = 6;
-                        self.timer_ticks = (idx as f32) * 60.0 + 180.0;
-                        self.sub_state = 6;
-                    }
-                }
-                _ => {
-                    let aim_rot = EDB_TURN_STEP_RAD * EDB_AIM_ROT_MULT_PC[idx] * ticks;
-                    self.turn_towards(player_dir, aim_rot);
-                    self.timer_ticks -= ticks;
-                    if see == 3 {
-                        self.transition(EdbState::Punch);
-                    } else if self.timer_ticks <= 0.0 || dist < 1500.0 {
-                        self.afford = EDB_DEF_AFFORD[idx];
-                        self.transition(if see < 1 {
-                            EdbState::Search
-                        } else {
-                            EdbState::Punch
-                        });
-                    } else if see > 1 || (cond & 3) == 3 {
-                        self.transition(EdbState::Shoot);
-                    }
-                }
-            },
+            EdbState::Escape => self.step_escape(&ctx, &check_ray),
 
             EdbState::Search => self.step_search(&ctx, &check_ray),
 

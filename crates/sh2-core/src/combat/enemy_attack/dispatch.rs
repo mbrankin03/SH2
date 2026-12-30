@@ -319,5 +319,12 @@ pub fn dispatch_enemy_attack_with_radius(
         }
     }
 
+    // `shBattleAttackByEnemy{Slash,Strike,Fog,Needle,Shot}` (`SLUS_202.28` `0x00122310..0x00122eb0`
+    // / `sh2pc.exe` `0x00544c20`): every `SeCallPos` passes `&fStack_70` / `&local_68` filled by
+    // `shGetEnemyAttackStartPos` (`attack_origin`, e.g. bone `0x1f` muzzle for Eddie).
+    if outcome.sfx_id.is_some() {
+        outcome.sfx_pos = Some(attack_origin);
+    }
+
     outcome
 }

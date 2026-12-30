@@ -26,6 +26,8 @@ pub(super) struct EdbTickCtx<'a> {
     pub search_rand_f32: f32,
     pub player_weapon: WeaponGrip,
     pub has_walls: bool,
+    /// `enCheckIntoScreen` (`sh2pc FUN_004b0ed0` Room 1 bypass + `FUN_004a6cb0` two-point frustum).
+    pub in_screen: bool,
 }
 
 impl EddieController {

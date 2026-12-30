@@ -170,20 +170,32 @@ impl CreatureAnimationController {
                 }
             },
             EdbState::Escape => {
-                // `enEDBCtrlEscape` (`SLUS 0x0014a4a0` / `sh2pc 0x004b2b90`, branch `0x004b2c4c`):
-                // - `sub 1`: `TURN_LEFT` / `TURN_RIGHT` (`slot 4` / `5`)
+                // `enEDBCtrlEscape` (`SLUS 0x0014a4a0` / `sh2pc 0x004b2b90..0x004b3204`):
+                // - `sub 1 | 4 | 5`: `TURN_LEFT` / `TURN_RIGHT` (`slot 4` / `5`), with
+                //   `enEDBAnimeReset` force-restart on `sub 5` chained pivots (`0x004b3034`/`0x004b3064`)
                 // - `sub 3`: `RELOAD_TURN` (`slot 9`)
                 // - `sub 6`: `AIM_DRAW` (`slot 6`)
                 // - otherwise: `RUN` (`slot 3`)
                 match ctrl.sub_state {
-                    1 => {
-                        self.transition_to(
-                            CreatureAnimStateKind::Recovery,
-                            turn_clip,
-                            0.0,
-                            None,
-                            None,
-                        );
+                    1 | 4 | 5 => {
+                        if ctrl.turn_restart_seq != self.eddie_turn_restart_seq {
+                            self.eddie_turn_restart_seq = ctrl.turn_restart_seq;
+                            self.restart_transition_to(
+                                CreatureAnimStateKind::Recovery,
+                                turn_clip,
+                                0.0,
+                                None,
+                                None,
+                            );
+                        } else {
+                            self.transition_to(
+                                CreatureAnimStateKind::Recovery,
+                                turn_clip,
+                                0.0,
+                                None,
+                                None,
+                            );
+                        }
                     }
                     3 => {
                         self.transition_to(

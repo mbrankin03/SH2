@@ -175,6 +175,13 @@ pub(super) fn sync_pocket_radio_inputs(state: &mut AppState, is_paused: bool) {
         .combat_arena
         .ai
         .set_radio_listener(camera_pos, wvs_matrix);
+    let fov_y = state.sim_core.active_fov_y(1.0);
+    let aspect = (state.render_ctx.config.width.max(1) as f32)
+        / (state.render_ctx.config.height.max(1) as f32);
+    state
+        .combat_arena
+        .ai
+        .set_screen_frustum(wvs_matrix, fov_y, aspect);
     state.combat_arena.ai.radio_evaluator.ducking_state = ducking_state;
     state.combat_arena.ai.radio_evaluator.volume_level = radio_volume;
 }

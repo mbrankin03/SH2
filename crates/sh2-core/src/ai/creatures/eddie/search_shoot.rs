@@ -98,6 +98,13 @@ impl EddieController {
                     self.sub_state = 5;
                     return;
                 }
+                // `enEDBCtrlShoot sub 0` (`SLUS 0x0014af50:883-889` / `sh2pc 0x004b34a0:1273-1279`):
+                // if off-screen in Room 2, enter `sub 6` (`STAND`, `timer = 150` = `0x96`).
+                if !c.in_screen {
+                    self.timer_ticks = 150.0;
+                    self.sub_state = 6;
+                    return;
+                }
                 let ang_diff = normalize_angle(c.player_dir - self.yaw).abs();
                 if self.phase == 1
                     && ang_diff > FRAC_PI_2
@@ -154,7 +161,12 @@ impl EddieController {
                     self.add_afford(c.idx);
                     if self.phase == 0 {
                         self.transition(EdbState::Approach);
-                    } else if self.afford <= 0 || self.ammo == 0 || c.see < 2 || (c.cond & 1) != 0 {
+                    } else if self.afford <= 0
+                        || self.ammo == 0
+                        || !c.in_screen
+                        || c.see < 2
+                        || (c.cond & 1) != 0
+                    {
                         self.transition(if c.hp_pct < EDB_LOW_HP_HIDE_PCT_PC {
                             EdbState::Hidden
                         } else {
@@ -176,8 +188,14 @@ impl EddieController {
                 self.timer_ticks -= c.ticks;
                 if self.anim_finished {
                     if self.timer_ticks <= 0.0 || (c.cond & 2) != 0 || c.see == 3 {
-                        self.anim_finished = false;
                         self.radius_mm = 200.0;
+                        // `enEDBCtrlShoot sub 4` (`SLUS 0x0014af50:981-992` / `sh2pc 0x004b34a0:1394-1410`):
+                        // restore `radius_mm = 200.0`; if off-screen, abort shot and rush (`Punch`).
+                        if !c.in_screen {
+                            self.transition(EdbState::Punch);
+                            return;
+                        }
+                        self.anim_finished = false;
                         self.ammo = self.ammo.saturating_sub(1);
                         self.punch_count = 0;
                         // Unify `active_attack_id` with `gun_fire_fx_event` on the exact firing tick
@@ -206,17 +224,23 @@ impl EddieController {
                 }
             }
             6 => {
-                // `sh2pc FUN_004b34a0:1428-1452`: off-screen turn (150-tick timeout).
+                // `enEDBCtrlShoot sub 6` (`SLUS 0x0014af50:1019-1041` / `sh2pc 0x004b34a0:1443-1465`):
+                // off-screen turn (150-tick timeout); once back on-screen, Room 1 -> `sub 1`,
+                // Room 2 -> `Search`.
                 self.turn_towards(c.player_dir, EDB_TURN_STEP_RAD * c.ticks);
                 if c.see == 3 {
                     self.transition(EdbState::Punch);
                 } else if c.see == 2 {
                     self.sub_state = 1;
-                } else {
+                } else if !c.in_screen {
                     self.timer_ticks -= c.ticks;
                     if self.timer_ticks <= 0.0 {
                         self.sub_state = 1;
                     }
+                } else if self.phase == 0 {
+                    self.sub_state = 1;
+                } else {
+                    self.transition(EdbState::Search);
                 }
             }
             7 => {

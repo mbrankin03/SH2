@@ -1,5 +1,7 @@
+use glam::Vec3;
 use sh2_assets::formats::cld::{CldFile, FloorTriangle, WallSegment};
-use sh2_core::collision::raycast::is_cld_material_thru;
+use sh2_core::camera::CHARA_FALLBACK_HEAD_HEIGHT_MM;
+use sh2_core::collision::raycast::{clamp_camera_ray, is_cld_material_thru, RaycastFilter};
 
 use super::*;
 

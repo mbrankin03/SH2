@@ -13,7 +13,7 @@ mod spawn;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use sh2_assets::{parse_cam, parse_cld, AssetPathResolver};
@@ -33,7 +33,10 @@ pub enum SweepTargetKind {
     /// Single indoor `.map` room (optionally paired with a `.cld` floor/wall collision file).
     IndoorRoom,
     /// Multi-tile outdoor stage anchor streamed via `OutdoorTileStreamer` + `GpuOutdoorTilePool`.
-    OutdoorStage { area: OutdoorArea },
+    OutdoorStage {
+        /// Outdoor map area (`ca`, `cb`, `cc`, or `cd`) for this stage anchor.
+        area: OutdoorArea,
+    },
 }
 
 /// One deterministic room or outdoor anchor entry in the visual sweep catalog.
@@ -178,7 +181,7 @@ pub fn enumerate_retail_sweep_catalog(
     // 3. Enumerate outdoor stage anchors (`glb_crd` 1..=4, `BgIsOut` `0x001b0cd0`).
     // Deduplicate by `(area, rounded_spawn_tile)` so every distinct outdoor stage/time-of-day
     // anchor (`ca`, `cb`, `cc`, `cd`) is covered without redundant duplicates.
-    let mut seen_outdoor = std::collections::HashSet::new();
+    let mut seen_outdoor = HashSet::new();
     for stage_id in 1..=58u16 {
         let Some(area) = OutdoorArea::from_stage_id(stage_id) else {
             continue;

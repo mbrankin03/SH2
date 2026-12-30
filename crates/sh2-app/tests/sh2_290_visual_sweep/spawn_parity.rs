@@ -1,12 +1,11 @@
-use sh2_app::stage_sweep::SWEEP_FRAME_COUNT;
+use sh2_app::stage_sweep::{
+    MICRO_PAN_DEG_PER_TICK, MICRO_WALK_MM_PER_TICK, SWEEP_FRAME_COUNT, SWEEP_MIN_WALL_CLEARANCE_MM,
+    SWEEP_NEAR_WALL_PROBE_MM,
+};
 use sh2_assets::AssetPathResolver;
 
 #[test]
 fn retail_ma85_sweep_spawn_avoids_camera_inside_wall() {
-    use sh2_app::stage_sweep::{
-        MICRO_PAN_DEG_PER_TICK, MICRO_WALK_MM_PER_TICK, SWEEP_MIN_WALL_CLEARANCE_MM,
-        SWEEP_NEAR_WALL_PROBE_MM,
-    };
     let require_retail = std::env::var("SH2_REQUIRE_RETAIL").as_deref() == Ok("1");
     let resolver = AssetPathResolver::resolve();
     if !resolver.data_dir.is_dir() {

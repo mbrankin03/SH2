@@ -3,7 +3,10 @@ use sh2_assets::formats::cld::{CldFile, FloorTriangle, WallSegment};
 use sh2_core::camera::CHARA_FALLBACK_HEAD_HEIGHT_MM;
 use sh2_core::collision::raycast::{clamp_camera_ray, is_cld_material_thru, RaycastFilter};
 
-use super::*;
+use super::{
+    derive_safe_spawn_from_cld, derive_safe_spawn_from_cld_with_cam, parse_cam, parse_cld,
+    AssetPathResolver, SWEEP_EYE_HEIGHT_MM,
+};
 
 #[test]
 fn sweep_eye_height_matches_ps2_chara_fallback_head_height() {

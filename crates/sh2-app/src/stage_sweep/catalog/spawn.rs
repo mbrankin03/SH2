@@ -5,10 +5,12 @@ use sh2_assets::{CamFile, CldFile};
 use sh2_core::camera::CHARA_FALLBACK_HEAD_HEIGHT_MM;
 use sh2_core::collision::raycast::{clamp_camera_ray, intersect_segment_xz_t, RaycastFilter};
 
-use super::super::metrics::SWEEP_FRAME_COUNT;
-use super::super::pipelined::{
-    MICRO_PAN_DEG_PER_TICK, MICRO_WALK_MM_PER_TICK, SWEEP_MIN_WALL_CLEARANCE_MM,
-    SWEEP_NEAR_WALL_PROBE_MM,
+use crate::stage_sweep::{
+    metrics::SWEEP_FRAME_COUNT,
+    pipelined::{
+        MICRO_PAN_DEG_PER_TICK, MICRO_WALK_MM_PER_TICK, SWEEP_MIN_WALL_CLEARANCE_MM,
+        SWEEP_NEAR_WALL_PROBE_MM,
+    },
 };
 
 /// Camera eye height above `.cld` floor in PS2 world millimeters (PS2 `-Y` is up), matching

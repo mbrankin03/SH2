@@ -39,6 +39,7 @@ pub(crate) fn make_clean_panning_sequence(num_frames: usize) -> Vec<Vec<u8>> {
     frames
 }
 
+/// Returns clean spatial invariants (grounded floor, unobstructed camera, finite matrices).
 pub(crate) fn clean_spatial() -> SpatialInvariants {
     SpatialInvariants {
         player_floor_delta_mm: Some(0.0),

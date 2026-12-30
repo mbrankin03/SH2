@@ -17,10 +17,35 @@ pub(super) use footsteps::update_listener_acoustics_and_footsteps;
 /// (`RadioNoise` `0x001ab300` / `shSdRadio` `0x00291420`), including global pause/demo/map ducking.
 pub(crate) fn step_audio_managers(state: &mut AppState, dt: Duration, is_paused: bool) {
     let ducking_mode = resolve_audio_ducking_mode(state, is_paused);
+    let is_active_gameplay = resolve_se2d_active_gameplay_mode(state, is_paused);
     step_bgm_manager(state, dt, ducking_mode);
     crate::audio_dispatch::tick_standalone_stage_audio(state, dt.as_secs_f32(), is_paused);
-    step_se_pool_manager(state, dt, ducking_mode);
+    step_se_pool_manager(state, dt, ducking_mode, is_active_gameplay);
     step_pocket_radio(state, dt, is_paused);
+}
+
+/// Resolves whether retail `sh2pc.exe` `FUN_00516b90` (`0x00516b90`, `sh2pc_00510000.c:5045`)
+/// active-gameplay gate (`DAT_00932174 == 0xd && DAT_00932178 == 4`) holds for `Se2dManager`
+/// room-change auto-stop (`SH2-502`).
+fn resolve_se2d_active_gameplay_mode(state: &AppState, is_paused: bool) -> bool {
+    if is_paused
+        || state.menu_ctrl.pause_menu.is_open
+        || state.ingame_menus.is_any_open()
+        || state
+            .drama_demo_session
+            .as_ref()
+            .is_some_and(|s| s.player.step != sh2_core::cutscene::DramaDemoStep::Finished)
+    {
+        return false;
+    }
+    if let Some(orch) = state.campaign_orchestrator.as_ref() {
+        matches!(
+            orch.phase,
+            sh2_core::campaign::CampaignPhase::ActiveGameplay
+        )
+    } else {
+        state.active_test_room == TestRoomKind::CombatArena
+    }
 }
 
 fn resolve_radio_ducking_state(
@@ -193,6 +218,7 @@ fn step_se_pool_manager(
     state: &mut AppState,
     dt: Duration,
     ducking_mode: sh2_audio::BgmDuckingMode,
+    is_active_gameplay: bool,
 ) {
     crate::audio_dispatch::sync_se_pool_3d_bank(state);
     let listener = sh2_audio::SeListenerContext {
@@ -215,6 +241,7 @@ fn step_se_pool_manager(
     state.se_pool.tick_2d_with_finished(
         &listener,
         ducking_mode,
+        is_active_gameplay,
         dt.as_secs_f32(),
         &finished_2d,
         &mut actions,

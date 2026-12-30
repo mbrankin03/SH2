@@ -75,7 +75,8 @@ pub const SE_2D_0X3CF0_FIXED_Z: f32 = -10_000.0;
 
 impl SePoolManager {
     /// Steps the 4-slot 2D SFX pool (`SLUS_202.28` `Se2dManager` `0x001932f0` / retail `sh2pc.exe`
-    /// `FUN_00516b90` `0x00516b90`) assuming no backend voices have finished.
+    /// `FUN_00516b90` `0x00516b90`) assuming active gameplay mode (`is_active_gameplay = true`)
+    /// and no finished backend voices.
     pub fn tick_2d(
         &mut self,
         listener: &SeListenerContext,
@@ -86,6 +87,7 @@ impl SePoolManager {
         self.tick_2d_with_finished(
             listener,
             ducking_mode,
+            true,
             dt_secs,
             &[false; SE_2D_SLOT_COUNT],
             actions,
@@ -93,7 +95,9 @@ impl SePoolManager {
     }
 
     /// Steps the 4-slot 2D SFX pool with retail `sh2pc.exe` `FUN_00516b90` (`0x00516b90`) parity:
-    /// - Auto-stops any slot whose `room_id` differs from `listener.room_id` (when `room_id != 0`).
+    /// - Auto-stops any slot whose `room_id` differs from `listener.room_id` when
+    ///   `is_active_gameplay` holds (`DAT_00932174 == 0xd && DAT_00932178 == 4`, `FUN_00516b90`
+    ///   `0x00516b90`, `sh2pc_00510000.c:5045-5048`) and `listener.room_id != 0`.
     /// - Applies retail room `0xa7` / SE `0x44c6` override (`DAT_008a49d8..0x008a49e4`, `base_volume = 1.0`,
     ///   `flags = 0x0c`, `last_attenuation_byte -= 8` if `> 8`).
     /// - Applies retail SE `0x3cf0` override (`player_pos.z >= -10000.0` -> `Some((player_pos.x, 2400.0, -10000.0))`,
@@ -109,6 +113,7 @@ impl SePoolManager {
         &mut self,
         listener: &SeListenerContext,
         ducking_mode: BgmDuckingMode,
+        is_active_gameplay: bool,
         dt_secs: f32,
         finished_slots: &[bool; SE_2D_SLOT_COUNT],
         actions: &mut Vec<SeBackendAction>,
@@ -121,7 +126,7 @@ impl SePoolManager {
             let Some(mut slot) = self.slots_2d[idx] else {
                 continue;
             };
-            if listener.room_id != 0 && listener.room_id != slot.room_id {
+            if is_active_gameplay && listener.room_id != 0 && listener.room_id != slot.room_id {
                 self.stop(slot.se_id, actions);
                 continue;
             }
@@ -207,7 +212,9 @@ impl SePoolManager {
         }
     }
 
-    /// Steps the 8-channel 3D SFX pool (`Se3dManager` `0x00193790`).
+    /// Steps the 8-channel 3D SFX pool (`SLUS_202.28` `Se3dManager` `0x00193790` / retail
+    /// `sh2pc.exe` `FUN_00516dc0` `0x00516dc0`). Room-change auto-stop is intentionally
+    /// unconditional (`listener.room_id != ch.room_id`), matching both binaries.
     pub fn tick_3d(
         &mut self,
         listener: &SeListenerContext,

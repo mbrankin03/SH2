@@ -78,10 +78,20 @@ fn test_stair_stepping_and_gravity() {
     let current_pos = Vec3::new(900.0, 0.0, 500.0);
     let desired_pos = Vec3::new(1100.0, 0.0, 500.0);
 
-    let final_pos = world.resolve_character_movement(current_pos, desired_pos, &config);
+    // First tick: `clCollectCharaPosition` (`0x001321d0`) halves vertical step > 600/60 = 10 mm
+    // (`0.0 -> -150.0` becomes `-75.0`).
+    let mut pos = world.resolve_character_movement(current_pos, desired_pos, &config);
     assert_eq!(
-        final_pos.y, -150.0,
-        "Player must step up onto platform at -150.0"
+        pos.y, -75.0,
+        "First tick must halve 150 mm step-up to -75.0 (clCollectCharaPosition 0x001321d0)"
+    );
+    // Subsequent ticks converge onto `-150.0`.
+    for _ in 0..8 {
+        pos = world.resolve_character_movement(pos, pos, &config);
+    }
+    assert_eq!(
+        pos.y, -150.0,
+        "Player must converge onto platform at -150.0"
     );
 }
 
@@ -316,7 +326,9 @@ fn test_resolve_character_movement_arms_post_flag_timer_only_above_freefall_thre
     let mut timer = 0;
     let p_edge =
         world.resolve_character_movement_with_timer(Vec3::ZERO, Vec3::ZERO, &config, &mut timer);
-    assert_eq!(p_edge.y, 100.0);
+    // Non-freefall drop (`100.0 <= CL_FREEFALL_THRESHOLD_MM`) is halved to `50.0` on tick 1
+    // (`clCollectCharaPosition` `0x001321d0`), without arming `post_flag_timer`.
+    assert_eq!(p_edge.y, 50.0);
     assert_eq!(timer, 0);
 
     // Floor drop of +250.0 mm (> 100.0 mm threshold): MUST arm `timer = 60`.
@@ -355,7 +367,9 @@ fn test_resolve_character_movement_arms_post_flag_timer_only_above_freefall_thre
         &config,
         &mut enemy_timer,
     );
-    assert_eq!(p_enemy.y, 250.0);
+    // Because enemies never set `0x10000` (`is_freefall == false`), `clCollectCharaPosition`
+    // (`0x001321d0`) halves the first tick's vertical step (`0.0 -> 250.0` becomes `125.0`).
+    assert_eq!(p_enemy.y, 125.0);
     assert_eq!(enemy_timer, 0);
 }
 

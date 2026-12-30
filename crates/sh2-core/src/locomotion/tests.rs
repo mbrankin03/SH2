@@ -260,13 +260,14 @@ fn test_sh2_132_direction_offset_easing_run1_stamina_and_downgrades() {
         "Ampoule must prevent stamina drain in Run2/Run3"
     );
 
-    // 3. Analog speed-drop downgrade Run3 -> Run2 -> Run1
+    // 3. Analog speed-drop downgrade Run3 -> Run2 -> Run1 (allowing two 32-tick Mode-10
+    //    animation sync-blend locks to complete per `Chacter/anime.c:1463-1465`).
     let half_run = LocomotionInput {
         stick_y: 0.5,
         run_held: true,
         ..Default::default()
     };
-    for _ in 0..60 {
+    for _ in 0..90 {
         ctrl.update(&half_run, &mut yaw, dt, true);
     }
     assert_eq!(

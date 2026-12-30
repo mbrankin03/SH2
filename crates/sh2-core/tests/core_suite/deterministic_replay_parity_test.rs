@@ -131,12 +131,15 @@ fn deterministic_60hz_replay_hash_parity() {
     // digital keyboard/D-pad `2.5 m/s^2` walk ramp and `FUN_0052de30` `DAT_006cf690[9] = 0x000dbe01`
     // `Walk -> Run2` (`2.5 m/s`) direct transition into `SimulationCore`;
     // updated in SH2-491 so `Ps2CameraController` ticks before `PlayerFunction`, matching
-    // `SLUS_202.28` `draw_main` `0x0019feb0` / `sh2pc.exe` `FUN_00476b40` `0x00476b40`).
+    // `SLUS_202.28` `draw_main` `0x0019feb0` / `sh2pc.exe` `FUN_00476b40` `0x00476b40`;
+    // updated in SH2-496 for Mode-10 gait sync-blend lock (`_DAT_003c7f6c & 4` / `DAT_01fb7d08 & 4`,
+    // `PlayerCheckAnimeLower` `0x0010c600` / `Chacter/anime.c:1463-1465`) and `clCollectCharaPosition`
+    // (`0x001321d0`) Y step-halving).
     // Purely in-memory (independent of retail assets on disk).
     const EXPECTED_CHECKPOINTS: [u64; 3] = [
-        0xd28f_5f82_ebf7_f720,
-        0x4c79_2576_6c6a_823b,
-        0x14e0_0dff_a7e4_83ff,
+        0xbfa0_d1b5_9954_aaf3,
+        0x5958_e6b3_f51a_67e9,
+        0x7ec1_332b_6d17_498d,
     ];
     assert_eq!(
         run_a, EXPECTED_CHECKPOINTS,

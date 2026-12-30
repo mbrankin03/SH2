@@ -175,7 +175,23 @@ impl SimulationCore {
             &self.collision_config,
             &mut self.player_column.post_flag_timer,
         );
-        if let Some(sample) = self.collision.sample_floor_surface(
+        if !self.collision.raw_floors.is_empty() {
+            let p = self.scenario.player_position;
+            let ray_start = Vec3::new(p.x, p.y - self.collision_config.max_step_up, p.z);
+            let ray_end = Vec3::new(
+                p.x,
+                p.y + crate::collision::PLAYER_HEIGHT_RAY_DOWN_NORMAL,
+                p.z,
+            );
+            if let Some(hit) = self.collision.check_hit_eyes_only_floor(ray_start, ray_end) {
+                self.active_floor_material =
+                    crate::collision::SurfaceMaterial::from_cld_material(hit.material);
+                self.active_floor_cld_material = hit.material;
+                self.active_floor_normal = hit.normal;
+            } else {
+                self.active_floor_normal = Vec3::new(0.0, -1.0, 0.0);
+            }
+        } else if let Some(sample) = self.collision.sample_floor_surface(
             self.scenario.player_position.x,
             self.scenario.player_position.z,
             self.scenario.player_position.y,

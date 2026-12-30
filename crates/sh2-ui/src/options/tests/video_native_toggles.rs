@@ -37,16 +37,16 @@ fn video_tab_exposes_rows_40_and_41_with_ps2_defaults() {
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Video;
 
-    assert_eq!(menu.item_count(), 44);
+    assert_eq!(menu.item_count(), 45);
     assert_eq!(
-        menu.item_display(40),
+        menu.item_display(41),
         Some((
             "Outdoor Tile Streaming",
             Cow::Borrowed("Classic PS2 (2x2 LoadBg)")
         ))
     );
     assert_eq!(
-        menu.item_display(41),
+        menu.item_display(42),
         Some(("Bullet Spark Flash Lights", Cow::Borrowed("OFF (PS2 1:1)")))
     );
     assert_eq!(
@@ -54,14 +54,14 @@ fn video_tab_exposes_rows_40_and_41_with_ps2_defaults() {
         OutdoorStreamingMode::ClassicPs2LoadBg2x2
     );
     assert!(!menu.draft_config.video.enable_spark_flash_lights);
-    assert!(menu.item_display(44).is_none());
+    assert!(menu.item_display(45).is_none());
 }
 
 #[test]
 fn video_tab_row_40_cycles_outdoor_streaming_mode_forward_and_reverse() {
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Video;
-    menu.selected_index = 40;
+    menu.selected_index = 41;
 
     // Forward cycle: ClassicPs2LoadBg2x2 -> Native5x5Grid -> NativeWholeTown -> ClassicPs2LoadBg2x2
     assert_eq!(menu.adjust_value(1), OptionsSoundCue::ValueChange);
@@ -70,11 +70,11 @@ fn video_tab_row_40_cycles_outdoor_streaming_mode_forward_and_reverse() {
         OutdoorStreamingMode::Native5x5Grid
     );
     assert_eq!(
-        menu.item_display(40).expect("row 40").1,
+        menu.item_display(41).expect("row 41").1,
         "Native 5x5 Tile Grid"
     );
     assert!(menu.is_dirty);
-    assert!(menu.is_row_dirty(40));
+    assert!(menu.is_row_dirty(41));
 
     assert_eq!(menu.adjust_value(1), OptionsSoundCue::ValueChange);
     assert_eq!(
@@ -82,7 +82,7 @@ fn video_tab_row_40_cycles_outdoor_streaming_mode_forward_and_reverse() {
         OutdoorStreamingMode::NativeWholeTown
     );
     assert_eq!(
-        menu.item_display(40).expect("row 40").1,
+        menu.item_display(41).expect("row 41").1,
         "Native Whole-Town Residency"
     );
 
@@ -115,33 +115,33 @@ fn video_tab_row_40_cycles_outdoor_streaming_mode_forward_and_reverse() {
 fn video_tab_row_41_toggles_and_flags_clustered_lighting_dependency() {
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Video;
-    menu.selected_index = 41;
+    menu.selected_index = 42;
 
     // Default: both off -> OFF (PS2 1:1).
     assert!(!menu.draft_config.video.clustered_lighting);
-    assert_eq!(menu.item_display(41).expect("row 41").1, "OFF (PS2 1:1)");
+    assert_eq!(menu.item_display(42).expect("row 42").1, "OFF (PS2 1:1)");
 
     // Enabling spark flashes without clustered lighting flags the silent no-op dependency.
     assert_eq!(menu.adjust_value(1), OptionsSoundCue::ValueChange);
     assert!(menu.draft_config.video.enable_spark_flash_lights);
     assert_eq!(
-        menu.item_display(41).expect("row 41").1,
+        menu.item_display(42).expect("row 42").1,
         "ON (Needs Clustered)"
     );
     assert!(menu.is_dirty);
-    assert!(menu.is_row_dirty(41));
+    assert!(menu.is_row_dirty(42));
 
-    // Enabling clustered lighting (row 33) switches row 41 display to active ON (Native).
-    menu.selected_index = 33;
+    // Enabling clustered lighting (row 34) switches row 42 display to active ON (Native).
+    menu.selected_index = 34;
     assert_eq!(menu.adjust_value(1), OptionsSoundCue::ValueChange);
     assert!(menu.draft_config.video.clustered_lighting);
-    assert_eq!(menu.item_display(41).expect("row 41").1, "ON (Native)");
+    assert_eq!(menu.item_display(42).expect("row 42").1, "ON (Native)");
 
     // Disabling spark flashes returns to OFF (PS2 1:1).
-    menu.selected_index = 41;
+    menu.selected_index = 42;
     assert_eq!(menu.adjust_value(-1), OptionsSoundCue::ValueChange);
     assert!(!menu.draft_config.video.enable_spark_flash_lights);
-    assert_eq!(menu.item_display(41).expect("row 41").1, "OFF (PS2 1:1)");
+    assert_eq!(menu.item_display(42).expect("row 42").1, "OFF (PS2 1:1)");
 }
 
 #[test]
@@ -174,19 +174,6 @@ fn ps2_authentic_preset_reset_handheld_and_custom_detection_cover_both_toggles()
     let mut menu = OptionsMenu::new(cfg);
     menu.active_tab = OptionsTab::Video;
 
-    // Deviating row 40 switches detected preset to Custom.
-    menu.selected_index = 40;
-    menu.adjust_value(1);
-    assert_eq!(
-        menu.draft_config.detect_enhanced_preset(),
-        EnhancedPreset::Custom
-    );
-    menu.adjust_value(-1);
-    assert_eq!(
-        menu.draft_config.detect_enhanced_preset(),
-        EnhancedPreset::Ps2Authentic
-    );
-
     // Deviating row 41 switches detected preset to Custom.
     menu.selected_index = 41;
     menu.adjust_value(1);
@@ -200,10 +187,23 @@ fn ps2_authentic_preset_reset_handheld_and_custom_detection_cover_both_toggles()
         EnhancedPreset::Ps2Authentic
     );
 
-    // Applying Ps2Authentic again resets both fields from a mixed state.
-    menu.selected_index = 40;
+    // Deviating row 42 switches detected preset to Custom.
+    menu.selected_index = 42;
     menu.adjust_value(1);
+    assert_eq!(
+        menu.draft_config.detect_enhanced_preset(),
+        EnhancedPreset::Custom
+    );
+    menu.adjust_value(-1);
+    assert_eq!(
+        menu.draft_config.detect_enhanced_preset(),
+        EnhancedPreset::Ps2Authentic
+    );
+
+    // Applying Ps2Authentic again resets both fields from a mixed state.
     menu.selected_index = 41;
+    menu.adjust_value(1);
+    menu.selected_index = 42;
     menu.adjust_value(1);
     menu.draft_config
         .apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
@@ -333,8 +333,8 @@ fn dump_sh2_471_options_video_previews_when_requested() {
     // 1. Row 40 selected with longest value (`Native Whole-Town Residency`).
     let mut menu_40 = OptionsMenu::new(AppConfig::default());
     menu_40.active_tab = OptionsTab::Video;
-    menu_40.scroll_offset = 32;
-    menu_40.selected_index = 40;
+    menu_40.scroll_offset = 33;
+    menu_40.selected_index = 41;
     menu_40.adjust_value(-1);
     let mut rast_40 = TextRasterizer::new(1280, 960);
     rast_40.fill_rect(0, 0, 1280, 960, [0, 0, 0, 255]);
@@ -351,8 +351,8 @@ fn dump_sh2_471_options_video_previews_when_requested() {
     // 2. Row 41 selected with `ON (Needs Clustered)` (dirty `*` label + dependency warning).
     let mut menu_41 = OptionsMenu::new(AppConfig::default());
     menu_41.active_tab = OptionsTab::Video;
-    menu_41.scroll_offset = 32;
-    menu_41.selected_index = 41;
+    menu_41.scroll_offset = 33;
+    menu_41.selected_index = 42;
     menu_41.adjust_value(1);
     let mut rast_41 = TextRasterizer::new(1280, 960);
     rast_41.fill_rect(0, 0, 1280, 960, [0, 0, 0, 255]);

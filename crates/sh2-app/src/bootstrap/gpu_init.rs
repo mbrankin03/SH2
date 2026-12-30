@@ -296,10 +296,16 @@ pub(super) fn init_window_and_gpu(
         format: surface_format,
         width: size.width.max(1),
         height: size.height.max(1),
-        present_mode: crate::menu_events::present_mode_for_vsync(startup_config.video.vsync),
+        present_mode: crate::menu_events::select_present_mode(
+            startup_config.video.vsync,
+            startup_config.video.low_latency_mode,
+            &surface_caps.present_modes,
+        ),
         alpha_mode: surface_caps.alpha_modes[0],
         view_formats: vec![],
-        desired_maximum_frame_latency: 2,
+        desired_maximum_frame_latency: crate::menu_events::desired_frame_latency(
+            startup_config.video.low_latency_mode,
+        ),
     };
     surface.configure(&device, &surface_config);
 

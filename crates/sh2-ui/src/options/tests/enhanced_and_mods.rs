@@ -185,8 +185,8 @@ fn test_sh2_29_mods_tab_toggle_and_priority_reorder() {
 fn test_sh2_90_video_fmv_source_option_and_ps2_preset() {
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Video;
-    menu.selected_index = 20;
-    let (label, val) = menu.item_display(20).unwrap();
+    menu.selected_index = 21;
+    let (label, val) = menu.item_display(21).unwrap();
     assert_eq!(label, "FMV Cutscene Source");
     assert_eq!(val, "SH2:EE 1080p60 (Bink)");
 

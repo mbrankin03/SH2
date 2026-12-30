@@ -70,9 +70,10 @@ fn test_config_defaults_and_cycling() {
     assert!(!cfg.video.enable_oar_ripples);
     assert!(!cfg.video.enable_spark_flash_lights);
     assert!(!cfg.video.contact_gtao);
+    assert!(!cfg.video.low_latency_mode);
 
     // Legacy config JSON containing removed `enable_fire_heat_haze` and omitting `SH2-492` FMV
-    // post-filter fields must deserialize cleanly to strict 1:1 Off/false defaults.
+    // post-filter & `SH2-329` `low_latency_mode` fields must deserialize cleanly to strict 1:1 Off/false defaults.
     let mut legacy_json = serde_json::to_value(&cfg).expect("serialize config");
     legacy_json["video"]["enable_fire_heat_haze"] = serde_json::json!(true);
     let legacy_video = legacy_json["video"]
@@ -80,6 +81,7 @@ fn test_config_defaults_and_cycling() {
         .expect("video JSON object");
     legacy_video.remove("fmv_film_grain_enabled");
     legacy_video.remove("fmv_sharpen_level");
+    legacy_video.remove("low_latency_mode");
     let parsed_legacy: AppConfig =
         serde_json::from_value(legacy_json).expect("deserialize legacy config");
     assert_eq!(
@@ -88,11 +90,13 @@ fn test_config_defaults_and_cycling() {
     );
     assert!(!parsed_legacy.video.fmv_film_grain_enabled);
     assert_eq!(parsed_legacy.video.fmv_sharpen_level, FmvSharpenLevel::Off);
+    assert!(!parsed_legacy.video.low_latency_mode);
 
-    // Verify SH2-102 Contact GTAO, SH2-86 SMAA/Grain, & SH2-76 LoadingScreenStyle preset gating.
+    // Verify SH2-102 Contact GTAO, SH2-86 SMAA/Grain, SH2-329 Low-Latency Pacing, & SH2-76 LoadingScreenStyle preset gating.
     let mut preset_cfg = AppConfig::default();
     preset_cfg.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
     assert!(!preset_cfg.video.contact_gtao);
+    assert!(!preset_cfg.video.low_latency_mode);
     assert!(!preset_cfg.video.fmv_film_grain_enabled);
     assert_eq!(preset_cfg.video.fmv_sharpen_level, FmvSharpenLevel::Off);
     assert_eq!(preset_cfg.video.anti_aliasing, AntiAliasingMode::Off);
@@ -111,6 +115,7 @@ fn test_config_defaults_and_cycling() {
 
     preset_cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
     assert!(!preset_cfg.video.contact_gtao);
+    assert!(!preset_cfg.video.low_latency_mode);
     assert!(!preset_cfg.video.fmv_film_grain_enabled);
     assert_eq!(preset_cfg.video.fmv_sharpen_level, FmvSharpenLevel::Off);
     assert_eq!(preset_cfg.video.anti_aliasing, AntiAliasingMode::Off);
@@ -127,6 +132,7 @@ fn test_config_defaults_and_cycling() {
     preset_cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
     assert!(!preset_cfg.video.aces_tonemapping);
     assert!(!preset_cfg.video.contact_gtao);
+    assert!(preset_cfg.video.low_latency_mode);
     assert!(preset_cfg.video.fmv_film_grain_enabled);
     assert_eq!(preset_cfg.video.fmv_sharpen_level, FmvSharpenLevel::Soft);
     assert_eq!(preset_cfg.video.anti_aliasing, AntiAliasingMode::Msaa4x);

@@ -168,8 +168,8 @@ fn sh2_370_display_monitor_selector_cycles_and_persists_in_config() {
     );
 
     menu.active_tab = OptionsTab::Video;
-    menu.selected_index = 39;
-    let (label, val) = menu.item_display(39).expect("row 39 Display / Monitor");
+    menu.selected_index = 40;
+    let (label, val) = menu.item_display(40).expect("row 40 Display / Monitor");
     assert_eq!(label, "Display / Monitor");
     assert_eq!(val, "Auto (Primary)");
 
@@ -178,7 +178,7 @@ fn sh2_370_display_monitor_selector_cycles_and_persists_in_config() {
         menu.draft_config.video.display_monitor.as_deref(),
         Some("DP-1")
     );
-    assert_eq!(menu.item_display(39).unwrap().1, "DP-1");
+    assert_eq!(menu.item_display(40).unwrap().1, "DP-1");
 
     menu.adjust_value(1);
     assert_eq!(
@@ -192,8 +192,8 @@ fn sh2_370_display_monitor_selector_cycles_and_persists_in_config() {
     // Clicking directly on the `<` left arrow (`ps2_x = 258.0`, just left of value column `268.0`)
     // on row 39 (`scroll_offset = 30`, visible row 9 -> `ps2_y = 81 + 9 * 27 = 324.0`) must cycle
     // backward (`Auto (Primary) -> HDMI-A-1 -> DP-1`), while clicking `>= 268.0` cycles forward (`SH2-385`).
-    menu.scroll_offset = 30;
-    menu.selected_index = 39;
+    menu.scroll_offset = 31;
+    menu.selected_index = 40;
     menu.handle_mouse_click(258.0, 328.0);
     assert_eq!(
         menu.draft_config.video.display_monitor.as_deref(),
@@ -285,8 +285,8 @@ fn sh2_368_370_export_visual_proof_snapshots_when_requested() {
     let mut opt = OptionsMenu::new(AppConfig::default());
     opt.set_display_monitors(vec!["DP-1 (Philips Evnia 4K)".into(), "HDMI-A-1".into()]);
     opt.active_tab = OptionsTab::Video;
-    opt.selected_index = 39;
-    opt.scroll_offset = 30;
+    opt.selected_index = 40;
+    opt.scroll_offset = 31;
     opt.adjust_value(1);
     let mut opt_rast = TextRasterizer::new(1280, 720);
     draw_options_screen(&opt, font, &mut opt_rast);

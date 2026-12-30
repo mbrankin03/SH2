@@ -26,43 +26,44 @@ impl OptionsMenu {
                     v.framerate_cap.prev()
                 };
             }
-            4 => v.fog_quality = v.fog_quality.toggle(),
-            5 => {
+            4 => v.low_latency_mode = !v.low_latency_mode,
+            5 => v.fog_quality = v.fog_quality.toggle(),
+            6 => {
                 let step = if forward { 5 } else { -5 };
                 v.grain_intensity = (v.grain_intensity as i32 + step).clamp(0, 100) as u32;
             }
-            6 => v.volumetric_light = !v.volumetric_light,
-            7 => v.lens_flare = !v.lens_flare,
-            8 => v.depth_of_field = !v.depth_of_field,
-            9 => self.cycle_texture_quality_gated(forward),
-            10 => return Some(OptionsSoundCue::LaunchFmvViewer),
-            11 => {
+            7 => v.volumetric_light = !v.volumetric_light,
+            8 => v.lens_flare = !v.lens_flare,
+            9 => v.depth_of_field = !v.depth_of_field,
+            10 => self.cycle_texture_quality_gated(forward),
+            11 => return Some(OptionsSoundCue::LaunchFmvViewer),
+            12 => {
                 self.open_sub_screen(OptionsSubScreen::BrightnessCalibration);
                 return Some(OptionsSoundCue::CursorMove);
             }
-            12 => v.aces_tonemapping = !v.aces_tonemapping,
-            13 => v.enable_water_reflections = !v.enable_water_reflections,
-            14 => v.enable_oar_ripples = !v.enable_oar_ripples,
-            16 => v.enable_enhanced_title_screen = !v.enable_enhanced_title_screen,
-            18 => self.cycle_cutaway_quality_gated(forward),
-            19 => {
+            13 => v.aces_tonemapping = !v.aces_tonemapping,
+            14 => v.enable_water_reflections = !v.enable_water_reflections,
+            15 => v.enable_oar_ripples = !v.enable_oar_ripples,
+            17 => v.enable_enhanced_title_screen = !v.enable_enhanced_title_screen,
+            19 => self.cycle_cutaway_quality_gated(forward),
+            20 => {
                 v.cutaway_aspect_mode = v.cutaway_aspect_mode.toggle();
             }
-            20 => self.cycle_fmv_source_gated(forward),
-            21 => self.cycle_water_quality_gated(forward),
-            22 => v.enable_enhanced_rain = !v.enable_enhanced_rain,
-            23 => v.enable_forward_fog_parallax = !v.enable_forward_fog_parallax,
-            24 => v.contact_gtao = !v.contact_gtao,
-            25 => {
+            21 => self.cycle_fmv_source_gated(forward),
+            22 => self.cycle_water_quality_gated(forward),
+            23 => v.enable_enhanced_rain = !v.enable_enhanced_rain,
+            24 => v.enable_forward_fog_parallax = !v.enable_forward_fog_parallax,
+            25 => v.contact_gtao = !v.contact_gtao,
+            26 => {
                 v.anti_aliasing = if forward {
                     v.anti_aliasing.next()
                 } else {
                     v.anti_aliasing.prev()
                 };
             }
-            26 => self.cycle_film_grain_style_gated(forward),
-            27 => v.hdr_output = !v.hdr_output,
-            28 => {
+            27 => self.cycle_film_grain_style_gated(forward),
+            28 => v.hdr_output = !v.hdr_output,
+            29 => {
                 use sh2_core::config::video::{
                     HDR_PEAK_NITS_MAX, HDR_PEAK_NITS_MIN, HDR_PEAK_NITS_STEP,
                 };
@@ -74,7 +75,7 @@ impl OptionsMenu {
                         .max(HDR_PEAK_NITS_MIN)
                 };
             }
-            29 => {
+            30 => {
                 use sh2_core::config::video::{
                     HDR_PAPER_WHITE_MAX, HDR_PAPER_WHITE_MIN, HDR_PAPER_WHITE_STEP,
                 };
@@ -86,16 +87,16 @@ impl OptionsMenu {
                         .max(HDR_PAPER_WHITE_MIN)
                 };
             }
-            30 => v.oled_care_mode = !v.oled_care_mode,
-            31 => v.oled_pillarbar_guard = !v.oled_pillarbar_guard,
-            32 => {
+            31 => v.oled_care_mode = !v.oled_care_mode,
+            32 => v.oled_pillarbar_guard = !v.oled_pillarbar_guard,
+            33 => {
                 self.hdr_wizard_row = 0;
                 self.sub_screen = OptionsSubScreen::HdrCalibrationWizard;
                 return Some(OptionsSoundCue::CursorMove);
             }
-            33 => v.clustered_lighting = !v.clustered_lighting,
-            34 => v.font_renderer = v.font_renderer.toggle(),
-            35 => {
+            34 => v.clustered_lighting = !v.clustered_lighting,
+            35 => v.font_renderer = v.font_renderer.toggle(),
+            36 => {
                 let mut next = if forward {
                     v.cutscene_widescreen_mode.next()
                 } else {
@@ -107,25 +108,25 @@ impl OptionsMenu {
                 }
                 v.cutscene_widescreen_mode = next;
             }
-            36 => {
+            37 => {
                 v.cutscene_border_mode = if forward {
                     v.cutscene_border_mode.next()
                 } else {
                     v.cutscene_border_mode.prev()
                 };
             }
-            37 => {
+            38 => {
                 if self.draft_config.video.handheld_low_ram_mode {
                     self.draft_config.video.handheld_low_ram_mode = false;
                 } else {
                     self.draft_config.apply_handheld_low_ram_profile();
                 }
             }
-            38 => {
+            39 => {
                 self.draft_config.video.modern_camera_fog_compensation =
                     !self.draft_config.video.modern_camera_fog_compensation;
             }
-            39 => {
+            40 => {
                 if !self.display_monitors.is_empty() {
                     let cur_name = self
                         .draft_config
@@ -156,7 +157,7 @@ impl OptionsMenu {
             // Live-applied via `original_config` on the first unpaused frame after closing Options:
             // `campaign_room/tick.rs:248-256` -> `step_campaign_orchestrator_if_unpaused()`
             // (`campaign_room/mod.rs:49`, calling `orch.outdoor_streamer.set_mode()`).
-            40 => {
+            41 => {
                 v.outdoor_streaming_mode = if forward {
                     v.outdoor_streaming_mode.next()
                 } else {
@@ -166,16 +167,16 @@ impl OptionsMenu {
             // Live-applied via `original_config` in `combat_step.rs` & `clustered_lights.rs`
             // (both `combat_arena` and `campaign_room`). Requires `clustered_lighting == true`
             // to emit micro-point lights (`clustered_lights.rs:25-29`).
-            41 => {
+            42 => {
                 v.enable_spark_flash_lights = !v.enable_spark_flash_lights;
             }
             // Live-applied via `menu_events/config_apply.rs::sync_fmv_config` -> `FmvPlaybackState`
             // (shipping + Campaign/Attract/Credits) and `FmvViewerState` (`dev-tools`).
             // `compute_fmv_post_filters` always forces `(0.0, 0.0)` on `VanillaPc` / non-HD streams.
-            42 => {
+            43 => {
                 v.fmv_film_grain_enabled = !v.fmv_film_grain_enabled;
             }
-            43 => {
+            44 => {
                 v.fmv_sharpen_level = if forward {
                     v.fmv_sharpen_level.next()
                 } else {

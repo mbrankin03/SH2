@@ -35,6 +35,9 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         }
         (OptionsTab::Video, "V-Sync") => "Synchronize frame rate with display refresh rate",
         (OptionsTab::Video, "Frame Rate Cap") => "Maximum frame rate limit for game simulation",
+        (OptionsTab::Video, "Low-Latency Pacing") => {
+            "Reduce input lag (1-frame queue, Mailbox/Immediate) vs default (2-frame)"
+        }
         (OptionsTab::Video, "Fog Quality") => "Volumetric 3D fog raymarching and density quality",
         (OptionsTab::Video, "Film Grain / Noise") => "Authentic film grain noise filter intensity",
         (OptionsTab::Video, "Volumetric Lighting") => {

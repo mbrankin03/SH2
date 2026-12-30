@@ -85,8 +85,8 @@ fn sh2_124_render_4k_vanilla_and_vector_palatino_snapshots() {
     cfg.video.font_renderer = UiFontRenderer::HdVectorPalatino;
     let mut menu = OptionsMenu::new(cfg);
     menu.active_tab = OptionsTab::Video;
-    menu.selected_index = 34; // "Font Renderer"
-    menu.scroll_offset = 25;
+    menu.selected_index = 35; // "Font Renderer"
+    menu.scroll_offset = 26;
 
     font.set_renderer(UiFontRenderer::HdVectorPalatino);
     let mut opt_rast = TextRasterizer::new(2880, 2160);
@@ -158,7 +158,7 @@ fn sh2_124_options_discard_changes_reverts_font_renderer() {
 
     // Toggle Font Renderer in Video tab -> draft changes live, discard reverts cleanly
     menu.active_tab = OptionsTab::Video;
-    menu.selected_index = 34;
+    menu.selected_index = 35;
     menu.adjust_value(1);
     assert_eq!(
         menu.draft_config.video.font_renderer,

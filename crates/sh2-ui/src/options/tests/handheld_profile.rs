@@ -12,16 +12,16 @@ fn video_tab_handheld_low_ram_toggle_applies_low_vram_profile() {
     cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
     let mut menu = OptionsMenu::new(cfg);
     menu.active_tab = OptionsTab::Video;
-    menu.selected_index = 37;
+    menu.selected_index = 38;
 
-    let (label, value) = menu.item_display(37).expect("row 37 exists");
+    let (label, value) = menu.item_display(38).expect("row 38 exists");
     assert_eq!(label, "Handheld / Low-RAM Mode");
     assert_eq!(value, "OFF (Desktop)");
 
     menu.adjust_value(1);
     assert!(menu.draft_config.video.handheld_low_ram_mode);
     assert_eq!(
-        menu.item_display(37).expect("row 37").1,
+        menu.item_display(38).expect("row 38").1,
         "ON (720p / Low-VRAM)"
     );
     assert_eq!(
@@ -52,5 +52,5 @@ fn video_tab_handheld_low_ram_toggle_applies_low_vram_profile() {
     // Toggling off clears the flag cleanly.
     menu.adjust_value(1);
     assert!(!menu.draft_config.video.handheld_low_ram_mode);
-    assert_eq!(menu.item_display(37).expect("row 37").1, "OFF (Desktop)");
+    assert_eq!(menu.item_display(38).expect("row 38").1, "OFF (Desktop)");
 }

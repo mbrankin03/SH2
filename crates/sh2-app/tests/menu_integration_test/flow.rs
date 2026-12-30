@@ -95,7 +95,8 @@ fn test_sh2_18_full_menu_and_options_flow() {
 
     // Toggle Fog Quality (Classic PS2 -> Modern Volumetric)
     controller.handle_nav(MenuNavAction::Down); // Index 3: Framerate
-    controller.handle_nav(MenuNavAction::Down); // Index 4: Fog Quality
+    controller.handle_nav(MenuNavAction::Down); // Index 4: Low-Latency Pacing
+    controller.handle_nav(MenuNavAction::Down); // Index 5: Fog Quality
     controller.handle_nav(MenuNavAction::Right);
     assert_eq!(
         controller.options_menu.draft_config.video.fog_quality,
@@ -103,7 +104,7 @@ fn test_sh2_18_full_menu_and_options_flow() {
     );
 
     // Adjust Film Grain Slider (100% -> 90%)
-    controller.handle_nav(MenuNavAction::Down); // Index 5: Film Grain
+    controller.handle_nav(MenuNavAction::Down); // Index 6: Film Grain
     controller.handle_nav(MenuNavAction::Left);
     controller.handle_nav(MenuNavAction::Left);
     assert_eq!(
@@ -397,8 +398,8 @@ fn test_sh2_18_full_menu_and_options_flow() {
     let mut fmv_opt_controller = AppMenuController::new(&config_path);
     fmv_opt_controller.title_sm.phase = TitlePhase::OptionsMenu;
     fmv_opt_controller.options_menu.active_tab = OptionsTab::Video;
-    // Video tab is index 0; World & Character Textures is row 9 (SH2-92); FMV Cutscene Viewer is row index 10
-    fmv_opt_controller.options_menu.selected_index = 10;
+    // Video tab is index 0; World & Character Textures is row 10 (SH2-92); FMV Cutscene Viewer is row index 11
+    fmv_opt_controller.options_menu.selected_index = 11;
     let cue = fmv_opt_controller.handle_nav(MenuNavAction::Confirm);
     #[cfg(feature = "dev-tools")]
     {

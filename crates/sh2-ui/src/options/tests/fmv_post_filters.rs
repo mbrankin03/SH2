@@ -31,13 +31,13 @@ fn video_tab_exposes_fmv_post_filter_rows_42_and_43_with_ps2_defaults() {
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Video;
 
-    assert_eq!(menu.item_count(), 44);
+    assert_eq!(menu.item_count(), 45);
     assert_eq!(
-        menu.item_display(42),
+        menu.item_display(43),
         Some(("FMV Film Grain", Cow::Borrowed("OFF (PS2 1:1)")))
     );
     assert_eq!(
-        menu.item_display(43),
+        menu.item_display(44),
         Some(("FMV Sharpening", Cow::Borrowed("OFF (PS2 1:1)")))
     );
     assert!(!menu.draft_config.video.fmv_film_grain_enabled);
@@ -45,7 +45,7 @@ fn video_tab_exposes_fmv_post_filter_rows_42_and_43_with_ps2_defaults() {
         menu.draft_config.video.fmv_sharpen_level,
         FmvSharpenLevel::Off
     );
-    assert!(menu.item_display(44).is_none());
+    assert!(menu.item_display(45).is_none());
 }
 
 #[test]
@@ -55,19 +55,19 @@ fn fmv_film_grain_and_sharpening_cycle_and_disclose_runtime_bypasses() {
     menu.draft_config.video.fmv_source = FmvCutsceneSource::Enhanced1080p60;
     menu.draft_config.video.grain_intensity = 100;
 
-    // Row 42: FMV Film Grain toggle + grain 0% + VanillaPc bypass warnings.
-    menu.selected_index = 42;
+    // Row 43: FMV Film Grain toggle + grain 0% + VanillaPc bypass warnings.
+    menu.selected_index = 43;
     assert_eq!(menu.adjust_value(1), OptionsSoundCue::ValueChange);
     assert!(menu.draft_config.video.fmv_film_grain_enabled);
-    assert_eq!(menu.item_display(42).expect("row 42").1, "ON (Native)");
-    assert!(menu.is_row_dirty(42));
+    assert_eq!(menu.item_display(43).expect("row 43").1, "ON (Native)");
+    assert!(menu.is_row_dirty(43));
 
     menu.draft_config.video.grain_intensity = 0;
-    assert_eq!(menu.item_display(42).expect("row 42").1, "ON (Grain 0%)");
+    assert_eq!(menu.item_display(43).expect("row 43").1, "ON (Grain 0%)");
 
     menu.draft_config.video.fmv_source = FmvCutsceneSource::VanillaPc;
     assert_eq!(
-        menu.item_display(42).expect("row 42").1,
+        menu.item_display(43).expect("row 43").1,
         "ON (Off on PC FMV)"
     );
 
@@ -75,11 +75,11 @@ fn fmv_film_grain_and_sharpening_cycle_and_disclose_runtime_bypasses() {
     menu.draft_config.video.fmv_source = FmvCutsceneSource::Enhanced1080p60;
     assert_eq!(menu.adjust_value(-1), OptionsSoundCue::ValueChange);
     assert!(!menu.draft_config.video.fmv_film_grain_enabled);
-    assert_eq!(menu.item_display(42).expect("row 42").1, "OFF (PS2 1:1)");
+    assert_eq!(menu.item_display(43).expect("row 43").1, "OFF (PS2 1:1)");
     assert!(!menu.is_dirty);
 
-    // Row 43: FMV Sharpening forward & reverse cycling across all 4 tiers.
-    menu.selected_index = 43;
+    // Row 44: FMV Sharpening forward & reverse cycling across all 4 tiers.
+    menu.selected_index = 44;
     for (expected_tier, expected_label) in [
         (FmvSharpenLevel::Soft, "Soft (0.35)"),
         (FmvSharpenLevel::Medium, "Medium (0.70)"),
@@ -88,7 +88,7 @@ fn fmv_film_grain_and_sharpening_cycle_and_disclose_runtime_bypasses() {
     ] {
         assert_eq!(menu.adjust_value(1), OptionsSoundCue::ValueChange);
         assert_eq!(menu.draft_config.video.fmv_sharpen_level, expected_tier);
-        assert_eq!(menu.item_display(43).expect("row 43").1, expected_label);
+        assert_eq!(menu.item_display(44).expect("row 44").1, expected_label);
     }
 
     // Reverse cycling + VanillaPc bypass labels.
@@ -99,7 +99,7 @@ fn fmv_film_grain_and_sharpening_cycle_and_disclose_runtime_bypasses() {
     );
     menu.draft_config.video.fmv_source = FmvCutsceneSource::VanillaPc;
     assert_eq!(
-        menu.item_display(43).expect("row 43").1,
+        menu.item_display(44).expect("row 44").1,
         "Strong (PC 1:1 Off)"
     );
     assert_eq!(menu.adjust_value(-1), OptionsSoundCue::ValueChange);
@@ -108,7 +108,7 @@ fn fmv_film_grain_and_sharpening_cycle_and_disclose_runtime_bypasses() {
         FmvSharpenLevel::Medium
     );
     assert_eq!(
-        menu.item_display(43).expect("row 43").1,
+        menu.item_display(44).expect("row 44").1,
         "Medium (PC 1:1 Off)"
     );
     assert_eq!(menu.adjust_value(-1), OptionsSoundCue::ValueChange);
@@ -117,7 +117,7 @@ fn fmv_film_grain_and_sharpening_cycle_and_disclose_runtime_bypasses() {
         FmvSharpenLevel::Soft
     );
     assert_eq!(
-        menu.item_display(43).expect("row 43").1,
+        menu.item_display(44).expect("row 44").1,
         "Soft (PC 1:1 Off)"
     );
     assert_eq!(menu.adjust_value(-1), OptionsSoundCue::ValueChange);
@@ -125,7 +125,7 @@ fn fmv_film_grain_and_sharpening_cycle_and_disclose_runtime_bypasses() {
         menu.draft_config.video.fmv_sharpen_level,
         FmvSharpenLevel::Off
     );
-    assert_eq!(menu.item_display(43).expect("row 43").1, "OFF (PS2 1:1)");
+    assert_eq!(menu.item_display(44).expect("row 44").1, "OFF (PS2 1:1)");
 }
 
 #[test]
@@ -304,8 +304,8 @@ fn dump_sh2_492_options_video_previews_when_requested() {
     // 1. Default strict PS2 1:1 bottom rows (rows 42 & 43 OFF).
     let mut menu_ps2 = OptionsMenu::new(AppConfig::default());
     menu_ps2.active_tab = OptionsTab::Video;
-    menu_ps2.scroll_offset = 34;
-    menu_ps2.selected_index = 42;
+    menu_ps2.scroll_offset = 35;
+    menu_ps2.selected_index = 43;
     let mut rast_ps2 = TextRasterizer::new(1280, 960);
     rast_ps2.fill_rect(0, 0, 1280, 960, [0, 0, 0, 255]);
     draw_options_screen(&menu_ps2, &font, &mut rast_ps2);
@@ -321,10 +321,10 @@ fn dump_sh2_492_options_video_previews_when_requested() {
     // 2. NativeEnhanced active values (row 42 ON Native, row 43 Medium 0.70 selected).
     let mut menu_native = OptionsMenu::new(AppConfig::default());
     menu_native.active_tab = OptionsTab::Video;
-    menu_native.scroll_offset = 34;
-    menu_native.selected_index = 42;
-    menu_native.adjust_value(1);
+    menu_native.scroll_offset = 35;
     menu_native.selected_index = 43;
+    menu_native.adjust_value(1);
+    menu_native.selected_index = 44;
     menu_native.adjust_value(1);
     menu_native.adjust_value(1);
     let mut rast_native = TextRasterizer::new(1280, 960);
@@ -344,10 +344,10 @@ fn dump_sh2_492_options_video_previews_when_requested() {
     cfg_pc.video.fmv_source = FmvCutsceneSource::VanillaPc;
     let mut menu_pc = OptionsMenu::new(cfg_pc);
     menu_pc.active_tab = OptionsTab::Video;
-    menu_pc.scroll_offset = 34;
-    menu_pc.selected_index = 42;
-    menu_pc.adjust_value(1);
+    menu_pc.scroll_offset = 35;
     menu_pc.selected_index = 43;
+    menu_pc.adjust_value(1);
+    menu_pc.selected_index = 44;
     menu_pc.adjust_value(1);
     menu_pc.adjust_value(1);
     let mut rast_pc = TextRasterizer::new(1280, 960);

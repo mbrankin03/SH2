@@ -11,8 +11,8 @@ use sh2_ui::menu::{MenuNavAction, MenuSoundCue, TitlePhase};
 use sh2_ui::pause::PauseAction;
 
 pub(crate) use config_apply::{
-    apply_pending_audio_preview, apply_pending_engine_config, present_mode_for_vsync,
-    sync_audio_config,
+    apply_pending_audio_preview, apply_pending_engine_config, desired_frame_latency,
+    select_present_mode, sync_audio_config,
 };
 
 /// Emits a menu navigation sound effect through the active `AudioEngine`.

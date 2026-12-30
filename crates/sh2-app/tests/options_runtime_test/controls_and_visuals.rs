@@ -257,9 +257,9 @@ fn test_sh2_136_aces_tonemapping_options_toggle_and_persistence() {
     controller.handle_nav(MenuNavAction::Confirm); // Enter Advanced Options submenu
     assert_eq!(controller.options_menu.active_tab, OptionsTab::Video);
 
-    // Row 12 in Video tab is ACES Tonemapping (default OFF for 1:1 PS2/SH2:EE baseline, SH2-154)
-    controller.options_menu.selected_index = 12;
-    let (label, val0) = controller.options_menu.item_display(12).unwrap();
+    // Row 13 in Video tab is ACES Tonemapping (default OFF for 1:1 PS2/SH2:EE baseline, SH2-154)
+    controller.options_menu.selected_index = 13;
+    let (label, val0) = controller.options_menu.item_display(13).unwrap();
     assert_eq!(label, "ACES Tonemapping");
     assert_eq!(val0, "OFF (PS2 Linear)");
     assert!(!controller.options_menu.draft_config.video.aces_tonemapping);
@@ -268,7 +268,7 @@ fn test_sh2_136_aces_tonemapping_options_toggle_and_persistence() {
     controller.handle_nav(MenuNavAction::Right);
     assert!(controller.options_menu.draft_config.video.aces_tonemapping);
     assert_eq!(
-        controller.options_menu.item_display(12).unwrap().1,
+        controller.options_menu.item_display(13).unwrap().1,
         "ON (Filmic HDR)"
     );
     assert_eq!(

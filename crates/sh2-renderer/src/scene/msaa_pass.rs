@@ -214,7 +214,7 @@ impl RenderContext {
                         }),
                         stencil_ops: Some(wgpu::Operations {
                             load: wgpu::LoadOp::Clear(0),
-                            store: wgpu::StoreOp::Store,
+                            store: wgpu::StoreOp::Discard,
                         }),
                     }),
                     timestamp_writes: None,
@@ -269,7 +269,7 @@ impl RenderContext {
                     }),
                     stencil_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
+                        store: wgpu::StoreOp::Discard,
                     }),
                 }),
                 timestamp_writes: None,

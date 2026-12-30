@@ -90,7 +90,7 @@ impl StencilShadowPipeline {
                     }),
                     stencil_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
+                        store: wgpu::StoreOp::Discard,
                     }),
                 }),
                 timestamp_writes: None,
@@ -179,7 +179,7 @@ impl StencilShadowPipeline {
                     }),
                     stencil_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
+                        store: wgpu::StoreOp::Discard,
                     }),
                 }),
                 timestamp_writes: None,
@@ -260,7 +260,7 @@ impl StencilShadowPipeline {
                     }),
                     stencil_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
+                        store: wgpu::StoreOp::Discard,
                     }),
                 }),
                 timestamp_writes: None,

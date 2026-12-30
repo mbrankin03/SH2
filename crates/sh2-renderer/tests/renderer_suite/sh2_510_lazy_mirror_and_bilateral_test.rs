@@ -172,4 +172,15 @@ fn bilateral_temp_is_released_when_switching_away_from_enhanced_edition_soft() {
     );
     render_empty_frame(&ctx);
     assert!(!ctx.is_bilateral_temp_allocated());
+
+    // Re-allocate under `EnhancedEditionSoft`, then disable soft shadow blur.
+    ctx.update_shadow_config(ShadowQualityMode::EnhancedEditionSoft, 0.5, 0.5);
+    render_empty_frame(&ctx);
+    assert!(ctx.is_bilateral_temp_allocated());
+
+    ctx.set_soft_shadow_blur_enabled(false);
+    assert!(
+        !ctx.is_bilateral_temp_allocated(),
+        "set_soft_shadow_blur_enabled(false) must release bilateral_temp immediately"
+    );
 }

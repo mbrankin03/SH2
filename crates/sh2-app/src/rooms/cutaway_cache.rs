@@ -345,5 +345,17 @@ mod tests {
         assert!(!low_ram.contains_key("a", CutawayQuality::Sh2eeHd));
         assert!(low_ram.contains_key("b", CutawayQuality::Sh2eeHd));
         assert!(low_ram.contains_key("c", CutawayQuality::Sh2eeHd));
+
+        // Oversized single entry (> 16 MiB budget, e.g. 24 MiB) must terminate eviction without
+        // looping infinitely, evict all older entries, and retain the active oversized entry.
+        low_ram.insert(
+            ("oversized_4k".into(), CutawayQuality::Sh2eeHd),
+            sized_asset(99, 24 * MIB),
+        );
+        assert_eq!(low_ram.len(), 1);
+        assert_eq!(low_ram.total_bytes(), 24 * MIB);
+        assert!(!low_ram.contains_key("b", CutawayQuality::Sh2eeHd));
+        assert!(!low_ram.contains_key("c", CutawayQuality::Sh2eeHd));
+        assert!(low_ram.contains_key("oversized_4k", CutawayQuality::Sh2eeHd));
     }
 }

@@ -40,8 +40,13 @@ impl TextRasterizer {
         }
         self.width = width;
         self.height = height;
+        let new_len = width * height * 4;
+        let shrinking = new_len < self.pixels.capacity();
         self.pixels.clear();
-        self.pixels.resize(width * height * 4, 0);
+        self.pixels.resize(new_len, 0);
+        if shrinking {
+            self.pixels.shrink_to_fit();
+        }
         true
     }
 

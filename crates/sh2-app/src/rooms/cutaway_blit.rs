@@ -115,11 +115,6 @@ pub(crate) fn blit_cutaway_into_rasterizer(
     aspect_mode: sh2_core::CutawayAspectMode,
     quads: &[OverlaySpriteQuad],
 ) -> CutawayViewportTransform {
-    ensure_cutaway_cached(cache, base_pic, quality);
-    for q in quads {
-        ensure_cutaway_cached(cache, q.sheet_name, quality);
-    }
-
     let fs_layout =
         sh2_core::FullscreenImageLayout::compute(vp_w as f32, vp_h as f32, base_pic, aspect_mode);
 
@@ -139,6 +134,9 @@ pub(crate) fn blit_cutaway_into_rasterizer(
     let cx1 = vx0 + fs_layout.canvas.canvas_right;
     let cy1 = vy0 + fs_layout.canvas.canvas_bottom;
 
+    // Ensure `base_pic` is loaded immediately before blitting so overlay sheets never evict it
+    // under tight byte budgets (`low_ram_profile` 16 MiB / desktop 64 MiB; `SH2-510`).
+    ensure_cutaway_cached(cache, base_pic, quality);
     if let Some(base_tex) = cache.get(base_pic, quality) {
         let (rgba, tw, th) = (
             base_tex.texture.rgba.as_slice(),
@@ -181,6 +179,7 @@ pub(crate) fn blit_cutaway_into_rasterizer(
     let draw_y = vy0 + vp_transform.offset_y;
     let clip_rect = [cx0, cy0, cx1, cy1];
     for quad in quads {
+        ensure_cutaway_cached(cache, quad.sheet_name, quality);
         if let Some(sheet_tex) = cache.get(quad.sheet_name, quality) {
             let tris = quad.to_viewport_triangles(
                 draw_x,

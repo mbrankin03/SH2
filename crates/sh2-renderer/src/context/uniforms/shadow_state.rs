@@ -25,9 +25,14 @@ impl RenderContext {
     }
 
     /// Enables or disables the 4-pass PS2 ping-pong soft stencil shadow blur (`0x001767e0`).
+    /// Disabling soft shadow blur immediately releases any lazily allocated `bilateral_temp`
+    /// target (`native-upgrade`, `SH2-510`).
     pub fn set_soft_shadow_blur_enabled(&self, enabled: bool) {
         self.soft_shadow_blur_enabled
             .store(enabled, std::sync::atomic::Ordering::Relaxed);
+        if !enabled {
+            self.shadow_blur_pipeline.invalidate_bilateral_temp();
+        }
     }
 
     /// Sets the PS2 GS stencil shadow composite blend mode (`0x00175f90`: `0x8000000052` vs `0x8000000046`).

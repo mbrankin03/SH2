@@ -67,9 +67,35 @@ impl RenderContext {
         skeletal_meshes: &[SkeletalDrawItem],
         vis_filter: Option<&MapPartVisibilityFilter>,
     ) -> Option<PlanarMirrorSpec> {
-        let prepared = prepared?;
+        let Some(prepared) = prepared else {
+            // Release lazy Pass 0d `Depth24PlusStencil8` target on frames without an active
+            // planar mirror so non-mirror rooms retain 0 VRAM (`native-upgrade`, `SH2-510`).
+            self.clear_mirror_targets();
+            return None;
+        };
         let mirror_spec = prepared.spec;
         let refl_frustum = prepared.refl_frustum.as_ref();
+
+        let width = self.config.width.max(1);
+        let height = self.config.height.max(1);
+        let mut stencil_guard = match self.mirror_stencil_depth.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if stencil_guard
+            .as_ref()
+            .is_none_or(|t| t.width != width || t.height != height)
+        {
+            *stencil_guard = Some(Self::create_mirror_stencil_depth_target(
+                &self.device,
+                width,
+                height,
+            ));
+        }
+        let stencil_view = &stencil_guard
+            .as_ref()
+            .expect("mirror stencil depth target just initialized")
+            .view;
 
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Stenciled Planar Mirror Pass"),
@@ -82,7 +108,7 @@ impl RenderContext {
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &self.stencil_depth_view,
+                view: stencil_view,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(0.0),
                     store: wgpu::StoreOp::Discard,

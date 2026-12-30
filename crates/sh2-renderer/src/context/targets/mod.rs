@@ -20,6 +20,15 @@ pub struct TextureTarget {
     pub view: wgpu::TextureView,
 }
 
+/// Lazily allocated `Depth24PlusStencil8` depth-stencil target used exclusively by Pass 0d
+/// (Stenciled Planar Mirror Pass in `er01`/`ap84`/`th09`; `native-upgrade`, `SH2-510`).
+pub struct MirrorStencilDepthTarget {
+    pub width: u32,
+    pub height: u32,
+    pub texture: wgpu::Texture,
+    pub view: wgpu::TextureView,
+}
+
 /// Lazily allocated Contact GTAO intermediate HDR target and compute bind groups
 /// (`SH2-102`, `SH2-295`, `SH2-504`).
 pub struct GtaoTargetResources {
@@ -235,5 +244,37 @@ impl RenderContext {
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         TextureTarget { texture, view }
+    }
+
+    /// Creates the Pass 0d planar mirror `Depth24PlusStencil8` depth-stencil target at `(width, height)`
+    /// on demand (`native-upgrade`, `SH2-510`).
+    pub(crate) fn create_mirror_stencil_depth_target(
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+    ) -> MirrorStencilDepthTarget {
+        let width = width.max(1);
+        let height = height.max(1);
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Planar Mirror Depth24PlusStencil8 Texture (SH2-510)"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: shadow::StencilShadowPipeline::STENCIL_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        MirrorStencilDepthTarget {
+            width,
+            height,
+            texture,
+            view,
+        }
     }
 }

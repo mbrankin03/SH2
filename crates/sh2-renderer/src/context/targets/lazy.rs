@@ -114,6 +114,28 @@ impl RenderContext {
         self.shadow_atlas_target.read().is_ok_and(|g| g.is_some())
     }
 
+    /// Returns `true` if the Pass 0d planar mirror `Depth24PlusStencil8` target is currently
+    /// allocated in VRAM (`native-upgrade`, `SH2-510`).
+    #[must_use]
+    pub fn is_mirror_stencil_depth_allocated(&self) -> bool {
+        self.mirror_stencil_depth.lock().is_ok_and(|g| g.is_some())
+    }
+
+    /// Returns `true` if the full-resolution `EnhancedEditionSoft` separable bilateral shadow
+    /// intermediate texture is currently allocated in VRAM (`native-upgrade`, `SH2-510`).
+    #[must_use]
+    pub fn is_bilateral_temp_allocated(&self) -> bool {
+        self.shadow_blur_pipeline.is_bilateral_temp_allocated()
+    }
+
+    /// Immediately releases the lazily allocated Pass 0d planar mirror `Depth24PlusStencil8`
+    /// target from VRAM (`native-upgrade`, `SH2-510`).
+    pub fn clear_mirror_targets(&self) {
+        if let Ok(mut guard) = self.mirror_stencil_depth.lock() {
+            *guard = None;
+        }
+    }
+
     // ── 1. SMAA 1x lazy resources ───────────────────────────────────────────────────────────────
 
     pub(super) fn build_smaa_resources(&self, width: u32, height: u32) -> SmaaTargetResources {

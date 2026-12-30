@@ -227,7 +227,12 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         #[cfg(feature = "dev-tools")]
         horror_triggers_room: rooms::horror_triggers_room::HorrorTriggersRoomState::default(),
         #[cfg(feature = "dev-tools")]
-        story_progression_room: rooms::story_progression_room::StoryProgressionRoomState::default(),
+        story_progression_room: {
+            let mut spr = rooms::story_progression_room::StoryProgressionRoomState::default();
+            spr.cutaway_cache
+                .set_low_ram_profile(startup_config.video.handheld_low_ram_mode);
+            spr
+        },
         #[cfg(feature = "dev-tools")]
         loading_screen_test: rooms::loading_screen_room::LoadingScreenTestState::from_config(
             &menu_ctrl.options_menu.original_config,
@@ -399,7 +404,9 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         cursor_grabbed_for_camera: false,
         last_cursor_visible: None,
         native_cutaway_surface: None,
-        cutaway_cache: rooms::cutaway_cache::CutawayLruCache::default(),
+        cutaway_cache: rooms::cutaway_cache::CutawayLruCache::for_low_ram_profile(
+            startup_config.video.handheld_low_ram_mode,
+        ),
         last_menu_state_log: String::new(),
         last_menu_revision: u64::MAX,
         active_audio_device: target_audio_device,

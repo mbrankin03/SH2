@@ -347,9 +347,12 @@ pub(super) fn init_ui_overlay_resources(
             )
         });
 
-    // Dynamic native-resolution UI overlay textures and software text rasterizers (`SH2-124`).
-    let ((text_w, text_h), (inv_w, inv_h)) =
-        crate::state::compute_ui_overlay_sizes(swapchain_size.0, swapchain_size.1);
+    // Dynamic native-resolution UI overlay textures and software text rasterizers (`SH2-124`, `SH2-510`).
+    let ((text_w, text_h), (inv_w, inv_h)) = crate::state::compute_ui_overlay_sizes(
+        swapchain_size.0,
+        swapchain_size.1,
+        startup_config.video.handheld_low_ram_mode,
+    );
     let menu_rasterizer = TextRasterizer::new(text_w as usize, text_h as usize);
 
     let menu_text_texture = device.create_texture(&wgpu::TextureDescriptor {

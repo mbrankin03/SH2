@@ -282,6 +282,17 @@ impl AppState {
             &mut self.campaign_stage_models,
             &mut self.enemy_assets,
         );
+        self.cutaway_cache
+            .set_low_ram_profile(handheld_low_ram_mode);
+        #[cfg(feature = "dev-tools")]
+        self.story_progression_room
+            .cutaway_cache
+            .set_low_ram_profile(handheld_low_ram_mode);
+        self.resize_ui_overlays_for_profile(
+            self.surface_config.width,
+            self.surface_config.height,
+            handheld_low_ram_mode,
+        );
     }
 
     /// Polls all in-flight background asset preparation jobs (`room`, `fmv`, `cutscene`,

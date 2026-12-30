@@ -45,27 +45,27 @@ fn prepare_map_texture_cpu_keeps_native_cutout_at_1_mip_and_caps_4k_at_512() {
 }
 
 #[test]
-fn sh2_470_packed_atlas_cutout_stays_capped_at_512_even_in_enhanced_mode() {
-    // 512x512 packed atlas cutout stays at 1 mip + 1x bilinear (`MXL = 0`, `Levels = 1`).
-    let mut native = vec![200u8; 512 * 512 * 4];
-    native[3] = 0;
+fn sh2_486_packed_atlas_enhanced_policy_and_vanilla_ps2_parity() {
+    // 1. Cutout packed atlas in Enhanced mode keeps the 512 mip floor (zero-gutter foliage
+    //    bleed guard, verified on `ca11` `tid=4656`) while enabling 16x aniso (`!use_bilinear_1x`).
+    let mut native_cutout = vec![200u8; 512 * 512 * 4];
+    native_cutout[3] = 0;
     let prep_512 = prepare_map_texture_cpu_with_policy(
         512,
         512,
-        native,
+        native_cutout.clone(),
         false,
         true,
         MapCutoutMipPolicy::EnhancedCoveragePreserving,
     );
-    assert!(prep_512.use_bilinear_1x);
+    assert!(!prep_512.use_bilinear_1x);
     assert_eq!(prep_512.mip_levels.len(), 1);
     assert_eq!(
         (prep_512.mip_levels[0].0, prep_512.mip_levels[0].1),
         (512, 512)
     );
 
-    // 2048x2048 packed atlas cutout (e.g. `4660.dds` power lines / `4656.dds` pine boughs)
-    // stays capped at `512` (2048 -> 1024 -> 512) + `use_bilinear_1x = true`.
+    // 2048x2048 cutout packed atlas (`4660.dds` / `4656.dds`) keeps 512 floor + 16x aniso.
     let mut atlas_2k = vec![0u8; 2048 * 2048 * 4];
     for px in atlas_2k.as_chunks_mut::<4>().0.iter_mut().step_by(4) {
         px[0] = 180;
@@ -81,9 +81,45 @@ fn sh2_470_packed_atlas_cutout_stays_capped_at_512_even_in_enhanced_mode() {
         true,
         MapCutoutMipPolicy::EnhancedCoveragePreserving,
     );
-    assert!(prep_2k.use_bilinear_1x);
+    assert!(!prep_2k.use_bilinear_1x);
     let dims: Vec<(u32, u32)> = prep_2k.mip_levels.iter().map(|m| (m.0, m.1)).collect();
     assert_eq!(dims, vec![(2048, 2048), (1024, 1024), (512, 512)]);
+
+    // 2. Opaque packed atlas in Enhanced mode gets full albedo-only mip chain + 16x aniso.
+    let opaque_64 = vec![200u8; 64 * 64 * 4];
+    let prep_enh_opaque = prepare_map_texture_cpu_with_policy(
+        64,
+        64,
+        opaque_64.clone(),
+        false,
+        true,
+        MapCutoutMipPolicy::EnhancedCoveragePreserving,
+    );
+    assert!(!prep_enh_opaque.use_bilinear_1x);
+    assert_eq!(prep_enh_opaque.mip_levels.len(), 7); // 64 -> 32 -> 16 -> 8 -> 4 -> 2 -> 1
+
+    // 3. Strict VanillaPs2 keeps Levels = 1 + 1x bilinear on BOTH cutout and opaque packed atlases.
+    let prep_van_cutout = prepare_map_texture_cpu_with_policy(
+        512,
+        512,
+        native_cutout,
+        false,
+        true,
+        MapCutoutMipPolicy::VanillaPs2,
+    );
+    assert!(prep_van_cutout.use_bilinear_1x);
+    assert_eq!(prep_van_cutout.mip_levels.len(), 1);
+
+    let prep_van_opaque = prepare_map_texture_cpu_with_policy(
+        64,
+        64,
+        opaque_64,
+        false,
+        true,
+        MapCutoutMipPolicy::VanillaPs2,
+    );
+    assert!(prep_van_opaque.use_bilinear_1x);
+    assert_eq!(prep_van_opaque.mip_levels.len(), 1);
 }
 
 #[test]

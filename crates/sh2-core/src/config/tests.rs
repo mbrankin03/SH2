@@ -109,7 +109,7 @@ fn test_config_defaults_and_cycling() {
     preset_cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
     assert!(!preset_cfg.video.aces_tonemapping);
     assert!(!preset_cfg.video.contact_gtao);
-    assert_eq!(preset_cfg.video.anti_aliasing, AntiAliasingMode::SmaaHigh);
+    assert_eq!(preset_cfg.video.anti_aliasing, AntiAliasingMode::Msaa4x);
     assert_eq!(
         preset_cfg.video.film_grain_style,
         FilmGrainStyle::Sh2EeVirtualScaled
@@ -361,6 +361,7 @@ fn test_handheld_low_ram_profile_and_ps2_authentic_untouched() {
         cfg.video.shadow_quality,
         ShadowQualityMode::EnhancedEditionSoft
     );
+    assert_eq!(cfg.video.anti_aliasing, AntiAliasingMode::SmaaHigh);
     assert!(!cfg.video.clustered_lighting);
     assert!(!cfg.video.contact_gtao);
     assert!(!cfg.video.volumetric_light);

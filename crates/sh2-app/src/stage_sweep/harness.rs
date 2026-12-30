@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use glam::Vec3;
 use sh2_assets::{parse_cld, AssetPathResolver};
 use sh2_core::campaign::stage_runtime::evaluate_map_visibility_filter;
-use sh2_core::config::{OutdoorStreamingMode, WorldTextureQuality};
+use sh2_core::config::{AntiAliasingMode, OutdoorStreamingMode, WorldTextureQuality};
 use sh2_core::events::stageparts::{MapPartVisibilityFilter, StagePartsState};
 use sh2_core::scenario::ScenarioKind;
 use sh2_core::world::OutdoorTileStreamer;
@@ -163,9 +163,13 @@ impl HeadlessRoomHarness {
                 self.ctx.set_contact_gtao_enabled(false);
             }
             VisualSweepMode::Enhanced => {
-                let msaa = if self.ctx.is_msaa4x_supported() { 4 } else { 1 };
-                self.ctx.set_msaa_sample_count(msaa);
-                self.ctx.set_smaa_quality(SmaaQuality::High);
+                let (smaa_quality, msaa_samples) =
+                    crate::rooms::combat_arena::render::resolve_effective_aa(
+                        AntiAliasingMode::Msaa4x,
+                        self.ctx.is_msaa4x_supported(),
+                    );
+                self.ctx.set_msaa_sample_count(msaa_samples);
+                self.ctx.set_smaa_quality(smaa_quality);
                 self.ctx.set_contact_gtao_enabled(true);
             }
         }

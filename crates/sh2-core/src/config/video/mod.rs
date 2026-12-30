@@ -120,8 +120,8 @@ pub struct VideoOptions {
     /// Disabled (`false`) in `Ps2Authentic` and `Sh2ee`; enabled (`true`) in `NativeEnhanced`.
     #[serde(default)]
     pub clustered_lighting: bool,
-    /// Pre-grain morphological anti-aliasing (`native-upgrade`, `SH2-86`).
-    /// `Off` in `Ps2Authentic` and `Sh2ee`; `SmaaHigh` in `NativeEnhanced`.
+    /// Pre-grain morphological SMAA 1x (`SH2-86`) or hardware 4x/8x MSAA + A2C (`SH2-433`).
+    /// `Off` in `Ps2Authentic` and `Sh2ee`; `Msaa4x` in `NativeEnhanced` (`SH2-486`).
     #[serde(default)]
     pub anti_aliasing: AntiAliasingMode,
     /// Film grain tiling & tint style (`SH2-86`).

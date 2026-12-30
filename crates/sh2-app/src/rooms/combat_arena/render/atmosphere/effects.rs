@@ -356,17 +356,9 @@ pub(crate) fn update_post_process_uniforms(
     state
         .render_ctx
         .set_clustered_lighting_enabled(video.clustered_lighting);
-    // Live toggle for Pre-Grain SMAA 1x (`SH2-86`) or Hardware 4x/8x MSAA + A2C (`SH2-433`).
-    let (smaa_quality, msaa_samples) = match video.anti_aliasing {
-        sh2_core::config::AntiAliasingMode::Off => (sh2_renderer::post::SmaaQuality::Off, 1),
-        sh2_core::config::AntiAliasingMode::SmaaLow => (sh2_renderer::post::SmaaQuality::Low, 1),
-        sh2_core::config::AntiAliasingMode::SmaaHigh => (sh2_renderer::post::SmaaQuality::High, 1),
-        sh2_core::config::AntiAliasingMode::SmaaUltra => {
-            (sh2_renderer::post::SmaaQuality::Ultra, 1)
-        }
-        sh2_core::config::AntiAliasingMode::Msaa4x => (sh2_renderer::post::SmaaQuality::Off, 4),
-        sh2_core::config::AntiAliasingMode::Msaa8x => (sh2_renderer::post::SmaaQuality::Off, 8),
-    };
+    // Live toggle for Pre-Grain SMAA 1x (`SH2-86`) or Hardware 4x/8x MSAA + A2C (`SH2-433`, `SH2-486`).
+    let (smaa_quality, msaa_samples) =
+        resolve_effective_aa(video.anti_aliasing, state.render_ctx.is_msaa4x_supported());
     state.render_ctx.set_smaa_quality(smaa_quality);
     state.render_ctx.set_msaa_sample_count(msaa_samples);
     // Live HDR calibration update (`SH2-97`) whenever an `Rgba16Float` scRGB swapchain is active.
@@ -426,4 +418,78 @@ pub(crate) fn update_post_process_uniforms(
             photo_params: [vignette_strength, 0.0, 0.0, 0.0],
             ..sh2_renderer::post::PostUniforms::default()
         });
+}
+
+/// Resolves effective `(SmaaQuality, msaa_sample_count)` from `AntiAliasingMode` and GPU
+/// adapter 4x MSAA support (`SH2-433`, `SH2-486`).
+///
+/// Strict `AntiAliasingMode::Off` (`Ps2Authentic` / `Sh2ee`) always returns `(Off, 1)`.
+/// When `Msaa4x` or `Msaa8x` is selected on an adapter without 4x MSAA support, cleanly falls
+/// back to `(SmaaQuality::High, 1)` rather than silently disabling anti-aliasing.
+#[must_use]
+pub(crate) const fn resolve_effective_aa(
+    mode: sh2_core::config::AntiAliasingMode,
+    msaa4x_supported: bool,
+) -> (sh2_renderer::post::SmaaQuality, u32) {
+    match mode {
+        sh2_core::config::AntiAliasingMode::Off => (sh2_renderer::post::SmaaQuality::Off, 1),
+        sh2_core::config::AntiAliasingMode::SmaaLow => (sh2_renderer::post::SmaaQuality::Low, 1),
+        sh2_core::config::AntiAliasingMode::SmaaHigh => (sh2_renderer::post::SmaaQuality::High, 1),
+        sh2_core::config::AntiAliasingMode::SmaaUltra => {
+            (sh2_renderer::post::SmaaQuality::Ultra, 1)
+        }
+        sh2_core::config::AntiAliasingMode::Msaa4x => {
+            if msaa4x_supported {
+                (sh2_renderer::post::SmaaQuality::Off, 4)
+            } else {
+                (sh2_renderer::post::SmaaQuality::High, 1)
+            }
+        }
+        sh2_core::config::AntiAliasingMode::Msaa8x => {
+            if msaa4x_supported {
+                (sh2_renderer::post::SmaaQuality::Off, 8)
+            } else {
+                (sh2_renderer::post::SmaaQuality::High, 1)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_effective_aa;
+    use sh2_core::config::AntiAliasingMode;
+    use sh2_renderer::post::SmaaQuality;
+
+    #[test]
+    fn sh2_486_msaa_falls_back_to_smaa_high_when_unsupported() {
+        assert_eq!(
+            resolve_effective_aa(AntiAliasingMode::Off, false),
+            (SmaaQuality::Off, 1)
+        );
+        assert_eq!(
+            resolve_effective_aa(AntiAliasingMode::Off, true),
+            (SmaaQuality::Off, 1)
+        );
+        assert_eq!(
+            resolve_effective_aa(AntiAliasingMode::Msaa4x, true),
+            (SmaaQuality::Off, 4)
+        );
+        assert_eq!(
+            resolve_effective_aa(AntiAliasingMode::Msaa4x, false),
+            (SmaaQuality::High, 1)
+        );
+        assert_eq!(
+            resolve_effective_aa(AntiAliasingMode::Msaa8x, true),
+            (SmaaQuality::Off, 8)
+        );
+        assert_eq!(
+            resolve_effective_aa(AntiAliasingMode::Msaa8x, false),
+            (SmaaQuality::High, 1)
+        );
+        assert_eq!(
+            resolve_effective_aa(AntiAliasingMode::SmaaHigh, false),
+            (SmaaQuality::High, 1)
+        );
+    }
 }

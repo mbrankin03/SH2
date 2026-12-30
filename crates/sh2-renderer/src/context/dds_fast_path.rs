@@ -243,10 +243,14 @@ pub fn prepare_map_texture_from_map_tex_with_atlas_mode(
     )
 }
 
-/// Runs pure CPU preparation for a [`MapTexture`] separating wrapping cutouts
-/// (`has_cutout && !is_packed_atlas`) under [`MapCutoutMipPolicy::EnhancedCoveragePreserving`]
-/// from packed zero-gutter atlases (`!wrap_u && !wrap_v`) and strict `VanillaPs2` mode (`Levels = 1`
-/// / `512` cap, `use_bilinear_1x = true`) (`SH2-257`, `SH2-470`).
+/// Runs pure CPU preparation for a [`MapTexture`] honoring [`MapCutoutMipPolicy`] (`SH2-257`,
+/// `SH2-470`, `SH2-486`): strict `VanillaPs2` keeps `Levels = 1` / `512` cap + `use_bilinear_1x =
+/// true` on both cutouts and packed atlases (`!wrap_u && !wrap_v`), while
+/// [`MapCutoutMipPolicy::EnhancedCoveragePreserving`] enables 16x anisotropic filtering
+/// (`use_bilinear_1x = false`) across all `.map` textures, generates full albedo-only mip chains
+/// on opaque packed atlases and wrapping cutouts, and preserves the `512` mip floor on cutout
+/// packed atlases (`has_cutout && is_packed_atlas`) to prevent zero-gutter foliage seam bleed
+/// while keeping 4K PBR normal maps suppressed on packed atlases via [`prepare_4k_map_normal_cpu`].
 #[must_use]
 pub fn prepare_map_texture_from_map_tex_with_policy(
     tex: MapTexture,
@@ -258,13 +262,14 @@ pub fn prepare_map_texture_from_map_tex_with_policy(
     let h0 = (tex.height as u32).max(1);
     let can_use_bc =
         supports_bc && w0 >= 16 && h0 >= 16 && w0.is_multiple_of(4) && h0.is_multiple_of(4);
+    let cap_packed_atlas = is_packed_atlas && cutout_policy == MapCutoutMipPolicy::VanillaPs2;
 
     if can_use_bc && tex.kind == MapTexture::KIND_DXT1 && is_opaque_bc1_blocks(&tex.data) {
         let bw = (w0 as usize).div_ceil(4);
         let bh = (h0 as usize).div_ceil(4);
         let level0_len = bw * bh * 8;
         if tex.data.len() >= level0_len {
-            if is_packed_atlas
+            if cap_packed_atlas
                 && w0 <= MAP_CUTOUT_NATIVE_MIP_FLOOR
                 && h0 <= MAP_CUTOUT_NATIVE_MIP_FLOOR
             {
@@ -286,7 +291,7 @@ pub fn prepare_map_texture_from_map_tex_with_policy(
                 let mut mip_levels = Vec::with_capacity(chain.len());
                 mip_levels.push((w0, h0, level0_bc));
                 for (mw, mh, mip_rgba) in chain.into_iter().skip(1) {
-                    if is_packed_atlas
+                    if cap_packed_atlas
                         && mw < MAP_CUTOUT_NATIVE_MIP_FLOOR
                         && mh < MAP_CUTOUT_NATIVE_MIP_FLOOR
                     {
@@ -303,7 +308,7 @@ pub fn prepare_map_texture_from_map_tex_with_policy(
                     height: h0,
                     format: TextureCompressionLayout::Bc1.texture_format(),
                     compression: TextureCompressionLayout::Bc1,
-                    use_bilinear_1x: is_packed_atlas,
+                    use_bilinear_1x: cap_packed_atlas,
                     mip_levels,
                 });
             }
@@ -331,16 +336,18 @@ pub fn prepare_map_texture_from_map_tex_with_policy(
                 let mut level0_bc = tex.data;
                 level0_bc.truncate(level0_len);
 
-                let cap_at_512 = is_packed_atlas
-                    || (has_cutout && cutout_policy == MapCutoutMipPolicy::VanillaPs2);
+                let cap_at_512 = (has_cutout && is_packed_atlas)
+                    || (cutout_policy == MapCutoutMipPolicy::VanillaPs2
+                        && (is_packed_atlas || has_cutout));
                 if cap_at_512 {
+                    let use_bilinear_1x = cutout_policy == MapCutoutMipPolicy::VanillaPs2;
                     if w0 <= MAP_CUTOUT_NATIVE_MIP_FLOOR && h0 <= MAP_CUTOUT_NATIVE_MIP_FLOOR {
                         return Some(PreparedGpuTexture {
                             width: w0,
                             height: h0,
                             format: TextureCompressionLayout::Bc3.texture_format(),
                             compression: TextureCompressionLayout::Bc3,
-                            use_bilinear_1x: true,
+                            use_bilinear_1x,
                             mip_levels: vec![(w0, h0, level0_bc)],
                         });
                     }
@@ -361,7 +368,7 @@ pub fn prepare_map_texture_from_map_tex_with_policy(
                         height: h0,
                         format: TextureCompressionLayout::Bc3.texture_format(),
                         compression: TextureCompressionLayout::Bc3,
-                        use_bilinear_1x: true,
+                        use_bilinear_1x,
                         mip_levels,
                     });
                 }

@@ -2,6 +2,8 @@
 //! for 3D Stage Exploration & Combat Arena (`SH2-13` / `SH2-57` / `SH2-63`).
 
 mod atmosphere;
+
+pub(crate) use atmosphere::resolve_effective_aa;
 mod cutscene;
 mod scene;
 mod simulation;

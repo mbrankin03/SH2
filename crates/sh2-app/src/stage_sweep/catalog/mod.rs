@@ -1,4 +1,4 @@
-//! Retail room & stage catalog enumerator for the autonomous 214-room visual sweep (`SH2-290`).
+//! Retail room & stage catalog enumerator for the autonomous 212-room visual sweep (`SH2-290`).
 //!
 //! Enumerates:
 //! 1. All playable indoor `.map` + `.cld` room pairs across the 12 indoor `Stage_Data::glb_crd`
@@ -129,7 +129,7 @@ fn parse_room_number(room_id: &str) -> Option<u16> {
     digits.parse::<u16>().ok()
 }
 
-/// Enumerates all ~214 playable retail indoor rooms plus outdoor stage anchors under `resolver`.
+/// Enumerates all 212 playable retail indoor rooms plus outdoor stage anchors under `resolver`.
 #[must_use]
 pub fn enumerate_retail_sweep_catalog(
     resolver: &AssetPathResolver,

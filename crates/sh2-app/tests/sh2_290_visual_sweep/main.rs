@@ -1,5 +1,5 @@
 //! Calibration / mutation self-tests and fast headless GPU integration tests for the
-//! autonomous 214-room visual, luminance & `16x16`-tile oscillation flicker sweep (`SH2-290`).
+//! autonomous 212-room visual, luminance & `16x16`-tile oscillation flicker sweep (`SH2-290`).
 
 #![cfg(feature = "dev-tools")]
 

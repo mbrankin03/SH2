@@ -6,8 +6,6 @@ use crate::light::{
     CharacterLightPool, CharacterLightType, SpotlightUniforms, CHARACTER_POOL_LINEAR_SCALE,
     MODEL3_LIGHT_ENV_RADIUS_MM,
 };
-use crate::skeletal::{SortedTransparentRun, TransparentSortScratch};
-use crate::SkeletalDrawItem;
 
 /// Actor class for 1:1 `sh2gfw_check_LightChr` (`SLUS_202.28` `0x00130ae0`, `sh2pc.exe`
 /// `FUN_00508d50` `0x00508d50`) and Wood Side Rm 205 item `0x516` (`mne.mdl`) lighting.
@@ -53,63 +51,6 @@ pub(crate) fn classify_character_light_actor(
         return CharacterLightActorKind::UncollectedFlashlightProp;
     }
     CharacterLightActorKind::Other
-}
-
-/// Per-frame CPU scratch & per-draw-item sorted run tables backing `RenderContext`'s shared
-/// transparent skeletal index buffers (`SH2-228`, `SH2-294`).
-///
-/// Owns the single shared [`TransparentSortScratch`] + `active_prims_scratch` reused across all
-/// skeletal draw items so individual [`crate::skeletal::GpuSkeletalMesh`] instances allocate zero
-/// bytes of sort scratch.
-#[derive(Debug, Default)]
-pub(crate) struct SkeletalTransparentSortPool {
-    pub(crate) main_indices: Vec<u32>,
-    pub(crate) main_item_runs: Vec<Vec<SortedTransparentRun>>,
-    pub(crate) reflection_indices: Vec<u32>,
-    pub(crate) reflection_item_runs: Vec<Vec<SortedTransparentRun>>,
-    pub(super) sort_scratch: TransparentSortScratch,
-    pub(super) active_prims_scratch: Vec<bool>,
-}
-
-impl SkeletalTransparentSortPool {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn prepare_pass(
-        indices: &mut Vec<u32>,
-        item_runs: &mut Vec<Vec<SortedTransparentRun>>,
-        sort_scratch: &mut TransparentSortScratch,
-        active_prims_scratch: &mut Vec<bool>,
-        skeletal_meshes: &[SkeletalDrawItem<'_>],
-        view_proj: &glam::Mat4,
-        force_all_full_body: bool,
-        max_indices: usize,
-    ) -> bool {
-        indices.clear();
-        if item_runs.len() < skeletal_meshes.len() {
-            item_runs.resize_with(skeletal_meshes.len(), Vec::new);
-        }
-        for runs in item_runs.iter_mut() {
-            runs.clear();
-        }
-        for (i, (mesh, matrices, _)) in skeletal_meshes.iter().enumerate() {
-            let force_full = force_all_full_body || is_reflected_skin_matrices(matrices);
-            let prev_len = indices.len();
-            if mesh.sort_transparent_into(
-                matrices,
-                view_proj,
-                force_full,
-                sort_scratch,
-                active_prims_scratch,
-                indices,
-                &mut item_runs[i],
-            ) && indices.len() > max_indices
-            {
-                // Exceeded shared pool capacity; truncate this item so draw falls through cleanly to `mesh.index_buffer`.
-                indices.truncate(prev_len);
-                item_runs[i].clear();
-            }
-        }
-        !indices.is_empty()
-    }
 }
 
 /// Returns `true` when the first bone's 3x3 linear basis has a negative determinant

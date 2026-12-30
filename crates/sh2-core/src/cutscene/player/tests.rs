@@ -255,3 +255,70 @@ fn eddie_laura_cutscene_continuity_respects_sh2ee_world_fixes_toggle() {
         enhanced.fade_alpha
     );
 }
+
+#[test]
+fn test_sh2_498_skip_uses_drama_demo_skip_last_fov_scale_and_preserves_on_resize() {
+    use crate::cutscene::widescreen::{
+        compute_widescreen_vertical_fov_radians, AUTHORED_4X3_ASPECT, STANDARD_16X9_ASPECT,
+    };
+    use sh2_assets::formats::demo::DemoCameraOp;
+
+    // Script with an explicit camera plane (500.0) so `fov_y_radians` reflects the exact scale.
+    let mut script = minimal_demo_script(120);
+    script.records[0]
+        .camera_ops
+        .push(DemoCameraOp::Plane(500.0));
+
+    for &(demo_no, expected_play_scale, expected_skip_scale) in &[
+        (7u16, 1.1_f32, 1.15_f32),
+        (90u16, 0.91_f32, 1.0_f32),
+        (93u16, 0.91_f32, 1.0_f32),
+        (100u16, 1.5_f32, 1.0_f32),
+    ] {
+        let mut info = crate::cutscene::catalog::DRAMA_DEMO_CATALOG[0];
+        info.demo_no = demo_no;
+        let mut player = DramaDemoPlayer::new(info, script.clone(), false);
+
+        // During playback (`FUN_004a13c0` `DdsPlay`), camera uses `demo_fov_scale_for_demo_no`.
+        let expected_play_fov = compute_widescreen_vertical_fov_radians(
+            500.0,
+            expected_play_scale,
+            AUTHORED_4X3_ASPECT,
+            CutsceneWidescreenMode::Pillarbox4x3,
+        );
+        assert_eq!(
+            player.camera.fov_y_radians.to_bits(),
+            expected_play_fov.to_bits(),
+            "demo_no={demo_no} playback FOV mismatch"
+        );
+
+        // After `skip()` (`FUN_004a09f0` `DramaDemoSkipLast`), camera uses `demo_skip_last_fov_scale_for_demo_no`.
+        player.skip();
+        assert!(player.skipped_to_last);
+        let expected_skip_fov = compute_widescreen_vertical_fov_radians(
+            500.0,
+            expected_skip_scale,
+            AUTHORED_4X3_ASPECT,
+            CutsceneWidescreenMode::Pillarbox4x3,
+        );
+        assert_eq!(
+            player.camera.fov_y_radians.to_bits(),
+            expected_skip_fov.to_bits(),
+            "demo_no={demo_no} skip-last FOV mismatch"
+        );
+
+        // Resizing via `set_viewport_dimensions` while skipped must preserve the skip-last FOV scale.
+        player.set_viewport_dimensions(1920.0, 1080.0, CutsceneWidescreenMode::Sh2eeZoom16x9);
+        let expected_resized_skip_fov = compute_widescreen_vertical_fov_radians(
+            500.0,
+            expected_skip_scale,
+            STANDARD_16X9_ASPECT,
+            CutsceneWidescreenMode::Sh2eeZoom16x9,
+        );
+        assert_eq!(
+            player.camera.fov_y_radians.to_bits(),
+            expected_resized_skip_fov.to_bits(),
+            "demo_no={demo_no} skip-last FOV must be preserved across set_viewport_dimensions"
+        );
+    }
+}

@@ -144,7 +144,8 @@ impl DramaDemoPlayInfo {
         (self.stream_seek_frames as f64) / (super::CUTSCENE_NATIVE_FPS as f64)
     }
 
-    /// Returns the per-demo FOV scale multiplier (`1.0`, `1.25`, `1.35`, or `1.4`).
+    /// Returns the per-demo playback FOV scale multiplier (`1.0`, `1.1`, `0.91`, or `1.5`;
+    /// `sh2pc.exe` `FUN_004a13c0`, `.data` `0x0088fa44..0x0088fa4c`).
     #[inline]
     pub const fn fov_scale(&self) -> f32 {
         demo_fov_scale_for_demo_no(self.demo_no)

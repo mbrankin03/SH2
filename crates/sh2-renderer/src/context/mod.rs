@@ -142,7 +142,7 @@ pub struct RenderContext {
     pub blood_pipeline: effects::BloodEffectPipeline,
     pub gtao_pipeline: post::ContactGtaoPipeline,
     pub smaa_pipeline: post::SmaaPipeline,
-    pub smaa_resources: RwLock<Option<post::smaa::SmaaResources>>,
+    pub smaa_resources: RwLock<Option<targets::SmaaTargetResources>>,
     pub hdr_output_pipeline: post::HdrOutputPipeline,
     pub hdr_output_resources: RwLock<Option<post::HdrOutputResources>>,
     pub post_pipeline: post::PostProcessPipeline,

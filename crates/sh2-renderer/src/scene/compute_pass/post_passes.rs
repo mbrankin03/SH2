@@ -4,6 +4,7 @@
 //! feedback copies (`sh2gfw_Filter_Blur` `0x00177440` / `sh2gfw_Filter_Retain` `0x00179b10`).
 
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 use crate::RenderContext;
 
@@ -20,7 +21,8 @@ impl RenderContext {
             depth_or_array_layers: 1,
         };
 
-        self.encode_smaa_pass(encoder, workgroups_x, workgroups_y, extent);
+        let smaa_post_bg = self.encode_smaa_pass(encoder, workgroups_x, workgroups_y);
+        let smaa_applied = smaa_post_bg.is_some();
 
         {
             let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -28,10 +30,10 @@ impl RenderContext {
                 timestamp_writes: None,
             });
             cpass.set_pipeline(&self.post_pipeline.pipeline);
-            let post_bind_group = if self.config.enable_fog {
-                &self.post_bind_group_fog
-            } else {
-                &self.post_bind_group_direct
+            let post_bind_group: &wgpu::BindGroup = match smaa_post_bg.as_deref() {
+                Some(bg) => bg,
+                None if self.config.enable_fog => &self.post_bind_group_fog,
+                None => &self.post_bind_group_direct,
             };
             cpass.set_bind_group(0, post_bind_group, &[]);
             cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
@@ -55,7 +57,15 @@ impl RenderContext {
                         timestamp_writes: None,
                     });
                     cpass.set_pipeline(&self.hdr_output_pipeline.pipeline);
-                    let hdr_bg = if self.config.enable_fog {
+                    let hdr_bg = if smaa_applied {
+                        hdr.smaa_bind_group
+                            .as_ref()
+                            .unwrap_or(if self.config.enable_fog {
+                                &hdr.fog_bind_group
+                            } else {
+                                &hdr.direct_bind_group
+                            })
+                    } else if self.config.enable_fog {
                         &hdr.fog_bind_group
                     } else {
                         &hdr.direct_bind_group
@@ -69,26 +79,30 @@ impl RenderContext {
         self.encode_prev_frame_feedback_copy(encoder, extent, hdr_active);
     }
 
-    /// Pre-Grain SMAA 1x (`native-upgrade`, `SH2-86`): runs BEFORE `PostProcessPipeline` so
-    /// alpha-cutout foliage (`SH2-70`) and high-contrast edges are antialiased while the 30 Hz
-    /// film-grain overlay remains crisp on top. Skipped when `SmaaQuality::Off`.
+    /// Pre-Grain SMAA 1x (`native-upgrade`, `SH2-86`, zero-copy `SH2-504`): runs BEFORE
+    /// `PostProcessPipeline` so alpha-cutout foliage (`SH2-70`) and high-contrast edges are
+    /// antialiased while the 30 Hz film-grain overlay remains crisp on top. Skipped when
+    /// `SmaaQuality::Off`.
+    ///
+    /// Returns the cached zero-copy [`crate::post::PostProcessPipeline`] bind group reading
+    /// `smaa.output_view` directly (eliminating the full-resolution `Rgba16Float` copy back into
+    /// `fog_color_texture` / `hdr_color_texture`, ~132 MB/frame saved at 4K).
     fn encode_smaa_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         workgroups_x: u32,
         workgroups_y: u32,
-        extent: wgpu::Extent3d,
-    ) {
+    ) -> Option<Arc<wgpu::BindGroup>> {
         if self.smaa_quality() == crate::post::SmaaQuality::Off {
-            return;
+            return None;
         }
         self.ensure_smaa_allocated();
         if let Ok(smaa_guard) = self.smaa_resources.read() {
-            if let Some(ref smaa) = *smaa_guard {
+            if let Some(ref res) = *smaa_guard {
                 let (edge_bg, weights_bg, blend_bg) = if self.config.enable_fog {
-                    &smaa.fog_bind_groups
+                    &res.smaa.fog_bind_groups
                 } else {
-                    &smaa.direct_bind_groups
+                    &res.smaa.direct_bind_groups
                 };
                 {
                     let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -117,28 +131,10 @@ impl RenderContext {
                     cpass.set_bind_group(0, blend_bg, &[]);
                     cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
                 }
-                let dst_tex = if self.config.enable_fog {
-                    &self.fog_color_texture
-                } else {
-                    &self.hdr_color_texture
-                };
-                encoder.copy_texture_to_texture(
-                    wgpu::ImageCopyTexture {
-                        texture: &smaa.output_texture,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    wgpu::ImageCopyTexture {
-                        texture: dst_tex,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    extent,
-                );
+                return Some(Arc::clone(&res.post_bind_group));
             }
         }
+        None
     }
 
     /// Copies finished LDR (and, when active, `Rgba16Float` scRGB HDR) output into its

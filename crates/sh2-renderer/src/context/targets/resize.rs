@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::{post, shadow};
 
-use super::{GtaoTargetResources, RenderContext};
+use super::RenderContext;
 
 impl RenderContext {
     /// Reconfigures offscreen intermediate targets (Depth, HDR, Fog, and LDR surfaces) when window
@@ -72,68 +72,56 @@ impl RenderContext {
         // Reallocate lazy 4x MSAA targets only if currently allocated (`SH2-433`).
         self.resize_msaa_if_allocated(width, height);
 
-        // Reallocate lazy GTAO target only if currently allocated.
-        if let Ok(mut guard) = self.gtao_resources.write() {
-            if guard.is_some() {
-                let (color_texture, color_view) =
-                    Self::create_gtao_target(&self.device, width, height);
-                let bind_group = self.gtao_pipeline.create_bind_group(
-                    &self.device,
-                    &self.camera_buffer,
-                    &self.depth_sample_view,
-                    &self.hdr_color_view,
-                    &color_view,
-                    &self.screen_shadow_view,
-                );
-                let bind_group_pre_shadow = self.gtao_pipeline.create_bind_group(
-                    &self.device,
-                    &self.camera_buffer,
-                    &self.depth_sample_view,
-                    &self.hdr_color_view,
-                    &color_view,
-                    &self.dummy_shadow_mask_view,
-                );
-                *guard = Some(GtaoTargetResources {
-                    color_texture,
-                    color_view,
-                    bind_group,
-                    bind_group_pre_shadow,
-                });
+        // Reallocate lazy GTAO target only if currently allocated (including zero-copy GTAO -> Fog
+        // bind group, `SH2-504`).
+        {
+            let atlas_guard = self.shadow_atlas_target.read().ok();
+            let atlas_view = atlas_guard
+                .as_deref()
+                .and_then(|g| g.as_ref())
+                .map_or(&self.dummy_depth_view, |t| &t.view);
+            if let Ok(mut guard) = self.gtao_resources.write() {
+                if guard.is_some() {
+                    *guard = Some(self.build_gtao_resources(width, height, atlas_view));
+                }
             }
         }
 
-        // Reallocate lazy SMAA resources only if currently allocated.
+        // Reallocate lazy SMAA resources only if currently allocated (including zero-copy SMAA ->
+        // Post bind group, `SH2-504`).
         if let Ok(mut guard) = self.smaa_resources.write() {
             if guard.is_some() {
-                *guard = Some(post::smaa::SmaaResources::new(
-                    &self.device,
-                    &self.smaa_pipeline,
-                    width,
-                    height,
-                    &self.fog_color_view,
-                    &self.hdr_color_view,
-                ));
+                *guard = Some(self.build_smaa_resources(width, height));
             }
         }
 
-        // Reallocate lazy HDR scRGB output resources only if currently allocated.
-        if let Ok(mut guard) = self.hdr_output_resources.write() {
-            if guard.is_some() {
-                *guard = Some(post::HdrOutputResources::new(
-                    &self.device,
-                    &self.hdr_output_pipeline,
-                    width,
-                    height,
-                    post::HdrOutputTargetInputs {
-                        post_buffer: &self.post_buffer,
-                        fog_color_view: &self.fog_color_view,
-                        hdr_color_view: &self.hdr_color_view,
-                        noise_view: &self.post_pipeline.ps2_noise_view,
-                        noise_sampler: &self.post_pipeline.ps2_noise_sampler,
-                        depth_view: &self.depth_sample_view,
-                        camera_buffer: &self.camera_buffer,
-                    },
-                ));
+        // Reallocate lazy HDR scRGB output resources only if currently allocated (wiring zero-copy
+        // `smaa_output_view` when SMAA is also allocated, `SH2-504`).
+        {
+            let smaa_guard = self.smaa_resources.read().ok();
+            let smaa_output_view = smaa_guard
+                .as_deref()
+                .and_then(|g| g.as_ref())
+                .map(|s| &s.smaa.output_view);
+            if let Ok(mut guard) = self.hdr_output_resources.write() {
+                if guard.is_some() {
+                    *guard = Some(post::HdrOutputResources::new(
+                        &self.device,
+                        &self.hdr_output_pipeline,
+                        width,
+                        height,
+                        post::HdrOutputTargetInputs {
+                            post_buffer: &self.post_buffer,
+                            fog_color_view: &self.fog_color_view,
+                            hdr_color_view: &self.hdr_color_view,
+                            smaa_output_view,
+                            noise_view: &self.post_pipeline.ps2_noise_view,
+                            noise_sampler: &self.post_pipeline.ps2_noise_sampler,
+                            depth_view: &self.depth_sample_view,
+                            camera_buffer: &self.camera_buffer,
+                        },
+                    ));
+                }
             }
         }
 

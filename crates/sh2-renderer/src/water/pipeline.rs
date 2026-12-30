@@ -272,16 +272,23 @@ impl LakeWaterPipeline {
         }
     }
 
-    /// Uploads updated water uniforms and oar ripple state, tracking `uniforms.params[0]` as the
-    /// active water plane Y height in PS2 world mm (`sh2pc.exe` `0x0053efa0` default = `3690.0`).
+    /// Uploads updated water uniforms and oar ripple state, tracking finite `uniforms.params[0]`
+    /// as the active water plane Y height in PS2 world mm (`sh2pc.exe` `0x0053efa0` default = `3690.0`).
     pub fn update(
         &self,
         queue: &wgpu::Queue,
         uniforms: &WaterUniforms,
         ripples: &WaterRippleBuffer,
     ) {
-        self.plane_height_mm
-            .store(uniforms.params[0].to_bits(), Ordering::Relaxed);
+        if uniforms.params[0].is_finite() {
+            self.plane_height_mm
+                .store(uniforms.params[0].to_bits(), Ordering::Relaxed);
+        } else {
+            tracing::warn!(
+                height_mm = uniforms.params[0],
+                "Ignoring non-finite WaterUniforms::params[0]; retaining previous plane height"
+            );
+        }
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(uniforms));
         queue.write_buffer(&self.ripple_buffer, 0, bytemuck::bytes_of(ripples));
     }
@@ -295,8 +302,16 @@ impl LakeWaterPipeline {
 
     /// Uploads the 48x48 `WaterGridSim` heightfield (`hh_class_water_00.c` `0x0025ba70`).
     pub fn update_grid(&self, queue: &wgpu::Queue, heights: &[f32]) {
-        if heights.len() == WATER_GRID_SIZE * WATER_GRID_SIZE {
+        let expected = WATER_GRID_SIZE * WATER_GRID_SIZE;
+        if heights.len() == expected {
             queue.write_buffer(&self.grid_height_buffer, 0, bytemuck::cast_slice(heights));
+        } else {
+            tracing::warn!(
+                got = heights.len(),
+                expected,
+                "Ignoring WaterGridSim heightfield upload with unexpected length"
+            );
+            debug_assert_eq!(heights.len(), expected);
         }
     }
 

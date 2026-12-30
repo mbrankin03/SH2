@@ -84,4 +84,5 @@ mod renderer_suite {
     mod sh2_86_post_smaa_grain_trails_test;
     mod sh2_97_hdr_scrgb_oled_test;
     mod sh2_98_dust_and_fog_test;
+    pub mod water_test_helpers;
 }

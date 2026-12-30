@@ -83,11 +83,14 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     let gx = in.grid_xy.x;
     let gz = in.grid_xy.y;
     let h00 = sample_grid_height(gx, gz);
-    // `SLUS_202.28` `Effect2/hh_class_water_00.c` `Object_Draw` (`0x0025bd00`, lines 370-391):
-    // forward-difference tangents at `500.0` mm spacing crossed via `sceVu0OuterProduct(e1, e2)`.
-    // At border `47u`, use a boundary-safe backward difference (matching `forest_pond.wgsl`
-    // `0x00297230`) instead of PS2's `(uVar6 + 1) % 48` X wrap so `gx == 47` retains upward
-    // `(0, -1, 0)` orientation instead of flipping to `(0, +1, 0)` under Fresnel reflections.
+    // `SLUS_202.28` `Effect2/hh_class_water_00.c` `Object_Draw` (`0x0025bd00`, lines 368-385):
+    // forward-difference tangents at `500.0` mm spacing crossed via `sceVu0OuterProduct(e1, e2)`
+    // (note: `Object_Draw` passes the unnormalized cross product to `Specular_Calculator`
+    // `0x0025bb80`, whereas WGSL normalizes it for Fresnel & reflection perturbation).
+    // Both `hh_class_water_00.c` (`0x0025bd00`, line 369) and `hh_class_water_90.c` (`0x00297230`,
+    // line 161) wrap `(x + 1) % width`; at border `47u`, use a defensive backward difference
+    // (matching `forest_pond.wgsl`) so `gx == 47` retains upward `(0, -1, 0)` orientation instead
+    // of flipping to `(0, +1, 0)` under planar Fresnel reflections.
     let gx1 = select(gx + 1u, gx - 1u, gx == 47u);
     let gz1 = select(gz + 1u, gz - 1u, gz == 47u);
     let dx_sign = select(1.0, -1.0, gx == 47u);

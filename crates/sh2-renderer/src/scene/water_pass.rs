@@ -7,10 +7,11 @@ use crate::frustum::Frustum;
 use crate::{MapDrawItem, RenderContext, SkeletalDrawItem};
 
 impl RenderContext {
-    /// Encodes Pass 0c (Toluca Lake Planar Reflection Pass) into `encoder` when both
-    /// `lake_water_enabled` and `water_reflection_pass_enabled` are active, using the dedicated
-    /// [`Self::water_camera_buffer`] and [`Self::water_geometry_bind_group`] so the entire frame
-    /// submits in a single `CommandEncoder` (`SH2-182`).
+    /// Encodes Pass 0c (Exterior Planar Water Reflection Pass) into `encoder` when
+    /// `water_reflection_pass_enabled` and any of `lake_water_enabled`, `forest_water_enabled`,
+    /// or `toluca_water_enabled` are active, using the dedicated [`Self::water_camera_buffer`] and
+    /// [`Self::water_geometry_bind_group`] so the entire frame submits in a single
+    /// `CommandEncoder` (`SH2-182`).
     pub(super) fn encode_water_reflection_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -39,6 +40,9 @@ impl RenderContext {
         };
         // Read `water_pipeline.plane_height_mm()` when only the 48×48 lake pipeline is active so
         // direct `ctx.water_pipeline.update(...)` calls cannot desync reflection `plane_y`.
+        // Note: all exterior water passes share a single 512×512 reflection target; when multiple
+        // exterior water flags are enabled simultaneously, `plane_y` falls back to
+        // `self.water_plane_height_mm` (last updated by `update_{lake,forest,toluca}_water`).
         let plane_y = if draw_lake && !draw_forest && !draw_toluca {
             self.water_pipeline.plane_height_mm()
         } else {

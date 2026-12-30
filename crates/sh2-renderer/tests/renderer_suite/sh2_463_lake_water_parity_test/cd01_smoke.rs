@@ -8,18 +8,12 @@ use std::path::Path;
 use glam::{Mat4, Vec3};
 use sh2_assets::TextureLoader;
 use sh2_core::config::WaterQualityMode;
-use sh2_core::effects::{
-    water_base_uv_offset, water_dudv_uv_addition, water_room_profile, TolucaLakeWaterSim,
-    FOREST_WATER_DEFAULT_SPOTLIGHT_RGB, LAKE_WATER_AMBIENT_RGBA, LAKE_WATER_GRID_SPACING_MM,
-    LAKE_WATER_LIGHT_ALPHA, LAKE_WATER_LIGHT_BASE_RGB, LAKE_WATER_LIGHT_DIR, ROOM_TOWN_LAKE,
-    WATER_WORLD_SCALE,
-};
+use sh2_core::effects::TolucaLakeWaterSim;
 use sh2_renderer::fog::FogUniforms;
-use sh2_renderer::water::ForestWaterUniforms;
 use sh2_renderer::RenderContext;
 
 use super::super::harness::{readback_ldr_rgba8, save_png_rgba, upload_map_for_tier};
-use super::stitch_side_by_side;
+use super::super::water_test_helpers::{build_toluca_water_uniforms, stitch_side_by_side};
 
 pub(super) fn render_retail_stage38_proof(ctx: &RenderContext, w: u32, h: u32) {
     let resolver = sh2_assets::AssetPathResolver::resolve();
@@ -52,9 +46,6 @@ pub(super) fn render_retail_stage38_proof(ctx: &RenderContext, w: u32, h: u32) {
         sim.step(1.0 / 60.0, [-5_442.584, -99_000.0], false);
     }
     let origin = sim.grid_origin_mm(false);
-    let profile = water_room_profile(ROOM_TOWN_LAKE, 0).unwrap();
-    let timer_ms = 1_500_i64;
-    let base_uv_off = water_base_uv_offset(ROOM_TOWN_LAKE, 0, timer_ms, [origin[0], origin[2]]);
 
     let mut frames = Vec::new();
     for (mode, reflect, label) in [
@@ -62,38 +53,7 @@ pub(super) fn render_retail_stage38_proof(ctx: &RenderContext, w: u32, h: u32) {
         (WaterQualityMode::EnhancedEdition, false, "enhanced"),
         (WaterQualityMode::NativeEnhanced, true, "native"),
     ] {
-        let u = ForestWaterUniforms {
-            origin_spacing: [origin[0], origin[1], origin[2], LAKE_WATER_GRID_SPACING_MM],
-            light_dir: [
-                LAKE_WATER_LIGHT_DIR[0],
-                LAKE_WATER_LIGHT_DIR[1],
-                LAKE_WATER_LIGHT_DIR[2],
-                0.0,
-            ],
-            light_rgba: [
-                FOREST_WATER_DEFAULT_SPOTLIGHT_RGB[0] * LAKE_WATER_LIGHT_BASE_RGB[0],
-                FOREST_WATER_DEFAULT_SPOTLIGHT_RGB[1] * LAKE_WATER_LIGHT_BASE_RGB[1],
-                FOREST_WATER_DEFAULT_SPOTLIGHT_RGB[2] * LAKE_WATER_LIGHT_BASE_RGB[2],
-                LAKE_WATER_LIGHT_ALPHA,
-            ],
-            ambient_rgba: LAKE_WATER_AMBIENT_RGBA,
-            fog_color,
-            params: [6_000.0, 22_000.0, if reflect { 1.0 } else { 0.0 }, 0.75],
-            enhance_params: [
-                mode.shader_mode(),
-                water_dudv_uv_addition(timer_ms),
-                profile.dudv_scale,
-                profile.dudv_spec_scale,
-            ],
-            caustics_and_shore: [
-                profile.spec_mult,
-                profile.spec_uv_mult,
-                profile.shoreline_depth_mm,
-                0.0,
-            ],
-            base_uv_offset: [base_uv_off[0], base_uv_off[1], WATER_WORLD_SCALE, 0.0],
-            ..ForestWaterUniforms::default()
-        };
+        let u = build_toluca_water_uniforms(origin, mode, reflect, fog_color, 6_000.0, 22_000.0);
         ctx.update_toluca_water(u, sim.heights_mm(), reflect);
         ctx.render_scene(Some(&gpu_map), Some(&tex_bgs), &[]);
         let rgba = readback_ldr_rgba8(ctx);

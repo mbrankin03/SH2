@@ -334,7 +334,8 @@ impl CreeperController {
                 None,
                 None,
             );
-            self.anim.update(dt * anim_speed_scale, self.yaw);
+            self.anim.set_playback_rate_scale(anim_speed_scale);
+            self.anim.update(dt, self.yaw);
         }
     }
 }

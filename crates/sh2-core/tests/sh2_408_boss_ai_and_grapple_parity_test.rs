@@ -173,7 +173,7 @@ fn test_sh2_408_pyramid_head_walk_gate_slowmo_alpha_and_bone36_cleave_hit() {
             );
             prev_pos = pos;
         }
-        anim.update(DT_60HZ * 0.25, 0.0);
+        anim.update(DT_60HZ, 0.0);
     }
 
     // 3. Live retail `red.mdl` + `red.anm` bone-36 (`shGetEnemyREDAttackPos` `0x0011ccd0`)
@@ -207,9 +207,7 @@ fn test_sh2_408_pyramid_head_walk_gate_slowmo_alpha_and_bone36_cleave_hit() {
         )),
         None,
     );
-    let blend_dur = arena.ai.enemies[0].anim().transition_duration();
-    arena.ai.enemies[0].anim_mut().update(blend_dur, 0.0);
-    arena.ai.enemies[0].anim_mut().seek_relative_frame(70);
+    arena.ai.enemies[0].anim_mut().cut_to_relative_frame(70);
 
     // Shooting PH mid-swing must preserve `attack_work.prev_weapon_tip` (not wipe it via `init()`).
     arena.ai.enemies[0].attack_work.prev_weapon_tip = Some(Vec3::new(0.0, -300.0, 1390.0));

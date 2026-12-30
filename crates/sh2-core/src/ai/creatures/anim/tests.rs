@@ -383,14 +383,82 @@ fn test_sh2_487_blended_cursor_at_alpha_wall_clock_and_edge_cases() {
     assert_eq!(cur_cross.0, 77);
     assert!((cur_cross.2 - expected_frac).abs() < 1e-4);
 
-    // `set_transition_duration` clamps zero/NaN and reflects custom durations.
+    // `set_transition_duration` clamps zero and falls back to Mode 4 default for non-finite values.
     anim.set_transition_duration(0.0);
     assert_eq!(anim.transition_duration(), 0.001);
     anim.set_transition_duration(f32::NAN);
-    assert_eq!(anim.transition_duration(), 0.001);
+    assert_eq!(anim.transition_duration(), MODE4_POSE_BLEND_DURATION_SECS);
+    anim.set_transition_duration(f32::INFINITY);
+    assert_eq!(anim.transition_duration(), MODE4_POSE_BLEND_DURATION_SECS);
+    anim.set_transition_duration(f32::NEG_INFINITY);
+    assert_eq!(anim.transition_duration(), MODE4_POSE_BLEND_DURATION_SECS);
     anim.set_transition_duration(0.25);
     assert_eq!(anim.transition_duration(), 0.25);
     anim.sync_lying_figure(ScuState::Chase);
     anim.update(0.125, 0.0);
     assert!((anim.blend_factor() - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn test_sh2_487_wall_clock_blend_under_playback_scaling_and_zero_sawtooth() {
+    let vblank = 1.0 / PS2_VBLANK_HZ;
+
+    // 0.25x: Mode 4 completes in exactly 8 VBlanks and agrees with `evaluate_blended_cursor_at_alpha`.
+    let mut anim = CreatureAnimationController::new_lying_figure();
+    anim.sync_lying_figure(ScuState::Chase);
+    anim.set_playback_rate_scale(0.25);
+    for tick in 0..8 {
+        let (_, _, b_alpha0) = anim.evaluate_blended_cursor_at_alpha(0.0);
+        let (_, _, b_alpha5) = anim.evaluate_blended_cursor_at_alpha(0.5);
+        assert_eq!(b_alpha0, tick as f32 * 0.125);
+        assert!((b_alpha5 - ((tick as f32 + 0.5) * 0.125)).abs() < 1e-6);
+        anim.update(vblank, 0.0);
+        assert_eq!(anim.blend_factor(), (tick + 1) as f32 * 0.125);
+        assert_eq!(anim.clip_time(), 0.0);
+    }
+    assert_eq!(anim.evaluate_blended_cursor().0, None);
+    // Post-blend tick scales by 0.25x.
+    anim.update(vblank, 0.0);
+    assert!((anim.clip_time() - vblank * 0.25).abs() < 1e-6);
+
+    // 0.0x: Mode 4 STILL completes in exactly 8 VBlanks while `clip_time` remains frozen at `0.0`.
+    anim.sync_lying_figure(ScuState::Attack);
+    anim.set_playback_rate_scale(0.0);
+    for tick in 1..=8 {
+        anim.update(vblank, 0.0);
+        assert_eq!(anim.blend_factor(), tick as f32 * 0.125);
+        assert_eq!(anim.clip_time(), 0.0);
+    }
+    assert_eq!(anim.evaluate_blended_cursor().0, None);
+    anim.update(vblank, 0.0);
+    assert_eq!(anim.clip_time(), 0.0);
+}
+
+#[test]
+fn test_sh2_487_cut_alpha0_consistency_and_looping_overshoot_root_motion() {
+    let mut anim = CreatureAnimationController::new_lying_figure();
+    anim.sync_lying_figure(ScuState::Chase);
+    // Mid-blend non-zero seek: `evaluate_blended_cursor_at_alpha(0.0)` still holds incoming at frame 0.
+    anim.seek_relative_frame(10);
+    let (_, cur0, b0) = anim.evaluate_blended_cursor_at_alpha(0.0);
+    assert_eq!(b0, 0.0);
+    assert_eq!(cur0, (15, 16, 0.0));
+
+    // `cut_to_relative_frame` clears blend, zeroes `root_motion_delta`, and lands on target frame.
+    anim.update(MODE4_POSE_BLEND_DURATION_SECS + 0.1, 0.0);
+    assert!(anim.root_motion_delta().z > 0.0);
+    anim.sync_lying_figure(ScuState::Attack);
+    anim.cut_to_relative_frame(10);
+    assert_eq!(anim.blend_factor(), 1.0);
+    assert_eq!(anim.evaluate_blended_cursor().0, None);
+    assert_eq!(anim.root_motion_delta(), Vec3::ZERO);
+    assert_eq!(anim.current_frame_index(), 77 + 10);
+
+    // Looping overshoot >= `clip_dur` reports full unwrapped `advance_dt * fps` root motion.
+    anim.sync_lying_figure(ScuState::Chase);
+    let walk = LyingFigureAnimClips::WALK;
+    let overshoot = walk.duration_seconds() + 0.2;
+    anim.update(MODE4_POSE_BLEND_DURATION_SECS + overshoot, 0.0);
+    let expected_z = overshoot * walk.fps * LyingFigureAnimClips::WALK_ROOT_MOTION_PER_FRAME;
+    assert!((anim.root_motion_delta().z - expected_z).abs() < 1e-2);
 }

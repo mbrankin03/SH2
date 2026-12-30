@@ -412,6 +412,7 @@ impl RenderContext {
             prev_frame_motion_blur_active: std::sync::atomic::AtomicBool::new(false),
             prev_frame_retain_capture_pending: std::sync::atomic::AtomicBool::new(false),
             prev_frame_valid: std::sync::atomic::AtomicBool::new(false),
+            hdr_prev_frame_valid: std::sync::atomic::AtomicBool::new(false),
             post_updated_this_frame: std::sync::atomic::AtomicBool::new(false),
             fog_particle_count: std::sync::atomic::AtomicU32::new(0),
             screen_fog_active: std::sync::atomic::AtomicBool::new(false),

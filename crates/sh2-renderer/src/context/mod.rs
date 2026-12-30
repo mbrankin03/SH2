@@ -304,6 +304,10 @@ pub struct RenderContext {
     /// `false` on resize or whenever per-frame copies are skipped so `shader.wgsl` never reads a
     /// black or stale frame on the first active blur/retain frame; `SH2-225`).
     pub(crate) prev_frame_valid: std::sync::atomic::AtomicBool,
+    /// True iff `hdr.prev_frame_texture` currently holds a valid captured `Rgba16Float` scRGB
+    /// frame. Checked at dispatch time in `post_passes.rs` and passed via `HDR_FLAG_PREV_FRAME_VALID`
+    /// so allocating HDR after `update_post()` never reads uninitialized VRAM (`SH2-469`).
+    pub(crate) hdr_prev_frame_valid: std::sync::atomic::AtomicBool,
     /// Tracks whether `update_post` already ran for the current frame so `frame.rs` does not
     /// redundantly re-upload post uniforms after `combat_arena` already updated them pre-encode.
     pub(crate) post_updated_this_frame: std::sync::atomic::AtomicBool,

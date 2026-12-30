@@ -2,6 +2,7 @@
 //! for [`RenderContext`] (`SH2-295`).
 
 mod lazy;
+mod lazy_shadows;
 mod msaa;
 mod resize;
 

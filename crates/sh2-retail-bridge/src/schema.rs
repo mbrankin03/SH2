@@ -196,7 +196,7 @@ pub struct RetailFrameSnapshot {
     pub stage_id: u8,
     /// Active room ID (`RoomID`, `0x01FB7DAC`).
     pub room_id: u32,
-    /// Active stage/event index (`EventIndex`, `0x00932178`).
+    /// Low byte of active stage/event index (`u32` `DAT_00932178`, `EventIndex`, `0x00932178`).
     pub event_index: u8,
     /// Active campaign chapter (`ChapterID`, `0x01DBC00C`).
     pub chapter_id: u8,

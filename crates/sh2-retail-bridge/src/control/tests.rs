@@ -6,10 +6,14 @@ use std::time::Duration;
 
 use crate::poller::RetailPoller;
 use crate::process::{MemoryReader, MemoryWriter, MockMemory};
-use crate::signatures::{GameVersion, ResolvedAddresses};
+use crate::signatures::{GameVersion, ResolvedAddresses, SUBCHAR_OFF_POS, SUBCHAR_OFF_ROT};
+use crate::trainer::GAME_MODE_OPENING_MOVIE;
 use crate::{BridgeError, Result};
+use std::cell::Cell;
 
-use super::{try_send_control_request, ControlRequest, ControlResponse, ControlServer};
+use super::{
+    execute_request, try_send_control_request, ControlRequest, ControlResponse, ControlServer,
+};
 
 fn test_addrs() -> ResolvedAddresses {
     ResolvedAddresses {
@@ -62,23 +66,6 @@ fn test_addrs() -> ResolvedAddresses {
 
 #[test]
 fn tcp_control_roundtrip_enforces_arm_write_and_executes_warp() {
-    struct SharedWriter {
-        mem: Rc<MockMemory>,
-        armed: bool,
-    }
-    impl MemoryWriter for SharedWriter {
-        fn is_armed(&self) -> bool {
-            self.armed
-        }
-        fn write_bytes(&self, va: u32, bytes: &[u8]) -> Result<()> {
-            if !self.armed {
-                return Err(BridgeError::WriteModeDisarmed);
-            }
-            self.mem.write_bytes_interior(va, bytes);
-            Ok(())
-        }
-    }
-
     let server = ControlServer::bind(SocketAddr::from(([127, 0, 0, 1], 0))).expect("bind");
     let addr = server.local_addr();
 
@@ -100,6 +87,7 @@ fn tcp_control_roundtrip_enforces_arm_write_and_executes_warp() {
                 yaw_rad: 1.5,
                 in_place: false,
                 arm_write: true,
+                force: false,
             },
         )
         .expect("send armed warp")
@@ -110,10 +98,13 @@ fn tcp_control_roundtrip_enforces_arm_write_and_executes_warp() {
     let addrs = test_addrs();
     let mem_init = MockMemory::default();
     mem_init.write_bytes_interior(addrs.stage_id, &[1]);
+    mem_init.write_bytes_interior(addrs.event_index.wrapping_sub(4), &0x0du32.to_le_bytes());
+    mem_init.write_bytes_interior(addrs.event_index, &4u32.to_le_bytes());
     let mem = Rc::new(mem_init);
-    let mut writer = SharedWriter {
+    let mut writer = TestSharedWriter {
         mem: Rc::clone(&mem),
         armed: false,
+        write_count: Cell::new(0),
     };
     let poller = RetailPoller::new(addrs.clone());
 
@@ -132,4 +123,306 @@ fn tcp_control_roundtrip_enforces_arm_write_and_executes_warp() {
     assert_eq!(mem.read_u32(addrs.stage_load_substep).unwrap(), 0);
     assert_eq!(mem.read_u32(addrs.event_index).unwrap(), 1);
     assert!(!writer.armed, "server must restore disarmed state");
+}
+
+struct TestSharedWriter {
+    mem: Rc<MockMemory>,
+    armed: bool,
+    write_count: Cell<usize>,
+}
+
+impl MemoryWriter for TestSharedWriter {
+    fn is_armed(&self) -> bool {
+        self.armed
+    }
+
+    fn write_bytes(&self, va: u32, bytes: &[u8]) -> Result<()> {
+        if !self.armed {
+            return Err(BridgeError::WriteModeDisarmed);
+        }
+        self.write_count.set(self.write_count.get() + 1);
+        self.mem.write_bytes_interior(va, bytes);
+        Ok(())
+    }
+}
+
+fn make_warp_fixture(
+    stage_id: u8,
+    game_mode: u32,
+    event_index: u32,
+) -> (RetailPoller, Rc<MockMemory>, TestSharedWriter) {
+    let addrs = test_addrs();
+    let mem_init = MockMemory::default();
+    mem_init.write_bytes_interior(addrs.stage_id, &[stage_id]);
+    mem_init.write_bytes_interior(addrs.event_index.wrapping_sub(4), &game_mode.to_le_bytes());
+    mem_init.write_bytes_interior(addrs.event_index, &event_index.to_le_bytes());
+    mem_init.write_bytes_interior(addrs.player_ptr, &addrs.subchar_pool_base.to_le_bytes());
+    let mem = Rc::new(mem_init);
+    let writer = TestSharedWriter {
+        mem: Rc::clone(&mem),
+        armed: false,
+        write_count: Cell::new(0),
+    };
+    (RetailPoller::new(addrs), mem, writer)
+}
+
+#[test]
+fn warp_refuses_mid_fmv_0x0e_and_0x0f_without_force() {
+    for ev in [0x0eu32, 0x0f] {
+        for in_place in [false, true] {
+            let (poller, mem, mut writer) = make_warp_fixture(1, 0x0d, ev);
+            let resp = execute_request(
+                ControlRequest::Warp {
+                    target_stage_id: Some(5),
+                    pos_mm: [100.0, 0.0, -250.0],
+                    yaw_rad: 1.5,
+                    in_place,
+                    arm_write: true,
+                    force: false,
+                },
+                &poller,
+                mem.as_ref(),
+                &mut writer,
+                &mut |w, armed| w.armed = armed,
+            );
+            assert!(
+                matches!(resp, ControlResponse::Err { ref error } if error.contains("FMV") && error.contains("--force")),
+                "expected FMV refusal for ev={ev:#x} in_place={in_place}, got {resp:?}"
+            );
+            assert_eq!(writer.write_count.get(), 0, "must perform zero writes");
+            assert_eq!(mem.read_u8(poller.addrs().stage_id).unwrap(), 1);
+            assert_eq!(mem.read_u32(poller.addrs().event_index).unwrap(), ev);
+            assert!(mem.read_u32(poller.addrs().stage_load_substep).is_err());
+            assert!(mem.read_u32(poller.addrs().warp_spawn_pos).is_err());
+            assert!(!writer.armed, "must restore writer.armed to false on error");
+        }
+    }
+}
+
+#[test]
+fn warp_allows_mid_fmv_when_force_is_true() {
+    let (poller, mem, mut writer) = make_warp_fixture(1, 0x0d, 0x0f);
+    let resp = execute_request(
+        ControlRequest::Warp {
+            target_stage_id: Some(5),
+            pos_mm: [100.0, 0.0, -250.0],
+            yaw_rad: 1.5,
+            in_place: false,
+            arm_write: true,
+            force: true,
+        },
+        &poller,
+        mem.as_ref(),
+        &mut writer,
+        &mut |w, armed| w.armed = armed,
+    );
+    assert!(matches!(resp, ControlResponse::Ok { ref message } if message.contains("stage=5")));
+    assert_eq!(mem.read_u8(poller.addrs().stage_id).unwrap(), 5);
+    assert_eq!(mem.read_u32(poller.addrs().event_index).unwrap(), 1);
+    assert!(!writer.armed, "must restore writer.armed to false");
+
+    // In-place teleport mid-FMV with force=true must also succeed.
+    let (poller, mem, mut writer) = make_warp_fixture(1, 0x0d, 0x0e);
+    let resp = execute_request(
+        ControlRequest::Warp {
+            target_stage_id: None,
+            pos_mm: [12.0, 34.0, 56.0],
+            yaw_rad: 0.25,
+            in_place: true,
+            arm_write: true,
+            force: true,
+        },
+        &poller,
+        mem.as_ref(),
+        &mut writer,
+        &mut |w, armed| w.armed = armed,
+    );
+    assert!(matches!(resp, ControlResponse::Ok { ref message } if message.contains("in-place")));
+    let va = poller.addrs().subchar_pool_base;
+    assert_eq!(
+        mem.read_f32_array::<3>(va.wrapping_add(SUBCHAR_OFF_POS))
+            .unwrap(),
+        [12.0, 34.0, 56.0]
+    );
+    assert!((mem.read_f32(va.wrapping_add(SUBCHAR_OFF_ROT + 4)).unwrap() - 0.25).abs() < 1e-6);
+    assert!(!writer.armed, "must restore writer.armed to false");
+}
+
+#[test]
+fn warp_succeeds_during_gameplay_event_0x04() {
+    let (poller, mem, mut writer) = make_warp_fixture(1, 0x0d, 0x04);
+    let resp = execute_request(
+        ControlRequest::Warp {
+            target_stage_id: Some(3),
+            pos_mm: [50.0, -10.0, 20.0],
+            yaw_rad: 0.75,
+            in_place: false,
+            arm_write: true,
+            force: false,
+        },
+        &poller,
+        mem.as_ref(),
+        &mut writer,
+        &mut |w, armed| w.armed = armed,
+    );
+    assert!(matches!(resp, ControlResponse::Ok { ref message } if message.contains("stage=3")));
+    assert_eq!(mem.read_u8(poller.addrs().stage_id).unwrap(), 3);
+    assert_eq!(mem.read_u32(poller.addrs().event_index).unwrap(), 1);
+    assert!(!writer.armed, "must restore writer.armed to false");
+
+    // In-place teleport during active gameplay (0x04) must succeed.
+    let (poller, mem, mut writer) = make_warp_fixture(1, 0x0d, 0x04);
+    let resp = execute_request(
+        ControlRequest::Warp {
+            target_stage_id: None,
+            pos_mm: [5.0, 6.0, 7.0],
+            yaw_rad: 1.25,
+            in_place: true,
+            arm_write: true,
+            force: false,
+        },
+        &poller,
+        mem.as_ref(),
+        &mut writer,
+        &mut |w, armed| w.armed = armed,
+    );
+    assert!(matches!(resp, ControlResponse::Ok { ref message } if message.contains("in-place")));
+    let va = poller.addrs().subchar_pool_base;
+    assert_eq!(
+        mem.read_f32_array::<3>(va.wrapping_add(SUBCHAR_OFF_POS))
+            .unwrap(),
+        [5.0, 6.0, 7.0]
+    );
+    assert!(!writer.armed, "must restore writer.armed to false");
+}
+
+#[test]
+fn warp_opening_movie_0x0c_refused_without_force_and_title_0x07_allowed() {
+    let (poller, mem, mut writer) = make_warp_fixture(1, GAME_MODE_OPENING_MOVIE, 0);
+    let refused = execute_request(
+        ControlRequest::Warp {
+            target_stage_id: Some(5),
+            pos_mm: [0.0, 0.0, 0.0],
+            yaw_rad: 0.0,
+            in_place: false,
+            arm_write: true,
+            force: false,
+        },
+        &poller,
+        mem.as_ref(),
+        &mut writer,
+        &mut |w, armed| w.armed = armed,
+    );
+    assert!(
+        matches!(refused, ControlResponse::Err { ref error } if error.contains("opening movie") && error.contains("--force"))
+    );
+    assert_eq!(writer.write_count.get(), 0);
+    assert!(!writer.armed);
+
+    let forced = execute_request(
+        ControlRequest::Warp {
+            target_stage_id: Some(5),
+            pos_mm: [0.0, 0.0, 0.0],
+            yaw_rad: 0.0,
+            in_place: false,
+            arm_write: true,
+            force: true,
+        },
+        &poller,
+        mem.as_ref(),
+        &mut writer,
+        &mut |w, armed| w.armed = armed,
+    );
+    assert!(matches!(forced, ControlResponse::Ok { ref message } if message.contains("stage=5")));
+    assert_eq!(mem.read_u8(poller.addrs().stage_id).unwrap(), 5);
+    assert_eq!(
+        mem.read_u32(poller.addrs().event_index.wrapping_sub(4))
+            .unwrap(),
+        0x0d
+    );
+    assert_eq!(mem.read_u32(poller.addrs().event_index).unwrap(), 1);
+    assert!(!writer.armed);
+
+    let (poller, mem, mut writer) = make_warp_fixture(1, 0x07, 0);
+    let title = execute_request(
+        ControlRequest::Warp {
+            target_stage_id: Some(5),
+            pos_mm: [0.0, 0.0, 0.0],
+            yaw_rad: 0.0,
+            in_place: false,
+            arm_write: true,
+            force: false,
+        },
+        &poller,
+        mem.as_ref(),
+        &mut writer,
+        &mut |w, armed| w.armed = armed,
+    );
+    assert!(matches!(title, ControlResponse::Ok { ref message } if message.contains("stage=5")));
+    assert_eq!(mem.read_u8(poller.addrs().stage_id).unwrap(), 5);
+    assert!(!writer.armed);
+}
+
+#[test]
+fn warp_upper_byte_event_index_0x10e_is_not_treated_as_fmv() {
+    let (poller, mem, mut writer) = make_warp_fixture(1, 0x0d, 0x10e);
+    let resp = execute_request(
+        ControlRequest::Warp {
+            target_stage_id: Some(4),
+            pos_mm: [0.0, 0.0, 0.0],
+            yaw_rad: 0.0,
+            in_place: false,
+            arm_write: true,
+            force: false,
+        },
+        &poller,
+        mem.as_ref(),
+        &mut writer,
+        &mut |w, armed| w.armed = armed,
+    );
+    assert!(matches!(resp, ControlResponse::Ok { ref message } if message.contains("stage=4")));
+    assert_eq!(mem.read_u8(poller.addrs().stage_id).unwrap(), 4);
+    assert!(!writer.armed);
+}
+
+#[test]
+fn warp_disarmed_during_fmv_returns_write_mode_disarmed() {
+    let (poller, mem, mut writer) = make_warp_fixture(1, 0x0d, 0x0f);
+    let resp = execute_request(
+        ControlRequest::Warp {
+            target_stage_id: Some(5),
+            pos_mm: [0.0, 0.0, 0.0],
+            yaw_rad: 0.0,
+            in_place: false,
+            arm_write: false,
+            force: false,
+        },
+        &poller,
+        mem.as_ref(),
+        &mut writer,
+        &mut |w, armed| w.armed = armed,
+    );
+    assert!(
+        matches!(resp, ControlResponse::Err { ref error } if error.contains("disarmed")),
+        "expected WriteModeDisarmed before FMV guard, got {resp:?}"
+    );
+    assert_eq!(writer.write_count.get(), 0);
+    assert!(!writer.armed);
+}
+
+#[test]
+fn warp_request_json_defaults_force_to_false() {
+    let raw = r#"{"op":"warp","target_stage_id":5,"pos_mm":[0.0,0.0,0.0],"yaw_rad":0.0,"in_place":false,"arm_write":true}"#;
+    let parsed: ControlRequest = serde_json::from_str(raw).expect("deserialize legacy warp JSON");
+    assert_eq!(
+        parsed,
+        ControlRequest::Warp {
+            target_stage_id: Some(5),
+            pos_mm: [0.0, 0.0, 0.0],
+            yaw_rad: 0.0,
+            in_place: false,
+            arm_write: true,
+            force: false,
+        }
+    );
 }

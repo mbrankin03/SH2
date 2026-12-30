@@ -75,9 +75,97 @@ pub fn teleport_player<W: MemoryWriter>(
     Ok(())
 }
 
+/// Top-level `GameMain` (`sh2pc.exe` `FUN_00402d00` `0x00402d00` `DAT_00932174` at
+/// `event_index - 4`; PS2 `GameMain` `0x0020a860` `_DAT_010f0884`) state for the opening attract
+/// FMV (`FUN_0043e590` -> `FUN_0043dd10(1)` blocking Bink loop while `DAT_00932178 == 0`).
+pub const GAME_MODE_OPENING_MOVIE: u32 = 0x0c;
+
+/// Returns `true` when `sh2pc.exe` `event_index` (`DAT_00932178`, `0x00932178`) is in an
+/// in-game FMV init/playback state inside `FUN_00401fc0` (`0x00401fc0`, PS2 `PlayableMain`
+/// `0x0020b3c0`):
+/// - `0x0e`: FMV wait-ready (`FUN_0043dbd0`, PS2 `MovieWaitReady` `case 0xd`), which advances
+///   directly to `0x0f`.
+/// - `0x0f`: Bink FMV playback (`FUN_0043e5e0` -> `FUN_0043dd10(0)`, PS2 `MovieMain`
+///   `case 0xe`), which runs the blocking Bink loop and resets `DAT_00932178 = 4` on exit.
+///   (`FUN_004a3040` at `0x004a3040` can also write `0x0f` directly.)
+///
+/// Warping mid-FMV corrupts the transition state machine and can crash `sh2pc.exe`.
+#[must_use]
+pub const fn is_fmv_playback_event_index(event_index: u32) -> bool {
+    matches!(event_index, 0x0e | 0x0f)
+}
+
+/// Returns `true` when either the top-level `GameMain` mode (`DAT_00932174`) is the opening
+/// attract movie (`0x0c`, `FUN_00402d00` `0x00402d00` / PS2 `GameMain` `0x0020a860`) or the
+/// `PlayableMain` sub-state (`DAT_00932178`) is FMV wait-ready/playback (`0x0e | 0x0f`,
+/// `FUN_00401fc0` `0x00401fc0`).
+#[must_use]
+pub const fn is_fmv_playback_state(game_mode: u32, event_index: u32) -> bool {
+    game_mode == GAME_MODE_OPENING_MOVIE || is_fmv_playback_event_index(event_index)
+}
+
+/// Read live `DAT_00932174` (`event_index - 4`) and `DAT_00932178` (`event_index`) and return
+/// `Some(reason)` when `sh2pc.exe` is currently in an FMV init/playback state.
+///
+/// Shared across CLI/RPC (`include_force_hint = true`), GUI trainer, and `warp-capture`
+/// (`include_force_hint = false`) so error formatting and state checks never drift.
+pub fn check_fmv_playback_guard<R: MemoryReader>(
+    reader: &R,
+    addrs: &ResolvedAddresses,
+    include_force_hint: bool,
+) -> Result<Option<String>> {
+    let game_mode = reader.read_u32(addrs.event_index.wrapping_sub(4))?;
+    let event_index = reader.read_u32(addrs.event_index)?;
+    if !is_fmv_playback_state(game_mode, event_index) {
+        return Ok(None);
+    }
+    let state_desc = if game_mode == GAME_MODE_OPENING_MOVIE {
+        format!("opening movie game_mode={game_mode:#x}, event_index={event_index:#x}")
+    } else {
+        format!("event_index={event_index:#x}")
+    };
+    let suffix = if include_force_hint {
+        "; wait for cutscene/FMV to finish or pass --force"
+    } else {
+        "; wait for cutscene/FMV to finish"
+    };
+    Ok(Some(format!(
+        "refusing warp during FMV playback ({state_desc}){suffix}"
+    )))
+}
+
 /// First *Born from a Wish* (Maria sub-scenario) stage ID (`53` = `stg_bw_opening`, `54..=58` =
 /// Town West Night, Baldwin Mansion 1F/2F/3F, BFaW Ending).
 pub const BORN_FROM_A_WISH_FIRST_STAGE_ID: u8 = 53;
+
+/// Guarded wrapper around [`trigger_stage_room_warp`] that checks [`check_fmv_playback_guard`]
+/// (`DAT_00932174 == 0x0c` or `DAT_00932178 == 0x0e | 0x0f`) first and returns
+/// [`BridgeError::InvalidArgs`] before writing any process memory when `!force`.
+#[allow(clippy::too_many_arguments)]
+pub fn trigger_stage_room_warp_guarded<R: MemoryReader, W: MemoryWriter>(
+    reader: &R,
+    writer: &W,
+    addrs: &ResolvedAddresses,
+    current_stage_id: u8,
+    target_stage_id: u8,
+    pos_mm: [f32; 3],
+    yaw_rad: f32,
+    force: bool,
+) -> Result<()> {
+    if !force {
+        if let Some(msg) = check_fmv_playback_guard(reader, addrs, true)? {
+            return Err(BridgeError::InvalidArgs(msg));
+        }
+    }
+    trigger_stage_room_warp(
+        writer,
+        addrs,
+        current_stage_id,
+        target_stage_id,
+        pos_mm,
+        yaw_rad,
+    )
+}
 
 /// Trigger a clean `sh2pc.exe` stage/room reload via `FUN_004017e0` (`0x004017E0`):
 /// 1. Writes target spawn `(X, Y, Z)` to `warp_spawn_pos` (`0x01DB9610`) and `Yaw` to
@@ -316,6 +404,68 @@ mod tests {
         assert_eq!(mem.read_u8(addrs.stage_id).unwrap(), 55);
         assert_eq!(mem.read_u8(addrs.chapter_id).unwrap(), 1);
         assert_eq!(mem.read_u32(addrs.stage_load_substep).unwrap(), 0);
+    }
+
+    #[test]
+    fn fmv_state_classifier_and_guarded_warp() {
+        assert!(!is_fmv_playback_event_index(0x04));
+        assert!(!is_fmv_playback_event_index(0x0d));
+        assert!(is_fmv_playback_event_index(0x0e));
+        assert!(is_fmv_playback_event_index(0x0f));
+        assert!(!is_fmv_playback_event_index(0x10));
+        assert!(!is_fmv_playback_event_index(0x10e));
+        assert!(is_fmv_playback_state(GAME_MODE_OPENING_MOVIE, 0));
+        assert!(!is_fmv_playback_state(0x07, 0));
+
+        let addrs = dummy_addrs();
+        for (mode, ev) in [(0x0du32, 0x0eu32), (0x0d, 0x0f), (0x0c, 0x00)] {
+            let mut mem = MockMemory::default();
+            mem.set_armed(true);
+            mem.insert(
+                addrs.event_index.wrapping_sub(4),
+                mode.to_le_bytes().to_vec(),
+            );
+            mem.insert(addrs.event_index, ev.to_le_bytes().to_vec());
+            let err = trigger_stage_room_warp_guarded(
+                &mem,
+                &mem,
+                &addrs,
+                1,
+                3,
+                [10.0, 0.0, 20.0],
+                0.5,
+                false,
+            )
+            .expect_err("guarded warp must refuse mid-FMV without force");
+            assert!(matches!(err, BridgeError::InvalidArgs(ref m) if m.contains("FMV")));
+            assert_eq!(
+                mem.read_u32(addrs.event_index.wrapping_sub(4)).unwrap(),
+                mode
+            );
+            assert_eq!(mem.read_u32(addrs.event_index).unwrap(), ev);
+            assert!(mem.read_u8(addrs.stage_id).is_err());
+
+            trigger_stage_room_warp_guarded(&mem, &mem, &addrs, 1, 3, [10.0, 0.0, 20.0], 0.5, true)
+                .expect("force must bypass FMV guard");
+            assert_eq!(mem.read_u8(addrs.stage_id).unwrap(), 3);
+            assert_eq!(
+                mem.read_u32(addrs.event_index.wrapping_sub(4)).unwrap(),
+                0x0d
+            );
+            assert_eq!(mem.read_u32(addrs.event_index).unwrap(), 1);
+        }
+
+        // Title screen (0x07) and upper-byte event_index (0x10e) must not be blocked.
+        for (mode, ev) in [(0x07u32, 0x00u32), (0x0d, 0x10e)] {
+            let mut mem = MockMemory::default();
+            mem.set_armed(true);
+            mem.insert(
+                addrs.event_index.wrapping_sub(4),
+                mode.to_le_bytes().to_vec(),
+            );
+            mem.insert(addrs.event_index, ev.to_le_bytes().to_vec());
+            assert_eq!(check_fmv_playback_guard(&mem, &addrs, false).unwrap(), None);
+        }
     }
 
     #[test]

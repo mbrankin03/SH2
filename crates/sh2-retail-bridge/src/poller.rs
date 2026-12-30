@@ -45,6 +45,7 @@ impl RetailPoller {
         let a = &self.addrs;
         let stage_id = mem.read_u8(a.stage_id)?;
         let room_id = mem.read_u32(a.room_id)?;
+        // Low byte of `u32` `DAT_00932178` (snapshot wire schema stores `u8`).
         let event_index = mem.read_u8(a.event_index)?;
         let chapter_id = mem.read_u8(a.chapter_id)?;
         let transition_state = mem.read_u32(a.transition_state)?;

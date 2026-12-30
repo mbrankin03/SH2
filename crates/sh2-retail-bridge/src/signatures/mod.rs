@@ -43,7 +43,7 @@ pub struct ResolvedAddresses {
     pub stage_id: u32,
     /// `u32` active room ID (`Common.cpp:GetRoomIDPointer`, v1.0 `0x01FB7DAC`).
     pub room_id: u32,
-    /// `u8` active stage/event index (`Common.cpp:GetEventIndexPointer`, v1.0 `0x00932178`).
+    /// `u32` active stage/event index (`DAT_00932178`, `Common.cpp:GetEventIndexPointer`, v1.0 `0x00932178`; `DAT_00932174` `GameMain` mode sits at `event_index - 4`).
     pub event_index: u32,
     /// `u32` stage-load substep (`FUN_004017e0`, `event_index + 4`, v1.0 `0x0093217C`).
     pub stage_load_substep: u32,

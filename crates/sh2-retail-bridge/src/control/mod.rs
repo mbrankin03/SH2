@@ -61,6 +61,9 @@ pub enum ControlRequest {
         in_place: bool,
         /// Explicit write-arm guard.
         arm_write: bool,
+        /// Bypass the mid-FMV playback guard (`event_index` `0x0e`/`0x0f` in `FUN_00401fc0`).
+        #[serde(default)]
+        force: bool,
     },
     /// Write HP on the active player or a specific `SubCharacter` slot (`0..32`).
     SetHp {

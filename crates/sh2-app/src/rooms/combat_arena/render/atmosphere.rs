@@ -3,6 +3,7 @@
 
 mod effects;
 
+#[cfg(feature = "dev-tools")]
 pub(crate) use effects::resolve_effective_aa;
 mod fog_params;
 #[cfg(test)]

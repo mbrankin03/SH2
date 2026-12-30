@@ -106,6 +106,59 @@ pub(crate) fn compute_fmv_post_filters(
     (grain, sharpen)
 }
 
+/// Returns `true` when the `dev-tools` `FmvCutsceneViewer` test room is currently active.
+/// Always `false` in shipping (`--no-default-features`) builds.
+#[must_use]
+fn is_fmv_viewer_active(state: &AppState) -> bool {
+    #[cfg(feature = "dev-tools")]
+    {
+        state.menu_ctrl.in_game_active
+            && matches!(
+                state.menu_ctrl.title_sm.launch_target,
+                sh2_ui::menu::LaunchTarget::TestRoom(sh2_ui::menu::TestRoomKind::FmvCutsceneViewer)
+            )
+    }
+    #[cfg(not(feature = "dev-tools"))]
+    {
+        let _ = state;
+        false
+    }
+}
+
+/// Resolves whether FMV subtitles should be displayed for the active FMV frame (`SH2-497`).
+///
+/// Uses `viewer_enabled` (`state.fmv_viewer.subtitles_enabled`) only when `in_fmv_viewer` is
+/// `true` (`FmvCutsceneViewer` test room), so theater HUD subtitle toggles (`S`) never bleed
+/// into Campaign, Title Attract, or Credits FMVs, which read `playback_enabled`
+/// (`state.fmv_playback.subtitles_enabled`, synced from committed `config.game.subtitles`).
+#[must_use]
+pub(crate) const fn resolve_fmv_subtitles_enabled(
+    in_fmv_viewer: bool,
+    viewer_enabled: bool,
+    playback_enabled: bool,
+) -> bool {
+    if in_fmv_viewer {
+        viewer_enabled
+    } else {
+        playback_enabled
+    }
+}
+
+/// Returns whether FMV subtitles are enabled for the currently active FMV context (`SH2-497`).
+#[must_use]
+fn active_fmv_subtitles_enabled(state: &AppState) -> bool {
+    let in_fmv_viewer = is_fmv_viewer_active(state);
+    #[cfg(feature = "dev-tools")]
+    let viewer_enabled = state.fmv_viewer.subtitles_enabled;
+    #[cfg(not(feature = "dev-tools"))]
+    let viewer_enabled = false;
+    resolve_fmv_subtitles_enabled(
+        in_fmv_viewer,
+        viewer_enabled,
+        state.fmv_playback.subtitles_enabled,
+    )
+}
+
 /// Resolves `(uv_y_offset, uv_y_scale, video_aspect, film_grain_enabled, sharpen_level)` for the
 /// active FMV frame.
 ///
@@ -116,12 +169,7 @@ pub(crate) fn compute_fmv_post_filters(
 #[must_use]
 fn active_fmv_render_params(state: &AppState) -> (f32, f32, f32, bool, u8) {
     #[cfg(feature = "dev-tools")]
-    if state.menu_ctrl.in_game_active
-        && matches!(
-            state.menu_ctrl.title_sm.launch_target,
-            sh2_ui::menu::LaunchTarget::TestRoom(sh2_ui::menu::TestRoomKind::FmvCutsceneViewer)
-        )
-    {
+    if is_fmv_viewer_active(state) {
         let (yo, ys, va) = state.fmv_viewer.compute_uv_crop_and_aspect();
         return (
             yo,
@@ -375,12 +423,7 @@ pub(crate) fn tick_and_render_fmv_frame(
 /// Returns the active FMV subtitle line (if subtitles are enabled and a line is active at the
 /// current frame), used for `SH2-177` / `SH2-124` 4K overlay dirty-checking.
 pub(crate) fn active_fmv_subtitle_text(state: &AppState) -> Option<String> {
-    #[cfg(feature = "dev-tools")]
-    let subtitles_enabled = state.fmv_viewer.subtitles_enabled;
-    #[cfg(not(feature = "dev-tools"))]
-    let subtitles_enabled = state.fmv_playback.subtitles_enabled;
-
-    if !subtitles_enabled {
+    if !active_fmv_subtitles_enabled(state) {
         return None;
     }
     let session = state.fmv_session.as_ref()?;
@@ -397,12 +440,7 @@ pub(crate) fn active_fmv_subtitle_text(state: &AppState) -> Option<String> {
 }
 
 pub(crate) fn render_fmv_subtitles(state: &mut AppState) {
-    #[cfg(feature = "dev-tools")]
-    let subtitles_enabled = state.fmv_viewer.subtitles_enabled;
-    #[cfg(not(feature = "dev-tools"))]
-    let subtitles_enabled = state.fmv_playback.subtitles_enabled;
-
-    if !subtitles_enabled {
+    if !active_fmv_subtitles_enabled(state) {
         return;
     }
     let Some(ref session) = state.fmv_session else {

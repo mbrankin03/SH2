@@ -14,6 +14,7 @@ use sh2_ui::LoadingScreen;
 use super::CampaignRoomController;
 
 impl CampaignRoomController {
+    #[cfg(feature = "dev-tools")]
     pub(crate) fn apply_effects(state: &mut AppState, effects: CampaignEffects) -> bool {
         Self::apply_effects_with_dt(state, effects, 1.0 / 60.0)
     }

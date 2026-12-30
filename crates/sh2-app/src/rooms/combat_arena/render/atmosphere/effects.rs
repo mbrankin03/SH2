@@ -388,7 +388,10 @@ pub(crate) fn update_post_process_uniforms(
     #[cfg(not(feature = "dev-tools"))]
     let (effective_grain, vignette_strength) = (grain_intensity, 0.0);
 
+    #[cfg(feature = "dev-tools")]
     let mut effective_exposure = sh2_renderer::post::ps2_brightness_scale(brightness_level);
+    #[cfg(not(feature = "dev-tools"))]
+    let effective_exposure = sh2_renderer::post::ps2_brightness_scale(brightness_level);
     #[cfg(feature = "dev-tools")]
     if state.rosetta_tuner.is_effective(state.dev_console.enabled) {
         if let Some(scale) = state.rosetta_tuner.gamma.effective_exposure_scale() {

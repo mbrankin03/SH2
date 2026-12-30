@@ -70,6 +70,7 @@ pub(super) fn sync_clustered_lights(
 /// Per `SLUS_202.28` `sh2gfw_LightSet_ForBG` (`0x0017daf0`) and `sh2pc.exe` `FUN_0047b3c0`
 /// (`0x0047b3c0`), BG `.map` geometry never receives `DrawEnvData::point_lights` or `.dds`
 /// `DemoLightKind::Point` lights; those are strictly character-only (`SH2-412`).
+#[cfg(any(test, feature = "dev-tools"))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_clustered_light_inputs(
     spot_uniforms: &SpotlightUniforms,

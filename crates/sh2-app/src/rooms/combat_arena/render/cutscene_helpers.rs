@@ -9,6 +9,7 @@ use crate::assets::load_cutscene_voice_wav_for_source;
 use crate::state::AppState;
 #[cfg(feature = "dev-tools")]
 use sh2_core::CLOSET_BONUS_AUDIO_TRIGGER_FRAME;
+#[cfg(any(test, feature = "dev-tools"))]
 use sh2_core::CS_APT_RPT_CLOSET_DEMO_NO;
 
 /// Action emitted by [`evaluate_closet_bonus_audio_action`] (`PlayWavSound.cpp:321..346`).
@@ -41,6 +42,7 @@ pub(crate) const fn evaluate_closet_bonus_audio_action(
 
 /// Returns `true` when a Director timeline scrub should update `closet_bonus_audio_played`
 /// (strictly gated to `CS_APT_RPT_CLOSET_DEMO_NO`).
+#[cfg(any(test, feature = "dev-tools"))]
 #[must_use]
 pub(crate) const fn should_reset_closet_bonus_audio_on_scrub(demo_no: u16) -> bool {
     demo_no == CS_APT_RPT_CLOSET_DEMO_NO

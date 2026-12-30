@@ -11,6 +11,7 @@ mod room205_fakespot_visual;
 mod sh2_239_240;
 mod sh2_258_visuals;
 mod sh2_271_ob01_rail;
+#[cfg(feature = "dev-tools")]
 mod sh2_288_rosetta_and_wireframes;
 mod sh2_303_yes_no_prompt;
 mod sh2_304_clock_visuals;

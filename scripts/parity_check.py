@@ -3,16 +3,16 @@
 
 Audits added lines in `git diff <base>...HEAD` across production crates
 (`sh2-assets`, `sh2-core`, `sh2-audio`, `sh2-renderer`, `sh2-ui`, `sh2-app`) for:
-  1. Uncited numeric `const` / `static` declarations missing a binary/decomp
-     citation (or explicit `native-upgrade` / `math-derived` / `non-binary` tag).
-     Bare Jira ticket keys (e.g. `SH2-123`) are NOT accepted as citations.
+  1. Uncited numeric Rust `const` / `static` and WGSL `const` / `override` declarations
+     missing a binary/decomp citation (or explicit `native-upgrade` / `math-derived` /
+     `non-binary` tag). Bare Jira ticket keys (e.g. `SH2-123`) are NOT accepted as citations.
   2. References to `sh23ds` without a corresponding primary/secondary ground-truth
      citation (`SLUS_202.28`, `SLPM_123.45`, `sh2pc.exe`, or retail asset).
   3. SH2:EE enhancement patch leaks (`SH2EE_*`, `ChainsawSoundFix`) inside pure
      `sh2-assets` binary parsers (enhancements must live behind an Options toggle
      in `sh2-core`/`sh2-audio`/`sh2-renderer`, never mutate parsed binary data).
-  4. Anti-monolith growth warnings when modified non-data `src/*.rs` files
-     exceed 500 LOC.
+  4. Anti-monolith growth warnings when modified non-data `src/*.rs` or `src/*.wgsl`
+     files exceed 500 LOC.
 
 Pass `--strict` (enabled in CI for PRs) to fail with exit 1 when uncited
 constants, unverified `sh23ds` references, or `sh2-assets` SH2:EE leaks are found.
@@ -56,7 +56,18 @@ CONST_NUM_RE = re.compile(
     r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const|static)\s+([A-Z0-9_]+)\s*:\s*"
     r"(?:f32|f64|i8|i16|i32|i64|isize|u8|u16|u32|u64|usize)\s*=\s*([^;]+);"
 )
+# Optional `@id(N)` attribute on WGSL `override`, typed scalar or type-inferred numeric literal.
+# Conservative trivial literals (`0.0e0`, `1.`, `.5`, `0x0u` flagged; uppercase `U`/`I`/`F`/`H`
+# rejected per WGSL 1.0) are intentional.
+WGSL_CONST_NUM_RE = re.compile(
+    r"^\s*(?:@id\(\s*(?:0[xX][0-9a-fA-F]+|\d+)[ui]?\s*\)\s*)?(?:const|override)\s+"
+    r"([A-Za-z_][A-Za-z0-9_]*)"
+    r"(?:\s*:\s*(?:f32|f16|i32|u32)\s*=\s*([^;]+)"
+    r"|\s*=\s*((?:[-~(]\s*)*(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[uifh]?"
+    r"(?:\s*(?:[-+*/%&|^)]|<<|>>)[^;]*)?)\s*);"
+)
 TRIVIAL_LITERAL_RE = re.compile(r"^-?(?:0|1|2|0\.0|0\.5|1\.0|2\.0)(?:_[a-z0-9]+)?$")
+WGSL_TRIVIAL_LITERAL_RE = re.compile(r"^-?(?:0|1|2|0\.0|0\.5|1\.0|2\.0)[uifh]?$")
 CITATION_RE = re.compile(
     r"(?:0x[0-9a-fA-F]{4,}|SLUS_202\.28|SLPM_123\.45|sh2pc|SH2:EE|DWARF|"
     r"docs/decomp|native-upgrade|math-derived|non-binary|derived|retail|"
@@ -83,7 +94,7 @@ class Finding:
 
 
 def is_audited_src(rel_path: str) -> bool:
-    if not rel_path.endswith(".rs"):
+    if not rel_path.endswith((".rs", ".wgsl")):
         return False
     parts = rel_path.split("/")
     if len(parts) < 4 or parts[0] != "crates" or parts[1] not in AUDIT_CRATES:
@@ -105,6 +116,8 @@ def is_audited_src(rel_path: str) -> bool:
 
 
 def is_data_table_file(rel_path: str) -> bool:
+    if not rel_path.endswith(".rs"):
+        return False
     base = os.path.basename(rel_path)
     return any(tok in base for tok in ("table", "data", "catalog", "lut", "anim_info"))
 
@@ -187,14 +200,65 @@ def find_cfg_test_line(lines: list[str]) -> int:
     return n + 1
 
 
+def scan_wgsl_lines(lines: list[str]) -> list[tuple[str, str]]:
+    """Scan WGSL lines honoring WGSL §2.3 nested/multiline `/* ... */` and `//` comments.
+
+    Returns `(code_only_line, comment_text)` per input line.
+    """
+    result: list[tuple[str, str]] = []
+    block_depth = 0
+    for line in lines:
+        code: list[str] = []
+        comments: list[str] = []
+        i = 0
+        n = len(line)
+        while i < n:
+            two = line[i : i + 2]
+            if block_depth == 0:
+                if two == "//":
+                    if comments:
+                        comments.append(" ")
+                    comments.append(line[i:])
+                    break
+                if two == "/*":
+                    block_depth += 1
+                    code.append(" ")
+                    if comments:
+                        comments.append(" ")
+                    comments.append("/*")
+                    i += 2
+                    continue
+                code.append(line[i])
+                i += 1
+            else:
+                if two == "/*":
+                    block_depth += 1
+                    comments.append("/*")
+                    i += 2
+                elif two == "*/":
+                    block_depth -= 1
+                    comments.append("*/")
+                    i += 2
+                else:
+                    comments.append(line[i])
+                    i += 1
+        result.append(("".join(code), "".join(comments)))
+    return result
+
+
 def audit_file_lines(
     rel_path: str,
     lines: list[str],
     added_line_nos: set[int],
 ) -> list[Finding]:
-    """Audit added lines in a single Rust source file and return structured findings."""
+    """Audit added lines in a single Rust or WGSL source file and return structured findings."""
     findings: list[Finding] = []
-    test_start = find_cfg_test_line(lines)
+    is_wgsl = rel_path.endswith(".wgsl")
+    wgsl_scanned = scan_wgsl_lines(lines) if is_wgsl else None
+    test_start = len(lines) + 1 if is_wgsl else find_cfg_test_line(lines)
+    const_re = WGSL_CONST_NUM_RE if is_wgsl else CONST_NUM_RE
+    trivial_re = WGSL_TRIVIAL_LITERAL_RE if is_wgsl else TRIVIAL_LITERAL_RE
+    comment_prefix = "//" if is_wgsl else "///"
     header_window = "\n".join(lines[:25])
     data_table_cited = is_data_table_file(rel_path) and bool(CITATION_RE.search(header_window))
     is_assets_format = rel_path.startswith("crates/sh2-assets/src/formats/")
@@ -221,15 +285,23 @@ def audit_file_lines(
         window = "\n".join(lines[ctx_start:ctx_end])
 
         # Exclude the constant declaration's own code RHS from citation matching so a hex
-        # literal like `const FOO: u32 = 0x12345;` cannot self-cite; keep any trailing `//` comment.
-        inline_comment = line.split("//", 1)[1] if "//" in line else ""
-        const_window = "\n".join(lines[ctx_start : line_no - 1]) + "\n" + inline_comment
+        # literal like `const FOO: u32 = 0x12345;` cannot self-cite; keep inline comments.
+        # For WGSL, `const_window` reads comment text only across context lines so prior-line
+        # RHS hex literals cannot leak as citations either.
+        if wgsl_scanned is not None:
+            const_code = wgsl_scanned[line_no - 1][0]
+            const_window = "\n".join(c for _, c in wgsl_scanned[ctx_start:line_no])
+        else:
+            const_code = line
+            inline_comment = line.split("//", 1)[1] if "//" in line else ""
+            const_window = "\n".join(lines[ctx_start : line_no - 1]) + "\n" + inline_comment
 
-        m = CONST_NUM_RE.match(line)
+        m = const_re.match(const_code)
         if m:
-            const_name, raw_val = m.group(1), m.group(2).strip()
+            const_name = m.group(1)
+            raw_val = (m.group(2) if is_wgsl and m.group(2) is not None else m.group(3 if is_wgsl else 2)).strip()
             if (
-                not TRIVIAL_LITERAL_RE.match(raw_val)
+                not trivial_re.match(raw_val)
                 and not data_table_cited
                 and not CITATION_RE.search(const_window)
             ):
@@ -239,7 +311,7 @@ def audit_file_lines(
                         rel_path=rel_path,
                         line_no=line_no,
                         message=(
-                            f"Uncited numeric constant `{const_name}` — add a nearby `///` citation "
+                            f"Uncited numeric constant `{const_name}` — add a nearby `{comment_prefix}` citation "
                             "(e.g. SLUS_202.28 / sh2pc.exe hex address, `math-derived`, or `native-upgrade` note). "
                             "Bare Jira keys do not satisfy AGENTS.md §3."
                         ),

@@ -2,6 +2,11 @@ use super::*;
 use sh2_core::config::FmvCutsceneSource;
 
 #[test]
+fn value_right_margin_matches_arrow_gap_width_and_padding() {
+    assert_eq!(VALUE_RIGHT_MARGIN_V, 21.0);
+}
+
+#[test]
 fn fmv_cutscene_source_labels_fit_derived_value_column() {
     let font = AtlasFont::load_embedded();
     let all_sources = [
@@ -16,7 +21,7 @@ fn fmv_cutscene_source_labels_fit_derived_value_column() {
         let scale_x = scale_y;
         let x_offset = (w - 512.0 * scale_x) * 0.5;
         let val_left_x = (x_offset + 270.0 * scale_x).round() as usize;
-        let val_right_x = (x_offset + (468.0 - 6.0) * scale_x).round() as usize;
+        let val_right_x = (x_offset + (468.0 - VALUE_RIGHT_MARGIN_V) * scale_x).round() as usize;
         let max_val_w = val_right_x.saturating_sub(val_left_x);
         let base_size = (22.5 * scale_y).round().max(14.0) as usize;
         let min_size = (14.0 * scale_y).round().max(11.0) as usize;
@@ -41,7 +46,7 @@ fn fit_value_font_size_clamps_long_text_and_respects_scaled_floor() {
     let font = AtlasFont::load_embedded();
     let scale_y: f32 = 2160.0 / 448.0;
     let scale_x = scale_y;
-    let mods_max_w = ((408.0 - 6.0 - 270.0) * scale_x).round() as usize;
+    let mods_max_w = ((408.0 - VALUE_RIGHT_MARGIN_V - 270.0) * scale_x).round() as usize;
     let base_size = (22.5 * scale_y).round().max(14.0) as usize;
     let min_size = (14.0 * scale_y).round().max(11.0) as usize;
 

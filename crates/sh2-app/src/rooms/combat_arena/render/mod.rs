@@ -3,6 +3,7 @@
 
 mod atmosphere;
 
+#[cfg(feature = "dev-tools")]
 pub(crate) use atmosphere::resolve_effective_aa;
 mod cutscene;
 mod scene;

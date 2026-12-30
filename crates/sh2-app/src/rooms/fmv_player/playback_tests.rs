@@ -289,3 +289,19 @@ fn fmv_playback_state_defaults_and_syncs_from_presets() {
         (0.0, 0.0)
     );
 }
+
+#[test]
+fn resolve_fmv_subtitles_enabled_isolates_viewer_from_campaign_attract_credits() {
+    // Inside `FmvCutsceneViewer`: theater HUD subtitle toggle (`viewer_enabled`) wins.
+    assert!(resolve_fmv_subtitles_enabled(true, true, false));
+    assert!(!resolve_fmv_subtitles_enabled(true, false, true));
+    assert!(resolve_fmv_subtitles_enabled(true, true, true));
+    assert!(!resolve_fmv_subtitles_enabled(true, false, false));
+
+    // Outside `FmvCutsceneViewer` (Campaign, Title Attract, Credits): committed `playback_enabled`
+    // wins and theater HUD toggles never bleed through.
+    assert!(!resolve_fmv_subtitles_enabled(false, true, false));
+    assert!(resolve_fmv_subtitles_enabled(false, false, true));
+    assert!(resolve_fmv_subtitles_enabled(false, true, true));
+    assert!(!resolve_fmv_subtitles_enabled(false, false, false));
+}

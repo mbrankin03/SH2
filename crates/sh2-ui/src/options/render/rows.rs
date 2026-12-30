@@ -34,6 +34,11 @@ const ARROW_WIDTH_V: f32 = 10.0;
 /// matching `441.0 - 434.0 = 7.0` from `otn_option.c`).
 const ARROW_VALUE_GAP_V: f32 = 7.0;
 
+/// Virtual-px right margin reserved between the value column and `Mods` `[^]` (`408.0`) or the
+/// scrollbar `track_x` (`468.0`) so pulsing `allow_r` (`0x00219bd0`) never overlaps long value
+/// text (`ARROW_VALUE_GAP_V + ARROW_WIDTH_V + 4.0 = 21.0`).
+pub(crate) const VALUE_RIGHT_MARGIN_V: f32 = ARROW_VALUE_GAP_V + ARROW_WIDTH_V + 4.0;
+
 /// Layout parameters for rendering visible options rows in `512×448` virtual space.
 pub(super) struct RowLayout {
     pub x_offset: f32,
@@ -90,14 +95,15 @@ pub(super) fn draw_options_rows(
     let center_panel_x = (x_offset + 256.0 * scale_x).round() as usize;
     let label_right_x = (x_offset + 240.0 * scale_x).round() as usize;
     // `option_font` (`0x0021a320`): value column `x = 0x10e` (270) unselected, `0x10c` (268) selected.
-    // Reserve `ARROW_VALUE_GAP_V + ARROW_WIDTH_V + 4.0 = 23.0` virtual px before `Mods` `[^]` (`408.0`)
-    // or scrollbar `track_x` (`468.0`) so `allow_r` never overlaps long value text.
+    // Reserve `VALUE_RIGHT_MARGIN_V` (`ARROW_VALUE_GAP_V + ARROW_WIDTH_V + 4.0 = 21.0`) virtual px
+    // before `Mods` `[^]` (`408.0`) or scrollbar `track_x` (`468.0`) so `allow_r` never overlaps
+    // long value text.
     let val_left_x = (x_offset + 270.0 * scale_x).round() as usize;
     let has_mods_buttons = menu.active_tab == OptionsTab::Mods && !menu.mods.is_empty();
     let val_right_v = if has_mods_buttons {
-        408.0 - (ARROW_VALUE_GAP_V + ARROW_WIDTH_V + 4.0)
+        408.0 - VALUE_RIGHT_MARGIN_V
     } else {
-        468.0 - (ARROW_VALUE_GAP_V + ARROW_WIDTH_V + 4.0)
+        468.0 - VALUE_RIGHT_MARGIN_V
     };
     let val_right_x = (x_offset + val_right_v * scale_x).round() as usize;
     let max_val_w = val_right_x.saturating_sub(val_left_x);

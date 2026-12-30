@@ -12,7 +12,7 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
-use super::super::render::{fit_value_font_size, option_help_text};
+use super::super::render::{fit_value_font_size, option_help_text, VALUE_RIGHT_MARGIN_V};
 use super::super::{draw_options_screen, OptionsMenu, OptionsSoundCue, OptionsTab};
 use crate::atlas_font::AtlasFont;
 use crate::font::TextRasterizer;
@@ -260,9 +260,8 @@ fn fmv_post_filter_labels_values_and_help_fit_options_columns() {
         let label_size = (22.5 * scale_y).round().max(14.0) as usize;
         let min_val_size = (14.0 * scale_y).round().max(11.0) as usize;
         let max_label_w = ((240.0 - 29.0) * scale_x).round() as usize;
-        // Match the conservative 23.0 px reservation documented in `options/render/rows.rs:93`
-        // (strictly tighter than the runtime `7.0 + 10.0 + 4.0 = 21.0` px gap).
-        let max_val_w = ((468.0 - 23.0 - 270.0) * scale_x).round() as usize;
+        // Match the single-source-of-truth value-column right margin from `options/render/rows.rs`.
+        let max_val_w = ((468.0 - VALUE_RIGHT_MARGIN_V - 270.0) * scale_x).round() as usize;
         let max_help_w = (400.0 * scale_x).round().max(64.0) as usize;
         let help_base_size = (19.0 * scale_y).round().max(12.0) as usize;
         let help_min_size = (11.0 * scale_y).round().max(9.0) as usize;

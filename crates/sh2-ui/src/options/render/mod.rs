@@ -21,6 +21,8 @@ pub(crate) use help_text::option_help_text;
 use primitives::draw_look_cur_bar;
 pub use primitives::draw_polygon;
 pub(crate) use rows::fit_value_font_size;
+#[cfg(test)]
+pub(crate) use rows::VALUE_RIGHT_MARGIN_V;
 use rows::{draw_options_rows, RowLayout};
 
 /// Draws the authentic options screen matching PS2 `Item/otn_option.c` (`look_board` `0x002171a0`,

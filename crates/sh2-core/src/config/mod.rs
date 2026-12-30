@@ -110,7 +110,10 @@ impl AppConfig {
                 .as_nanos()
         ));
         fs::write(&tmp_path, serialized)?;
-        fs::rename(&tmp_path, target)?;
+        if let Err(err) = crate::fs_atomic::rename_replacing_with_retry(&tmp_path, target) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(err);
+        }
         Ok(())
     }
 

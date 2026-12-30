@@ -149,7 +149,11 @@ impl CampaignSaveSnapshot {
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         let tmp_path = path.with_extension("json.tmp");
         fs::write(&tmp_path, json)?;
-        fs::rename(&tmp_path, path)
+        if let Err(err) = crate::fs_atomic::rename_replacing_with_retry(&tmp_path, path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(err);
+        }
+        Ok(())
     }
 
     /// Reads and deserializes a [`CampaignSaveSnapshot`] from `path`.

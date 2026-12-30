@@ -219,11 +219,19 @@ pub struct BilateralSeparableCtx<'a> {
 
 impl ShadowBlurPipeline {
     /// Drops the cached full-resolution bilateral intermediate texture (call on resize when
-    /// `depth_sample_view` is recreated at the same or new dimensions; `SH2-445`).
+    /// `depth_sample_view` is recreated at the same or new dimensions, or when switching away from
+    /// `ShadowQualityMode::EnhancedEditionSoft`; `SH2-445`, `SH2-510`).
     pub fn invalidate_bilateral_temp(&self) {
         if let Ok(mut guard) = self.bilateral_temp.lock() {
             *guard = None;
         }
+    }
+
+    /// Returns `true` if the full-resolution separable bilateral intermediate texture is currently
+    /// allocated in VRAM (`SH2-445`, `SH2-510`).
+    #[must_use]
+    pub fn is_bilateral_temp_allocated(&self) -> bool {
+        self.bilateral_temp.lock().is_ok_and(|g| g.is_some())
     }
 
     /// Creates a bind group wiring `mask_view`, `depth_view`, `camera_buffer`, and `uniform_buffer`

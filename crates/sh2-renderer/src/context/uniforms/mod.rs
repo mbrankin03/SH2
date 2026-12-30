@@ -45,6 +45,8 @@ impl RenderContext {
     /// Installs or clears the active stenciled planar mirror specification (`SH2-101`).
     ///
     /// Dirty-checked so identical per-frame calls skip redundant quad vertex uploads (`SH2-182`).
+    /// Clearing the mirror (`None`) immediately releases the lazy Pass 0d `Depth24PlusStencil8`
+    /// target (`SH2-510`).
     pub fn set_planar_mirror(&self, spec: Option<crate::mirror::PlanarMirrorSpec>) {
         if let Ok(mut guard) = self.planar_mirror.lock() {
             if *guard == spec {
@@ -52,6 +54,8 @@ impl RenderContext {
             }
             if let Some(ref s) = spec {
                 self.mirror_pipeline.update_quad(&self.queue, s);
+            } else {
+                self.clear_mirror_targets();
             }
             *guard = spec;
         }

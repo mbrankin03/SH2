@@ -29,13 +29,15 @@ impl RenderContext {
     ) {
         let pcss_on = matches!(shadow_mode, sh2_core::config::ShadowQualityMode::NativePcss);
         self.set_pcss_enabled(pcss_on);
-        self.depth_aware_shadow_blur.store(
-            matches!(
-                shadow_mode,
-                sh2_core::config::ShadowQualityMode::EnhancedEditionSoft
-            ),
-            std::sync::atomic::Ordering::Relaxed,
+        let bilateral_on = matches!(
+            shadow_mode,
+            sh2_core::config::ShadowQualityMode::EnhancedEditionSoft
         );
+        self.depth_aware_shadow_blur
+            .store(bilateral_on, std::sync::atomic::Ordering::Relaxed);
+        if !bilateral_on {
+            self.shadow_blur_pipeline.invalidate_bilateral_temp();
+        }
         let params = [
             if pcss_on { 1.0 } else { 0.0 },
             opacity.clamp(0.0, 1.0),

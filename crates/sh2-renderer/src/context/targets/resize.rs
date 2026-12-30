@@ -137,23 +137,9 @@ impl RenderContext {
             }
         }
 
-        let stencil_depth_texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("PS2 Stencil Shadow Depth24PlusStencil8 Texture"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: shadow::StencilShadowPipeline::STENCIL_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
-        self.stencil_depth_view =
-            stencil_depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.stencil_depth_texture = stencil_depth_texture;
+        // Drop lazy Pass 0d planar mirror `Depth24PlusStencil8` target on resize so non-mirror
+        // rooms keep 0 VRAM allocated; mirror rooms reallocate on demand in `encode_planar_mirror_pass` (`SH2-510`).
+        self.clear_mirror_targets();
 
         let shadow_mask_texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("PS2 Soft Stencil Shadow Mask Texture"),

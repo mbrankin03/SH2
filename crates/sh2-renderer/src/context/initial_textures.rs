@@ -15,8 +15,6 @@ pub(super) struct InitialTextures {
     /// no water surface is active (`SH2-295`).
     pub dummy_hdr_color_texture: wgpu::Texture,
     pub dummy_hdr_color_view: wgpu::TextureView,
-    pub stencil_depth_texture: wgpu::Texture,
-    pub stencil_depth_view: wgpu::TextureView,
     pub shadow_mask_texture: wgpu::Texture,
     pub shadow_mask_view: wgpu::TextureView,
     pub shadow_mask_bind_group: wgpu::BindGroup,
@@ -97,23 +95,6 @@ pub(super) fn create_initial_textures(
     });
     let dummy_hdr_color_view =
         dummy_hdr_color_texture.create_view(&wgpu::TextureViewDescriptor::default());
-
-    let stencil_depth_texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("PS2 Stencil Shadow Depth24PlusStencil8 Texture"),
-        size: wgpu::Extent3d {
-            width: config.width.max(1),
-            height: config.height.max(1),
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: shadow::StencilShadowPipeline::STENCIL_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let stencil_depth_view =
-        stencil_depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
     let shadow_mask_texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("PS2 Soft Stencil Shadow Mask Texture"),
@@ -484,8 +465,6 @@ pub(super) fn create_initial_textures(
         dummy_depth_view,
         dummy_hdr_color_texture,
         dummy_hdr_color_view,
-        stencil_depth_texture,
-        stencil_depth_view,
         shadow_mask_texture,
         shadow_mask_view,
         shadow_mask_bind_group,

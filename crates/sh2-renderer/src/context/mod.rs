@@ -219,8 +219,9 @@ pub struct RenderContext {
     pub pcss_shadow_target: RwLock<Option<targets::TextureTarget>>,
     /// Lazily allocated 4096x4096 Clustered Forward+ shadow atlas depth target (`SH2-11`, `SH2-295`).
     pub shadow_atlas_target: RwLock<Option<targets::TextureTarget>>,
-    pub stencil_depth_texture: wgpu::Texture,
-    pub stencil_depth_view: wgpu::TextureView,
+    /// Lazily allocated `Depth24PlusStencil8` target used exclusively by Pass 0d (Stenciled
+    /// Planar Mirror Pass in `er01`/`ap84`/`th09`; `native-upgrade`, `SH2-510`).
+    pub mirror_stencil_depth: std::sync::Mutex<Option<targets::MirrorStencilDepthTarget>>,
     pub shadow_mask_texture: wgpu::Texture,
     pub shadow_mask_view: wgpu::TextureView,
     pub shadow_mask_bind_group: wgpu::BindGroup,

@@ -3,16 +3,16 @@
 
 Audits added lines in `git diff <base>...HEAD` across production crates
 (`sh2-assets`, `sh2-core`, `sh2-audio`, `sh2-renderer`, `sh2-ui`, `sh2-app`) for:
-  1. Uncited numeric `const` / `static` declarations missing a binary/decomp
-     citation (or explicit `native-upgrade` / `math-derived` / `non-binary` tag).
-     Bare Jira ticket keys (e.g. `SH2-123`) are NOT accepted as citations.
+  1. Uncited numeric Rust `const` / `static` and WGSL `const` / `override` declarations
+     missing a binary/decomp citation (or explicit `native-upgrade` / `math-derived` /
+     `non-binary` tag). Bare Jira ticket keys (e.g. `SH2-123`) are NOT accepted as citations.
   2. References to `sh23ds` without a corresponding primary/secondary ground-truth
      citation (`SLUS_202.28`, `SLPM_123.45`, `sh2pc.exe`, or retail asset).
   3. SH2:EE enhancement patch leaks (`SH2EE_*`, `ChainsawSoundFix`) inside pure
      `sh2-assets` binary parsers (enhancements must live behind an Options toggle
      in `sh2-core`/`sh2-audio`/`sh2-renderer`, never mutate parsed binary data).
-  4. Anti-monolith growth warnings when modified non-data `src/*.rs` files
-     exceed 500 LOC.
+  4. Anti-monolith growth warnings when modified non-data `src/*.rs` or `src/*.wgsl`
+     files exceed 500 LOC.
 
 Pass `--strict` (enabled in CI for PRs) to fail with exit 1 when uncited
 constants, unverified `sh23ds` references, or `sh2-assets` SH2:EE leaks are found.
@@ -56,7 +56,13 @@ CONST_NUM_RE = re.compile(
     r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const|static)\s+([A-Z0-9_]+)\s*:\s*"
     r"(?:f32|f64|i8|i16|i32|i64|isize|u8|u16|u32|u64|usize)\s*=\s*([^;]+);"
 )
+WGSL_CONST_NUM_RE = re.compile(
+    r"^\s*(?:const|override)\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*"
+    r"(?:f32|f16|i32|u32)\s*=\s*([^;]+);"
+)
 TRIVIAL_LITERAL_RE = re.compile(r"^-?(?:0|1|2|0\.0|0\.5|1\.0|2\.0)(?:_[a-z0-9]+)?$")
+WGSL_TRIVIAL_LITERAL_RE = re.compile(r"^-?(?:0|1|2|0\.0|0\.5|1\.0|2\.0)[uifh]?$")
+BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/")
 CITATION_RE = re.compile(
     r"(?:0x[0-9a-fA-F]{4,}|SLUS_202\.28|SLPM_123\.45|sh2pc|SH2:EE|DWARF|"
     r"docs/decomp|native-upgrade|math-derived|non-binary|derived|retail|"
@@ -83,7 +89,7 @@ class Finding:
 
 
 def is_audited_src(rel_path: str) -> bool:
-    if not rel_path.endswith(".rs"):
+    if not rel_path.endswith((".rs", ".wgsl")):
         return False
     parts = rel_path.split("/")
     if len(parts) < 4 or parts[0] != "crates" or parts[1] not in AUDIT_CRATES:
@@ -187,14 +193,39 @@ def find_cfg_test_line(lines: list[str]) -> int:
     return n + 1
 
 
+def split_wgsl_comments(line: str) -> tuple[str, str]:
+    """Split a single WGSL line into `(code_without_comments, joined_comment_text)`."""
+    comments: list[str] = []
+
+    def _strip_block(match: re.Match[str]) -> str:
+        comments.append(match.group(0))
+        return ""
+
+    slash_idx = line.find("//")
+    block_idx = line.find("/*")
+    if block_idx != -1 and (slash_idx == -1 or block_idx < slash_idx):
+        cleaned = BLOCK_COMMENT_RE.sub(_strip_block, line)
+    else:
+        cleaned = line
+    if "//" in cleaned:
+        code, tail = cleaned.split("//", 1)
+        comments.append(tail)
+        return code, " ".join(comments)
+    return cleaned, " ".join(comments)
+
+
 def audit_file_lines(
     rel_path: str,
     lines: list[str],
     added_line_nos: set[int],
 ) -> list[Finding]:
-    """Audit added lines in a single Rust source file and return structured findings."""
+    """Audit added lines in a single Rust or WGSL source file and return structured findings."""
     findings: list[Finding] = []
-    test_start = find_cfg_test_line(lines)
+    is_wgsl = rel_path.endswith(".wgsl")
+    test_start = len(lines) + 1 if is_wgsl else find_cfg_test_line(lines)
+    const_re = WGSL_CONST_NUM_RE if is_wgsl else CONST_NUM_RE
+    trivial_re = WGSL_TRIVIAL_LITERAL_RE if is_wgsl else TRIVIAL_LITERAL_RE
+    comment_prefix = "//" if is_wgsl else "///"
     header_window = "\n".join(lines[:25])
     data_table_cited = is_data_table_file(rel_path) and bool(CITATION_RE.search(header_window))
     is_assets_format = rel_path.startswith("crates/sh2-assets/src/formats/")
@@ -221,15 +252,19 @@ def audit_file_lines(
         window = "\n".join(lines[ctx_start:ctx_end])
 
         # Exclude the constant declaration's own code RHS from citation matching so a hex
-        # literal like `const FOO: u32 = 0x12345;` cannot self-cite; keep any trailing `//` comment.
-        inline_comment = line.split("//", 1)[1] if "//" in line else ""
+        # literal like `const FOO: u32 = 0x12345;` cannot self-cite; keep inline comments.
+        if is_wgsl:
+            const_code, inline_comment = split_wgsl_comments(line)
+        else:
+            const_code = line
+            inline_comment = line.split("//", 1)[1] if "//" in line else ""
         const_window = "\n".join(lines[ctx_start : line_no - 1]) + "\n" + inline_comment
 
-        m = CONST_NUM_RE.match(line)
+        m = const_re.match(const_code)
         if m:
             const_name, raw_val = m.group(1), m.group(2).strip()
             if (
-                not TRIVIAL_LITERAL_RE.match(raw_val)
+                not trivial_re.match(raw_val)
                 and not data_table_cited
                 and not CITATION_RE.search(const_window)
             ):
@@ -239,7 +274,7 @@ def audit_file_lines(
                         rel_path=rel_path,
                         line_no=line_no,
                         message=(
-                            f"Uncited numeric constant `{const_name}` — add a nearby `///` citation "
+                            f"Uncited numeric constant `{const_name}` — add a nearby `{comment_prefix}` citation "
                             "(e.g. SLUS_202.28 / sh2pc.exe hex address, `math-derived`, or `native-upgrade` note). "
                             "Bare Jira keys do not satisfy AGENTS.md §3."
                         ),

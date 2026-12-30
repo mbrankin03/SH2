@@ -161,6 +161,108 @@ class ParityCheckTests(unittest.TestCase):
         )
         self.assertEqual([f.kind for f in findings], ["unverified_sh23ds"])
 
+    def test_wgsl_is_audited_across_crates_and_respects_exemptions(self) -> None:
+        self.assertTrue(parity_check.is_audited_src("crates/sh2-renderer/src/pipeline/geometry.wgsl"))
+        self.assertTrue(parity_check.is_audited_src("crates/sh2-renderer/src/post/gtao.wgsl"))
+        self.assertFalse(parity_check.is_audited_src("crates/sh2-renderer/tests/fixture.wgsl"))
+        self.assertFalse(parity_check.is_audited_src("crates/other/src/shader.wgsl"))
+        self.assertFalse(
+            parity_check.is_audited_src("crates/sh2-app/src/synthetic_geometry/preview.wgsl")
+        )
+
+    def test_wgsl_uncited_const_and_override_caught(self) -> None:
+        lines = [
+            "// Visual tweak for SH2-494.",
+            "const SPEC_BOOST: f32 = 1.35;",
+            "override EXPOSURE_BIAS: f16 = 0.75h;",
+            "const TAP_RADIUS: i32 = 8i;",
+            "const CLUSTER_DIM: u32 = 16u;",
+            "override NO_DEFAULT: f32;",
+        ]
+        findings = parity_check.audit_file_lines(
+            "crates/sh2-renderer/src/pipeline/pbr_world.wgsl",
+            lines,
+            {2, 3, 4, 5, 6},
+        )
+        self.assertEqual([f.kind for f in findings], ["uncited_const"] * 4)
+        self.assertEqual([f.line_no for f in findings], [2, 3, 4, 5])
+        self.assertIn("`//` citation", findings[0].message)
+
+    def test_wgsl_trivial_literals_with_suffixes_allowed(self) -> None:
+        lines = [
+            "const Z0: i32 = 0;",
+            "const Z1: u32 = 1u;",
+            "const Z2: i32 = -2i;",
+            "const F0: f32 = 0.0f;",
+            "const F_HALF: f32 = 0.5;",
+            "const F1: f32 = 1.0f;",
+            "const H2: f16 = 2.0h;",
+            "const INLINE_BLK: f32 = /* spacer */ 1.0f; // trailing",
+            "const TRAILING_BLK: u32 = 0u /* zero */;",
+        ]
+        findings = parity_check.audit_file_lines(
+            "crates/sh2-renderer/src/post/shader.wgsl",
+            lines,
+            set(range(1, len(lines) + 1)),
+        )
+        self.assertEqual(findings, [])
+
+    def test_wgsl_cited_const_and_comment_styles_allowed(self) -> None:
+        lines = [
+            "// `SLUS_202.28` `sh2gfw_Set_DepthFog` (0x00175df0): control scale.",
+            "const FOG_SCALE: f32 = 4.0f;",
+            "override PCSS_RADIUS: f32 = 0.024f; // native-upgrade PCSS search radius",
+            "const HALF_TURN: f32 = /* math-derived: pi / 2 */ 1.57079633f;",
+            "const RETAIL_CUTOFF: f32 = 0.939692; /* sh2pc.exe 0x0025bb80 */",
+        ]
+        findings = parity_check.audit_file_lines(
+            "crates/sh2-renderer/src/fog/shader.wgsl",
+            lines,
+            {2, 3, 4, 5},
+        )
+        self.assertEqual(findings, [])
+
+    def test_wgsl_hex_rhs_cannot_self_cite(self) -> None:
+        cases = [
+            (["// Magic bitmask with no binary address.", "const MAGIC_MASK: u32 = 0x12345u;"], ["uncited_const"]),
+            (["const MAGIC_BLK: u32 = 0x12345u; /* not a citation */"], ["uncited_const"]),
+            (["const MAGIC_CITED: u32 = 0x12345u; /* 0x00175df0 */"], []),
+            (["const MAGIC_SLASH_BLK: u32 = 0x12345u; // /* unclosed"], ["uncited_const"]),
+        ]
+        for lines, expected in cases:
+            with self.subTest(line=lines[-1]):
+                findings = parity_check.audit_file_lines(
+                    "crates/sh2-renderer/src/pipeline/geometry.wgsl",
+                    lines,
+                    {len(lines)},
+                )
+                self.assertEqual([f.kind for f in findings], expected)
+
+    def test_wgsl_unverified_sh23ds_and_cfg_test_comment_not_skipped(self) -> None:
+        lines = [
+            "// #[cfg(test)]",
+            "// mod tests {",
+            "// Copied shortcut from sh23ds without verifying binary.",
+            "const MAGIC: f32 = 1.5;",
+            "// }",
+        ]
+        findings = parity_check.audit_file_lines(
+            "crates/sh2-renderer/src/water/shader.wgsl",
+            lines,
+            {3, 4},
+        )
+        self.assertEqual([f.kind for f in findings], ["unverified_sh23ds", "uncited_const"])
+
+    def test_wgsl_monolith_warning_over_500_loc(self) -> None:
+        lines = ["// shader line"] * 501
+        findings = parity_check.audit_file_lines(
+            "crates/sh2-renderer/src/skeletal/skinning.wgsl",
+            lines,
+            {1},
+        )
+        self.assertEqual([f.kind for f in findings], ["monolith"])
+        self.assertIn("501 LOC", findings[0].message)
+
 
 if __name__ == "__main__":
     unittest.main()

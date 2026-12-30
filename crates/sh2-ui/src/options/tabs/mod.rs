@@ -14,7 +14,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 42,
+            OptionsTab::Video => 44,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     14
@@ -367,6 +367,28 @@ impl OptionsMenu {
                 } else {
                     "ON (Needs Clustered)"
                 }),
+            )),
+            42 => Some((
+                "FMV Film Grain",
+                Cow::Borrowed(if !v.fmv_film_grain_enabled {
+                    "OFF (PS2 1:1)"
+                } else if v.fmv_source == sh2_core::config::FmvCutsceneSource::VanillaPc {
+                    "ON (Off on PC FMV)"
+                } else if v.grain_intensity == 0 {
+                    "ON (Grain 0%)"
+                } else {
+                    "ON (Native)"
+                }),
+            )),
+            43 => Some((
+                "FMV Sharpening",
+                Cow::Borrowed(
+                    if v.fmv_source == sh2_core::config::FmvCutsceneSource::VanillaPc {
+                        v.fmv_sharpen_level.bypassed_pc_label()
+                    } else {
+                        v.fmv_sharpen_level.label()
+                    },
+                ),
             )),
             _ => None,
         }

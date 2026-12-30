@@ -218,3 +218,67 @@ fn vanilla_pc_forces_zero_grain_and_zero_sharpen() {
     assert!((sharpen - FMV_NATIVE_UPGRADE_SHARPEN_TIERS[2]).abs() < 1e-6);
     assert_eq!(compute_fmv_post_filters(false, false, 100, 99), (0.0, 1.0));
 }
+
+#[test]
+fn fmv_playback_state_defaults_and_syncs_from_presets() {
+    use sh2_core::config::{AppConfig, EnhancedPreset, FmvCutsceneSource, FmvSharpenLevel};
+
+    let def = super::super::FmvPlaybackState::default();
+    assert!(!def.film_grain_enabled);
+    assert_eq!(def.sharpen_level, 0);
+
+    let mut cfg = AppConfig::default();
+    let mut pb = super::super::FmvPlaybackState::default();
+
+    // Default / Ps2Authentic / Sh2ee produce strictly (0.0, 0.0).
+    for preset in [EnhancedPreset::Ps2Authentic, EnhancedPreset::Sh2ee] {
+        cfg.apply_enhanced_preset(preset);
+        let src = super::super::FmvPlaybackSource::from_config(cfg.video.fmv_source, false);
+        pb.sync_from_config(&cfg, src);
+        assert!(!pb.film_grain_enabled);
+        assert_eq!(pb.sharpen_level, 0);
+        assert_eq!(
+            compute_fmv_post_filters(
+                src == super::super::FmvPlaybackSource::VanillaPc,
+                pb.film_grain_enabled,
+                cfg.video.grain_intensity,
+                pb.sharpen_level,
+            ),
+            (0.0, 0.0)
+        );
+    }
+
+    // NativeEnhanced enables soft sharpening and grain on non-VanillaPc sources.
+    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
+    let src = super::super::FmvPlaybackSource::from_config(cfg.video.fmv_source, false);
+    pb.sync_from_config(&cfg, src);
+    assert!(pb.film_grain_enabled);
+    assert_eq!(pb.sharpen_level, FmvSharpenLevel::Soft.tier());
+    assert_eq!(
+        compute_fmv_post_filters(
+            src == super::super::FmvPlaybackSource::VanillaPc,
+            pb.film_grain_enabled,
+            cfg.video.grain_intensity,
+            pb.sharpen_level,
+        ),
+        (
+            FMV_NATIVE_UPGRADE_GRAIN_MAX_INTENSITY,
+            FMV_NATIVE_UPGRADE_SHARPEN_TIERS[1]
+        )
+    );
+
+    // Explicitly forcing VanillaPc overrides even Strong + grain ON to (0.0, 0.0).
+    cfg.video.fmv_source = FmvCutsceneSource::VanillaPc;
+    cfg.video.fmv_sharpen_level = FmvSharpenLevel::Strong;
+    let pc_src = super::super::FmvPlaybackSource::from_config(cfg.video.fmv_source, true);
+    pb.sync_from_config(&cfg, pc_src);
+    assert_eq!(
+        compute_fmv_post_filters(
+            pc_src == super::super::FmvPlaybackSource::VanillaPc,
+            pb.film_grain_enabled,
+            cfg.video.grain_intensity,
+            pb.sharpen_level,
+        ),
+        (0.0, 0.0)
+    );
+}

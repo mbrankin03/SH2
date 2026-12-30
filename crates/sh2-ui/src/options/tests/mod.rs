@@ -1,6 +1,7 @@
 mod cutscene_framing;
 mod enhanced_and_mods;
 mod extra_options_and_remap;
+mod fmv_post_filters;
 mod handheld_profile;
 mod loading_screen;
 mod sh2_312_controls_ui;
@@ -21,7 +22,7 @@ fn test_options_tab_switching_and_editing() {
     menu.navigate_vertical(1); // Advanced Options
     assert!(menu.enter_submenu());
     assert_eq!(menu.active_tab, OptionsTab::Video);
-    assert_eq!(menu.item_count(), 42);
+    assert_eq!(menu.item_count(), 44);
 
     // Verify Font Renderer toggle (index 34, `SH2-124`)
     menu.selected_index = 34;

@@ -110,6 +110,41 @@ pub(crate) fn compute_fmv_post_filters(
     (grain, FMV_NATIVE_UPGRADE_SHARPEN_TIERS[tier_idx])
 }
 
+/// Resolves `(uv_y_offset, uv_y_scale, video_aspect, film_grain_enabled, sharpen_level)` for the
+/// active FMV frame.
+///
+/// Uses `state.fmv_viewer` only when inside the `dev-tools` `FmvCutsceneViewer` test room so
+/// theater HUD preview keys (`G`/`U`) never bleed into Campaign, Title Attract, or Credits FMVs;
+/// all shipping (`--no-default-features`) and non-viewer FMVs read `state.fmv_playback`, synced
+/// from committed `config.video` via `sync_from_config`.
+#[must_use]
+fn active_fmv_render_params(state: &AppState) -> (f32, f32, f32, bool, u8) {
+    #[cfg(feature = "dev-tools")]
+    if state.menu_ctrl.in_game_active
+        && matches!(
+            state.menu_ctrl.title_sm.launch_target,
+            sh2_ui::menu::LaunchTarget::TestRoom(sh2_ui::menu::TestRoomKind::FmvCutsceneViewer)
+        )
+    {
+        let (yo, ys, va) = state.fmv_viewer.compute_uv_crop_and_aspect();
+        return (
+            yo,
+            ys,
+            va,
+            state.fmv_viewer.film_grain_enabled,
+            state.fmv_viewer.sharpen_level,
+        );
+    }
+    let (yo, ys, va) = state.fmv_playback.compute_uv_crop_and_aspect();
+    (
+        yo,
+        ys,
+        va,
+        state.fmv_playback.film_grain_enabled,
+        state.fmv_playback.sharpen_level,
+    )
+}
+
 /// Clears `state.render_ctx.ldr_output_view` to opaque black (`pssDispClear` `SLUS_202.28`
 /// `0x00289ce0` / `sh2pc.exe` D3D8 clear after `_BinkClose_4`) so EOF never leaves a 1-frame
 /// stale image flash (`SH2-150`). Records into `state.frame_encoder` when active (`SH2-296`).
@@ -207,6 +242,9 @@ pub(crate) fn tick_and_render_fmv_frame(
         .as_ref()
         .and_then(|engine| engine.fmv_audio_elapsed_secs());
 
+    let (uv_y_offset, uv_y_scale, video_aspect, film_grain_enabled, sharpen_level) =
+        active_fmv_render_params(state);
+
     if let Some(ref mut session) = state.fmv_session {
         let fps = session.header.fps();
         if !is_paused {
@@ -281,26 +319,6 @@ pub(crate) fn tick_and_render_fmv_frame(
         }
 
         if !finished_eof {
-            #[cfg(feature = "dev-tools")]
-            let (uv_y_offset, uv_y_scale, video_aspect, film_grain_enabled, sharpen_level) = (
-                state.fmv_viewer.compute_uv_crop_and_aspect().0,
-                state.fmv_viewer.compute_uv_crop_and_aspect().1,
-                state.fmv_viewer.compute_uv_crop_and_aspect().2,
-                state.fmv_viewer.film_grain_enabled,
-                state.fmv_viewer.sharpen_level,
-            );
-            #[cfg(not(feature = "dev-tools"))]
-            let (uv_y_offset, uv_y_scale, video_aspect, film_grain_enabled, sharpen_level) = {
-                let (yo, ys, va) = state.fmv_playback.compute_uv_crop_and_aspect();
-                (
-                    yo,
-                    ys,
-                    va,
-                    state.fmv_playback.film_grain_enabled,
-                    state.fmv_playback.sharpen_level,
-                )
-            };
-
             let is_vanilla_pc = !session.is_hd_source
                 || session.video_source == super::FmvPlaybackSource::VanillaPc;
             let (fmv_grain, fmv_sharpen) = compute_fmv_post_filters(

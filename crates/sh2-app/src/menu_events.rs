@@ -66,13 +66,15 @@ pub(crate) fn sync_audio_config(state: &mut AppState, cfg: &AppConfig) {
         cfg.video.fmv_source,
         resolver.has_4k_vsr_fmv_pack(),
     );
-    state.fmv_playback.enable_restored_cut_audio = cfg.audio.enable_restored_cut_audio;
-    state.fmv_playback.subtitles_enabled = cfg.game.subtitles;
-    state.fmv_playback.video_source = resolved_fmv_source;
+    state
+        .fmv_playback
+        .sync_from_config(cfg, resolved_fmv_source);
     #[cfg(feature = "dev-tools")]
     {
         state.fmv_viewer.enable_restored_cut_audio = cfg.audio.enable_restored_cut_audio;
         state.fmv_viewer.subtitles_enabled = cfg.game.subtitles;
+        state.fmv_viewer.film_grain_enabled = cfg.video.fmv_film_grain_enabled;
+        state.fmv_viewer.sharpen_level = cfg.video.fmv_sharpen_level.tier();
         state.fmv_viewer.video_source = resolved_fmv_source.to_debug_source();
         state.fmv_viewer.prefer_hd_source = !matches!(
             resolved_fmv_source,

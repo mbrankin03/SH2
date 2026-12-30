@@ -60,6 +60,10 @@ pub struct DramaDemoPlayer {
     pub evaluator: DemoDdsEvaluator,
     /// Current lifecycle phase (`Playing`, `SkippingFadeOut`, `Finished`).
     pub step: DramaDemoStep,
+    /// Whether [`DramaDemoPlayer::skip`] (`DramaDemoSkipLast` `0x001b2f10` / `FUN_004a09f0`)
+    /// finalized the current camera state, selecting [`super::demo_skip_last_fov_scale_for_demo_no`]
+    /// instead of [`super::demo_fov_scale_for_demo_no`].
+    pub skipped_to_last: bool,
     /// Continuous 30 FPS scene frame cursor (`Demo_Frame`).
     pub scene_frame: f32,
     /// Independent 30 FPS subtitle clock (`msg_frame`).

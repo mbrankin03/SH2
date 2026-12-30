@@ -3,6 +3,7 @@
 use glam::{Mat4, Vec3};
 use sh2_assets::formats::demo::DEMO_MAX_CHARS;
 
+use super::super::anim_info::demo_skip_last_fov_scale_for_demo_no;
 use super::super::atmosphere::{
     resolve_cutscene_room_id, AtmosphereEvalInput, AtmosphereGradingEvaluation,
     ScreenTransitionState,
@@ -57,8 +58,20 @@ impl CutsceneCameraSnapshot {
 }
 
 impl DramaDemoPlayer {
+    /// Returns the active per-demo FOV scale multiplier: [`demo_skip_last_fov_scale_for_demo_no`]
+    /// (`sh2pc.exe` `FUN_004a09f0`, `0x0088fa40`) after [`Self::skip`], or
+    /// [`DramaDemoPlayInfo::fov_scale`] (`FUN_004a13c0`, `0x0088fa44..0x0088fa4c`) during playback.
+    #[inline]
+    fn active_fov_scale(&self) -> f32 {
+        if self.skipped_to_last {
+            demo_skip_last_fov_scale_for_demo_no(self.info.demo_no)
+        } else {
+            self.info.fov_scale()
+        }
+    }
+
     pub(super) fn sync_camera_and_actors(&mut self) {
-        let fov_scale = self.info.fov_scale();
+        let fov_scale = self.active_fov_scale();
         let fov_y = compute_widescreen_vertical_fov_radians(
             self.current_state.camera_plane,
             fov_scale,
@@ -152,7 +165,7 @@ impl DramaDemoPlayer {
         let local_frame =
             (self.scene_frame - (self.evaluator.last_anim_trigger_frame as f32)).max(0.0);
         let (fov_y_4x3, fov_x_4x3) =
-            authored_4x3_fov_radians(self.current_state.camera_plane, self.info.fov_scale());
+            authored_4x3_fov_radians(self.current_state.camera_plane, self.active_fov_scale());
         let offset_vec = Vec3::new(self.info.offset_x, 0.0, self.info.offset_z);
 
         for actor in &mut self.actors {

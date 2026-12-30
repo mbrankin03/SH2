@@ -102,6 +102,7 @@ impl DramaDemoPlayer {
             info,
             evaluator,
             step: DramaDemoStep::Playing,
+            skipped_to_last: false,
             scene_frame: 0.0,
             msg_frame: 0.0,
             voice_preload_requested: false,
@@ -231,8 +232,10 @@ impl DramaDemoPlayer {
     }
 
     /// Triggers an immediate cutscene skip (`Start` / `Esc` button), matching `DramaDemoSkipLast`
-    /// (`0x1b1be0` PS2 / `0x4a09f0` PC): fast-forwards all `.dds` records to `0xFFFF`, stops voice
-    /// streaming (`SeCall(0x3F4)`), clears subtitles, and positions actors at their final coordinates (`CharaSetPos`).
+    /// (`SLUS_202.28` `0x001b2f10` / `sh2pc.exe` `FUN_004a09f0` `0x004a09f0`): fast-forwards all
+    /// `.dds` records to `0xFFFF`, stops voice streaming (`SeCall(0x3F4)`), clears subtitles,
+    /// applies the skip-last FOV scale (`0x0088fa40`), and positions actors at their final
+    /// coordinates (`CharaSetPos`).
     pub fn skip(&mut self) {
         if self.step == DramaDemoStep::Finished {
             return;
@@ -257,6 +260,7 @@ impl DramaDemoPlayer {
             pos[2] += self.info.offset_z;
         }
         self.current_state = final_state;
+        self.skipped_to_last = true;
         self.sync_camera_and_actors();
         // Match `sh2pc.exe` `0x005a200e -> FUN_00478260`: clear cutscene DoF/motion-blur filter
         // state immediately when the cutscene finishes or is skipped into gameplay.
@@ -466,6 +470,7 @@ impl DramaDemoPlayer {
         self.scene_frame = clamped;
         self.msg_frame = clamped;
         self.step = DramaDemoStep::Playing;
+        self.skipped_to_last = false;
         self.fade_alpha = 0.0;
 
         let show_subs = subtitles_enabled || self.info.forces_subtitles();

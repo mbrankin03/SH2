@@ -21,8 +21,9 @@ mod stage_fixes;
 mod widescreen;
 
 pub use anim_info::{
-    demo_fov_scale_for_demo_no, demo_light_decay_bounds, derive_demo_actor_anm_and_cls_paths,
-    find_drama_demo_anim_info, DramaDemoAnimInfo, DEMO_LIGHT_DECAY_RAMP, DRAMA_DEMO_ANIM_INFO,
+    demo_fov_scale_for_demo_no, demo_light_decay_bounds, demo_skip_last_fov_scale_for_demo_no,
+    derive_demo_actor_anm_and_cls_paths, find_drama_demo_anim_info, DramaDemoAnimInfo,
+    DEMO_LIGHT_DECAY_RAMP, DRAMA_DEMO_ANIM_INFO,
 };
 pub use atmosphere::{
     draw_env_time_of_day_scale, resolve_cutscene_room_id, AtmosphereEvalInput,
@@ -227,10 +228,34 @@ mod tests {
         assert_eq!(demo_light_decay_bounds(1800.0), (1000.0, 3000.0));
         assert_eq!(demo_light_decay_bounds(20000.0), (3000.0, 7500.0));
 
-        assert!((demo_fov_scale_for_demo_no(1) - 1.0).abs() < 1e-6);
-        assert!((demo_fov_scale_for_demo_no(7) - 1.25).abs() < 1e-6);
-        assert!((demo_fov_scale_for_demo_no(93) - 1.4).abs() < 1e-6);
-        assert!((demo_fov_scale_for_demo_no(100) - 1.35).abs() < 1e-6);
+        // Retail `sh2pc.exe` `FUN_004a13c0` (`DdsPlay`, `.data` `0x0088fa44..0x0088fa4c`).
+        assert_eq!(demo_fov_scale_for_demo_no(1).to_bits(), 1.0_f32.to_bits());
+        assert_eq!(demo_fov_scale_for_demo_no(7).to_bits(), 0x3f8ccccd);
+        assert_eq!(demo_fov_scale_for_demo_no(90).to_bits(), 0x3f68f5c3);
+        assert_eq!(demo_fov_scale_for_demo_no(93).to_bits(), 0x3f68f5c3);
+        assert_eq!(demo_fov_scale_for_demo_no(100).to_bits(), 0x3fc00000);
+
+        // Retail `sh2pc.exe` `FUN_004a09f0` (`DramaDemoSkipLast`, `.data` `0x0088fa40`).
+        assert_eq!(
+            demo_skip_last_fov_scale_for_demo_no(7).to_bits(),
+            0x3f933333
+        );
+        assert_eq!(
+            demo_skip_last_fov_scale_for_demo_no(1).to_bits(),
+            1.0_f32.to_bits()
+        );
+        assert_eq!(
+            demo_skip_last_fov_scale_for_demo_no(90).to_bits(),
+            1.0_f32.to_bits()
+        );
+        assert_eq!(
+            demo_skip_last_fov_scale_for_demo_no(93).to_bits(),
+            1.0_f32.to_bits()
+        );
+        assert_eq!(
+            demo_skip_last_fov_scale_for_demo_no(100).to_bits(),
+            1.0_f32.to_bits()
+        );
     }
 
     #[test]

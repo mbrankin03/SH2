@@ -399,10 +399,20 @@ impl PlayerLocomotionController {
                 snap_offset_directly = true;
             }
             LocomotionState::WallF => {
-                // `lower_wall_f_3d` (`0x0011a170`):
-                // Frame 4 or > 9 -> speed = 0.0; Frames 5..=9 -> recoil opposite entry at +5.0 m/s^2 up to 1.2 m/s.
+                // `SLUS_202.28` `lower_wall_f_2d` (`0x001132c0`) / `lower_wall_f_3d` (`0x0011a170`)
+                // & `sh2pc.exe` `FUN_00547eb0` (`0x00547eb0`, `sh2pc_00540000.c:4791-4823`) /
+                // `FUN_0054e310` (`0x0054e310`, `sh2pc_00540000.c:7614-7656`):
+                // - Playable Maria (`0x10e`): frames `0..=3` keep speed; frames `>= 4` zero speed
+                //   and skip James's frames `5..=9` backward recoil & offset flip.
+                // - James: frame `4` or `> 9` zeroes speed; frames `5..=9` recoil opposite entry
+                //   at `+5.0 m/s^2` up to `1.2 m/s`.
                 let wf_frame = self.wall_f_frame as u32;
-                if wf_frame == 4 || wf_frame > 9 {
+                if input.is_playable_maria {
+                    if wf_frame >= 4 {
+                        self.speed_mps = 0.0;
+                    }
+                    target_offset = self.direction_offset;
+                } else if wf_frame == 4 || wf_frame > 9 {
                     self.speed_mps = 0.0;
                     target_offset = self.direction_offset;
                 } else if (5..=9).contains(&wf_frame) {

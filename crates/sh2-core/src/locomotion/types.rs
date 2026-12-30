@@ -29,9 +29,13 @@ pub struct LocomotionInput {
     pub enemy_near: bool,
     /// Normalized character health `(hp / max_hp)` in `[0.0, 1.0]`.
     pub health_fraction: f32,
-    /// Maria companion follower flag: applies 0.8x speed scalar when following James as NPC.
-    /// In playable scenario (*Born From a Wish*), Maria uses standard 1.0x player speed.
-    pub is_maria_follower: bool,
+    /// Playable Maria (*Born From a Wish*, model ID `0x10e`) flag.
+    ///
+    /// When `true`, applies the `0.8x` speed multiplier (`sh2pc.exe` `FUN_00548fa0` `0x00548fa0` /
+    /// `FUN_0054f2c0` `0x0054f2c0`, `*(short *)(param_1 + 0x10) == 0x10e`) and skips James's
+    /// `WallF` frames `5..=9` recoil (`FUN_00547eb0` `0x00547eb0` / `FUN_0054e310` `0x0054e310`).
+    /// NPC companion Maria runs `m3_maria_sub.c` and never enters player locomotion.
+    pub is_playable_maria: bool,
     /// Camera yaw in world space (used for Directional / 2D movement mode).
     pub camera_yaw: f32,
     /// Whether the active camera moved smoothly this tick (`vcRetCamMvSmoothF` `SLUS_202.28` `0x00196360` /
@@ -85,7 +89,7 @@ impl Default for LocomotionInput {
             wall_normal_dot: 0.0,
             enemy_near: false,
             health_fraction: 1.0,
-            is_maria_follower: false,
+            is_playable_maria: false,
             camera_yaw: 0.0,
             camera_move_smooth: true,
             search_view_active: false,

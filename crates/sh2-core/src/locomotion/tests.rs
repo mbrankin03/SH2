@@ -32,21 +32,19 @@ fn test_ps2_movement_speeds_and_parity_constants() {
     assert!((out_back.linear_speed - 600.0).abs() < 1e-3);
     assert!((out_back.delta_position.z - (-10.0)).abs() < 1e-2);
 
-    // 3. Playable Maria vs Follower Maria speed test
+    // 3. James (1.0x) vs Playable Maria (`0x10e`, 0.8x) speed test (`sh2pc.exe` `0x00548fa0` / `0x0054f2c0`)
     controller.reset();
     input.stick_y = 1.0;
-    input.is_maria_follower = false;
-    let out_maria_playable = controller.update(&input, &mut yaw, dt, true);
-    assert_eq!(out_maria_playable.state, LocomotionState::Walk);
-    // Playable Maria has full 1.0x player speed (750 units/s)
-    assert!((out_maria_playable.linear_speed - 750.0).abs() < 1e-3);
+    input.is_playable_maria = false;
+    let out_james = controller.update(&input, &mut yaw, dt, true);
+    assert_eq!(out_james.state, LocomotionState::Walk);
+    assert!((out_james.linear_speed - 750.0).abs() < 1e-3);
 
-    // Follower Maria has 0.8x companion multiplier (600 units/s)
     controller.reset();
-    input.is_maria_follower = true;
-    let out_maria_follower = controller.update(&input, &mut yaw, dt, true);
-    assert_eq!(out_maria_follower.state, LocomotionState::Walk);
-    assert!((out_maria_follower.linear_speed - 600.0).abs() < 1e-3);
+    input.is_playable_maria = true;
+    let out_maria = controller.update(&input, &mut yaw, dt, true);
+    assert_eq!(out_maria.state, LocomotionState::Walk);
+    assert!((out_maria.linear_speed - 600.0).abs() < 1e-3);
 }
 
 #[test]

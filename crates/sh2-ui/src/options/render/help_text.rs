@@ -101,6 +101,12 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Video, "FMV Sharpening") => {
             "CAS sharpening over enhanced FMVs (OFF on 2001 PC / PS2 1:1)"
         }
+        (OptionsTab::Video, "Cutscene Framing") => {
+            "Cutscene framing: 4:3 Pillarbox (PS2 1:1), SH2:EE Zoom, or Hor+ Cull"
+        }
+        (OptionsTab::Video, "Cutscene Letterbox") => {
+            "Cutscene top/bottom letterbox bars: Enabled (PS2 1:1), Auto, or Off"
+        }
 
         (OptionsTab::Audio, "Master Volume") => "Overall master sound and music volume level",
         (OptionsTab::Audio, "BGM Volume") => "Background music volume level",

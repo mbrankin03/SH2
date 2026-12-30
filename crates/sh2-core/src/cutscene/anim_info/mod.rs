@@ -98,13 +98,45 @@ pub fn demo_light_decay_bounds(range: f32) -> (f32, f32) {
     (pair[0], pair[1])
 }
 
-/// Per-demo FOV scale multiplier matching `DdsPlay` (`0x4a176b` in `sh2pc.exe` / `0x1b23c0` in `SLUS_202.28`).
+/// Per-demo FOV scale multiplier applied during cutscene playback, matching retail `sh2pc.exe`
+/// `FUN_004a13c0` (`DdsPlay`, `docs/decomp/sh2pc/sh2pc_004a0000.c:1157-1170`).
+///
+/// # Binary Ground Truth (`sh2pc.exe` `.data`)
+/// - `demo_no == 7`: `1.1` (`0x0088fa44`, IEEE-754 `0x3f8ccccd`)
+/// - `demo_no == 90 | 93` (`0x5a | 0x5d`): `0.91` (`0x0088fa48`, IEEE-754 `0x3f68f5c3`)
+/// - `demo_no == 100`: `1.5` (`0x0088fa4c`, IEEE-754 `0x3fc00000`)
+/// - All other demos: `1.0`
+///
+/// # Prototype vs. Retail Drift
+/// In the Jul 13, 2001 PS2 prototype `SLUS_202.28` (`DdsPlay` `0x001b1980`,
+/// `Event/demoview.c:430-436`), `_VbScreenInfo = fVar13 * 1.14702` was written directly with no
+/// per-demo scale switch. The per-demo multipliers above were added between the prototype and
+/// retail `sh2pc.exe`.
 #[inline]
 pub const fn demo_fov_scale_for_demo_no(demo_no: u16) -> f32 {
     match demo_no {
-        7 | 90 => 1.25,
-        93 => 1.4,
-        100 => 1.35,
+        7 => 1.1,
+        90 | 93 => 0.91,
+        100 => 1.5,
+        _ => 1.0,
+    }
+}
+
+/// Per-demo FOV scale multiplier applied when skipping to the final cutscene frame, matching
+/// retail `sh2pc.exe` `FUN_004a09f0` (`DramaDemoSkipLast`,
+/// `docs/decomp/sh2pc/sh2pc_004a0000.c:688-691`).
+///
+/// # Binary Ground Truth (`sh2pc.exe` `.data`)
+/// - `demo_no == 7`: `1.15` (`0x0088fa40`, IEEE-754 `0x3f933333`)
+/// - All other demos: `1.0`
+///
+/// # Prototype vs. Retail Drift
+/// In `SLUS_202.28` (`DramaDemoSkipLast` `0x001b2f10`, `Event/demoview.c:920-926`),
+/// `_VbScreenInfo = fVar1 * 1.14702` had no `demo_no == 7` scale override.
+#[inline]
+pub const fn demo_skip_last_fov_scale_for_demo_no(demo_no: u16) -> f32 {
+    match demo_no {
+        7 => 1.15,
         _ => 1.0,
     }
 }

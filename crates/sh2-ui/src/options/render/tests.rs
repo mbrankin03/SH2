@@ -1,5 +1,6 @@
 use super::*;
 use sh2_core::config::FmvCutsceneSource;
+use sh2_core::{CutsceneBorderMode, CutsceneWidescreenMode};
 
 #[test]
 fn value_right_margin_matches_arrow_gap_width_and_padding() {
@@ -39,6 +40,60 @@ fn fmv_cutscene_source_labels_fit_derived_value_column() {
             );
         }
     }
+}
+
+#[test]
+fn cutscene_framing_and_letterbox_labels_fit_derived_value_column() {
+    let font = AtlasFont::load_embedded();
+    let all_widescreen = [
+        CutsceneWidescreenMode::Pillarbox4x3,
+        CutsceneWidescreenMode::Sh2eeZoom16x9,
+        CutsceneWidescreenMode::UltrawideHorPlusSmartCull,
+    ];
+    let all_borders = [
+        CutsceneBorderMode::Enabled,
+        CutsceneBorderMode::Auto,
+        CutsceneBorderMode::Disabled,
+    ];
+    for &(w, h) in &[(1280.0f32, 720.0f32), (3840.0f32, 2160.0f32)] {
+        let scale_y = h / 448.0;
+        let scale_x = scale_y;
+        let x_offset = (w - 512.0 * scale_x) * 0.5;
+        let val_left_x = (x_offset + 270.0 * scale_x).round() as usize;
+        let val_right_x = (x_offset + (468.0 - VALUE_RIGHT_MARGIN_V) * scale_x).round() as usize;
+        let max_val_w = val_right_x.saturating_sub(val_left_x);
+        let base_size = (22.5 * scale_y).round().max(14.0) as usize;
+        let min_size = (14.0 * scale_y).round().max(11.0) as usize;
+
+        for label in all_widescreen
+            .iter()
+            .map(|m| m.label())
+            .chain(all_borders.iter().map(|b| b.label()))
+        {
+            let fitted = fit_value_font_size(&font, label, base_size, min_size, max_val_w);
+            assert!(
+                font.text_width(label, fitted) <= max_val_w,
+                "Cutscene option label {:?} overflowed max_val_w={} at {}x{} (fitted={})",
+                label,
+                max_val_w,
+                w,
+                h,
+                fitted
+            );
+        }
+    }
+}
+
+#[test]
+fn cutscene_framing_and_letterbox_have_dedicated_help_text() {
+    assert_ne!(
+        option_help_text(OptionsTab::Video, "Cutscene Framing"),
+        "Adjust option settings"
+    );
+    assert_ne!(
+        option_help_text(OptionsTab::Video, "Cutscene Letterbox"),
+        "Adjust option settings"
+    );
 }
 
 #[test]

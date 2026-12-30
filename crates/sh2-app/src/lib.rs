@@ -24,6 +24,7 @@ mod frame;
 mod gamepad_routing;
 mod ingame_menus;
 mod keep_awake;
+mod lifecycle_surface;
 mod menu_events;
 #[cfg(feature = "dev-tools")]
 mod photo_mode_hud;

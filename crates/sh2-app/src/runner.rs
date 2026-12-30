@@ -8,7 +8,7 @@ use winit::window::WindowId;
 use crate::bootstrap::bootstrap_app_state;
 use crate::cli::CliArgs;
 use crate::frame::redraw_frame;
-use crate::lifecycle::{LifecycleAction, SurfaceLifecycleController};
+use crate::lifecycle::{LifecycleAction, SurfaceLifecycleController, SuspendAudioTracker};
 use crate::menu_events::{handle_pause_menu_key_input, handle_title_menu_key_input};
 use crate::state::AppState;
 
@@ -18,8 +18,8 @@ pub struct SilentHillApp {
     state: Option<AppState>,
     cli_args: CliArgs,
     lifecycle: SurfaceLifecycleController,
-    /// Master audio volume saved when entering `Suspended` so `Resumed` restores it cleanly.
-    suspended_audio_volume: Option<f32>,
+    /// Pre-suspend audio & FMV pause-state tracker restored cleanly on `Resumed` (`SH2-509`).
+    suspended_audio: SuspendAudioTracker,
 }
 
 impl SilentHillApp {
@@ -30,105 +30,23 @@ impl SilentHillApp {
             state: None,
             cli_args,
             lifecycle: SurfaceLifecycleController::new(),
-            suspended_audio_volume: None,
+            suspended_audio: SuspendAudioTracker::new(),
         }
     }
 
     fn suspend_window_surface(&mut self) {
-        let Some(ref mut state) = self.state else {
-            return;
-        };
-        tracing::info!("[Lifecycle] Suspended: dropping wgpu::Surface while preserving sh2-core & Vulkan device.");
-        state.render_ctx.flush_pipeline_cache_sync();
-        state.frame_encoder = None;
-        state.surface = None;
-        state.last_hdr_swapchain_request = None;
-        state.window_focused = false;
-        state.wake_lock.set_active(false);
-        state.clear_held_gameplay_keys();
-        state.gamepad.clear_held_state();
-        #[cfg(feature = "dev-tools")]
-        {
-            state.bug_reporter_hud.modifiers = winit::keyboard::ModifiersState::empty();
-            state.repro_hud.drop_surface();
-        }
-        if let Some(ref mut audio) = state.audio_engine {
-            let master_vol = state
-                .menu_ctrl
-                .options_menu
-                .original_config
-                .audio
-                .master_volume;
-            self.suspended_audio_volume = Some(master_vol);
-            audio.set_master_volume(0.0);
+        if let Some(ref mut state) = self.state {
+            crate::lifecycle_surface::suspend_window_surface(state, &mut self.suspended_audio);
         }
     }
 
     fn recreate_window_surface(&mut self, event_loop: &ActiveEventLoop) {
-        let Some(ref mut state) = self.state else {
-            return;
-        };
-        tracing::info!("[Lifecycle] Resumed: recreating Window + wgpu::Surface on existing Vulkan Device/Queue.");
-        let cfg = state.menu_ctrl.committed_config().clone();
-        let (window, surface, hdr_active) = crate::bootstrap::gpu_init::recreate_window_and_surface(
-            event_loop,
-            &state.render_ctx.instance,
-            &state.render_ctx.adapter,
-            &state.render_ctx.device,
-            &mut state.surface_config,
-            &cfg,
-        );
-        state.window = window;
-        state.surface = Some(surface);
-        // `recreate_window_and_surface` already evaluated and configured the swapchain for
-        // `cfg.video.hdr_output`, so seed the cache to avoid a redundant frame-1 capability query.
-        state.last_hdr_swapchain_request = Some(cfg.video.hdr_output);
-        // Assume focused on surface resume: Wayland compositors often report `window.has_focus() == false`
-        // right after surface creation until the initial `Focused(true)` event arrives; if the window
-        // actually starts unfocused, `WindowEvent::Focused(false)` releases the wake lock cleanly.
-        state.window_focused = true;
-        state.wake_lock.set_active(true);
-
-        let new_w = state.surface_config.width;
-        let new_h = state.surface_config.height;
-        state.render_ctx.resize(new_w, new_h);
-        state.render_ctx.set_hdr_output_enabled(hdr_active);
-        state.resize_ui_overlays(new_w, new_h);
-        state.blitter = sh2_renderer::SurfaceBlitter::new_with_cache(
-            &state.render_ctx.device,
-            state.surface_config.format,
-            state.render_ctx.pipeline_cache(),
-        );
-        state.ingame_menus.invalidate_gpu_backdrops();
-        state.title_logo_gpu = None;
-        state.software_cursor_gpu = None;
-        state.blit_bind_group = state
-            .render_ctx
-            .create_present_blit_bind_group(&state.blitter);
-        let menu_view = state
-            .menu_text_texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        state.menu_text_bind_group = state.blitter.create_bind_group_with_uniform_buffer(
-            &state.render_ctx.device,
-            &menu_view,
-            &state.menu_uniform_buffer,
-        );
-        let inv_view = state
-            .inventory_texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        state.inventory_bind_group = state.blitter.create_bind_group_with_uniform_buffer(
-            &state.render_ctx.device,
-            &inv_view,
-            &state.menu_uniform_buffer,
-        );
-        let aspect = new_w.max(1) as f32 / new_h.max(1) as f32;
-        state.sim_core.set_viewport_aspect(aspect, &cfg.controls);
-        crate::frame::sync_frame_pacer_vsync(state);
-
-        if let Some(master_vol) = self.suspended_audio_volume.take() {
-            if let Some(ref mut audio) = state.audio_engine {
-                audio.set_master_volume(master_vol);
-            }
+        if let Some(ref mut state) = self.state {
+            crate::lifecycle_surface::recreate_window_surface(
+                state,
+                &mut self.suspended_audio,
+                event_loop,
+            );
         }
     }
 }

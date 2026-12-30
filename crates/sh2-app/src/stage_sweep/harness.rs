@@ -1,7 +1,7 @@
 //! Persistent headless `wgpu` visual & flicker sweep harness (`SH2-290`).
 //!
 //! Creates a single [`RenderContext::new_headless`] (`640x352` = exact `40x22` grid of `16x16`
-//! tiles) and reuses it across all ~214 retail rooms in both **Vanilla PS2** and **Enhanced**
+//! tiles) and reuses it across all 212 retail rooms in both **Vanilla PS2** and **Enhanced**
 //! modes, using a 2-slot double-buffered readback staging ring (`super::pipelined`) and
 //! multi-worker CPU prefetching (`super::prefetch`).
 

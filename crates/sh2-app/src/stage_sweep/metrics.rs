@@ -1,5 +1,5 @@
 //! Pure CPU visual, luminance, void, and spatial invariant types & evaluators for the
-//! autonomous 214-room headless sweep (`SH2-290`).
+//! autonomous 212-room headless sweep (`SH2-290`).
 
 use serde::{Deserialize, Serialize};
 

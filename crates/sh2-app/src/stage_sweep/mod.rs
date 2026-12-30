@@ -1,4 +1,4 @@
-//! Headless stage & 214-room visual, luminance, and 16×16-tile oscillation sweep subsystem
+//! Headless stage & 212-room visual, luminance, and 16×16-tile oscillation sweep subsystem
 //! (`--smoke-sweep-all-stages` and `--visual-sweep-all-rooms`, `SH2-290`).
 
 pub mod allowlist;

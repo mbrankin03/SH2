@@ -386,16 +386,14 @@ fn retail_cld_los_blocks_enemy_sight_in_woodside_apartments() {
     // `evaluate_sensory_with_los` must NOT report VisualContact through the retail wall.
     let target = PerceivableTarget::new(target_pos, 0.0, false, false);
     let yaw = (target_pos.x - enemy_pos.x).atan2(target_pos.z - enemy_pos.z);
-    let (notice, _) = evaluate_sensory_with_los(
+    let notice = evaluate_sensory_with_los(
         &SensoryProfile::lying_figure(),
         enemy_pos,
         yaw,
-        0.0,
         &target,
         RoomLighting::Lit,
         DifficultyLevel::Normal,
         &cld.walls,
-        1.0 / 60.0,
     );
     assert_eq!(notice, SensoryNotice::None);
 }

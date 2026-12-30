@@ -34,6 +34,7 @@ mod anim_and_motion;
 mod boss_damage;
 mod collision;
 mod damage;
+mod post_damage;
 mod queries;
 
 pub use collision::{MANDARIN_COL_Y_BOTTOM_OFFSET_MM, MANDARIN_COL_Y_TOP_OFFSET_MM};

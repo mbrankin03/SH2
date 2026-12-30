@@ -110,18 +110,15 @@ impl MannequinController {
         let diff_idx = difficulty.as_index();
         let feel_range = MKN_FEEL_RANGE_MM[diff_idx];
         let rot_speed_rad_s = MKN_ROT_SPEED_SCALE[diff_idx] * MKN_ROT_BASE_RAD_PER_TICK * 60.0;
-        let (notice, alert) = evaluate_sensory_with_wall_source(
+        let notice = evaluate_sensory_with_wall_source(
             &self.sensory,
             self.position,
             self.yaw,
-            self.alert_timer,
             target,
             lighting,
             difficulty,
             wall_source,
-            dt,
         );
-        self.alert_timer = alert;
 
         match self.state {
             MknState::Stay => {

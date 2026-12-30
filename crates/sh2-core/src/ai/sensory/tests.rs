@@ -54,28 +54,24 @@ fn test_sensory_scu_dark_vs_lit() {
     let enemy_yaw = 0.0;
     let target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 2500.0), PI, false, false);
 
-    let (notice_lit, _) = evaluate_sensory(
+    let notice_lit = evaluate_sensory(
         &profile,
         enemy_pos,
         enemy_yaw,
-        0.0,
         &target,
         RoomLighting::Lit,
         DifficultyLevel::Normal,
-        0.016,
     );
     assert_eq!(notice_lit, SensoryNotice::VisualContact);
 
     // NightLightOff: sight 1000mm, feel_range override 500mm -> 2500mm is undetected
-    let (notice_dark, _) = evaluate_sensory(
+    let notice_dark = evaluate_sensory(
         &profile,
         enemy_pos,
         enemy_yaw,
-        0.0,
         &target,
         RoomLighting::NightLightOff,
         DifficultyLevel::Normal,
-        0.016,
     );
     assert_eq!(notice_dark, SensoryNotice::None);
 }
@@ -88,27 +84,23 @@ fn test_sensory_hearing_difficulty_indexed_no_run_hack() {
     // Behind enemy at 1200mm: Normal feel range is 1000mm (no *1.5 run hack), Hard is 1500mm.
     let running_target = PerceivableTarget::new(Vec3::new(0.0, 0.0, -1200.0), 0.0, false, true);
 
-    let (notice_normal, _) = evaluate_sensory(
+    let notice_normal = evaluate_sensory(
         &profile,
         enemy_pos,
         enemy_yaw,
-        0.0,
         &running_target,
         RoomLighting::Day,
         DifficultyLevel::Normal,
-        0.016,
     );
     assert_eq!(notice_normal, SensoryNotice::None);
 
-    let (notice_hard, _) = evaluate_sensory(
+    let notice_hard = evaluate_sensory(
         &profile,
         enemy_pos,
         enemy_yaw,
-        0.0,
         &running_target,
         RoomLighting::Day,
         DifficultyLevel::Hard,
-        0.016,
     );
     assert_eq!(notice_hard, SensoryNotice::AuditoryContact);
 }
@@ -118,28 +110,24 @@ fn test_nurse_dual_attack_cones() {
     let profile = SensoryProfile::nurse();
     // 1300mm straight ahead (0 deg < 5 deg) in lit room -> InLungeRange (code 3)
     let lunge_target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 1300.0), PI, false, false);
-    let (notice_lunge, _) = evaluate_sensory(
+    let notice_lunge = evaluate_sensory(
         &profile,
         Vec3::ZERO,
-        0.0,
         0.0,
         &lunge_target,
         RoomLighting::NightIndoorLightOn,
         DifficultyLevel::Normal,
-        0.016,
     );
     assert_eq!(notice_lunge, SensoryNotice::InLungeRange);
 
     // Same lunge target in NightLightOff -> lunge disabled, > 1000mm sight -> None
-    let (notice_dark, _) = evaluate_sensory(
+    let notice_dark = evaluate_sensory(
         &profile,
         Vec3::ZERO,
-        0.0,
         0.0,
         &lunge_target,
         RoomLighting::NightLightOff,
         DifficultyLevel::Normal,
-        0.016,
     );
     assert_eq!(notice_dark, SensoryNotice::None);
 
@@ -151,15 +139,13 @@ fn test_nurse_dual_attack_cones() {
         false,
         false,
     );
-    let (notice_close, _) = evaluate_sensory(
+    let notice_close = evaluate_sensory(
         &profile,
         Vec3::ZERO,
-        0.0,
         0.0,
         &close_target,
         RoomLighting::NightLightOff,
         DifficultyLevel::Normal,
-        0.016,
     );
     assert_eq!(notice_close, SensoryNotice::InAttackRange);
 }

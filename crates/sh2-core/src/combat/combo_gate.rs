@@ -59,6 +59,23 @@ pub fn request_next_attack_is_ok(attack_id: u32, anim_frame: u16, is_rebounding:
     }
 }
 
+/// Derives `(clip_length_frames, anim_speed_ps2)` directly from an [`crate::animation::AnimationClip`].
+///
+/// - `clip_length_frames`: `clip.frame_count().max(1) as f32` (`end_frame - start_frame + 1`).
+/// - `anim_speed_ps2`: unsigned PS2 fixed-point speed magnitude (`2048.0 = 30.0 fps`,
+///   `1536.0 = 22.5 fps`, `1024.0 = 15.0 fps`, `768.0 = 11.25 fps`, `512.0 = 7.5 fps`, etc.).
+#[must_use]
+pub fn clip_timing_for_clip(clip: crate::animation::AnimationClip) -> (f32, f32) {
+    let frames = clip.frame_count().max(1) as f32;
+    let abs_fps = clip.fps.abs();
+    let speed_ps2 = if abs_fps > 0.0 {
+        (abs_fps / PS2_BASE_FPS) * PS2_SPEED_UNIT_30FPS
+    } else {
+        PS2_SPEED_UNIT_30FPS
+    };
+    (frames, speed_ps2)
+}
+
 /// Resolves the authentic `(clip_length_frames, anim_speed_ps2)` pair for a player combat state
 /// directly from the binary `_AnimeInfo` tables via [`resolve_player_combat_anim`].
 ///
@@ -78,13 +95,5 @@ pub fn resolve_combat_clip_timing(
     else {
         return (1.0, PS2_SPEED_UNIT_30FPS);
     };
-    let clip = cmd.clip;
-    let frames = clip.frame_count().max(1) as f32;
-    let abs_fps = clip.fps.abs();
-    let speed_ps2 = if abs_fps > 0.0 {
-        (abs_fps / PS2_BASE_FPS) * PS2_SPEED_UNIT_30FPS
-    } else {
-        PS2_SPEED_UNIT_30FPS
-    };
-    (frames, speed_ps2)
+    clip_timing_for_clip(cmd.clip)
 }

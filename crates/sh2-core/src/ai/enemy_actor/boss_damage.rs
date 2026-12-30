@@ -215,10 +215,13 @@ pub(super) fn try_receive_boss_hit(
                 e.state = PapState::Down;
                 actor.apply_reaction_clip(EnemyReactionKind::KnockdownFall, atk.id, rel_angle);
             } else {
-                e.stats.flinch_timer = 0.5;
+                // `enPAPCtrlDamage` (`SLUS_202.28` `0x0015b640`, `en_pap.c:795`: `work + 0x50` /
+                // `sh2pc.exe` `FUN_004b78f0` `0x004b78f0`, `sh2pc_004b0000.c:2641`: `work + 0x54`,
+                // `+0x04` PC offset shift): exits flinch when `*(int *)(work + 0x14) == -1 && hitback_speed == 0.0`.
                 e.state = PapState::Damage;
                 e.sub_state = 1;
-                actor.apply_reaction_clip(EnemyReactionKind::Flinch, atk.id, rel_angle);
+                let clip = actor.apply_reaction_clip(EnemyReactionKind::Flinch, atk.id, rel_angle);
+                actor.stats_mut().flinch_timer = clip.duration_seconds();
             }
             Some(None)
         }

@@ -77,7 +77,6 @@ pub struct NurseController {
     pub yaw: f32,
     pub state: NseState,
     pub stats: CreatureStats,
-    pub alert_timer: f32,
     pub state_timer: f32,
     pub twitch_timer: f32,
     /// Current speed modulation ramp (`work + 0xa0`, ramped `±0.01/tick` toward `speed_target`, `enNSECtrlWander`/`Chase`).
@@ -176,7 +175,6 @@ impl NurseController {
             yaw,
             state: initial_state,
             stats: CreatureStats::new(hp, end, NSE_REC[idx]),
-            alert_timer: 0.0,
             state_timer: 0.0,
             twitch_timer: 0.0,
             speed_mod: 1.0,
@@ -300,6 +298,9 @@ impl NurseController {
             self.state = NseState::Damage;
         }
         self.anim.sync_nurse(self.state);
+        if self.state == NseState::Damage {
+            self.stats.flinch_timer = self.anim.current_clip().duration_seconds();
+        }
     }
 }
 

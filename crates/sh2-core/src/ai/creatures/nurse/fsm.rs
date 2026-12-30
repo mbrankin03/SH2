@@ -88,18 +88,15 @@ impl NurseController {
         let dist = (dx * dx + dz * dz).sqrt();
         let target_dir = dx.atan2(dz);
 
-        let (notice, alert) = evaluate_sensory_with_wall_source(
+        let notice = evaluate_sensory_with_wall_source(
             &self.sensory,
             self.position,
             self.yaw,
-            self.alert_timer,
             target,
             lighting,
             difficulty,
             wall_source,
-            dt,
         );
-        self.alert_timer = alert;
 
         let diff_idx = difficulty.as_index();
         let feel_range = NSE_FEEL_RANGE_MM[diff_idx];

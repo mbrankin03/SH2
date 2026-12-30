@@ -61,6 +61,7 @@ mod renderer_suite {
     mod sh2_315_ground_texture_parity_test;
     mod sh2_316_apartment_vfx_visual_test;
     mod sh2_32_volumetric_fog_test;
+    mod sh2_330_tbdr_pass_opt_test;
     mod sh2_339_modern_camera_fog_parity_test;
     mod sh2_33_darkness_modulation_test;
     mod sh2_358_359_playtest_parity_test;

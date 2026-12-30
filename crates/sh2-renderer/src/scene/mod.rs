@@ -222,6 +222,18 @@ impl RenderContext {
             self.prepare_skeletal_transparent_sort(skeletal_meshes, vp);
         }
 
+        // Pre-pass uniform upload preamble (`SH2-330`): hoist all per-frame `queue.write_buffer`
+        // calls ahead of Pass 0a so mid-frame buffer writes are never interleaved between render
+        // passes on tile-based GPUs (Adreno / Mali TBDR).
+        let clustered_active = self.is_clustered_lighting_enabled();
+        let cluster_rebuild_aabbs = if clustered_active {
+            self.prepare_cluster_grid_uniforms()
+        } else {
+            None
+        };
+        let prepared_water = self.prepare_water_reflection_pass(skeletal_meshes);
+        let prepared_mirror = self.prepare_planar_mirror_pass(skeletal_meshes);
+
         // 0. Spotlight Shadow Depth Passes:
         //    0a. 512x512 volumetric god-ray occlusion shadow map (`SH2-32`)
         if self.config.enable_fog
@@ -244,66 +256,9 @@ impl RenderContext {
             );
         }
         //    0a.5. Clustered Forward+ 3D light grid culling & 4096x4096 multi-light shadow atlas (`SH2-11`)
-        let clustered_active = self.is_clustered_lighting_enabled();
         let mut atlas_handled_hero_pcss = false;
         if clustered_active {
-            let light_count = self
-                .clustered_light_count
-                .load(std::sync::atomic::Ordering::Relaxed);
-            if let Ok(cam) = self.last_camera_uniforms.lock() {
-                let vp = glam::Mat4::from_cols_array_2d(&cam.view_proj);
-                let inv_proj = glam::Mat4::from_cols_array_2d(&cam.inv_proj);
-                let view = inv_proj * vp;
-                let near_h = inv_proj * glam::Vec4::new(0.0, 0.0, 1.0, 1.0);
-                let far_h = inv_proj * glam::Vec4::new(0.0, 0.0, 0.0, 1.0);
-                let z_near = if near_h.w.abs() > 1e-6 {
-                    (near_h.z / near_h.w).abs().max(1.0)
-                } else {
-                    25.0
-                };
-                let z_far = if far_h.w.abs() > 1e-6 {
-                    (far_h.z / far_h.w).abs().max(z_near + 100.0)
-                } else {
-                    50_000.0
-                };
-                let frustum_key = [
-                    self.config.width.max(1),
-                    self.config.height.max(1),
-                    z_near.to_bits(),
-                    z_far.to_bits(),
-                    inv_proj.x_axis.x.to_bits(),
-                    inv_proj.y_axis.y.to_bits(),
-                ];
-                let mut rebuild_aabbs = self
-                    .cluster_aabbs_dirty
-                    .swap(false, std::sync::atomic::Ordering::Relaxed);
-                if let Ok(mut key_guard) = self.last_cluster_frustum_key.lock() {
-                    if *key_guard != frustum_key {
-                        *key_guard = frustum_key;
-                        rebuild_aabbs = true;
-                    }
-                }
-                let cluster_u = crate::light::ClusterGridUniforms {
-                    view: view.to_cols_array_2d(),
-                    inv_proj: cam.inv_proj,
-                    screen_and_z: [
-                        self.config.width.max(1) as f32,
-                        self.config.height.max(1) as f32,
-                        z_near,
-                        z_far,
-                    ],
-                    counts: [
-                        light_count,
-                        1,
-                        crate::light::CLUSTER_GRID_X,
-                        crate::light::CLUSTER_GRID_Y,
-                    ],
-                };
-                self.queue.write_buffer(
-                    &self.cluster_uniform_buffer,
-                    0,
-                    bytemuck::bytes_of(&cluster_u),
-                );
+            if let Some(rebuild_aabbs) = cluster_rebuild_aabbs {
                 self.clustered_light_pipeline.encode_cull_pass(
                     encoder,
                     &self.clustered_compute_bind_group,
@@ -371,13 +326,20 @@ impl RenderContext {
         }
 
         // 0c. Native-Upgrade Toluca Lake Planar Reflection Pass (`SH2-80`)
-        self.encode_water_reflection_pass(encoder, maps, skeletal_meshes, vis_filter.as_ref());
+        self.encode_water_reflection_pass(
+            encoder,
+            prepared_water.as_ref(),
+            maps,
+            skeletal_meshes,
+            vis_filter.as_ref(),
+        );
 
         // 0d. Stenciled Planar Mirror Render Pass (`SH2-101` / `SH2-151`, indoor rooms only)
         let primary_map = maps.first().map(|m| m.gpu_map);
         let primary_tex_bgs = maps.first().and_then(|m| m.texture_bind_groups);
         let active_mirror = self.encode_planar_mirror_pass(
             encoder,
+            prepared_mirror.as_ref(),
             primary_map,
             primary_tex_bgs,
             skeletal_meshes,
@@ -451,7 +413,7 @@ impl RenderContext {
                     }),
                     stencil_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
+                        store: wgpu::StoreOp::Discard,
                     }),
                 }),
                 timestamp_writes: None,

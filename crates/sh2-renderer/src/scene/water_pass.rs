@@ -6,19 +6,19 @@ use sh2_core::events::stageparts::MapPartVisibilityFilter;
 use crate::frustum::Frustum;
 use crate::{MapDrawItem, RenderContext, SkeletalDrawItem};
 
+/// Pre-uploaded camera state for Pass 0c (Exterior Planar Water Reflection Pass, `SH2-330`).
+pub(super) struct PreparedWaterReflection {
+    refl_frustum: Option<Frustum>,
+}
+
 impl RenderContext {
-    /// Encodes Pass 0c (Exterior Planar Water Reflection Pass) into `encoder` when
-    /// `water_reflection_pass_enabled` and any of `lake_water_enabled`, `forest_water_enabled`,
-    /// or `toluca_water_enabled` are active, using the dedicated [`Self::water_camera_buffer`] and
-    /// [`Self::water_geometry_bind_group`] so the entire frame submits in a single
-    /// `CommandEncoder` (`SH2-182`).
-    pub(super) fn encode_water_reflection_pass(
+    /// Pre-pass upload helper for Pass 0c (`SH2-330`): computes mirrored water-reflection camera
+    /// uniforms, uploads [`Self::water_camera_buffer`] ahead of Pass 0a, and sorts transparent
+    /// skeletal reflection runs before any render pass begins.
+    pub(super) fn prepare_water_reflection_pass(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
-        maps: &[MapDrawItem<'_>],
         skeletal_meshes: &[SkeletalDrawItem],
-        vis_filter: Option<&MapPartVisibilityFilter>,
-    ) {
+    ) -> Option<PreparedWaterReflection> {
         let draw_lake = self
             .lake_water_enabled
             .load(std::sync::atomic::Ordering::Relaxed);
@@ -33,11 +33,9 @@ impl RenderContext {
                 .water_reflection_pass_enabled
                 .load(std::sync::atomic::Ordering::Relaxed)
         {
-            return;
+            return None;
         }
-        let Ok(main_cam) = self.last_camera_uniforms.lock().map(|g| *g) else {
-            return;
-        };
+        let main_cam = self.last_camera_uniforms.lock().map(|g| *g).ok()?;
         // Read `water_pipeline.plane_height_mm()` when only the 48×48 lake pipeline is active so
         // direct `ctx.water_pipeline.update(...)` calls cannot desync reflection `plane_y`.
         // Note: all exterior water passes share a single 512×512 reflection target; when multiple
@@ -91,6 +89,22 @@ impl RenderContext {
         if !skeletal_meshes.is_empty() {
             self.prepare_skeletal_reflection_transparent_sort(skeletal_meshes, &refl_vp);
         }
+        Some(PreparedWaterReflection { refl_frustum })
+    }
+
+    /// Encodes Pass 0c (Exterior Planar Water Reflection Pass) into `encoder` using the camera
+    /// uniforms pre-uploaded by [`Self::prepare_water_reflection_pass`] (`SH2-182`, `SH2-330`).
+    pub(super) fn encode_water_reflection_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        prepared: Option<&PreparedWaterReflection>,
+        maps: &[MapDrawItem<'_>],
+        skeletal_meshes: &[SkeletalDrawItem],
+        vis_filter: Option<&MapPartVisibilityFilter>,
+    ) {
+        let Some(prepared) = prepared else {
+            return;
+        };
 
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Water Planar Reflection Pass"),
@@ -106,7 +120,7 @@ impl RenderContext {
                 view: &self.water_pipeline.reflection_depth_view,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(0.0),
-                    store: wgpu::StoreOp::Store,
+                    store: wgpu::StoreOp::Discard,
                 }),
                 stencil_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(0),
@@ -129,7 +143,7 @@ impl RenderContext {
                 &self.geometry_pipeline.water_reflected_pipeline,
                 &water_geo_bg,
                 vis_filter,
-                refl_frustum.as_ref(),
+                prepared.refl_frustum.as_ref(),
             );
         }
         if !skeletal_meshes.is_empty() {

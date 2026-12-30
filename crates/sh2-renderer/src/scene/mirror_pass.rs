@@ -12,23 +12,20 @@ use crate::mirror::PlanarMirrorSpec;
 use crate::skeletal::SkeletalPassStage;
 use crate::{RenderContext, SkeletalDrawItem};
 
+/// Pre-uploaded camera state for Pass 0d (Stenciled Planar Mirror Pass, `SH2-330`).
+pub(super) struct PreparedPlanarMirror {
+    spec: PlanarMirrorSpec,
+    refl_frustum: Option<Frustum>,
+}
+
 impl RenderContext {
-    /// Encodes Pass 0d (Stenciled Planar Mirror Render Pass) into `encoder` if an active
-    /// [`PlanarMirrorSpec`] is set, using the dedicated [`Self::mirror_camera_buffer`] and
-    /// [`Self::mirror_geometry_bind_group`] so the entire frame submits in a single
-    /// `CommandEncoder` (`SH2-182`).
-    ///
-    /// Returns `Some(mirror_spec)` when the mirror pass ran (so the caller should use
-    /// `LoadOp::Load` on `hdr_color_view` and prime `depth_view` with the mirror opening depth
-    /// before drawing opaque room geometry).
-    pub(super) fn encode_planar_mirror_pass(
+    /// Pre-pass upload helper for Pass 0d (`SH2-330`): computes reflected mirror camera uniforms,
+    /// uploads [`Self::mirror_camera_buffer`] and (when required) [`Self::mirror_decal_camera_buffer`]
+    /// ahead of Pass 0a, and sorts transparent skeletal reflection runs before any render pass begins.
+    pub(super) fn prepare_planar_mirror_pass(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
-        gpu_map: Option<&GpuMap>,
-        map_texture_bind_groups: Option<&[Arc<wgpu::BindGroup>]>,
         skeletal_meshes: &[SkeletalDrawItem],
-        vis_filter: Option<&MapPartVisibilityFilter>,
-    ) -> Option<PlanarMirrorSpec> {
+    ) -> Option<PreparedPlanarMirror> {
         let mirror_spec = self.planar_mirror.lock().ok().and_then(|g| *g)?;
         let main_cam = self.last_camera_uniforms.lock().map(|g| *g).ok()?;
 
@@ -49,6 +46,30 @@ impl RenderContext {
         if !skeletal_meshes.is_empty() {
             self.prepare_skeletal_reflection_transparent_sort(skeletal_meshes, &refl_vp);
         }
+        Some(PreparedPlanarMirror {
+            spec: mirror_spec,
+            refl_frustum,
+        })
+    }
+
+    /// Encodes Pass 0d (Stenciled Planar Mirror Render Pass) into `encoder` using camera uniforms
+    /// pre-uploaded by [`Self::prepare_planar_mirror_pass`] (`SH2-182`, `SH2-330`).
+    ///
+    /// Returns `Some(mirror_spec)` when the mirror pass ran (so the caller should use
+    /// `LoadOp::Load` on `hdr_color_view` and prime `depth_view` with the mirror opening depth
+    /// before drawing opaque room geometry).
+    pub(super) fn encode_planar_mirror_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        prepared: Option<&PreparedPlanarMirror>,
+        gpu_map: Option<&GpuMap>,
+        map_texture_bind_groups: Option<&[Arc<wgpu::BindGroup>]>,
+        skeletal_meshes: &[SkeletalDrawItem],
+        vis_filter: Option<&MapPartVisibilityFilter>,
+    ) -> Option<PlanarMirrorSpec> {
+        let prepared = prepared?;
+        let mirror_spec = prepared.spec;
+        let refl_frustum = prepared.refl_frustum.as_ref();
 
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Stenciled Planar Mirror Pass"),
@@ -64,11 +85,11 @@ impl RenderContext {
                 view: &self.stencil_depth_view,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(0.0),
-                    store: wgpu::StoreOp::Store,
+                    store: wgpu::StoreOp::Discard,
                 }),
                 stencil_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(0),
-                    store: wgpu::StoreOp::Store,
+                    store: wgpu::StoreOp::Discard,
                 }),
             }),
             timestamp_writes: None,
@@ -120,7 +141,7 @@ impl RenderContext {
                 &self.geometry_pipeline.mirror_reflected_pipeline,
                 &mirror_geo_bg,
                 vis_filter,
-                refl_frustum.as_ref(),
+                refl_frustum,
             );
         }
         if !skeletal_meshes.is_empty() {
@@ -135,7 +156,7 @@ impl RenderContext {
                 &self.geometry_pipeline.mirror_decal_pipeline,
                 &mirror_geo_bg,
                 vis_filter,
-                refl_frustum.as_ref(),
+                refl_frustum,
             );
             self.draw_map_batches_for_group_with_camera(
                 &mut rpass,
@@ -145,7 +166,7 @@ impl RenderContext {
                 &self.geometry_pipeline.mirror_transparent_pipeline,
                 &mirror_geo_bg,
                 vis_filter,
-                refl_frustum.as_ref(),
+                refl_frustum,
             );
         }
         // Step 3: Reflect blood decals, airborne dust motes, 3D proximity fog particles, and

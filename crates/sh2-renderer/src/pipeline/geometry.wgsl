@@ -102,38 +102,9 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     return out;
 }
 
-// `native-upgrade` PBR tuning constants (strictly inactive in Vanilla PS2 / SH2:EE where
-// `default_normal_view` binds `[128, 128, 255, 255]` and `has_pbr_normal == false`).
-const PBR_WORLD_NORMAL_XY_SCALE: f32 = 1.5;
-const PBR_WORLD_SPEC_STRENGTH: f32 = 0.65;
-
-// Screen-space cotangent frame (`dpdx`/`dpdy`) tangent-space normal perturbation for optional
-// 4K PBR normal+roughness packs (`WorldTextureQuality::Ai4kMaster` / `Ai4kNeuralPbr`).
-// Inactive in strict 1:1 Vanilla PS2 / SH2:EE (which bind the 1x1 neutral `[128,128,255,255]` map).
-fn perturb_normal_cotangent(
-    geom_norm: vec3<f32>,
-    dp1: vec3<f32>,
-    dp2: vec3<f32>,
-    duv1: vec2<f32>,
-    duv2: vec2<f32>,
-    n_rgb: vec3<f32>,
-) -> vec3<f32> {
-    let dp2perp = cross(dp2, geom_norm);
-    let dp1perp = cross(geom_norm, dp1);
-    let t = dp2perp * duv1.x + dp1perp * duv2.x;
-    let b = dp2perp * duv1.y + dp1perp * duv2.y;
-    let invmax_sq = max(dot(t, t), dot(b, b));
-    if (invmax_sq < 1e-10) {
-        return geom_norm;
-    }
-    let invmax = inverseSqrt(invmax_sq);
-    let tn = normalize(vec3<f32>(
-        (n_rgb.x * 2.0 - 1.0) * PBR_WORLD_NORMAL_XY_SCALE,
-        (n_rgb.y * 2.0 - 1.0) * PBR_WORLD_NORMAL_XY_SCALE,
-        max(n_rgb.z * 2.0 - 1.0, 0.05),
-    ));
-    return normalize(t * (invmax * tn.x) + b * (invmax * tn.y) + geom_norm * tn.z);
-}
+// World PBR normal-perturbation & Toksvig specular AA helpers live in `pbr_world.wgsl`
+// (concatenated in `GeometryPipeline::new_with_msaa`). Strictly inactive in Vanilla PS2 / SH2:EE
+// where `default_normal_view` binds `[128, 128, 255, 255]` and `has_pbr_normal == false`.
 
 fn eval_coupled_fog_rgb() -> vec3<f32> {
     let env_tint = select(vec3<f32>(1.0), spotlight.ambient_tint.xyz, spotlight.ambient_tint.w > 0.001);
@@ -167,6 +138,18 @@ fn shade_geometry_fragment_ex(in: VertexOutput) -> ShadedGeometry {
     let dp2 = dpdy(in.world_pos);
     let duv1 = dpdx(in.uv);
     let duv2 = dpdy(in.uv);
+    let n_len = length(in.normal);
+    let has_normal = n_len > 1e-4;
+    let geom_norm = select(vec3<f32>(0.0, 1.0, 0.0), in.normal / n_len, has_normal);
+    let has_pbr_normal = has_normal
+        && (abs(n_sample.r - 0.5) + abs(n_sample.g - 0.5) + abs(n_sample.a - 1.0)) > 0.015;
+    let norm = select(
+        geom_norm,
+        perturb_normal_cotangent(geom_norm, dp1, dp2, duv1, duv2, n_sample.rgb),
+        has_pbr_normal,
+    );
+    let norm_dx = dpdx(norm);
+    let norm_dy = dpdy(norm);
     if (dot(camera.clip_plane.xyz, camera.clip_plane.xyz) > 0.0
         && dot(vec4<f32>(in.world_pos, 1.0), camera.clip_plane) < 0.0) {
         discard;
@@ -180,8 +163,6 @@ fn shade_geometry_fragment_ex(in: VertexOutput) -> ShadedGeometry {
     // in `SetupDrawEnvData` `0x00251370`, `sh2gfw_setparal3LGT_blk` `0x0017d7f0`, `sh2gfw_setsp1para2LGT_blk` `0x0017ddd0`).
     // Pre-lit skybox/vista geometry (`stride == 0x14`, `has_normal == false`) uses `0.045 * 4.0 = 0.18`
     // (`PS2_VU1_WORLD_LIGHT_SCALE = 0x40800000 = 4.0f` in `0x0017d7f0` / `0x0017ddd0`).
-    let n_len = length(in.normal);
-    let has_normal = n_len > 1e-4;
     let base_ambient = select(vec3<f32>(0.18, 0.18, 0.18), vec3<f32>(0.045, 0.045, 0.045), has_normal);
 
     // Dynamic Spotlight calculation matching dbg_spotL_ctl
@@ -207,14 +188,6 @@ fn shade_geometry_fragment_ex(in: VertexOutput) -> ShadedGeometry {
     let hyp_atten = clamp(spotlight.ps2_falloff_params.z / max(dist, 1e-4) + spotlight.ps2_falloff_params.w, 0.0, 1.0);
     let local_atten = select(lin_atten, hyp_atten, spotlight.fill_and_range.w > 0.5);
     let atten = select(local_atten, 1.0, inner_cos <= -0.99 && outer_cos <= -0.99);
-    let geom_norm = select(vec3<f32>(0.0, 1.0, 0.0), in.normal / n_len, has_normal);
-    let has_pbr_normal = has_normal
-        && (abs(n_sample.r - 0.5) + abs(n_sample.g - 0.5) + abs(n_sample.a - 1.0)) > 0.015;
-    let norm = select(
-        geom_norm,
-        perturb_normal_cotangent(geom_norm, dp1, dp2, duv1, duv2, n_sample.rgb),
-        has_pbr_normal,
-    );
     let n_dot_l = max(0.0, dot(norm, -l_dir));
     let use_atlas_hero = shadow_atlas_u.info.z != 0u && shadow_atlas_u.info.w != 0u;
     let pcss_vis = select(
@@ -231,9 +204,18 @@ fn shade_geometry_fragment_ex(in: VertexOutput) -> ShadedGeometry {
     let cam_len = length(cam_vec);
     let view_dir = select(vec3<f32>(0.0, 0.0, 1.0), cam_vec / cam_len, cam_len > 1e-4);
 
-    // Precompute PBR smoothness/shininess when a 4K normal+roughness pack is active (`NativeEnhanced`).
+    // Precompute PBR smoothness/shininess + Toksvig normal-variance specular AA under
+    // `has_pbr_normal` (before `base_shader_mode` is in scope); its output (`pbr_spec`) is strictly
+    // gated on `has_pbr_normal && base_shader_mode != 0u && base_shader_mode != 3u` under
+    // `shade_mode == 0 && spotlight.map_ambient_c19.w > 0.5`. Note: `dpdx(norm)`/`dpdy(norm)` run
+    // unconditionally above in uniform control flow for valid WGSL derivatives.
     let pbr_smoothness = clamp(1.0 - n_sample.a, 0.0, 0.90);
-    let pbr_shininess = mix(10.0, 96.0, pbr_smoothness * pbr_smoothness);
+    let pbr_shininess_base = mix(10.0, 96.0, pbr_smoothness * pbr_smoothness);
+    var spec_aa = SpecularAaResult(pbr_shininess_base, 1.0);
+    if (has_pbr_normal) {
+        spec_aa = apply_toksvig_specular_aa(pbr_shininess_base, norm_dx, norm_dy);
+    }
+    let pbr_shininess = spec_aa.shininess;
 
     // Auxiliary parallel directional lights (`sh2gfw_setparal3LGT_blk` 0x0017d7f0: 3 parallel lights;
     // `sh2gfw_setsp1para2LGT_blk` 0x0017ddd0: 2 parallel lights in slots 1..2).
@@ -342,7 +324,7 @@ fn shade_geometry_fragment_ex(in: VertexOutput) -> ShadedGeometry {
         var pbr_spec = vec3<f32>(0.0, 0.0, 0.0);
         if (has_pbr_normal && base_shader_mode != 0u && base_shader_mode != 3u) {
             let fresnel = 1.0 + 0.5 * pow(1.0 - max(dot(norm, view_dir), 0.0), 3.0);
-            let spec_weight = PBR_WORLD_SPEC_STRENGTH * pbr_smoothness * pbr_smoothness * fresnel;
+            let spec_weight = PBR_WORLD_SPEC_STRENGTH * pbr_smoothness * pbr_smoothness * fresnel * spec_aa.weight_scale;
             let h_vec = -l_dir + view_dir;
             let h_len = length(h_vec);
             let half_dir = select(view_dir, h_vec / h_len, h_len > 1e-4);

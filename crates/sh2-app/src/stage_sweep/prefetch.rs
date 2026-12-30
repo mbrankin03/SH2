@@ -13,7 +13,7 @@ use sh2_renderer::fog::FogUniforms;
 use sh2_renderer::light::{SpotlightUniforms, PS2_DEFAULT_FLASHLIGHT_FAR_MM};
 use sh2_renderer::post::PS2_DEFAULT_DAY_CLEAR_RGBA;
 use sh2_renderer::{
-    prepare_4k_map_normal_cpu, prepare_map_texture_from_map_tex_with_atlas_mode,
+    prepare_4k_map_normal_cpu, prepare_map_texture_from_map_tex_with_policy, MapCutoutMipPolicy,
     PreparedGpuTexture, RenderContext,
 };
 
@@ -122,15 +122,17 @@ pub(crate) fn prepare_materials_cpu(
     supports_bc: bool,
 ) -> Vec<Option<PreparedMaterialEntry>> {
     let mut out = Vec::with_capacity(map.materials.len());
+    let cutout_policy = MapCutoutMipPolicy::for_4k_albedo(enhanced_4k);
     for mat in &map.materials {
         let tid = u32::from(mat.texture_id);
         let (wrap_u, wrap_v) = map.texture_uv_wrap_axes(tid);
         let is_packed_atlas = !wrap_u && !wrap_v;
         let item = map.textures.get(&tid).and_then(|tex| {
-            let prepared = prepare_map_texture_from_map_tex_with_atlas_mode(
+            let prepared = prepare_map_texture_from_map_tex_with_policy(
                 tex.clone(),
                 supports_bc,
                 is_packed_atlas,
+                cutout_policy,
             )?;
             let norm_prep = if enhanced_4k {
                 prepare_4k_map_normal_cpu(loader, tid, false, supports_bc, is_packed_atlas)

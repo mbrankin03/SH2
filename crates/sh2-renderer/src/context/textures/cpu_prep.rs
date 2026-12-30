@@ -10,14 +10,54 @@ use super::layout::{PreparedGpuTexture, TextureCompressionLayout};
 /// 4x minification aliasing from dropping thin 4-texel features such as `ob01` power lines.
 pub(crate) const MAP_CUTOUT_NATIVE_MIP_FLOOR: u32 = 512;
 
+/// Mipmap generation policy for `.map` alpha-cutout textures (`SH2-470`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MapCutoutMipPolicy {
+    /// Strict 1:1 PS2/PC behavior (`SLUS_202.28` `shGs_InitDefaultRegsEnv` `0x001909e0` `TEX1_1 = 0x60`
+    /// -> `MXL = 0`; `sh2pc.exe` `FUN_00457200` `0x00457200` dispatching `FUN_004590c0` `0x004590c0`
+    /// `CreateTexture` `+0x50`, `FUN_0045aaa0` `0x0045aaa0` `CreateVolumeTexture` `+0x54`, and
+    /// `FUN_0045abb0` `0x0045abb0` `CreateCubeTexture` `+0x58` with `Levels = 1`): native cutouts stay
+    /// 1 mip, 4K packed atlases cap at `512`, and all use 1x bilinear filtering.
+    #[default]
+    VanillaPs2,
+    /// `native-upgrade` Enhanced mode: **wrapping** cutout textures (`has_cutout && !is_packed_atlas`)
+    /// generate a full Castano alpha-coverage-preserving mip chain down to `4x4` with 16x anisotropic
+    /// filtering, while **packed zero-gutter atlases** (`is_packed_atlas == true`) remain capped at
+    /// `MAP_CUTOUT_NATIVE_MIP_FLOOR` (`512`) with 1x bilinear filtering.
+    ///
+    /// Note on alpha thresholds: `generate_mipmap_chain_rgba` preserves coverage at
+    /// `ALPHA_CUTOUT_MIP_REF_THRESHOLD = 128` (`0.50`, `SH2-92`), whereas `fs_opaque` tests
+    /// `AREF = 0` (`< 0.5/255.0`) and `fs_opaque_a2c` sharpens around `0.10`; when `mip0_coverage == 0.0`
+    /// (all-transparent), Castano scaling is skipped cleanly. Uncompressed (`!supports_bc`) wrapping
+    /// cutouts stop at `4x4` (always retaining level 0 even if `< 4px` on an axis) so fine grates
+    /// do not collapse into a single solid `1x1` texel, unlike opaque `prepare_mipmapped_texture_cpu_owned`
+    /// which continues to `1x1`.
+    EnhancedCoveragePreserving,
+}
+
+impl MapCutoutMipPolicy {
+    /// Selects [`Self::EnhancedCoveragePreserving`] when 4K AI Master albedo overrides are active,
+    /// otherwise strict [`Self::VanillaPs2`].
+    #[must_use]
+    pub const fn for_4k_albedo(uses_4k_albedo: bool) -> Self {
+        if uses_4k_albedo {
+            Self::EnhancedCoveragePreserving
+        } else {
+            Self::VanillaPs2
+        }
+    }
+}
+
 /// Runs pure CPU preparation for a `.map` world texture with 1:1 PS2/PC mipmap parity (`SH2-161`):
 ///
 /// - **Native cutout `.map` textures** (`<= 512x512` containing transparent texels `alpha < 4`,
 ///   such as packed zero-gutter foliage/sign atlases like `ob.map` `tid=4656`, `ob01.map`
 ///   `tid=4650`/`4660`): uploaded with **1 mip level (level 0 only)**, matching `SLUS_202.28`
 ///   `shGs_InitDefaultRegsEnv` (`0x001909e0`, `TEX1_1 (0x14) = 0x60` -> `MXL = 0`) and `sh2pc.exe`
-///   `FUN_00457200` (`0x00457200`) / `FUN_004590c0` (`0x004590c0`) / `FUN_0045aaa0` (`0x0045aaa0`)
-///   where `.map` texture header byte `+0x15` (`mip_flag == 0`) passes `Levels = 1` to `CreateTexture`.
+///   `FUN_00457200` (`0x00457200`) / `FUN_004590c0` (`0x004590c0`, `CreateTexture` `+0x50`) where
+///   `.map` texture header byte `+0x15` (`mip_flag == 0`) passes `Levels = 1` (likewise
+///   `FUN_0045aaa0` `0x0045aaa0` `CreateVolumeTexture` `+0x54` and `FUN_0045abb0` `0x0045abb0`
+///   `CreateCubeTexture` `+0x58`).
 /// - **4K AI Master cutout `.map` textures** (`> 512x512`): capped mipmap chain down to
 ///   `MAP_CUTOUT_NATIVE_MIP_FLOOR` (`512x512`, e.g. `2048 -> 1024 -> 512`) with 1x bilinear
 ///   sampling (`use_bilinear_1x = true`), preserving zero-gutter sub-rect isolation while preventing
@@ -55,9 +95,31 @@ pub fn prepare_map_texture_cpu_owned(
 pub fn prepare_map_texture_cpu_with_atlas_mode(
     width: u32,
     height: u32,
+    rgba: Vec<u8>,
+    supports_bc: bool,
+    is_packed_atlas: bool,
+) -> PreparedGpuTexture {
+    prepare_map_texture_cpu_with_policy(
+        width,
+        height,
+        rgba,
+        supports_bc,
+        is_packed_atlas,
+        MapCutoutMipPolicy::VanillaPs2,
+    )
+}
+
+/// Runs pure CPU preparation for a `.map` world texture with explicit [`MapCutoutMipPolicy`]
+/// separating wrapping cutouts (`has_cutout && !is_packed_atlas`) from packed zero-gutter atlases
+/// (`is_packed_atlas == true`, i.e. `!wrap_u && !wrap_v`) (`SH2-161`, `SH2-257`, `SH2-470`).
+#[must_use]
+pub fn prepare_map_texture_cpu_with_policy(
+    width: u32,
+    height: u32,
     mut rgba: Vec<u8>,
     supports_bc: bool,
     is_packed_atlas: bool,
+    cutout_policy: MapCutoutMipPolicy,
 ) -> PreparedGpuTexture {
     let w0 = width.max(1);
     let h0 = height.max(1);
@@ -80,19 +142,31 @@ pub fn prepare_map_texture_cpu_with_atlas_mode(
         return prepare_mipmapped_texture_cpu_owned(width, height, rgba, supports_bc);
     }
 
-    let raw_mips: Vec<(u32, u32, Vec<u8>)> =
-        if w0 > MAP_CUTOUT_NATIVE_MIP_FLOOR || h0 > MAP_CUTOUT_NATIVE_MIP_FLOOR {
-            rgba.truncate(expected0);
-            generate_mipmap_chain_rgba(rgba, w0, h0)
-                .into_iter()
-                .take_while(|&(mw, mh, _)| {
-                    mw >= MAP_CUTOUT_NATIVE_MIP_FLOOR || mh >= MAP_CUTOUT_NATIVE_MIP_FLOOR
-                })
-                .collect()
-        } else {
-            rgba.truncate(expected0);
-            vec![(w0, h0, rgba)]
-        };
+    let enhanced_wrapping_cutout = has_cutout
+        && !is_packed_atlas
+        && cutout_policy == MapCutoutMipPolicy::EnhancedCoveragePreserving;
+    let use_bilinear_1x = !enhanced_wrapping_cutout;
+
+    rgba.truncate(expected0);
+    let raw_mips: Vec<(u32, u32, Vec<u8>)> = if enhanced_wrapping_cutout {
+        // Always retain level 0 (`i == 0`) so `< 4x4` or thin rectangular cutouts never yield an
+        // empty `mip_levels` vec (`mip_level_count == 0` panics in `wgpu::Device::create_texture`).
+        generate_mipmap_chain_rgba(rgba, w0, h0)
+            .into_iter()
+            .enumerate()
+            .take_while(|&(i, (mw, mh, _))| i == 0 || (mw >= 4 && mh >= 4))
+            .map(|(_, level)| level)
+            .collect()
+    } else if w0 > MAP_CUTOUT_NATIVE_MIP_FLOOR || h0 > MAP_CUTOUT_NATIVE_MIP_FLOOR {
+        generate_mipmap_chain_rgba(rgba, w0, h0)
+            .into_iter()
+            .take_while(|&(mw, mh, _)| {
+                mw >= MAP_CUTOUT_NATIVE_MIP_FLOOR || mh >= MAP_CUTOUT_NATIVE_MIP_FLOOR
+            })
+            .collect()
+    } else {
+        vec![(w0, h0, rgba)]
+    };
 
     let can_use_bc =
         supports_bc && w0 >= 16 && h0 >= 16 && w0.is_multiple_of(4) && h0.is_multiple_of(4);
@@ -122,7 +196,7 @@ pub fn prepare_map_texture_cpu_with_atlas_mode(
             height: h0,
             format: compression.texture_format(),
             compression,
-            use_bilinear_1x: true,
+            use_bilinear_1x,
             mip_levels,
         };
     }
@@ -132,7 +206,7 @@ pub fn prepare_map_texture_cpu_with_atlas_mode(
         height: h0,
         format: TextureCompressionLayout::Uncompressed.texture_format(),
         compression: TextureCompressionLayout::Uncompressed,
-        use_bilinear_1x: true,
+        use_bilinear_1x,
         mip_levels: raw_mips,
     }
 }
@@ -387,102 +461,5 @@ pub fn prepare_normal_roughness_texture_cpu_with_atlas_mode(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn prepare_map_texture_cpu_keeps_native_cutout_at_1_mip_and_caps_4k_at_512() {
-        // Native 512x512 cutout atlas: strict 1-mip PS2/PC parity (`MXL = 0`, `Levels = 1`).
-        let mut native = vec![255u8; 512 * 512 * 4];
-        native[3] = 0; // transparent cutout texel
-        let prep_native = prepare_map_texture_cpu(512, 512, &native, false);
-        assert!(prep_native.use_bilinear_1x);
-        assert_eq!(prep_native.mip_levels.len(), 1);
-        assert_eq!(
-            (prep_native.mip_levels[0].0, prep_native.mip_levels[0].1),
-            (512, 512)
-        );
-
-        // 4K 2048x2048 cutout atlas (e.g. `4660.dds` power lines / `4656.dds` pine boughs):
-        // capped at `512x512` (2048 -> 1024 -> 512 = 3 levels) with 1x bilinear filtering so
-        // thin wires never alias out while zero-gutter 512x512 sub-rect boundaries stay isolated.
-        let mut atlas_4k = vec![0u8; 2048 * 2048 * 4];
-        for y in 2040..2044 {
-            for x in 0..2048 {
-                atlas_4k[(y * 2048 + x) * 4 + 3] = 255;
-            }
-        }
-        let prep_4k = prepare_map_texture_cpu(2048, 2048, &atlas_4k, false);
-        assert!(prep_4k.use_bilinear_1x);
-        assert_eq!(prep_4k.mip_levels.len(), 3);
-        assert_eq!(
-            (prep_4k.mip_levels[0].0, prep_4k.mip_levels[0].1),
-            (2048, 2048)
-        );
-        assert_eq!(
-            (prep_4k.mip_levels[1].0, prep_4k.mip_levels[1].1),
-            (1024, 1024)
-        );
-        assert_eq!(
-            (prep_4k.mip_levels[2].0, prep_4k.mip_levels[2].1),
-            (512, 512)
-        );
-        let mip512 = &prep_4k.mip_levels[2].2;
-        assert!(
-            mip512[(510 * 512 + 256) * 4 + 3] > 200,
-            "4-texel wire must survive into 512x512 mip level"
-        );
-    }
-
-    #[test]
-    fn normal_roughness_mipmap_chain_preserves_unweighted_normals_and_linear_roughness() {
-        // 4x4 block mixing a glossy low-roughness tilted normal (`a = 0` clamped to 1) with
-        // a matte flat normal (`a = 200`). Alpha-weighted downsampling would ignore the low-`a`
-        // normal, and Castano cutout scaling would distort roughness.
-        let mut rgba = vec![0u8; 4 * 4 * 4];
-        for y in 0..4 {
-            for x in 0..4 {
-                let i = (y * 4 + x) * 4;
-                if x < 2 {
-                    // Tilted +X normal (~(0.707, 0, 0.707)) with roughness = 0
-                    rgba[i] = 218;
-                    rgba[i + 1] = 128;
-                    rgba[i + 2] = 218;
-                    rgba[i + 3] = 0;
-                } else {
-                    // Flat normal (0, 0, 1) with roughness = 200
-                    rgba[i] = 128;
-                    rgba[i + 1] = 128;
-                    rgba[i + 2] = 255;
-                    rgba[i + 3] = 200;
-                }
-            }
-        }
-
-        let chain = generate_normal_roughness_mipmap_chain_rgba(rgba, 4, 4);
-        assert_eq!(chain.len(), 3); // 4x4 -> 2x2 -> 1x1
-                                    // Level 0 clamps alpha == 0 to 1 so BC3 never discards RGB
-        assert_eq!(chain[0].2[3], 1);
-        // 1x1 mip averages the two halves unweighted by alpha: nx > 0.3, roughness ~ 100
-        let p = &chain[2].2;
-        assert!(
-            p[0] > 160,
-            "low-roughness tilted normal must contribute equally to mip RGB, got nx={}",
-            p[0]
-        );
-        assert!(
-            (95..=106).contains(&p[3]),
-            "roughness must average linearly (~100), got {}",
-            p[3]
-        );
-        // Unit-length check on decoded normal vector
-        let nx = p[0] as f32 / 127.5 - 1.0;
-        let ny = p[1] as f32 / 127.5 - 1.0;
-        let nz = p[2] as f32 / 127.5 - 1.0;
-        let len = (nx * nx + ny * ny + nz * nz).sqrt();
-        assert!(
-            (len - 1.0).abs() < 0.03,
-            "mipmapped normal must be re-normalized, got len={len}"
-        );
-    }
-}
+#[path = "cpu_prep_tests.rs"]
+mod tests;

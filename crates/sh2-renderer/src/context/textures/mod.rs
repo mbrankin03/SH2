@@ -6,9 +6,10 @@ pub(super) use cpu_prep::MAP_CUTOUT_NATIVE_MIP_FLOOR;
 pub use cpu_prep::{
     generate_normal_roughness_mipmap_chain_rgba, prepare_map_texture_cpu,
     prepare_map_texture_cpu_owned, prepare_map_texture_cpu_with_atlas_mode,
-    prepare_mipmapped_texture_cpu, prepare_mipmapped_texture_cpu_owned,
-    prepare_normal_roughness_texture_cpu, prepare_normal_roughness_texture_cpu_owned,
-    prepare_normal_roughness_texture_cpu_with_atlas_mode,
+    prepare_map_texture_cpu_with_policy, prepare_mipmapped_texture_cpu,
+    prepare_mipmapped_texture_cpu_owned, prepare_normal_roughness_texture_cpu,
+    prepare_normal_roughness_texture_cpu_owned,
+    prepare_normal_roughness_texture_cpu_with_atlas_mode, MapCutoutMipPolicy,
 };
 pub use layout::{
     downsample_rgba8_to_max_dim, prepare_astc_texture_cpu, PreparedGpuTexture,

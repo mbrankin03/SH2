@@ -43,6 +43,7 @@ pub struct GeometryPipeline {
 }
 
 impl GeometryPipeline {
+    pub const WGSL_PBR_WORLD_FUNCTIONS: &'static str = include_str!("pbr_world.wgsl");
     pub const WGSL_SHADER: &'static str = include_str!("geometry.wgsl");
 
     pub fn new(
@@ -63,10 +64,11 @@ impl GeometryPipeline {
         msaa8x_supported: bool,
     ) -> Self {
         let shader_src = format!(
-            "{}\n{}\n{}\n{}",
+            "{}\n{}\n{}\n{}\n{}",
             crate::shadow::WGSL_PCSS_FUNCTIONS,
             crate::shadow::WGSL_SHADOW_ATLAS_FUNCTIONS,
             crate::light::WGSL_CLUSTERED_LIGHT_FUNCTIONS,
+            Self::WGSL_PBR_WORLD_FUNCTIONS,
             Self::WGSL_SHADER
         );
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -554,6 +556,10 @@ impl GeometryPipeline {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "pbr_world_tests.rs"]
+mod pbr_world_tests;
 
 #[cfg(test)]
 mod tests {

@@ -158,10 +158,13 @@ impl HeadlessRoomHarness {
     fn configure_mode(&self, mode: VisualSweepMode) {
         match mode {
             VisualSweepMode::VanillaPs2 => {
+                self.ctx.set_msaa_sample_count(1);
                 self.ctx.set_smaa_quality(SmaaQuality::Off);
                 self.ctx.set_contact_gtao_enabled(false);
             }
             VisualSweepMode::Enhanced => {
+                let msaa = if self.ctx.is_msaa4x_supported() { 4 } else { 1 };
+                self.ctx.set_msaa_sample_count(msaa);
                 self.ctx.set_smaa_quality(SmaaQuality::High);
                 self.ctx.set_contact_gtao_enabled(true);
             }

@@ -8,8 +8,8 @@ use sh2_core::config::WorldTextureQuality;
 use sh2_core::scenario::PlayableCharacter;
 use sh2_renderer::{
     extract_indoor_area_prefix, prepare_4k_map_normal_cpu,
-    prepare_map_texture_from_map_tex_with_atlas_mode, GpuMap, IndoorMapTextureCache,
-    IndoorMapTextureKey, RenderContext, SeedTileTexture,
+    prepare_map_texture_from_map_tex_with_policy, GpuMap, IndoorMapTextureCache,
+    IndoorMapTextureKey, MapCutoutMipPolicy, RenderContext, SeedTileTexture,
 };
 
 use crate::assets::{find_cld_file_for_room, MapTierAssets, PreparedMapAssets};
@@ -109,10 +109,12 @@ fn upload_prepared_map_with_indoor_cache(
             continue;
         }
         if let Some(raw_tex) = prep.map_file.textures.remove(&tid) {
-            if let Some(diffuse) = prepare_map_texture_from_map_tex_with_atlas_mode(
+            let cutout_policy = MapCutoutMipPolicy::for_4k_albedo(quality.uses_4k_albedo());
+            if let Some(diffuse) = prepare_map_texture_from_map_tex_with_policy(
                 raw_tex,
                 supports_bc,
                 is_packed_atlas,
+                cutout_policy,
             ) {
                 let normal = if quality.uses_pbr_normals() {
                     let tl = fallback_loader.get_or_insert_with(|| {

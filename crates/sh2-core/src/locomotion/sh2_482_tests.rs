@@ -240,7 +240,8 @@ fn sh2_482_sim_bridge_wires_wall_probe_across_all_three_builders() {
     );
     sim.tick();
     assert_eq!(sim.locomotion.state, LocomotionState::WallF);
-    for _ in 0..80 {
+    // Allow 8 extra VBlanks for `SH2-479` Mode 4 crossfade hold (`0x00101f30`) before `WALL_F` finishes.
+    for _ in 0..96 {
         sim.tick();
     }
     assert_ne!(sim.locomotion.state, LocomotionState::WallF);

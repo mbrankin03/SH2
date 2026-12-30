@@ -42,6 +42,18 @@ fn default_excluded_corrupt_4k_map_tid_5787_preserves_rr91_window_glass() {
     assert!(loader.load_4k_map_texture_override(5787).is_none());
     assert!(loader.load_4k_normal_dds_for_mode(5787, false).is_none());
     assert!(loader.load_4k_normal_dds_for_mode(5787, true).is_none());
+    assert!(loader.load_4k_normal_map_override(5787).is_none());
+    assert!(loader
+        .load_4k_neural_pbr_normal_map_override(5787)
+        .is_none());
+
+    // Positive control when the 4K pack is present: neighboring `rr91` texture `5786` remains enabled.
+    if loader.ai_4k_dir().is_some() {
+        assert!(
+            loader.load_4k_map_texture_dds(5786).is_some(),
+            "rr91 tid=5786 must remain enabled so tid=5787 exclusion is verified selectively"
+        );
+    }
 
     let sh2e = loader
         .load_sh2e_map("bg/rr/rr91.map", "rr91")
@@ -57,6 +69,10 @@ fn default_excluded_corrupt_4k_map_tid_5787_preserves_rr91_window_glass() {
         "rr91 tid=5787 must skip corrupt 4K DDS and keep sh2e/retail 512x512 DXT3"
     );
     assert_eq!(hd4k_5787.data, sh2e_5787.data);
+    if loader.ai_4k_dir().is_some() {
+        let hd4k_5786 = hd4k.textures.get(&5786).expect("4k 5786");
+        assert_eq!((hd4k_5786.width, hd4k_5786.height), (2048, 2048));
+    }
 }
 
 #[test]

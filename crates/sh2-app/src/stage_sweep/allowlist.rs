@@ -98,7 +98,7 @@ pub const ROOM_ALLOWLIST: &[AllowlistRule] = &[
         allow_flicker: FlickerAllowScope::VanillaOnly,
         allow_pitch_black: false,
         allow_void_clear: false,
-        reason: "Prison/Labyrinth grated room (`ps113`, `SH2-484`): Vanilla `MXL=0` / `Levels=1` ceiling diamond-mesh grate aliasing (`29.94` -> `18.11` with full mips; Enhanced passes at `23.24`).",
+        reason: "Prison/Labyrinth grated room (`ps113`, `SH2-484`): Vanilla `MXL=0` / `Levels=1` aliasing on the upper horizontal beam/lintel across the diamond-mesh fence wall plus banding on the concrete pillar (`29.94` -> `18.11` with full mips; Enhanced passes at `23.24`).",
     },
     AllowlistRule {
         room_id: "th09",
@@ -164,14 +164,6 @@ pub fn is_anomaly_allowlisted_for_mode(
     }
 }
 
-/// Returns `true` if `flag` is explicitly permitted for `room_id` in both modes (or for non-mode
-/// flags such as `PitchBlack` / `VoidClearColor` / `FloorMismatch`).
-#[must_use]
-pub fn is_anomaly_allowlisted(room_id: &str, flag: AnomalyFlag) -> bool {
-    is_anomaly_allowlisted_for_mode(room_id, VisualSweepMode::VanillaPs2, flag)
-        && is_anomaly_allowlisted_for_mode(room_id, VisualSweepMode::Enhanced, flag)
-}
-
 /// Partitions raw anomaly flags into `(unmasked_failures, allowlisted_notes)` for `(room_id, mode)`.
 #[must_use]
 pub fn filter_allowlisted_anomalies_for_mode(
@@ -183,24 +175,6 @@ pub fn filter_allowlisted_anomalies_for_mode(
     let mut allowlisted = Vec::new();
     for &f in flags {
         if is_anomaly_allowlisted_for_mode(room_id, mode, f) {
-            allowlisted.push(f);
-        } else {
-            failures.push(f);
-        }
-    }
-    (failures, allowlisted)
-}
-
-/// Partitions raw anomaly flags into `(unmasked_failures, allowlisted_notes)` across both modes.
-#[must_use]
-pub fn filter_allowlisted_anomalies(
-    room_id: &str,
-    flags: &[AnomalyFlag],
-) -> (Vec<AnomalyFlag>, Vec<AnomalyFlag>) {
-    let mut failures = Vec::new();
-    let mut allowlisted = Vec::new();
-    for &f in flags {
-        if is_anomaly_allowlisted(room_id, f) {
             allowlisted.push(f);
         } else {
             failures.push(f);

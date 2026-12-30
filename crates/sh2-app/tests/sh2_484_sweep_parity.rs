@@ -94,6 +94,30 @@ fn pure_rotation_sweep_preserves_z_fighting_and_dropout_detection() {
         zf_res.max_tile_score
     );
     assert_eq!(zf_res.max_tile_coords, (tx, ty));
+
+    // 3. Single-frame 16x16 blackout dropout under pure yaw pan is 100% caught.
+    let mut dropped = clean_lumas;
+    let tx_d = 18u32;
+    let ty_d = 8u32;
+    for y in (ty_d * TILE_SIZE)..((ty_d + 1) * TILE_SIZE) {
+        for x in (tx_d * TILE_SIZE)..((tx_d + 1) * TILE_SIZE) {
+            dropped[6][(y * SWEEP_WIDTH + x) as usize] = 0.0;
+        }
+    }
+    let drop_res = compute_tile_oscillation_with_reprojection(
+        &dropped,
+        SWEEP_WIDTH,
+        SWEEP_HEIGHT,
+        Some(reproj),
+        None,
+        &thresholds,
+    );
+    assert!(
+        drop_res.max_tile_score > thresholds.max_tile_oscillation,
+        "1-frame 16x16 dropout must still trigger under pure yaw pan (got {:.2})",
+        drop_res.max_tile_score
+    );
+    assert_eq!(drop_res.max_tile_coords, (tx_d, ty_d));
 }
 
 #[test]

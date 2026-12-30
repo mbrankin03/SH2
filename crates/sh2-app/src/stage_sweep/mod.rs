@@ -68,7 +68,7 @@ pub struct VisualSweepConfig {
     pub out_dir: PathBuf,
     /// Rendering modes to audit per room (default: `[VanillaPs2, Enhanced]`).
     pub modes: Vec<VisualSweepMode>,
-    /// Consecutive micro-walk frames per `(room, mode)` (default: `16`).
+    /// Consecutive pure yaw-pan frames per `(room, mode)` (default: `16`).
     pub frame_count: usize,
     /// Optional room filter / cap.
     pub filter: CatalogFilter,

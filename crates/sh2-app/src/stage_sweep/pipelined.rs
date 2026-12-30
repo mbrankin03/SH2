@@ -1,5 +1,5 @@
-//! Pipelined 2-slot double-buffered GPU readback ring and micro-walk/pan frame sequence
-//! executor for [`super::harness::HeadlessRoomHarness`] (`SH2-290`).
+//! Pipelined 2-slot double-buffered GPU readback ring and pure yaw-pan frame sequence
+//! executor for [`super::harness::HeadlessRoomHarness`] (`SH2-290`, `SH2-484`).
 
 use std::sync::mpsc;
 
@@ -45,7 +45,7 @@ const SWEEP_VFOV_DEG: f32 = 50.0;
 /// ceiling-less PS2 indoor rooms frame walls & floor rather than empty sky above walls.
 const LOOK_DOWN_OFFSET_MM: f32 = 300.0;
 
-/// Output of one pipelined micro-walk/pan render sequence.
+/// Output of one pipelined pure yaw-pan render sequence.
 pub(super) struct SequenceReadback {
     pub frames: Vec<Vec<u8>>,
     pub spatial: SpatialInvariants,
@@ -118,18 +118,21 @@ impl ReadbackRing {
 
         for t in 0..frame_count {
             let yaw = target.initial_yaw_rad + (t as f32) * MICRO_PAN_DEG_PER_TICK.to_radians();
-            let walk_mm = (t as f32) * MICRO_WALK_MM_PER_TICK;
-            let base_fwd = Vec3::new(
-                target.initial_yaw_rad.sin(),
-                0.0,
-                target.initial_yaw_rad.cos(),
-            );
             let fwd = Vec3::new(yaw.sin(), 0.0, yaw.cos());
 
+            let (dx, dz) = if MICRO_WALK_MM_PER_TICK != 0.0 {
+                let walk_mm = (t as f32) * MICRO_WALK_MM_PER_TICK;
+                (
+                    target.initial_yaw_rad.sin() * walk_mm,
+                    target.initial_yaw_rad.cos() * walk_mm,
+                )
+            } else {
+                (0.0, 0.0)
+            };
             let eye = Vec3::new(
-                target.spawn_pos_mm[0] + base_fwd.x * walk_mm,
+                target.spawn_pos_mm[0] + dx,
                 target.spawn_pos_mm[1] - SWEEP_EYE_HEIGHT_MM,
-                target.spawn_pos_mm[2] + base_fwd.z * walk_mm,
+                target.spawn_pos_mm[2] + dz,
             );
             let look_target = eye + fwd * LOOK_AHEAD_MM + Vec3::new(0.0, LOOK_DOWN_OFFSET_MM, 0.0);
 

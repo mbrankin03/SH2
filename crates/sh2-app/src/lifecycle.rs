@@ -130,9 +130,12 @@ pub struct SuspendAudioSnapshot {
     pub voice_was_playing: bool,
     /// `true` if an FMV playback session (`fmv_session`) was active prior to `Suspended`.
     pub fmv_active: bool,
-    /// `true` if the active FMV playback was already paused (e.g., Pause menu or FMV viewer pause)
-    /// prior to `Suspended`.
-    pub fmv_already_paused: bool,
+    /// `true` if `FmvPlaybackState::is_paused` itself was already `true` prior to `Suspended`
+    /// (independent of transient modal pauses like Pause menu or Dev Console).
+    pub fmv_playback_already_paused: bool,
+    /// `true` if the active FMV audio/clock was effectively paused prior to `Suspended` (via
+    /// `FmvPlaybackState::is_paused`, FMV viewer pause, Pause menu, Bug Reporter, or Dev Console).
+    pub fmv_audio_already_paused: bool,
 }
 
 /// Concrete audio and FMV restore actions to execute when transitioning from `Suspended` back to
@@ -149,11 +152,12 @@ pub struct SuspendAudioResumePlan {
     pub unpause_spatial_se: bool,
     /// `true` when cutscene/dialogue voice should be resumed.
     pub resume_voice: bool,
-    /// `true` when `FmvPlaybackState::is_paused` should be cleared back to `false`.
+    /// `true` when `FmvPlaybackState::is_paused` should be cleared back to `false` (restoring its
+    /// pre-suspend value independently of any open modal pause).
     pub unpause_fmv_playback: bool,
     /// Explicit FMV audio paused state to enforce after BGM restore when an FMV session was active
-    /// (`Some(false)` to resume playing FMV audio, `Some(true)` to preserve a user-paused FMV even
-    /// if BGM was unpaused, `None` when no FMV was active).
+    /// (`Some(false)` to resume playing FMV audio, `Some(true)` to preserve a user- or
+    /// modal-paused FMV even if BGM was unpaused, `None` when no FMV was active).
     pub restore_fmv_audio_paused: Option<bool>,
 }
 
@@ -202,212 +206,12 @@ impl SuspendAudioTracker {
             unpause_radio: !snap.radio_already_paused,
             unpause_spatial_se: !snap.spatial_se_already_paused,
             resume_voice: snap.voice_was_playing,
-            unpause_fmv_playback: snap.fmv_active && !snap.fmv_already_paused,
-            restore_fmv_audio_paused: snap.fmv_active.then_some(snap.fmv_already_paused),
+            unpause_fmv_playback: snap.fmv_active && !snap.fmv_playback_already_paused,
+            restore_fmv_audio_paused: snap.fmv_active.then_some(snap.fmv_audio_already_paused),
         })
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn initial_resume_bootstraps_and_duplicate_resume_is_noop() {
-        let mut ctrl = SurfaceLifecycleController::new();
-        assert_eq!(ctrl.state(), SurfaceLifecycleState::Uninitialized);
-        assert!(!ctrl.should_render());
-        assert!(!ctrl.should_request_redraw());
-
-        assert_eq!(ctrl.on_resumed(), LifecycleAction::BootstrapApp);
-        assert_eq!(ctrl.state(), SurfaceLifecycleState::Active);
-        assert_eq!(ctrl.resume_count(), 1);
-        assert_eq!(ctrl.suspend_count(), 0);
-        assert!(ctrl.should_render());
-        assert!(ctrl.should_request_redraw());
-
-        // Desktop/Android duplicate resumed while already active must not re-bootstrap.
-        assert_eq!(ctrl.on_resumed(), LifecycleAction::NoOp);
-        assert_eq!(ctrl.state(), SurfaceLifecycleState::Active);
-        assert_eq!(ctrl.resume_count(), 1);
-    }
-
-    #[test]
-    fn suspend_before_bootstrap_is_noop() {
-        let mut ctrl = SurfaceLifecycleController::new();
-        assert_eq!(ctrl.on_suspended(), LifecycleAction::NoOp);
-        assert_eq!(ctrl.state(), SurfaceLifecycleState::Uninitialized);
-        assert_eq!(ctrl.suspend_count(), 0);
-    }
-
-    #[test]
-    fn suspend_drops_surface_and_resume_recreates_without_rebootstrap() {
-        let mut ctrl = SurfaceLifecycleController::new();
-        assert_eq!(ctrl.on_resumed(), LifecycleAction::BootstrapApp);
-
-        // Backgrounding drops surface and pauses rendering/redraw requests.
-        assert_eq!(ctrl.on_suspended(), LifecycleAction::DropSurface);
-        assert_eq!(ctrl.state(), SurfaceLifecycleState::Suspended);
-        assert_eq!(ctrl.suspend_count(), 1);
-        assert!(!ctrl.should_render());
-        assert!(!ctrl.should_request_redraw());
-
-        // Duplicate suspend is a no-op.
-        assert_eq!(ctrl.on_suspended(), LifecycleAction::NoOp);
-        assert_eq!(ctrl.suspend_count(), 1);
-
-        // Foregrounding recreates surface without re-running bootstrap.
-        assert_eq!(ctrl.on_resumed(), LifecycleAction::RecreateSurface);
-        assert_eq!(ctrl.state(), SurfaceLifecycleState::Active);
-        assert_eq!(ctrl.resume_count(), 2);
-        assert!(ctrl.should_render());
-        assert!(ctrl.should_request_redraw());
-    }
-
-    #[test]
-    fn repeated_suspend_resume_cycles_preserve_counters() {
-        let mut ctrl = SurfaceLifecycleController::new();
-        assert_eq!(ctrl.on_resumed(), LifecycleAction::BootstrapApp);
-        for cycle in 1..=5 {
-            assert_eq!(ctrl.on_suspended(), LifecycleAction::DropSurface);
-            assert_eq!(ctrl.suspend_count(), cycle);
-            assert_eq!(ctrl.on_resumed(), LifecycleAction::RecreateSurface);
-            assert_eq!(ctrl.resume_count(), cycle + 1);
-        }
-        assert!(ctrl.should_render());
-    }
-
-    #[test]
-    fn suspend_audio_normal_gameplay_unpauses_all_active_streams_on_resume() {
-        let mut tracker = SuspendAudioTracker::new();
-        assert!(!tracker.is_suspended());
-        let snap = SuspendAudioSnapshot {
-            master_volume: 0.85,
-            bgm_already_paused: false,
-            radio_already_paused: false,
-            spatial_se_already_paused: false,
-            voice_was_playing: true,
-            fmv_active: false,
-            fmv_already_paused: false,
-        };
-        assert!(tracker.on_suspended(snap));
-        assert!(tracker.is_suspended());
-
-        let plan = tracker
-            .on_resumed()
-            .expect("resume after suspend must return a restore plan");
-        assert!(!tracker.is_suspended());
-        assert_eq!(
-            plan,
-            SuspendAudioResumePlan {
-                master_volume: 0.85,
-                unpause_bgm: true,
-                unpause_radio: true,
-                unpause_spatial_se: true,
-                resume_voice: true,
-                unpause_fmv_playback: false,
-                restore_fmv_audio_paused: None,
-            }
-        );
-    }
-
-    #[test]
-    fn suspend_audio_user_paused_stays_paused_on_resume() {
-        let mut tracker = SuspendAudioTracker::new();
-        let snap = SuspendAudioSnapshot {
-            master_volume: 0.75,
-            bgm_already_paused: true,
-            radio_already_paused: true,
-            spatial_se_already_paused: true,
-            voice_was_playing: false,
-            fmv_active: false,
-            fmv_already_paused: false,
-        };
-        assert!(tracker.on_suspended(snap));
-
-        let plan = tracker.on_resumed().expect("expected restore plan");
-        assert_eq!(
-            plan,
-            SuspendAudioResumePlan {
-                master_volume: 0.75,
-                unpause_bgm: false,
-                unpause_radio: false,
-                unpause_spatial_se: false,
-                resume_voice: false,
-                unpause_fmv_playback: false,
-                restore_fmv_audio_paused: None,
-            }
-        );
-    }
-
-    #[test]
-    fn suspend_audio_active_fmv_playing_and_user_paused_restore_correctly() {
-        let mut tracker = SuspendAudioTracker::new();
-        // Playing FMV -> suspend -> resume unpauses FMV playback & FMV audio.
-        assert!(tracker.on_suspended(SuspendAudioSnapshot {
-            master_volume: 1.0,
-            bgm_already_paused: false,
-            radio_already_paused: true,
-            spatial_se_already_paused: true,
-            voice_was_playing: false,
-            fmv_active: true,
-            fmv_already_paused: false,
-        }));
-        let playing_plan = tracker.on_resumed().expect("expected playing FMV plan");
-        assert!(playing_plan.unpause_fmv_playback);
-        assert_eq!(playing_plan.restore_fmv_audio_paused, Some(false));
-
-        // User-paused FMV (e.g. FMV viewer paused) -> suspend -> resume keeps FMV paused.
-        assert!(tracker.on_suspended(SuspendAudioSnapshot {
-            master_volume: 1.0,
-            bgm_already_paused: false,
-            radio_already_paused: true,
-            spatial_se_already_paused: true,
-            voice_was_playing: false,
-            fmv_active: true,
-            fmv_already_paused: true,
-        }));
-        let paused_plan = tracker.on_resumed().expect("expected paused FMV plan");
-        assert!(!paused_plan.unpause_fmv_playback);
-        assert_eq!(paused_plan.restore_fmv_audio_paused, Some(true));
-    }
-
-    #[test]
-    fn suspend_audio_double_suspend_is_idempotent_and_preserves_original_state() {
-        let mut tracker = SuspendAudioTracker::new();
-        let initial = SuspendAudioSnapshot {
-            master_volume: 0.9,
-            bgm_already_paused: false,
-            radio_already_paused: false,
-            spatial_se_already_paused: false,
-            voice_was_playing: true,
-            fmv_active: true,
-            fmv_already_paused: false,
-        };
-        assert!(tracker.on_suspended(initial));
-
-        // Second suspend sees everything already paused by the first suspend; must not overwrite!
-        let second = SuspendAudioSnapshot {
-            master_volume: 0.0,
-            bgm_already_paused: true,
-            radio_already_paused: true,
-            spatial_se_already_paused: true,
-            voice_was_playing: false,
-            fmv_active: true,
-            fmv_already_paused: true,
-        };
-        assert!(!tracker.on_suspended(second));
-
-        let plan = tracker.on_resumed().expect("expected original plan");
-        assert_eq!(plan.master_volume, 0.9);
-        assert!(plan.unpause_bgm);
-        assert!(plan.unpause_radio);
-        assert!(plan.unpause_spatial_se);
-        assert!(plan.resume_voice);
-        assert!(plan.unpause_fmv_playback);
-        assert_eq!(plan.restore_fmv_audio_paused, Some(false));
-
-        // Duplicate resume without another suspend is a no-op.
-        assert_eq!(tracker.on_resumed(), None);
-    }
-}
+#[path = "lifecycle_tests.rs"]
+mod tests;

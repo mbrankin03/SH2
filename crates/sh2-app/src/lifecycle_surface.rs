@@ -31,14 +31,15 @@ pub(crate) fn suspend_window_surface(
     }
 
     let pause_menu_open = state.menu_ctrl.in_game_active && state.menu_ctrl.pause_menu.is_open;
+    let fmv_playback_already_paused = state.fmv_playback.is_paused;
     #[cfg(feature = "dev-tools")]
-    let fmv_already_paused = state.fmv_playback.is_paused
+    let fmv_audio_already_paused = fmv_playback_already_paused
         || state.fmv_viewer.is_paused
         || state.bug_reporter.is_open
         || state.dev_console.is_open
         || pause_menu_open;
     #[cfg(not(feature = "dev-tools"))]
-    let fmv_already_paused = state.fmv_playback.is_paused || pause_menu_open;
+    let fmv_audio_already_paused = fmv_playback_already_paused || pause_menu_open;
 
     let snapshot = SuspendAudioSnapshot {
         master_volume: state
@@ -64,7 +65,8 @@ pub(crate) fn suspend_window_surface(
             .as_ref()
             .is_some_and(|audio| audio.is_voice_playing()),
         fmv_active: state.fmv_session.is_some(),
-        fmv_already_paused,
+        fmv_playback_already_paused,
+        fmv_audio_already_paused,
     };
     audio_tracker.on_suspended(snapshot);
 

@@ -58,10 +58,12 @@ pub const MARIA_FATIGUE_TRIGGER_TICKS: i32 = 400;
 /// Exact `mar_muteki_set` (`0x002249c0:600`) post-damage invulnerability timer (`0x40000000 = 2.0` seconds).
 pub const MARIA_INVULN_SECS: f32 = 2.0;
 
-/// Exact `mar_sub_walk` (`0x002253b0:971`) max walk speed parameter (`1.4` -> `1400.0` mm/s).
+/// Exact `mar_sub_walk` (`0x002253b0:971`) max walk speed parameter (`1.4` -> `700.0` mm/s via
+/// `* SH2_WORLD_UNIT_SCALE` = `500.0` in `MariaUpdatePosition` `0x00227a30:2286,2297,2303-2305`).
 pub const MARIA_WALK_SPEED_PARAM: f32 = 1.4;
 
-/// Exact `mar_sub_run` (`0x00225540:1019`) max run speed parameter (`3.5` -> `3500.0` mm/s).
+/// Exact `mar_sub_run` (`0x00225540:1019`) max run speed parameter (`3.5` -> `1750.0` mm/s via
+/// `* SH2_WORLD_UNIT_SCALE` = `500.0` in `MariaUpdatePosition` `0x00227a30:2286,2297,2303-2305`).
 pub const MARIA_RUN_SPEED_PARAM: f32 = 3.5;
 
 /// Exact `MariaInitOnConnect` (`SLUS_202.28` `0x00227e30:2370-2373`) room-transition offset from James (mm).
@@ -177,8 +179,14 @@ pub struct MariaCompanionController {
     /// Run threshold (`2000.0` mm, `mar_main_close_to` `0x00224bd0:683`).
     pub run_distance: f32,
     /// Panic/Alert enemy proximity threshold (`1500.0` mm).
+    ///
+    /// Note: this `1500.0` mm radius is an uncited approximation that differs semantically from
+    /// `DAT_011b6e3a` (`m3_maria_sub.c:1870`), which copies `DAT_003c8400` populated by
+    /// `shBattleAroundTargetEnemy()` (`m3_play.c:4919`, `sh_character_status.c:134-149`,
+    /// distance-agnostic scan around Maria; retail PC: `DAT_01fb0f4d = DAT_01fb8104` at
+    /// `sh2pc_00520000.c:6222`, from `FUN_00542660()` in `sh2pc_00530000.c:1502`). Line `1869`
+    /// (`shBattleCheckTargetChara`) populates `DAT_011b6e3b`, not `DAT_011b6e3a`.
     pub panic_distance: f32,
-    pub panic_timer: f32,
     pub anim: CreatureAnimationController,
     /// Queued `(attack_id, effective_damage)` records emitted by [`Self::receive_damage`] for
     /// [`crate::endings::PlayingInfo::record_maria_damage_by_attack`]
@@ -224,7 +232,6 @@ impl MariaCompanionController {
             walk_distance: MARIA_WALK_DISTANCE_MM,
             run_distance: MARIA_RUN_DISTANCE_MM,
             panic_distance: 1500.0,
-            panic_timer: 0.0,
             anim: CreatureAnimationController::new_maria(),
             pending_damage_events: Vec::new(),
         }
@@ -279,7 +286,6 @@ impl MariaCompanionController {
         self.has_los_to_james = true;
         self.bumped_this_tick = false;
         self.distance_to_james = MARIA_CONNECT_OFFSET_MM;
-        self.panic_timer = 0.0;
         self.trail.clear();
         self.anim.sync_maria(self.state);
     }
@@ -301,7 +307,6 @@ impl MariaCompanionController {
         self.bumped_this_tick = false;
         self.trail.clear();
         self.distance_to_james = 0.0;
-        self.panic_timer = 0.0;
         self.pending_damage_events.clear();
     }
 

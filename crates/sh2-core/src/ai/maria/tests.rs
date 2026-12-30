@@ -31,19 +31,47 @@ fn test_maria_panic_boredom_fatigue_and_damage() {
     let mut maria = MariaCompanionController::default();
     maria.spawn(Vec3::new(0.0, 0.0, 0.0), 0.0);
 
-    // Enemy within 1500mm -> Alert / Afraid (Panic)
+    // Enemy within 1500mm with `idle_timer < 6.0` stays `Stand` (`MariaUpdateStatusExecPhase1` `0x00226e40`).
     let enemies = [Vec3::new(500.0, 0.0, 500.0)];
+    maria.update(Vec3::new(0.0, 0.0, 800.0), 0.0, &enemies, 0.016);
+    assert_eq!(maria.main_state, MariaMainState::Stand);
+    assert_eq!(maria.sub_state, MariaSubState::Stand);
+    assert_eq!(maria.state, MariaState::Stand);
+
+    // No enemy with `idle_timer >= 6.0` -> Boredom / Relax
+    maria.idle_timer = MARIA_IDLE_THRESHOLD_SECS;
+    maria.update(Vec3::new(0.0, 0.0, 800.0), 0.0, &[], 0.016);
+    assert_eq!(maria.main_state, MariaMainState::Boredom);
+    assert_eq!(maria.sub_state, MariaSubState::Relax);
+
+    // Enemy within 1500mm with `idle_timer >= 6.0` -> Alert / Afraid (Panic)
+    maria.idle_timer = MARIA_IDLE_THRESHOLD_SECS;
     maria.update(Vec3::new(0.0, 0.0, 800.0), 0.0, &enemies, 0.016);
     assert_eq!(maria.main_state, MariaMainState::Alert);
     assert_eq!(maria.sub_state, MariaSubState::Afraid);
     assert_eq!(maria.state, MariaState::Panic);
 
-    // Fatigue >= 400 -> Recover / Tired
-    maria.panic_timer = 0.0;
+    // Completing the non-looping `COWER_PANIC` clip resets `idle_timer` (`mar_sub_afraid` `0x002251a0`).
+    let cower_dur = maria.anim.current_clip().duration_seconds();
+    maria.update(Vec3::new(0.0, 0.0, 800.0), 0.0, &enemies, cower_dur + 0.016);
+    // Next tick observes `is_clip_finished()` and resets `idle_timer = 0.0`.
+    maria.update(Vec3::new(0.0, 0.0, 800.0), 0.0, &enemies, 0.016);
+    assert_eq!(maria.idle_timer, 0.0);
+    // Following tick sees `idle_timer < 6.0` in Phase 1 and returns to `Stand`.
+    maria.update(Vec3::new(0.0, 0.0, 800.0), 0.0, &enemies, 0.016);
+    assert_eq!(maria.main_state, MariaMainState::Stand);
+
+    // Priority: `Recover` (`fatigue >= 400`) overrides `Alert` and `Boredom`
+    maria.idle_timer = MARIA_IDLE_THRESHOLD_SECS;
     maria.fatigue_ticks = 450;
-    maria.update(Vec3::new(0.0, 0.0, 800.0), 0.0, &[], 0.016);
+    maria.update(Vec3::new(0.0, 0.0, 800.0), 0.0, &enemies, 0.016);
     assert_eq!(maria.main_state, MariaMainState::Recover);
     assert_eq!(maria.sub_state, MariaSubState::Tired);
+
+    // Priority: `CloseTo` (`dist > 1000mm`) overrides `Recover` and `Alert`
+    maria.update(Vec3::new(0.0, 0.0, 1500.0), 0.0, &enemies, 0.016);
+    assert_eq!(maria.main_state, MariaMainState::CloseTo);
+    assert_eq!(maria.sub_state, MariaSubState::Walk);
 
     // Friendly fire 0.1x (`MariaCheckDamage` 0x002270d0)
     maria.health = 80.0;

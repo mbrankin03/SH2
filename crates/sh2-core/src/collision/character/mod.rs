@@ -416,7 +416,7 @@ impl PlayerColumnState {
     }
 
     /// Room-gated variant applying `clPermitColumnExpansion(room_id)` (`SLUS_202.28` `0x0013a750`
-    /// / `sh2pc.exe` `0x005252a0`, called via `PlayerUpdateStatus` `0x0021c050`):
+    /// / `sh2pc.exe` `FUN_00525160` `0x00525160`, called via `PlayerUpdateStatus` `0x0021c050`):
     /// when `cl_permit_column_expansion(room_id)` is `false`, `override_to_base` is forced `true`.
     pub fn step_for_room(
         &mut self,

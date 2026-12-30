@@ -64,6 +64,8 @@ struct VertexOutput {
     @location(4) pond_uv: vec2<f32>,
 };
 
+// Default Stage 4 Forest Pond wave-grid dimensions (`52 x 34` vertices; `SLUS_202.28`
+// `Effect2/hh_class_water_90.c` `Object_Draw` `0x00297230`, `sh2pc.exe` `FUN_004d3470` `0x004d3470`).
 const DEFAULT_GRID_NX: u32 = 52u;
 const DEFAULT_GRID_NZ: u32 = 34u;
 

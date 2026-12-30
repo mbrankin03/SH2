@@ -12,10 +12,13 @@ import unittest
 import zlib
 from pathlib import Path
 
-import decomp_range_map as drm
-import verify_decomp_symbols as vds
-
 SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import decomp_range_map as drm  # noqa: E402
+import verify_decomp_symbols as vds  # noqa: E402
+
 REPO_ROOT = SCRIPTS_DIR.parent
 
 
@@ -296,6 +299,89 @@ class VerifyDecompSymbolsTests(unittest.TestCase):
                 )
                 self.assertEqual(res.returncode, 1, msg=res.stdout + res.stderr)
                 self.assertIn(expected, res.stdout)
+
+    def test_wgsl_comment_citations_and_non_comment_hex_ignored(self) -> None:
+        slus = _make_index("SLUS", [(0x0010_0100, 0x20)])
+        slpm = _make_index("SLPM", [])
+        sh2pc = _make_index("sh2pc", [(0x004A_2760, 0x20)])
+        runs = _make_index("runs", [(0x004B_1500, 0x40)], strict_runs=True)
+        lines = [
+            "// Valid PS2 citation (`0x00100100`) and PC citation (`0x004a2760`).",
+            "    // Indented PC indirect (`0x004b151b`) and PS2 rodata (`0x002ab5c0`).",
+            "// Unmapped PS2 citation (`0x00100001`).",
+            "// Unmapped PC padding citation (`0x004999af`).",
+            "const IGNORED_PS2_CODE_HEX: u32 = 0x00100001u;",
+            "let ignored_pc_code_hex: u32 = 0x004999afu;",
+        ]
+        stats = vds.audit_doc_lines(
+            "crates/sh2-renderer/src/example.wgsl",
+            lines,
+            slus=slus,
+            slpm=slpm,
+            sh2pc=sh2pc,
+            pc_code_runs=runs,
+        )
+        self.assertEqual(stats.exact_hits, 2)
+        self.assertEqual(stats.pc_text_indirect_hits, 1)
+        self.assertEqual(stats.ps2_rodata_hits, 1)
+        self.assertEqual(
+            stats.ps2_unmapped,
+            [("crates/sh2-renderer/src/example.wgsl", 3, "0x00100001")],
+        )
+        self.assertEqual(
+            stats.pc_unmapped,
+            [("crates/sh2-renderer/src/example.wgsl", 4, "0x004999af")],
+        )
+
+    def test_strict_cli_catches_unmapped_wgsl_citations(self) -> None:
+        slus = _make_index("SLUS", [(0x0010_0100, 0x20)])
+        slpm = _make_index("SLPM", [])
+        sh2pc = _make_index("sh2pc", [(0x004A_2760, 0x20)])
+        runs = _make_index("runs", [(0x004A_2A50, 0x10)], strict_runs=True)
+        for label, wgsl_src, expected_rc, expected_text in (
+            (
+                "wgsl_valid",
+                "// Valid PS2 `0x00100100` & PC `0x004a2760`.\nconst RAW: u32 = 0x00100001u;\n",
+                0,
+                "ps2_unmapped=0",
+            ),
+            (
+                "wgsl_ps2_unmapped",
+                "// Bad WGSL PS2 addr (`0x00100001`).\n",
+                1,
+                "ps2_unmapped=1",
+            ),
+            (
+                "wgsl_pc_unmapped",
+                "// Bad WGSL PC pad addr (`0x004999af`).\n",
+                1,
+                "pc_unmapped=1",
+            ),
+        ):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "scripts" / "data").mkdir(parents=True)
+                (root / "crates" / "demo").mkdir(parents=True)
+                script_copy = root / "scripts" / "verify_decomp_symbols.py"
+                shutil.copy2(SCRIPTS_DIR / "verify_decomp_symbols.py", script_copy)
+                shutil.copy2(SCRIPTS_DIR / "decomp_range_map.py", root / "scripts" / "decomp_range_map.py")
+                drm.write_range_map(
+                    root / "scripts" / "data" / "code_ranges.bin",
+                    slus,
+                    slpm,
+                    sh2pc,
+                    runs,
+                )
+                (root / "crates" / "demo" / "shader.wgsl").write_text(wgsl_src, encoding="utf-8")
+                res = subprocess.run(
+                    [sys.executable, str(script_copy), "--strict"],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(res.returncode, expected_rc, msg=res.stdout + res.stderr)
+                self.assertIn(expected_text, res.stdout)
 
     def test_strict_cli_passes_on_workspace_from_other_cwd(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

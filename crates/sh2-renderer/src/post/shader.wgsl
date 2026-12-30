@@ -24,6 +24,13 @@ struct CameraUniforms {
     inv_view_proj: mat4x4<f32>,
 };
 
+// `PostUniforms::flags` bitmasks (mirror `post/mod.rs`):
+// - `1u`: ACES / PBR Neutral highlight shoulder (`native-upgrade`, bypassed in Vanilla PS2).
+// - `2u`: PS2 128x128 LCG noise (`SLUS_202.28` `sh2gfw_test_MakeNoise` `0x00177c50`, `sh2gfw_SendDraw_Noise` `0x00177f30`).
+// - `8u`: PC + SH2:EE 128px noise (`sh2pc.exe` `0x00477d30` / `0x0047c680` / `0x00478070`).
+// - `16u`: PS2 pause-freeze retain (`SLUS_202.28` `sh2gfw_Filter_Retain` `0x00179b10`).
+// - `32u`: virtual PS2 448p grain (`native-upgrade`, `SH2-86`).
+// - `64u`: PS2 dark motion blur (`SLUS_202.28` `sh2gfw_Filter_Dark_Blur` `0x00177680`).
 const POST_FLAG_ACES_TONEMAP: u32 = 1u;
 const POST_FLAG_PS2_LCG_NOISE: u32 = 2u;
 const POST_FLAG_SH2EE_NOISE: u32 = 8u;
@@ -54,6 +61,7 @@ const SH2EE_NOISE_CS_HIGH: vec3<f32> = vec3<f32>(
     (30.0 / 255.0) * 2.0 * (52.0 / 63.0),
     (30.0 / 255.0) * 2.0 * (25.0 / 31.0),
 );
+// SH2:EE `PS2NoiseFilter.cpp` (`FilterByteEDX = 0x1d7` => `((0x1d7 - 0xc0) >> 2) / 255 = 69 / 255`).
 const SH2EE_NOISE_BLEND_WEIGHT: f32 = 69.0 / 255.0;
 
 // PS2 `sh2gfw_Swap_Soft` (`0x001785e0`) & `sh2gfw_Swap_GlowSoft` (`0x00178d60`) 12.4 sub-pixel

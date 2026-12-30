@@ -29,6 +29,10 @@ struct ClusterGridCellGpu {
     count: u32,
 };
 
+// Clustered Forward+ 3D frustum grid dimensions (`native-upgrade`, `SH2-11`, mirrors
+// `light/clustered/types.rs` `CLUSTER_GRID_X`/`Y`/`Z`, `CLUSTER_TOTAL_COUNT`,
+// `MAX_LIGHTS_PER_CLUSTER`; no PS2/PC binary counterpart): 16 x 9 x 24 = 3,456 clusters,
+// fixed stride of 32 light indices per cluster.
 const CLUSTER_X: u32 = 16u;
 const CLUSTER_Y: u32 = 9u;
 const CLUSTER_Z: u32 = 24u;

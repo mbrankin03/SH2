@@ -263,6 +263,121 @@ class ParityCheckTests(unittest.TestCase):
         self.assertEqual([f.kind for f in findings], ["monolith"])
         self.assertIn("501 LOC", findings[0].message)
 
+    def test_wgsl_type_inferred_and_id_override_consts(self) -> None:
+        lines = [
+            "const INFERRED_F = 1.35;",
+            "override INFERRED_OV = 0.25;",
+            "const INFERRED_EXPR = (128.0 - 96.0) / 128.0;",
+            "const INFERRED_SHIFT = 1u << 4u;",
+            "const INFERRED_HEX = 0x12345u;",
+            "@id(0) override ID_TYPED: f32 = 0.25;",
+            "@id(1) override ID_INFERRED = 0.75;",
+            "@id(0x3u) override ID_HEX = 2.5;",
+            "@id(0) override ID_UNINIT: f32;",
+            "@id(2) override ID_TRIV: f32 = 1.0f;",
+            "const INFERRED_TRIV = -0.5;",
+            "const NON_NUM_REF = bar;",
+            "const NON_NUM_VEC = vec2<f32>(1.0, 2.0);",
+            "const NON_NUM_BOOL = true;",
+        ]
+        findings = parity_check.audit_file_lines(
+            "crates/sh2-renderer/src/post/shader.wgsl",
+            lines,
+            set(range(1, len(lines) + 1)),
+        )
+        self.assertEqual([f.kind for f in findings], ["uncited_const"] * 8)
+        self.assertEqual([f.line_no for f in findings], [1, 2, 3, 4, 5, 6, 7, 8])
+
+    def test_wgsl_nested_and_multiline_block_comments(self) -> None:
+        # Commented-out const across lines must not trigger.
+        commented_out = [
+            "/*",
+            "const X: f32 = 1.35;",
+            "*/",
+        ]
+        self.assertEqual(
+            parity_check.audit_file_lines(
+                "crates/sh2-renderer/src/pipeline/geometry.wgsl",
+                commented_out,
+                {2},
+            ),
+            [],
+        )
+        # Nested block comment closed before declaration must still catch X.
+        nested_before = ["/* a /* b */ c */ const X: f32 = 1.35;"]
+        findings = parity_check.audit_file_lines(
+            "crates/sh2-renderer/src/pipeline/geometry.wgsl",
+            nested_before,
+            {1},
+        )
+        self.assertEqual([f.kind for f in findings], ["uncited_const"])
+        # RHS hex cannot self-cite, while citation after nested block comment IS preserved.
+        nested_cite = ["const X: u32 = 0x12345u; /* outer /* inner */ 0x00123456 */"]
+        self.assertEqual(
+            parity_check.audit_file_lines(
+                "crates/sh2-renderer/src/pipeline/geometry.wgsl",
+                nested_cite,
+                {1},
+            ),
+            [],
+        )
+        # `//` inside an open `/*` must not close or disrupt multiline block-comment state.
+        slash_in_block = [
+            "/* note // 0x00123456",
+            "const STILL_COMMENTED: f32 = 1.35;",
+            "*/",
+            "const AFTER_BLOCK: f32 = 1.35;",
+        ]
+        self.assertEqual(
+            parity_check.audit_file_lines(
+                "crates/sh2-renderer/src/pipeline/geometry.wgsl",
+                slash_in_block,
+                {2, 4},
+            ),
+            [],
+        )
+        # Prior-line RHS hex literal must not leak as a citation for the next WGSL const.
+        prior_rhs = [
+            "const PREV: u32 = 0x12345u;",
+            "const NEXT: u32 = 0x67890u;",
+        ]
+        findings = parity_check.audit_file_lines(
+            "crates/sh2-renderer/src/pipeline/geometry.wgsl",
+            prior_rhs,
+            {1, 2},
+        )
+        self.assertEqual([f.line_no for f in findings], [1, 2])
+
+    def test_wgsl_data_table_name_is_not_exempt(self) -> None:
+        self.assertFalse(parity_check.is_data_table_file("crates/sh2-renderer/src/foo_lut.wgsl"))
+        self.assertTrue(parity_check.is_data_table_file("crates/sh2-core/src/foo_lut.rs"))
+        lines = [
+            "// SLUS_202.28 0x00175df0 header only",
+        ] + ["// filler"] * 10 + [
+            "const UNSCOPED_VAL: f32 = 3.5;",
+        ] + ["// filler"] * 495
+        findings = parity_check.audit_file_lines(
+            "crates/sh2-renderer/src/foo_lut.wgsl",
+            lines,
+            {12},
+        )
+        self.assertEqual([f.kind for f in findings], ["monolith", "uncited_const"])
+
+    def test_wgsl_conservative_trivial_literals_flagged(self) -> None:
+        lines = [
+            "const SCI_ZERO: f32 = 0.0e0;",
+            "const TRAILING_DOT: f32 = 1.;",
+            "const LEADING_DOT: f32 = .5;",
+            "const HEX_ZERO: u32 = 0x0u;",
+            "const UPPER_SUFFIX: f32 = 1.0F;",
+        ]
+        findings = parity_check.audit_file_lines(
+            "crates/sh2-renderer/src/post/shader.wgsl",
+            lines,
+            set(range(1, len(lines) + 1)),
+        )
+        self.assertEqual([f.kind for f in findings], ["uncited_const"] * 5)
+
 
 if __name__ == "__main__":
     unittest.main()

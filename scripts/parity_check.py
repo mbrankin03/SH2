@@ -56,13 +56,18 @@ CONST_NUM_RE = re.compile(
     r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const|static)\s+([A-Z0-9_]+)\s*:\s*"
     r"(?:f32|f64|i8|i16|i32|i64|isize|u8|u16|u32|u64|usize)\s*=\s*([^;]+);"
 )
+# Optional `@id(N)` attribute on WGSL `override`, typed scalar or type-inferred numeric literal.
+# Conservative trivial literals (`0.0e0`, `1.`, `.5`, `0x0u` flagged; uppercase `U`/`I`/`F`/`H`
+# rejected per WGSL 1.0) are intentional.
 WGSL_CONST_NUM_RE = re.compile(
-    r"^\s*(?:const|override)\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*"
-    r"(?:f32|f16|i32|u32)\s*=\s*([^;]+);"
+    r"^\s*(?:@id\(\s*(?:0[xX][0-9a-fA-F]+|\d+)[ui]?\s*\)\s*)?(?:const|override)\s+"
+    r"([A-Za-z_][A-Za-z0-9_]*)"
+    r"(?:\s*:\s*(?:f32|f16|i32|u32)\s*=\s*([^;]+)"
+    r"|\s*=\s*(\(*\s*-?(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[uifh]?"
+    r"(?:\s*(?:[-+*/%&|^)]|<<|>>)[^;]*)?));"
 )
 TRIVIAL_LITERAL_RE = re.compile(r"^-?(?:0|1|2|0\.0|0\.5|1\.0|2\.0)(?:_[a-z0-9]+)?$")
 WGSL_TRIVIAL_LITERAL_RE = re.compile(r"^-?(?:0|1|2|0\.0|0\.5|1\.0|2\.0)[uifh]?$")
-BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/")
 CITATION_RE = re.compile(
     r"(?:0x[0-9a-fA-F]{4,}|SLUS_202\.28|SLPM_123\.45|sh2pc|SH2:EE|DWARF|"
     r"docs/decomp|native-upgrade|math-derived|non-binary|derived|retail|"
@@ -111,6 +116,8 @@ def is_audited_src(rel_path: str) -> bool:
 
 
 def is_data_table_file(rel_path: str) -> bool:
+    if not rel_path.endswith(".rs"):
+        return False
     base = os.path.basename(rel_path)
     return any(tok in base for tok in ("table", "data", "catalog", "lut", "anim_info"))
 
@@ -193,25 +200,50 @@ def find_cfg_test_line(lines: list[str]) -> int:
     return n + 1
 
 
-def split_wgsl_comments(line: str) -> tuple[str, str]:
-    """Split a single WGSL line into `(code_without_comments, joined_comment_text)`."""
-    comments: list[str] = []
+def scan_wgsl_lines(lines: list[str]) -> list[tuple[str, str]]:
+    """Scan WGSL lines honoring WGSL §2.3 nested/multiline `/* ... */` and `//` comments.
 
-    def _strip_block(match: re.Match[str]) -> str:
-        comments.append(match.group(0))
-        return ""
-
-    slash_idx = line.find("//")
-    block_idx = line.find("/*")
-    if block_idx != -1 and (slash_idx == -1 or block_idx < slash_idx):
-        cleaned = BLOCK_COMMENT_RE.sub(_strip_block, line)
-    else:
-        cleaned = line
-    if "//" in cleaned:
-        code, tail = cleaned.split("//", 1)
-        comments.append(tail)
-        return code, " ".join(comments)
-    return cleaned, " ".join(comments)
+    Returns `(code_only_line, comment_text)` per input line.
+    """
+    result: list[tuple[str, str]] = []
+    block_depth = 0
+    for line in lines:
+        code: list[str] = []
+        comments: list[str] = []
+        i = 0
+        n = len(line)
+        while i < n:
+            two = line[i : i + 2]
+            if block_depth == 0:
+                if two == "//":
+                    if comments:
+                        comments.append(" ")
+                    comments.append(line[i:])
+                    break
+                if two == "/*":
+                    block_depth += 1
+                    code.append(" ")
+                    if comments:
+                        comments.append(" ")
+                    comments.append("/*")
+                    i += 2
+                    continue
+                code.append(line[i])
+                i += 1
+            else:
+                if two == "/*":
+                    block_depth += 1
+                    comments.append("/*")
+                    i += 2
+                elif two == "*/":
+                    block_depth -= 1
+                    comments.append("*/")
+                    i += 2
+                else:
+                    comments.append(line[i])
+                    i += 1
+        result.append(("".join(code), "".join(comments)))
+    return result
 
 
 def audit_file_lines(
@@ -222,6 +254,7 @@ def audit_file_lines(
     """Audit added lines in a single Rust or WGSL source file and return structured findings."""
     findings: list[Finding] = []
     is_wgsl = rel_path.endswith(".wgsl")
+    wgsl_scanned = scan_wgsl_lines(lines) if is_wgsl else None
     test_start = len(lines) + 1 if is_wgsl else find_cfg_test_line(lines)
     const_re = WGSL_CONST_NUM_RE if is_wgsl else CONST_NUM_RE
     trivial_re = WGSL_TRIVIAL_LITERAL_RE if is_wgsl else TRIVIAL_LITERAL_RE
@@ -253,16 +286,20 @@ def audit_file_lines(
 
         # Exclude the constant declaration's own code RHS from citation matching so a hex
         # literal like `const FOO: u32 = 0x12345;` cannot self-cite; keep inline comments.
-        if is_wgsl:
-            const_code, inline_comment = split_wgsl_comments(line)
+        # For WGSL, `const_window` reads comment text only across context lines so prior-line
+        # RHS hex literals cannot leak as citations either.
+        if wgsl_scanned is not None:
+            const_code = wgsl_scanned[line_no - 1][0]
+            const_window = "\n".join(c for _, c in wgsl_scanned[ctx_start:line_no])
         else:
             const_code = line
             inline_comment = line.split("//", 1)[1] if "//" in line else ""
-        const_window = "\n".join(lines[ctx_start : line_no - 1]) + "\n" + inline_comment
+            const_window = "\n".join(lines[ctx_start : line_no - 1]) + "\n" + inline_comment
 
         m = const_re.match(const_code)
         if m:
-            const_name, raw_val = m.group(1), m.group(2).strip()
+            const_name = m.group(1)
+            raw_val = (m.group(2) if is_wgsl and m.group(2) is not None else m.group(3 if is_wgsl else 2)).strip()
             if (
                 not trivial_re.match(raw_val)
                 and not data_table_cited

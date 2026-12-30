@@ -7,8 +7,9 @@
 //!   (`flags & 3 == 1`) 2D↔3D promotion/demotion (`SeChange2Dto3D` `0x00194d90`, `SeChange3Dto2D`
 //!   `0x00194e30`) and safe 2D demotion when all 8 3D channels are occupied.
 //! - **`Se2dManager`** (`0x001932f0` / `sh2pc 0x00516b90`): Manages the 4-slot persistent 2D SFX
-//!   pool (`se_2d_manage_data` `0x010e0750`) with room-change auto-stop, pause (`0.5`) / demo (`0.7`)
-//!   / normal (`1.0`) ducking, and `SeCallPosChange` (`0x001926e0`) `dt * 128.0` slew-rate limiting.
+//!   pool (`se_2d_manage_data` `0x010e0750`) with room-change auto-stop, retail pause (`0.5`) /
+//!   normal & demo (`1.0`) ducking at `±dt * 0.5`, and `SeCallPosChange` (`0x001926e0`) `dt * 128.0`
+//!   slew-rate limiting.
 //! - **`Se3dManager`** (`0x00193790` / `sh2pc 0x00516dc0`): Manages the 8-channel 3D SFX pool
 //!   (`se_3d_channel_data` `0x010e05d0`, max `4` concurrent priority-1 channels via `se_3d_channel_max`
 //!   `0x010e58d0`), room-change auto-stop, and per-frame spatial updates.
@@ -18,9 +19,12 @@
 //! # Prototype (`SLUS_202.28`) vs. Retail PC (`sh2pc.exe`) Drift
 //! - In `SLUS_202.28` (`Se2dManager` `0x001932f0`), 2D managed sounds duck to `0.5` during pause/menus,
 //!   `0.7` during non-exempt drama demos, and `1.0` otherwise, ramping at `±dt`.
-//! - In `sh2pc.exe` (`0x00516b90`), `Se2dManager` dropped the `0.7` demo ducking tier and slowed the
-//!   ramp to `±dt * 0.5`. This module implements the full `SLUS_202.28` 3-tier (`0.5 / 0.7 / 1.0`)
-//!   model via `BgmDuckingMode` at `±dt`.
+//! - In retail `sh2pc.exe` (`FUN_00516b90` `0x00516b90`, verified at `0x00516c72..0x00516c8b`),
+//!   `Se2dManager` dropped the `DramaDemoNumber()` `0.7` tier (`0.5` strictly for `game_mode` in
+//!   `5..=9`, `1.0` otherwise) and slowed the ramp to `±dt * 0.5` (`ds:0x0062fe1c`). This module
+//!   matches retail `sh2pc.exe` via [`se_2d_duck_target`] and [`SE_2D_DUCK_RAMP_RATE`], while
+//!   `SeBgmManager` (`SLUS_202.28` `0x00194300` / `sh2pc.exe` `0x00516430`) retains all 3 tiers
+//!   (`0.5 / 0.7 / 1.0`) at `±dt / 2.0` via [`crate::bgm_manager::BgmDuckingMode::target_volume`].
 //! - In `sh2pc.exe` (`0x00516e90`), calling `SeCallPos` with a `se_id` already present in
 //!   `se_2d_manage_data` updates the existing slot and dispatches `SeCallPosChange`, whereas
 //!   `SLUS_202.28` (`0x00192270` line 195) returned `0xf` without modifying the slot.
@@ -36,9 +40,10 @@ pub mod types;
 
 pub use change_list::{se_3d_bank_for_stage, SE_CHANGE_LIST};
 pub use pools::{
-    SE_2D_0X3CF0_FIXED_Y, SE_2D_0X3CF0_FIXED_Z, SE_2D_0X3CF0_PLAYER_Z_THRESHOLD,
-    SE_2D_0X44C6_ATTEN_STEP, SE_2D_0X44C6_FLAGS, SE_2D_0X44C6_POSITION, SE_2D_DUCK_RAMP_RATE,
-    SE_2D_OVERRIDE_ID_0X3CF0, SE_2D_OVERRIDE_ID_0X44C6, SE_2D_OVERRIDE_ROOM_0XA7,
+    se_2d_duck_target, SE_2D_0X3CF0_FIXED_Y, SE_2D_0X3CF0_FIXED_Z, SE_2D_0X3CF0_PLAYER_Z_THRESHOLD,
+    SE_2D_0X44C6_ATTEN_STEP, SE_2D_0X44C6_FLAGS, SE_2D_0X44C6_POSITION, SE_2D_DUCK_NORMAL,
+    SE_2D_DUCK_PAUSED, SE_2D_DUCK_RAMP_RATE, SE_2D_OVERRIDE_ID_0X3CF0, SE_2D_OVERRIDE_ID_0X44C6,
+    SE_2D_OVERRIDE_ROOM_0XA7,
 };
 pub use types::{
     Se2d3dMapping, Se2dSlot, Se3dChannel, SeBackendAction, SeCallResult, SeListenerContext,

@@ -5,7 +5,7 @@
 //! 3-copy PCM spike and startup hitch while guaranteeing `ffmpeg` child termination on stop/drop.
 
 use std::convert::Infallible;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -36,6 +36,8 @@ const FMV_CALLBACK_BATCH: usize = 64;
 /// reader thread, and the real-time Kira [`Sound`] callback (`SH2-180`).
 #[derive(Debug)]
 pub struct StreamingFmvControl {
+    sample_rate: u32,
+    frames_consumed: AtomicU64,
     volume: AtomicU32,
     paused: AtomicBool,
     stop_requested: AtomicBool,
@@ -46,8 +48,10 @@ pub struct StreamingFmvControl {
 }
 
 impl StreamingFmvControl {
-    fn new(volume: f32) -> Arc<Self> {
+    fn new(sample_rate: u32, volume: f32) -> Arc<Self> {
         Arc::new(Self {
+            sample_rate,
+            frames_consumed: AtomicU64::new(0),
             volume: AtomicU32::new(volume.max(0.0).to_bits()),
             paused: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
@@ -83,6 +87,29 @@ impl StreamingFmvControl {
     #[must_use]
     pub fn is_finished(&self) -> bool {
         self.finished.load(Ordering::Acquire)
+    }
+
+    /// Returns elapsed FMV audio playback time in seconds from stereo source frames popped by
+    /// the audio callback, or `None` when finished or `sample_rate == 0`.
+    /// Freezes while paused and keeps advancing while muted (`volume == 0.0`).
+    ///
+    /// Aligns with `SLUS_202.28` `MovieMain` (`0x002877b0`), `readMpeg` (`0x0028b130`),
+    /// `pssMpegPlayStart` (`0x0028b540`), `audioDecIsPreset` (`0x00288130`), `audioDecPause`
+    /// (`0x00287d80`), `vblankHandler` (`0x00289dd0`), and `sh2pc.exe` `FUN_0043dd10`
+    /// (`0x0043dd10`, `sh2pc_00430000.c:7750, 7786, 7791`) calling `_BinkWait@4` (`0x0056fc76`,
+    /// IAT `0x024a6bd0`) and `_BinkDoFrame@4` (`0x0056fc70`, IAT `0x024a6bcc`).
+    ///
+    /// Note on startup priming: on the first output sample, `!has_started` pops frame 0
+    /// (`frames_consumed = 1`) and `sample_phase >= 1.0` pops frame 1 (`frames_consumed = 2`)
+    /// at matching source/output sample rates — a constant `+1`-sample (`~0.02 ms` at 48 kHz)
+    /// priming lead that does not accumulate over playback.
+    #[inline]
+    #[must_use]
+    pub fn elapsed_secs(&self) -> Option<f64> {
+        if self.is_finished() || self.sample_rate == 0 {
+            return None;
+        }
+        Some(self.frames_consumed.load(Ordering::Acquire) as f64 / self.sample_rate as f64)
     }
 
     #[inline]
@@ -125,6 +152,13 @@ impl StreamingFmvHandle {
     #[must_use]
     pub fn is_finished(&self) -> bool {
         self.control.is_finished()
+    }
+
+    /// Returns elapsed FMV audio playback time in seconds, or `None` once finished.
+    #[inline]
+    #[must_use]
+    pub fn elapsed_secs(&self) -> Option<f64> {
+        self.control.elapsed_secs()
     }
 }
 
@@ -199,13 +233,13 @@ impl SoundData for StreamingFmvSoundData {
     type Handle = StreamingFmvHandle;
 
     fn into_sound(self) -> Result<(Box<dyn Sound>, Self::Handle), Self::Error> {
-        let control = StreamingFmvControl::new(self.volume);
+        let control = StreamingFmvControl::new(self.sample_rate, self.volume);
         let ringbuffer = Arc::new(AudioRingBuffer::with_capacity(FMV_STREAM_RINGBUFFER_FRAMES));
 
         let worker_rb = Arc::clone(&ringbuffer);
         let worker_control = Arc::clone(&control);
         let mut producer = self.producer;
-        let worker = thread::Builder::new()
+        let worker = match thread::Builder::new()
             .name("sh2-fmv-audio-reader".to_string())
             .spawn(move || {
                 let mut raw = vec![(0.0f32, 0.0f32); FMV_READ_CHUNK_FRAMES];
@@ -240,8 +274,17 @@ impl SoundData for StreamingFmvSoundData {
                     }
                 }
                 // `producer` (and its `BinkAudioStream` / `ffmpeg` child) drops cleanly here.
-            })
-            .ok();
+            }) {
+            Ok(handle) => Some(handle),
+            Err(e) => {
+                tracing::warn!(
+                    "Failed to spawn sh2-fmv-audio-reader thread; falling back to video clock: {e}"
+                );
+                control.eof_reached.store(true, Ordering::Release);
+                control.mark_finished();
+                None
+            }
+        };
 
         let sound = StreamingFmvSound {
             ringbuffer,
@@ -256,6 +299,7 @@ impl SoundData for StreamingFmvSoundData {
             curr_frame: Frame::ZERO,
             has_started: false,
             sample_phase: 0.0,
+            frames_consumed: 0,
             is_finished: false,
         };
 
@@ -280,6 +324,7 @@ struct StreamingFmvSound {
     curr_frame: Frame,
     has_started: bool,
     sample_phase: f64,
+    frames_consumed: u64,
     is_finished: bool,
 }
 
@@ -304,6 +349,7 @@ impl StreamingFmvSound {
         self.prev_frame = self.curr_frame;
         self.curr_frame = self.local_batch[self.batch_cursor];
         self.batch_cursor += 1;
+        self.frames_consumed += 1;
         true
     }
 
@@ -329,11 +375,12 @@ impl Sound for StreamingFmvSound {
             return Frame::ZERO;
         }
 
-        let dt_f32 = if dt.is_finite() && dt > 0.0 {
-            dt as f32
+        let dt_clean = if dt.is_finite() && dt > 0.0 {
+            dt
         } else {
-            1.0 / 48_000.0
+            1.0 / self.sample_rate.max(1) as f64
         };
+        let dt_f32 = dt_clean as f32;
 
         let stop_req = self.control.stop_requested.load(Ordering::Acquire);
         if self.control.paused.load(Ordering::Relaxed) && !stop_req {
@@ -353,6 +400,7 @@ impl Sound for StreamingFmvSound {
             }
         }
 
+        let prev_consumed = self.frames_consumed;
         if !self.has_started {
             if !self.pop_next_frame() {
                 if self.control.eof_reached.load(Ordering::Acquire) {
@@ -364,17 +412,36 @@ impl Sound for StreamingFmvSound {
             self.has_started = true;
         }
 
-        self.sample_phase += dt * self.sample_rate as f64;
+        let prev_phase = self.sample_phase;
+        self.sample_phase += dt_clean * self.sample_rate as f64;
         while self.sample_phase >= 1.0 {
             if self.pop_next_frame() {
                 self.sample_phase -= 1.0;
             } else {
                 if self.control.eof_reached.load(Ordering::Acquire) {
                     self.finish_now();
+                } else {
+                    if self.frames_consumed != prev_consumed {
+                        self.control
+                            .frames_consumed
+                            .store(self.frames_consumed, Ordering::Release);
+                    }
+                    // Preserve fractional resampling phase across underruns so source/output
+                    // timing does not drift when the ringbuffer refills.
+                    self.sample_phase = if self.frames_consumed == prev_consumed {
+                        prev_phase
+                    } else {
+                        self.sample_phase.fract()
+                    };
                 }
-                self.sample_phase = 0.0;
                 return Frame::ZERO;
             }
+        }
+
+        if self.frames_consumed != prev_consumed {
+            self.control
+                .frames_consumed
+                .store(self.frames_consumed, Ordering::Release);
         }
 
         let frac = self.sample_phase as f32;
@@ -388,3 +455,7 @@ impl Sound for StreamingFmvSound {
         self.is_finished
     }
 }
+
+#[cfg(test)]
+#[path = "fmv_tests.rs"]
+mod tests;

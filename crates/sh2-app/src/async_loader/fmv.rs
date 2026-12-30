@@ -16,6 +16,7 @@ use crate::state::AppState;
 pub(crate) struct PreparedFmvOpen {
     pub meta: FmvStreamMeta,
     pub stream: BinkVideoStream,
+    pub video_source: FmvPlaybackSource,
     pub is_hd_source: bool,
     pub audio_stream: Option<BinkAudioStream>,
     pub fmv_audio_source: Option<(PathBuf, usize)>,
@@ -267,6 +268,7 @@ fn prepare_fmv_open_cpu(
     PreparedFmvOpen {
         meta,
         stream,
+        video_source: source_pref,
         is_hd_source,
         audio_stream,
         fmv_audio_source,
@@ -282,6 +284,7 @@ pub(crate) fn finalize_fmv_open(prepared: PreparedFmvOpen, state: &mut AppState)
     let PreparedFmvOpen {
         meta,
         stream,
+        video_source,
         is_hd_source,
         audio_stream,
         fmv_audio_source,
@@ -355,8 +358,9 @@ pub(crate) fn finalize_fmv_open(prepared: PreparedFmvOpen, state: &mut AppState)
         header,
         stream,
         gpu_surface,
+        video_source,
         is_hd_source,
-        frame_accumulator_sec: 0.0,
+        fallback_clock_sec: 0.0,
         audio_source: fmv_audio_source,
         bgm_stream: cutscene_bgm_data,
     });

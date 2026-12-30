@@ -282,11 +282,25 @@ impl RoomController for FmvRoomController {
                     session.meta.filename,
                     session.header.audio_tracks.len().max(1),
                 );
-                let sharpen_label = match state.fmv_viewer.sharpen_level {
-                    0 => "OFF",
-                    1 => "SOFT (0.35)",
-                    2 => "MEDIUM (0.70)",
-                    _ => "STRONG (1.00)",
+                let is_vanilla_pc = !session.is_hd_source
+                    || session.video_source
+                        == crate::rooms::fmv_player::FmvPlaybackSource::VanillaPc;
+                let sharpen_label = if is_vanilla_pc {
+                    "OFF (Vanilla)"
+                } else {
+                    match state.fmv_viewer.sharpen_level {
+                        0 => "OFF",
+                        1 => "SOFT (0.35)",
+                        2 => "MEDIUM (0.70)",
+                        _ => "STRONG (1.00)",
+                    }
+                };
+                let grain_label = if is_vanilla_pc {
+                    "OFF (Vanilla)"
+                } else if state.fmv_viewer.film_grain_enabled {
+                    "ON"
+                } else {
+                    "OFF"
                 };
 
                 state.menu_rasterizer.draw_text(
@@ -334,11 +348,7 @@ impl RoomController for FmvRoomController {
                         "ASPECT : {} | CAS SHARPEN : {} | GRAIN : {} | SUBS : {}",
                         state.fmv_viewer.aspect_mode.label(),
                         sharpen_label,
-                        if state.fmv_viewer.film_grain_enabled {
-                            "ON"
-                        } else {
-                            "OFF"
-                        },
+                        grain_label,
                         if state.fmv_viewer.subtitles_enabled {
                             "ON"
                         } else {

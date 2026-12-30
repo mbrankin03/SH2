@@ -24,7 +24,7 @@ use kira::{
 };
 use sh2_assets::WavEntry;
 
-use super::bgm_fmv::set_static_handle_paused_idempotent;
+use super::bgm::set_static_handle_paused_idempotent;
 use super::{prepare_wav_entry_48k, AudioEngine, AudioError, PreparedSfx};
 
 /// 0-based `sddata.bin` indices for the 4 simultaneous Pocket Radio static tracks

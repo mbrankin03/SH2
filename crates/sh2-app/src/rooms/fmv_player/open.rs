@@ -283,8 +283,9 @@ pub(crate) fn open_fmv_session(
         header,
         stream,
         gpu_surface,
+        video_source: source_pref,
         is_hd_source,
-        frame_accumulator_sec: 0.0,
+        fallback_clock_sec: 0.0,
         audio_source: fmv_audio_source,
         bgm_stream: cutscene_bgm_data,
     })

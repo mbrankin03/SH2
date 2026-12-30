@@ -5,7 +5,7 @@
 //!    - `0: Concrete / Stone`, `1: Wood / Planks`, `2: Metal Grating`, `3: Carpet / Rug`,
 //!      `4: Water / Puddle`, `5: Grass / Forest Dirt`, `6: Gravel / Rubble`, `7: Blood / Organic`.
 //!    - Walking or running across the pads with James or Maria (`[C]` to switch character) automatically
-//!      samples `CollisionWorld::sample_floor_surface`, resolves `footstep_sddata_indices(is_maria, material, is_running)`,
+//!      samples `CollisionWorld::sample_floor_surface`, resolves `footstep_sddata_indices_for_cld_material(is_maria, cld_material, is_running)`,
 //!      and enforces the `DoubleFootstepFix` (`MIN_FOOTSTEP_INTERVAL_SECS = 0.20`).
 //! 2. **Interactive 3D Sound Emitter & Attenuation Runway (`SeCallPosDistanceF` `0x5155E0`)**:
 //!    - Places a live 3D sound emitter beacon in the hall with wireframe inner ($d_{\min} = 1500.0$) and

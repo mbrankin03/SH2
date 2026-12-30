@@ -376,13 +376,15 @@ impl TwinPyramidHeadController {
 
     /// Apply incoming damage (`enONISetDamage` `SLUS 0x0022b370` / `sh2pc 0x004bc8b0`).
     ///
+    /// `spray_power` follows signed `enGetSprayPower` (`0x00142e00`) / `FUN_004a67b0`
+    /// (`0x004a67b0`): Green `2`, Purple `-1`, White/Yellow `0`.
     /// Returns the overflow damage (`* 0.75` on retail PC) to apply to the partner twin if HP drops below `0.0`.
     pub fn receive_hit(
         &mut self,
         ap: f32,
         damage_kind: u8,
         is_spray: bool,
-        spray_power: u8,
+        spray_power: i8,
         difficulty: DifficultyLevel,
     ) -> f32 {
         if matches!(self.state, OniState::Suicide | OniState::Dead) {

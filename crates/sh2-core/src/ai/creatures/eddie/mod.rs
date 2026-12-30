@@ -344,13 +344,21 @@ impl EddieController {
         )
     }
 
-    /// Apply incoming damage (`enEDBSetDamage` `SLUS 0x0014cc60` / `sh2pc 0x004b0c60`).
+    /// Apply incoming damage (`enEDBSetDamage` `SLUS_202.28` `0x0014cc60` / `sh2pc.exe`
+    /// `FUN_004b0c60` `0x004b0c60`).
+    ///
+    /// `spray_power` uses signed `FUN_004a67b0` (`0x004a67b0`) / `enGetSprayPower` (`0x00142e00`):
+    /// Green `2`, Purple `-1`, White/Yellow `0`. Retail PC drift vs `SLUS_202.28` (`0x0014cc60`):
+    /// PS2 prototype wrote `0.5f` and only ended Room 1 on `enGetSprayPower() > 1` (Green);
+    /// retail PC `FUN_004b0c60` (`0x004b0c81..0x004b0cd5`) ends Room 1 on any `spray_power != 0`
+    /// (Purple `-1` or Green `2`), ends Room 2 on `spray_power == 2`, leaves `speed_scale`
+    /// unchanged on `0`, and slows Room 2 to `0.1f` (`0x3dcccccd`) on `-1`.
     pub fn receive_hit(
         &mut self,
         ap: f32,
         damage_kind: u8,
         is_spray: bool,
-        spray_power: u8,
+        spray_power: i8,
         difficulty: DifficultyLevel,
     ) {
         if self.state == EdbState::Dead {
@@ -359,24 +367,11 @@ impl EddieController {
         let idx = difficulty.as_index();
 
         if is_spray {
-            // Both `SLUS_202.28` `enEDBSetDamage` (`0x0014cc60`, `Enemy/en_edb.c:1808-1816`) and
-            // `sh2pc.exe` `FUN_004b0c60` (`0x004b0c74..0x004b0cd5`, `sh2pc_004b0000.c:294-308`)
-            // unconditionally call `enReduceHP` (`FUN_004a6160`) before branching on spray power,
-            // discarding its return value (`0x004b0c79: fstp st(0)`).
+            // `sh2pc.exe` `FUN_004b0c60` (`0x004b0c74..0x004b0cd5`) & `SLUS_202.28` `enEDBSetDamage`
+            // (`0x0014cc60`, `Enemy/en_edb.c:1808-1816`) unconditionally call `enReduceHP`
+            // (`FUN_004a6160`) before branching on signed `FUN_004a67b0` (`0x004a67b0`).
             let _ = self.stats.reduce_hp(ap);
-            // - `SLUS_202.28` `enEDBSetDamage` (`0x0014cc60`, `Enemy/en_edb.c:1808-1816`): writes
-            //   `0x3f000000` (`0.5f`) and returns `1` when `phase == 0 && enGetSprayPower() > 1`
-            //   (else `0`).
-            // - `sh2pc.exe` `FUN_004b0c60` (`0x004b0c74..0x004b0cd5`): jumps to `0x004b0e2b`
-            //   (`xor eax, eax; ret`) without writing `0x3dcccccd` when `FUN_004a67b0() == 0`;
-            //   otherwise writes `0x3dcccccd` (`0.1f`) at `0x004b0cc7` and returns `0`.
-            // - `FUN_004a67b0` (`0x004a67b0`, `sh2pc_004a0000.c:4450-4460`) sign-extends
-            //   `DAT_01dbbf89` (`movsx`) written by `FUN_0053a180` (`0x0053a180`,
-            //   `sh2pc_00530000.c:5930-5942`), so Purple (`0xff`) returns `-1`, White (`0`) and
-            //   Yellow (`1`, remapped to `0`) return `0`, and Green (`2`) returns `2`.
-            // Caller contract preserved here: `>= 2` lethal, `1` slow to `0.1`
-            // (PC `0x004b0c81..0x004b0c8c` Room 1 Purple lethality drift is left out of scope).
-            if spray_power >= 2 {
+            if (self.phase == 0 && spray_power != 0) || spray_power == 2 {
                 self.stats.health = 0.0;
                 self.stats.hp_rate = 0.0;
                 self.transition(if self.phase == 0 {
@@ -386,7 +381,7 @@ impl EddieController {
                 });
                 return;
             }
-            if spray_power == 1 {
+            if spray_power != 0 {
                 self.speed_scale = 0.1;
             }
             return;

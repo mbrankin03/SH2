@@ -28,10 +28,12 @@ use sh2_renderer::{GpuMap, RenderContext, RendererConfig};
 
 use super::harness::{readback_ldr_rgba8, save_png_rgba};
 
-/// Mirrors `water/shader.wgsl` `vs_main` central-difference Y-down normal (`hh_class_water_00.c`
-/// `Object_Draw` `0x0025bd00`).
-fn central_diff_normal_y_down(h_l: f32, h_r: f32, h_d: f32, h_u: f32) -> Vec3 {
-    Vec3::new(h_r - h_l, -1000.0, h_u - h_d).normalize()
+/// Mirrors `water/shader.wgsl` `vs_main` forward-difference Y-down normal (`hh_class_water_00.c`
+/// `Object_Draw` `0x0025bd00`, `500.0` mm spacing, updated in `SH2-483`).
+fn forward_diff_normal_y_down(h00: f32, h10: f32, h01: f32) -> Vec3 {
+    let e1 = Vec3::new(500.0, h10 - h00, 0.0).normalize();
+    let e2 = Vec3::new(0.0, h01 - h00, 500.0).normalize();
+    e1.cross(e2).normalize()
 }
 
 /// Mirrors `SLUS_202.28` `Effect2/hh_class_water_00.c` `Specular_Calculator` (`0x0025bb80`).
@@ -49,15 +51,15 @@ fn ps2_specular(view_dir: Vec3, light_dir: Vec3, normal: Vec3) -> f32 {
 #[test]
 fn sh2_463_water_normal_matches_ps2_y_down_outer_product() {
     // Flat grid yields upward PS2 Y-down normal (0, -1, 0).
-    let flat = central_diff_normal_y_down(0.0, 0.0, 0.0, 0.0);
+    let flat = forward_diff_normal_y_down(0.0, 0.0, 0.0);
     assert!((flat - Vec3::new(0.0, -1.0, 0.0)).length() < 1e-6);
 
-    // Sloped grid matches `sceVu0OuterProduct(e1, e2)` with 500 mm cell spacing (span = 1000 mm).
-    let (h_l, h_r, h_d, h_u) = (-12.0_f32, 38.0_f32, 20.0_f32, -30.0_f32);
-    let e1 = Vec3::new(1000.0, h_r - h_l, 0.0);
-    let e2 = Vec3::new(0.0, h_u - h_d, 1000.0);
+    // Sloped grid matches `sceVu0OuterProduct(e1, e2)` with 500 mm cell spacing.
+    let (h00, h10, h01) = (-12.0_f32, 38.0_f32, -30.0_f32);
+    let e1 = Vec3::new(500.0, h10 - h00, 0.0);
+    let e2 = Vec3::new(0.0, h01 - h00, 500.0);
     let outer = e1.cross(e2).normalize();
-    let shader_n = central_diff_normal_y_down(h_l, h_r, h_d, h_u);
+    let shader_n = forward_diff_normal_y_down(h00, h10, h01);
     assert!(
         (shader_n - outer).length() < 1e-6,
         "shader_n={shader_n:?} must match sceVu0OuterProduct={outer:?}"

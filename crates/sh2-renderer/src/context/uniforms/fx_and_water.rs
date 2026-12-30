@@ -301,6 +301,36 @@ impl RenderContext {
         );
     }
 
+    /// Enables and uploads 48×48 `WaterGridSim` Toluca Lake water uniforms, heightfield, and oar
+    /// ripples (`Effect2/hh_class_water_00.c` `Object_Motion_00` `0x0025ba70` / `Object_Draw`
+    /// `0x0025bd00`, `SH2-80`, `SH2-483`), populating `view_proj`, `inv_proj`, and `cam_pos` from
+    /// `last_camera_uniforms` and syncing [`Self::water_plane_height_mm`].
+    pub fn update_lake_water(
+        &self,
+        mut uniforms: crate::water::WaterUniforms,
+        heights_mm: &[f32],
+        ripples: &crate::water::WaterRippleBuffer,
+        enable_reflections: bool,
+    ) {
+        if let Ok(cam) = self.last_camera_uniforms.lock() {
+            uniforms.view_proj = cam.view_proj;
+            uniforms.inv_proj = cam.inv_proj;
+            uniforms.cam_pos = cam.cam_pos;
+        }
+        uniforms.params[2] = if enable_reflections { 1.0 } else { 0.0 };
+        self.water_pipeline.update(&self.queue, &uniforms, ripples);
+        self.water_pipeline.update_grid(&self.queue, heights_mm);
+        self.water_plane_height_mm.store(
+            uniforms.params[0].to_bits(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        self.lake_water_enabled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.ensure_water_refraction_allocated();
+        self.water_reflection_pass_enabled
+            .store(enable_reflections, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// Enables and uploads Stage 4 Forest Pond water uniforms and heightfield (`HH_Class_Water_90`
     /// `0x00297230`, `SH2-199`), populating `view_proj` and `cam_pos` from `last_camera_uniforms`.
     pub fn update_forest_water(

@@ -76,6 +76,7 @@ mod renderer_suite {
     mod sh2_438_blood_and_kg1_visual_proof;
     mod sh2_463_lake_water_parity_test;
     mod sh2_469_hdr_post_proof;
+    mod sh2_483_water_parity_test;
     mod sh2_78_world_streaming_test;
     mod sh2_79_blood_effects_test;
     mod sh2_80_lake_water_test;

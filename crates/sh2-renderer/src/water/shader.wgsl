@@ -82,20 +82,26 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     var out: VertexOutput;
     let gx = in.grid_xy.x;
     let gz = in.grid_xy.y;
-    let h = sample_grid_height(gx, gz);
-    let h_l = sample_grid_height(max(gx, 1u) - 1u, gz);
-    let h_r = sample_grid_height(min(gx + 1u, 47u), gz);
-    let h_d = sample_grid_height(gx, max(gz, 1u) - 1u);
-    let h_u = sample_grid_height(gx, min(gz + 1u, 47u));
+    let h00 = sample_grid_height(gx, gz);
+    // `SLUS_202.28` `Effect2/hh_class_water_00.c` `Object_Draw` (`0x0025bd00`, lines 370-391):
+    // forward-difference tangents at `500.0` mm spacing crossed via `sceVu0OuterProduct(e1, e2)`.
+    // At border `47u`, use a boundary-safe backward difference (matching `forest_pond.wgsl`
+    // `0x00297230`) instead of PS2's `(uVar6 + 1) % 48` X wrap so `gx == 47` retains upward
+    // `(0, -1, 0)` orientation instead of flipping to `(0, +1, 0)` under Fresnel reflections.
+    let gx1 = select(gx + 1u, gx - 1u, gx == 47u);
+    let gz1 = select(gz + 1u, gz - 1u, gz == 47u);
+    let dx_sign = select(1.0, -1.0, gx == 47u);
+    let dz_sign = select(1.0, -1.0, gz == 47u);
+    let h10 = sample_grid_height(gx1, gz);
+    let h01 = sample_grid_height(gx, gz1);
 
-    // `hh_class_water_00.c` `Object_Draw` (`0x0025bd00`): 500.0 mm grid spacing in PS2 Y-down
-    // world space (`+Y` = down), so `cross((1000, h_r - h_l, 0), (0, h_u - h_d, 1000)) / 1000`
-    // yields `(h_r - h_l, -1000.0, h_u - h_d)` (upward normal `(0, -1, 0)` on a flat grid,
-    // matching `forest_pond.wgsl` and `indoor_water.wgsl`).
-    let world = vec3<f32>(in.position.x, u_water.params.x + h, in.position.z);
+    let e1 = normalize(vec3<f32>(500.0 * dx_sign, h10 - h00, 0.0)) * dx_sign;
+    let e2 = normalize(vec3<f32>(0.0, h01 - h00, 500.0 * dz_sign)) * dz_sign;
+    // PS2 Y-down (`+Y` = down): `cross((+1, 0, 0), (0, 0, +1)) = (0, -1, 0)` (upward normal).
+    let world = vec3<f32>(in.position.x, u_water.params.x + h00, in.position.z);
     let clip = u_water.view_proj * vec4<f32>(world, 1.0);
     out.world_pos = world;
-    out.normal = normalize(vec3<f32>(h_r - h_l, -1000.0, h_u - h_d));
+    out.normal = normalize(cross(e1, e2));
     out.clip_pos = clip;
     out.clip_ndc = clip;
     out.lake_uv = world.xz * u_water.base_uv_offset.z + u_water.base_uv_offset.xy;

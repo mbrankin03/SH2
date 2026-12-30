@@ -7,12 +7,16 @@
 //! - **Right 1/3 (Darkness & Highlights):** Toluca Prison dark corridor with specular highlights.
 //!
 //! `sh2-app` injects real 3D offscreen renders via [`set_custom_wizard_scenes`]; headless unit
-//! tests and fallback environments decode retail `.tex` stills automatically.
+//! tests and fallback environments decode retail `.tex` stills automatically. Static scene and
+//! backdrop buffers are reclaimed via [`clear_hdr_wizard_caches`].
 
-use std::sync::{Mutex, OnceLock, RwLock};
+mod cache;
 
-use sh2_assets::formats::texture::TextureLoader;
-use sh2_assets::AssetPathResolver;
+pub use cache::{
+    clear_hdr_wizard_caches, has_custom_wizard_scenes, set_custom_wizard_scenes, WizardSceneImage,
+    WizardSceneTriptych,
+};
+
 use sh2_core::config::video::{
     HDR_CONTRAST_MAX, HDR_CONTRAST_MIN, HDR_PAPER_WHITE_MAX, HDR_PAPER_WHITE_MIN,
     HDR_PEAK_NITS_MAX, HDR_PEAK_NITS_MIN,
@@ -26,107 +30,6 @@ use crate::font::TextRasterizer;
 
 /// Number of interactive rows in the 3-column HDR Calibration Wizard (`0..=6`).
 pub const HDR_WIZARD_ROW_COUNT: usize = 7;
-
-/// Decoded RGBA8 reference scene for one column of the HDR calibration triptych.
-#[derive(Clone)]
-pub struct WizardSceneImage {
-    /// Image width in pixels.
-    pub width: usize,
-    /// Image height in pixels.
-    pub height: usize,
-    /// Packed RGBA8 pixels (`width * height * 4` bytes).
-    pub rgba: Vec<u8>,
-    /// True for square PS2 `.tex` stills with 13% baked top/bottom letterbox bars; false for 3D renders.
-    pub has_baked_letterbox: bool,
-}
-
-/// Cached 3-scene calibration triptych (3D in-engine renders or fallback `.tex` stills).
-#[derive(Clone, Default)]
-pub struct WizardSceneTriptych {
-    /// Left 1/3: Silent Hill Town East daytime fog street.
-    pub outdoor_fog: Option<WizardSceneImage>,
-    /// Center 1/3: Wood Side Apartments entrance facing the front door.
-    pub dim_indoor: Option<WizardSceneImage>,
-    /// Right 1/3: Toluca Prison darkness and specular highlights.
-    pub dark_night: Option<WizardSceneImage>,
-}
-
-static WIZARD_SCENES: OnceLock<WizardSceneTriptych> = OnceLock::new();
-static CUSTOM_WIZARD_SCENES: RwLock<Option<WizardSceneTriptych>> = RwLock::new(None);
-static CACHED_WIZARD_BG: Mutex<Option<CachedWizardBg>> = Mutex::new(None);
-
-struct CachedWizardBg {
-    key: (usize, usize, u8, u32, u16, bool, bool),
-    pixels: Vec<u8>,
-}
-
-/// Registers real 3D in-engine rendered Silent Hill 2 scenes for the HDR calibration wizard.
-pub fn set_custom_wizard_scenes(scenes: WizardSceneTriptych) {
-    if let Ok(mut guard) = CUSTOM_WIZARD_SCENES.write() {
-        *guard = Some(scenes);
-    }
-    if let Ok(mut bg) = CACHED_WIZARD_BG.lock() {
-        *bg = None;
-    }
-}
-
-/// Returns `true` if real 3D rendered scenes have already been registered.
-#[must_use]
-pub fn has_custom_wizard_scenes() -> bool {
-    CUSTOM_WIZARD_SCENES
-        .read()
-        .map(|g| g.is_some())
-        .unwrap_or(false)
-}
-
-fn load_retail_scene(loader: &TextureLoader, candidates: &[&str]) -> Option<WizardSceneImage> {
-    for rel in candidates {
-        if let Ok(tex) = loader.load_texture(rel) {
-            if tex.width > 0 && tex.height > 0 && tex.rgba.len() == tex.width * tex.height * 4 {
-                return Some(WizardSceneImage {
-                    width: tex.width,
-                    height: tex.height,
-                    rgba: tex.rgba,
-                    has_baked_letterbox: true,
-                });
-            }
-        }
-    }
-    None
-}
-
-fn wizard_scenes() -> &'static WizardSceneTriptych {
-    WIZARD_SCENES.get_or_init(|| {
-        let resolver = AssetPathResolver::resolve();
-        let loader = TextureLoader::new(&resolver.data_dir, resolver.sh2e_dir.as_deref());
-        WizardSceneTriptych {
-            outdoor_fog: load_retail_scene(
-                &loader,
-                &[
-                    "pic/out/p_swamp.tex",
-                    "pic/out/p_incar.tex",
-                    "pic/out/p_statue_box.tex",
-                ],
-            ),
-            dim_indoor: load_retail_scene(
-                &loader,
-                &[
-                    "pic/apt/clock_close.tex",
-                    "pic/etc/savebg1.tex",
-                    "pic/htl/p_video.tex",
-                ],
-            ),
-            dark_night: load_retail_scene(
-                &loader,
-                &[
-                    "pic/dls/p_sankaku.tex",
-                    "pic/apt/p_safe_close.tex",
-                    "pic/etc/savebg1.tex",
-                ],
-            ),
-        }
-    })
-}
 
 pub(crate) use super::hdr_wizard_input::{adjust_hdr_wizard_row, reset_hdr_wizard_defaults};
 
@@ -344,38 +247,21 @@ pub fn draw_hdr_calibration_wizard(
     let bg_key = (w, h, lvl, peak, contrast_key, hdr_output, custom_loaded);
 
     // 1. Reuse cached 3-scene backdrop + scrim washes when only row focus or mouse cursor changed
-    let mut cache_hit = false;
-    if let Ok(guard) = CACHED_WIZARD_BG.lock() {
-        if let Some(ref bg) = *guard {
-            if bg.key == bg_key && bg.pixels.len() == rast.pixels.len() {
-                rast.pixels.copy_from_slice(&bg.pixels);
-                cache_hit = true;
-            }
-        }
-    }
-    if !cache_hit {
-        let custom_guard = CUSTOM_WIZARD_SCENES.read().ok();
-        let custom_ref = custom_guard.as_ref().and_then(|g| g.as_ref());
-        let fallback_ref = if custom_ref.is_none() {
-            Some(wizard_scenes())
-        } else {
-            None
-        };
-        let scenes = custom_ref
-            .or(fallback_ref)
-            .expect("wizard scenes available");
+    if !cache::try_copy_cached_bg(bg_key, &mut rast.pixels) {
         let full_lut = build_channel_lut(exposure, peak_boost, hdr_contrast, hdr_output, 1.0);
         let center_lut = build_channel_lut(exposure, peak_boost, hdr_contrast, hdr_output, 0.85);
-        blit_scene_column(rast, scenes.outdoor_fog.as_ref(), 0, col1_end, &full_lut, 0);
-        blit_scene_column(
-            rast,
-            scenes.dim_indoor.as_ref(),
-            col1_end,
-            col2_end,
-            &center_lut,
-            1,
-        );
-        blit_scene_column(rast, scenes.dark_night.as_ref(), col2_end, w, &full_lut, 2);
+        cache::with_active_wizard_scenes(|scenes| {
+            blit_scene_column(rast, scenes.outdoor_fog.as_ref(), 0, col1_end, &full_lut, 0);
+            blit_scene_column(
+                rast,
+                scenes.dim_indoor.as_ref(),
+                col1_end,
+                col2_end,
+                &center_lut,
+                1,
+            );
+            blit_scene_column(rast, scenes.dark_night.as_ref(), col2_end, w, &full_lut, 2);
+        });
 
         // Crisp vertical dividers + dark washes over top/lower center column for slider legibility
         rast.fill_rect(col1_end, 0, 2, h, [0x14, 0x16, 0x1a, 0xff]);
@@ -395,12 +281,7 @@ pub fn draw_hdr_calibration_wizard(
             (h * 24) / 100,
             [0x09, 0x0a, 0x0d, 0xaa],
         );
-        if let Ok(mut guard) = CACHED_WIZARD_BG.lock() {
-            *guard = Some(CachedWizardBg {
-                key: bg_key,
-                pixels: rast.pixels.clone(),
-            });
-        }
+        cache::store_cached_bg(bg_key, rast.pixels.clone());
     }
 
     let center_x = col1_end + center_w / 2;

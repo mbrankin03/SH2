@@ -90,6 +90,9 @@ impl AppState {
         self.companion_gpu_maps.clear();
         self.render_ctx.set_room_translations(&[]);
         self.enemy_assets.evict_all();
+        self.james_anm_cache.clear();
+        self.weapon_assets.clear();
+        sh2_ui::options::clear_hdr_wizard_caches();
 
         // Reset combat & 60 Hz simulation state so dead player HP/mode, active enemies,
         // spray particles, pending footsteps, and stale inputs never leak onto the Title Screen

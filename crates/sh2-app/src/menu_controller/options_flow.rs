@@ -106,6 +106,7 @@ impl AppMenuController {
 
     /// Exits the Options screen back to Title Main Menu or Pause Main Menu.
     pub(crate) fn exit_options_surface(&mut self, in_pause: bool) {
+        sh2_ui::options::clear_hdr_wizard_caches();
         if in_pause {
             // `otn_option.c` `fade_out` (`0x00217120`): `1.0` s fade to black before returning to Pause Main
             self.pause_options_closing = true;

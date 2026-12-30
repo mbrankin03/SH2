@@ -17,8 +17,8 @@ mod tabs;
 pub mod unsaved_prompt;
 
 pub use hdr_wizard::{
-    draw_hdr_calibration_wizard, has_custom_wizard_scenes, set_custom_wizard_scenes,
-    WizardSceneImage, WizardSceneTriptych, HDR_WIZARD_ROW_COUNT,
+    clear_hdr_wizard_caches, draw_hdr_calibration_wizard, has_custom_wizard_scenes,
+    set_custom_wizard_scenes, WizardSceneImage, WizardSceneTriptych, HDR_WIZARD_ROW_COUNT,
 };
 pub use hdr_wizard_input::{
     handle_hdr_wizard_mouse_click, handle_hdr_wizard_mouse_move, hit_test_hdr_wizard_row,

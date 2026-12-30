@@ -203,6 +203,7 @@ impl InGameMenuState {
         self.options_from_inventory = false;
         self.options_closing_to_inventory = false;
         self.options_fade_alpha = 0.0;
+        sh2_ui::options::clear_hdr_wizard_caches();
         self.save_load = None;
         self.invalidate_texture_caches();
     }
@@ -241,6 +242,7 @@ impl InGameMenuState {
                 if self.options_fade_alpha >= 1.0 {
                     self.options_closing_to_inventory = false;
                     self.options_from_inventory = false;
+                    sh2_ui::options::clear_hdr_wizard_caches();
                     return_to_inventory = true;
                 }
             } else if self.options_fade_alpha > 0.0 {

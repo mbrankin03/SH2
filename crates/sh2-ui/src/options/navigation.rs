@@ -153,12 +153,14 @@ impl OptionsMenu {
 
     /// Closes any active PS2 Options subscreen back to the main tabbed options view.
     pub fn close_sub_screen(&mut self) -> bool {
-        if self.sub_screen != OptionsSubScreen::None {
-            self.sub_screen = OptionsSubScreen::None;
-            true
-        } else {
-            false
+        if self.sub_screen == OptionsSubScreen::None {
+            return false;
         }
+        if self.sub_screen == OptionsSubScreen::HdrCalibrationWizard {
+            super::hdr_wizard::clear_hdr_wizard_caches();
+        }
+        self.sub_screen = OptionsSubScreen::None;
+        true
     }
 
     /// Enters a submenu from `OptionsTab::Root` (`Game Options`, `Advanced Options`, `Control Options`)
@@ -234,7 +236,7 @@ impl OptionsMenu {
                     self.is_dirty = self.draft_config != self.original_config;
                     Some(OptionsSoundCue::ValueChange)
                 } else {
-                    self.sub_screen = OptionsSubScreen::None;
+                    self.close_sub_screen();
                     Some(OptionsSoundCue::ConfirmSave)
                 }
             }

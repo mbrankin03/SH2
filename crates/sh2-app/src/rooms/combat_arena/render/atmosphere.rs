@@ -2,6 +2,8 @@
 //! sprites, and steam-vent (`fog_blow`) particle updates.
 
 mod effects;
+
+pub(crate) use effects::resolve_effective_aa;
 mod fog_params;
 #[cfg(test)]
 mod tests;

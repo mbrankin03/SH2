@@ -109,10 +109,15 @@ pub(super) fn spawn_tile_workers(
 }
 
 /// Prepares diffuse + optional PBR normal CPU mipmap/BC payloads for a single outdoor tile
-/// texture, honoring `is_packed_atlas = !wrap_u && !wrap_v` so non-wrapping `.map` atlases cap
-/// mips at `512`, use 1x bilinear filtering (`SLUS_202.28` `shGs_InitDefaultRegsEnv`
-/// `0x001909e0` `MXL = 0`, `sh2pc.exe` `FUN_00457200`/`004590c0`/`0045aaa0` `Levels = 1`,
-/// `SH2-257`, `SH2-315`), and suppress whole-atlas 4K PBR normal map binding (`SH2-361`).
+/// texture, honoring `is_packed_atlas = !wrap_u && !wrap_v` and [`MapCutoutMipPolicy`]:
+/// - Strict `VanillaPs2` (`OriginalPs2`, `Sh2eeHd`): packed atlases cap mips at `512` and use
+///   1x bilinear filtering (`SLUS_202.28` `shGs_InitDefaultRegsEnv` `0x001909e0` `MXL = 0`,
+///   `sh2pc.exe` `FUN_00457200`/`004590c0`/`0045aaa0` `Levels = 1`, `SH2-257`, `SH2-315`).
+/// - `EnhancedCoveragePreserving` (`Ai4kMaster`, `Ai4kNeuralPbr`, `SH2-486`): opaque packed
+///   atlases generate full albedo-only mips + 16x aniso; cutout packed atlases keep the `512`
+///   mip floor against zero-gutter foliage bleed while enabling 16x aniso.
+/// - Whole-atlas 4K PBR normal maps remain suppressed on all packed atlases (`SH2-361`).
+///
 /// Shared by background worker threads and the `poll_uploads` concurrent-eviction fallback (`SH2-295`).
 pub(super) fn prepare_single_tile_texture_cpu(
     loader: &TextureLoader,

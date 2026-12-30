@@ -39,6 +39,12 @@ pub const SWEEP_EYE_HEIGHT_MM: f32 = CHARA_FALLBACK_HEAD_HEIGHT_MM;
 /// Sightline probe length in PS2 world millimeters used to choose an unobstructed camera yaw.
 const SIGHTLINE_PROBE_MM: f32 = 4_000.0;
 
+/// Minimum forward `±45°` cone clearance (PS2 world mm, matching `pipelined.rs`'s `250.0` mm
+/// near-wall probe) across all `.cld` walls including `Thru` chain-link barriers (`SH2-486`),
+/// preventing the synthetic sweep camera from spawning grazing a side wall (`ma13`) or foreground
+/// bar (`ps109`) where `+2 mm/tick` translation parallax triggers false oscillation.
+const FWD_CONE_CLEARANCE_MM: f32 = SWEEP_NEAR_WALL_PROBE_MM;
+
 /// Distinguishes single-`.map` indoor rooms from multi-tile streamed outdoor stage anchors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SweepTargetKind {
@@ -211,8 +217,9 @@ fn evaluate_spawn_candidate(
         min_clear = min_clear.min(dist);
 
         // Track all-wall clearance including `.cld` `Thru` barriers (chain-link cages /
-        // grates such as `ps109`) so the synthetic sweep camera does not spawn < 250 mm behind
-        // foreground bars or grazing walls inside its forward ±45° FOV (`SH2-486`).
+        // grates such as `ps109`) so the synthetic sweep camera does not spawn < 250 mm
+        // (`FWD_CONE_CLEARANCE_MM`) behind foreground bars or grazing walls inside its
+        // forward ±45° FOV (`SH2-486`).
         let mut all_dist = dist;
         for w in &cld.walls {
             if !(w.y_top <= eye.y && w.y_bottom >= eye.y) {
@@ -251,7 +258,7 @@ fn evaluate_spawn_candidate(
     let fwd_cone_clear = all_wall_clear[best_idx]
         .min(all_wall_clear[(best_idx + 7) % 8])
         .min(all_wall_clear[(best_idx + 1) % 8]);
-    let has_side_clearance = fwd_cone_clear >= SWEEP_NEAR_WALL_PROBE_MM;
+    let has_side_clearance = fwd_cone_clear >= FWD_CONE_CLEARANCE_MM;
     let score = sightline_clear + 0.5 * min_clear;
     Some(SpawnCandidate {
         has_clearance,
@@ -320,9 +327,9 @@ pub fn derive_safe_spawn_from_cld_with_cam(
         }
     }
 
-    let has_ideal_floor_centroid = best.as_ref().is_some_and(|b| {
-        b.has_clearance && b.is_enclosed && b.in_cam_area && b.has_side_clearance
-    });
+    let has_ideal_floor_centroid = best
+        .as_ref()
+        .is_some_and(|b| b.has_clearance && b.is_enclosed && b.in_cam_area && b.has_side_clearance);
     if !has_ideal_floor_centroid {
         if let Some(c) = cam {
             for rec in &c.records {
@@ -512,51 +519,5 @@ fn collect_indoor_area_targets(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sweep_eye_height_matches_ps2_chara_fallback_head_height() {
-        assert_eq!(SWEEP_EYE_HEIGHT_MM, CHARA_FALLBACK_HEAD_HEIGHT_MM);
-        assert_eq!(SWEEP_EYE_HEIGHT_MM, 950.0);
-    }
-
-    #[test]
-    fn retail_ap76_and_ap80_spawns_sit_below_1250mm_ceiling_and_see_walls() {
-        let resolver = AssetPathResolver::resolve();
-        if !resolver.data_dir.is_dir() {
-            return;
-        }
-        let filter = RaycastFilter::default();
-        for stem in ["bg/ap/ap76", "bg/ap/ap80"] {
-            let Ok(bytes) = std::fs::read(resolver.data_dir.join(format!("{stem}.cld"))) else {
-                continue;
-            };
-            let cld = parse_cld(&bytes).expect("retail apartment .cld must parse");
-            let cam = std::fs::read(resolver.data_dir.join(format!("{stem}.cam")))
-                .ok()
-                .and_then(|b| parse_cam(&b).ok());
-            let (spawn_pos, yaw) = derive_safe_spawn_from_cld_with_cam(&cld, cam.as_ref())
-                .expect("safe spawn must be derived");
-            let eye = Vec3::new(
-                spawn_pos[0],
-                spawn_pos[1] - SWEEP_EYE_HEIGHT_MM,
-                spawn_pos[2],
-            );
-            // Eye must sit strictly below the 1250 mm single-story ceiling (PS2 -Y is up).
-            assert!(
-                eye.y > -1_250.0 && eye.y < 0.0,
-                "{stem}: eye.y={} must be inside [-1250, 0]",
-                eye.y
-            );
-            // Forward sightline must intersect the room enclosure (proving we spawned inside
-            // the room and below the `.cld` wall top rather than in an unwalled exterior strip).
-            let fwd = Vec3::new(yaw.sin(), 0.0, yaw.cos());
-            let clamped = clamp_camera_ray(eye, eye + fwd * 10_000.0, cld.walls.iter(), &filter);
-            assert!(
-                (clamped - eye).length() < 10_000.0,
-                "{stem}: forward sightline from {eye:?} yaw={yaw} missed all .cld walls"
-            );
-        }
-    }
-}
+#[path = "catalog_tests.rs"]
+mod tests;

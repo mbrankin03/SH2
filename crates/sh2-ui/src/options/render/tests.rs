@@ -97,6 +97,49 @@ fn cutscene_framing_and_letterbox_have_dedicated_help_text() {
 }
 
 #[test]
+fn low_latency_pacing_label_values_and_help_fit_options_columns() {
+    let font = AtlasFont::load_embedded();
+    let help = option_help_text(OptionsTab::Video, "Low-Latency Pacing");
+    assert_ne!(help, "Adjust option settings");
+
+    for &(w, h) in &[
+        (1280.0f32, 720.0f32),
+        (1920.0f32, 1440.0f32),
+        (3840.0f32, 2160.0f32),
+    ] {
+        let scale_y = h / 448.0;
+        let scale_x = scale_y;
+        let label_size = (22.5 * scale_y).round().max(14.0) as usize;
+        let min_val_size = (14.0 * scale_y).round().max(11.0) as usize;
+        let max_label_w = ((240.0 - 29.0) * scale_x).round() as usize;
+        let max_val_w = ((468.0 - VALUE_RIGHT_MARGIN_V - 270.0) * scale_x).round() as usize;
+        let max_help_w = (400.0 * scale_x).round().max(64.0) as usize;
+        let help_base_size = (19.0 * scale_y).round().max(12.0) as usize;
+        let help_min_size = (11.0 * scale_y).round().max(9.0) as usize;
+
+        for label in ["Low-Latency Pacing", "* Low-Latency Pacing"] {
+            assert!(
+                font.text_width(label, label_size) <= max_label_w,
+                "Label {label:?} overflowed left column at {w}x{h}"
+            );
+        }
+        for val in ["ON", "OFF"] {
+            let fitted = fit_value_font_size(&font, val, label_size, min_val_size, max_val_w);
+            assert!(
+                font.text_width(val, fitted) <= max_val_w,
+                "Value {val:?} overflowed value column at {w}x{h}"
+            );
+        }
+        let fitted_help =
+            fit_value_font_size(&font, help, help_base_size, help_min_size, max_help_w);
+        assert!(
+            font.text_width(help, fitted_help) <= max_help_w,
+            "Help text {help:?} overflowed footer at {w}x{h}"
+        );
+    }
+}
+
+#[test]
 fn fit_value_font_size_clamps_long_text_and_respects_scaled_floor() {
     let font = AtlasFont::load_embedded();
     let scale_y: f32 = 2160.0 / 448.0;

@@ -86,10 +86,11 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     };
 
     tracing::info!(
-        "[Options] Applying engine configuration: Resolution: {:?}, DisplayMode: {:?}, VSync: {}, FrameRateCap: {:?}, AudioDevice: {:?}, MasterVol: {:.0}%, BGMVol: {:.0}%",
+        "[Options] Applying engine configuration: Resolution: {:?}, DisplayMode: {:?}, VSync: {}, LowLatency: {}, FrameRateCap: {:?}, AudioDevice: {:?}, MasterVol: {:.0}%, BGMVol: {:.0}%",
         cfg.video.resolution,
         cfg.video.display_mode,
         cfg.video.vsync,
+        cfg.video.low_latency_mode,
         cfg.video.framerate_cap,
         cfg.audio.selected_output_device.as_deref().unwrap_or("Default"),
         cfg.audio.master_volume * 100.0,
@@ -150,7 +151,21 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     }
 
     // 2. Video & Display Mode re-configuration
-    let new_present_mode = present_mode_for_vsync(cfg.video.vsync);
+    let supported_present_modes = state
+        .surface
+        .as_ref()
+        .map(|surface| {
+            surface
+                .get_capabilities(&state.render_ctx.adapter)
+                .present_modes
+        })
+        .unwrap_or_default();
+    let new_present_mode = select_present_mode(
+        cfg.video.vsync,
+        cfg.video.low_latency_mode,
+        &supported_present_modes,
+    );
+    let new_frame_latency = desired_frame_latency(cfg.video.low_latency_mode);
 
     let (target_w, target_h) = match cfg.video.resolution {
         sh2_core::config::InternalResolution::Res720p => (1280, 720),
@@ -175,8 +190,11 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
         .frame_pacer
         .set_vsync_context(cfg.video.vsync, refresh_mhz);
 
-    if state.surface_config.present_mode != new_present_mode {
+    if state.surface_config.present_mode != new_present_mode
+        || state.surface_config.desired_maximum_frame_latency != new_frame_latency
+    {
         state.surface_config.present_mode = new_present_mode;
+        state.surface_config.desired_maximum_frame_latency = new_frame_latency;
         if let Some(ref surface) = state.surface {
             surface.configure(&state.render_ctx.device, &state.surface_config);
             state.last_hdr_swapchain_request = None;
@@ -230,13 +248,62 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     );
 }
 
-/// Maps the user's `video.vsync` option to the corresponding [`wgpu::PresentMode`] used both at
-/// initial swapchain configuration (`bootstrap.rs`) and when Options are applied (`SH2-225`).
+/// Swapchain `desired_maximum_frame_latency` when `low_latency_mode` is enabled (`native-upgrade`, `SH2-329`).
+pub(crate) const LOW_LATENCY_MAX_FRAME_LATENCY: u32 = 1;
+
+/// Default swapchain `desired_maximum_frame_latency` preserving the strict vanilla baseline (`native-upgrade`, `SH2-329`).
+pub(crate) const DEFAULT_MAX_FRAME_LATENCY: u32 = 2;
+
+/// Returns the swapchain `desired_maximum_frame_latency` for the configured `low_latency_mode`
+/// (`1` when enabled, `2` by default, `native-upgrade`, `SH2-329`).
 #[must_use]
-pub(crate) fn present_mode_for_vsync(vsync: bool) -> wgpu::PresentMode {
-    if vsync {
-        wgpu::PresentMode::AutoVsync
+pub(crate) const fn desired_frame_latency(low_latency: bool) -> u32 {
+    if low_latency {
+        LOW_LATENCY_MAX_FRAME_LATENCY
     } else {
-        wgpu::PresentMode::AutoNoVsync
+        DEFAULT_MAX_FRAME_LATENCY
+    }
+}
+
+/// Selects the optimal [`wgpu::PresentMode`] for the active `vsync`, `low_latency`, and swapchain
+/// capabilities (`surface_caps.present_modes`) (`native-upgrade`, `SH2-225`, `SH2-329`).
+///
+/// Fallback matrix:
+/// - `vsync == true && low_latency == true`: `Mailbox` -> `FifoRelaxed` -> `Fifo` -> `AutoVsync`.
+/// - `vsync == true && low_latency == false`: `Fifo` (if supported) -> `AutoVsync`.
+/// - `vsync == false && low_latency == true`: `Immediate` -> `Mailbox` -> `FifoRelaxed` -> `AutoNoVsync`.
+/// - `vsync == false && low_latency == false`: `AutoNoVsync`.
+#[must_use]
+pub(crate) fn select_present_mode(
+    vsync: bool,
+    low_latency: bool,
+    supported: &[wgpu::PresentMode],
+) -> wgpu::PresentMode {
+    let pick = |prefs: &[wgpu::PresentMode], fallback: wgpu::PresentMode| -> wgpu::PresentMode {
+        prefs
+            .iter()
+            .copied()
+            .find(|mode| supported.contains(mode))
+            .unwrap_or(fallback)
+    };
+    match (vsync, low_latency) {
+        (true, true) => pick(
+            &[
+                wgpu::PresentMode::Mailbox,
+                wgpu::PresentMode::FifoRelaxed,
+                wgpu::PresentMode::Fifo,
+            ],
+            wgpu::PresentMode::AutoVsync,
+        ),
+        (true, false) => pick(&[wgpu::PresentMode::Fifo], wgpu::PresentMode::AutoVsync),
+        (false, true) => pick(
+            &[
+                wgpu::PresentMode::Immediate,
+                wgpu::PresentMode::Mailbox,
+                wgpu::PresentMode::FifoRelaxed,
+            ],
+            wgpu::PresentMode::AutoNoVsync,
+        ),
+        (false, false) => wgpu::PresentMode::AutoNoVsync,
     }
 }

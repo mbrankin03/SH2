@@ -80,15 +80,64 @@ pub(super) fn sync_debug_overlays_and_dev_console(state: &mut AppState, cfg: &Ap
 
 #[cfg(test)]
 mod tests {
-    use super::super::present_mode_for_vsync;
+    use super::super::{desired_frame_latency, select_present_mode};
 
     #[test]
-    fn present_mode_for_vsync_maps_both_states() {
-        assert_eq!(present_mode_for_vsync(true), wgpu::PresentMode::AutoVsync);
+    fn desired_frame_latency_maps_both_states() {
+        assert_eq!(desired_frame_latency(true), 1);
+        assert_eq!(desired_frame_latency(false), 2);
+    }
+
+    #[test]
+    fn select_present_mode_fallback_matrix_covers_all_capability_combinations() {
+        use wgpu::PresentMode::{AutoNoVsync, AutoVsync, Fifo, FifoRelaxed, Immediate, Mailbox};
+
+        // vsync=true, low_latency=true: Mailbox -> FifoRelaxed -> Fifo -> AutoVsync
         assert_eq!(
-            present_mode_for_vsync(false),
-            wgpu::PresentMode::AutoNoVsync
+            select_present_mode(true, true, &[Fifo, FifoRelaxed, Mailbox, Immediate]),
+            Mailbox
         );
+        assert_eq!(
+            select_present_mode(true, true, &[Fifo, FifoRelaxed, Immediate]),
+            FifoRelaxed
+        );
+        assert_eq!(select_present_mode(true, true, &[Fifo, Immediate]), Fifo);
+        assert_eq!(select_present_mode(true, true, &[Immediate]), AutoVsync);
+        assert_eq!(select_present_mode(true, true, &[]), AutoVsync);
+
+        // vsync=true, low_latency=false: Fifo (if supported) -> AutoVsync
+        assert_eq!(
+            select_present_mode(true, false, &[Mailbox, FifoRelaxed, Fifo, Immediate]),
+            Fifo
+        );
+        assert_eq!(
+            select_present_mode(true, false, &[Mailbox, FifoRelaxed]),
+            AutoVsync
+        );
+        assert_eq!(select_present_mode(true, false, &[]), AutoVsync);
+
+        // vsync=false, low_latency=true: Immediate -> Mailbox -> FifoRelaxed -> AutoNoVsync
+        assert_eq!(
+            select_present_mode(false, true, &[Fifo, FifoRelaxed, Mailbox, Immediate]),
+            Immediate
+        );
+        assert_eq!(
+            select_present_mode(false, true, &[Fifo, FifoRelaxed, Mailbox]),
+            Mailbox
+        );
+        assert_eq!(
+            select_present_mode(false, true, &[Fifo, FifoRelaxed]),
+            FifoRelaxed
+        );
+        assert_eq!(select_present_mode(false, true, &[Fifo]), AutoNoVsync);
+        assert_eq!(select_present_mode(false, true, &[]), AutoNoVsync);
+
+        // vsync=false, low_latency=false: always AutoNoVsync
+        assert_eq!(
+            select_present_mode(false, false, &[Fifo, FifoRelaxed, Mailbox, Immediate]),
+            AutoNoVsync
+        );
+        assert_eq!(select_present_mode(false, false, &[]), AutoNoVsync);
     }
 
     #[test]

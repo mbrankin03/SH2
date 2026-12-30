@@ -107,7 +107,7 @@ impl OptionsMenu {
             }
             (OptionsTab::Root, 2) => self.draft_config.audio != self.original_config.audio,
             (OptionsTab::Root, 3) => self.draft_config.controls != self.original_config.controls,
-            (OptionsTab::Video, 15) => {
+            (OptionsTab::Video, 16) => {
                 self.draft_config.detect_enhanced_preset()
                     != self.original_config.detect_enhanced_preset()
                     || self.draft_config.video != self.original_config.video
@@ -115,7 +115,7 @@ impl OptionsMenu {
                     || self.draft_config.controls != self.original_config.controls
                     || self.draft_config.game != self.original_config.game
             }
-            (OptionsTab::Video, 17) => self.draft_config.mods != self.original_config.mods,
+            (OptionsTab::Video, 18) => self.draft_config.mods != self.original_config.mods,
             (OptionsTab::Mods, idx) => {
                 if self.mods.is_empty() {
                     return false;

@@ -181,8 +181,8 @@ impl OptionsMenu {
             (OptionsTab::Root, 1) => Some(OptionsTab::Video),
             (OptionsTab::Root, 2) => Some(OptionsTab::Audio),
             (OptionsTab::Root, 3) => Some(OptionsTab::Controls),
-            (OptionsTab::Video, 15) => Some(OptionsTab::Enhanced),
-            (OptionsTab::Video, 17) => Some(OptionsTab::Mods),
+            (OptionsTab::Video, 16) => Some(OptionsTab::Enhanced),
+            (OptionsTab::Video, 18) => Some(OptionsTab::Mods),
             _ => None,
         };
         if let Some(tab) = target {
@@ -201,8 +201,8 @@ impl OptionsMenu {
             return false;
         }
         let (parent_tab, parent_idx) = match self.active_tab {
-            OptionsTab::Enhanced => (OptionsTab::Video, 15),
-            OptionsTab::Mods => (OptionsTab::Video, 17),
+            OptionsTab::Enhanced => (OptionsTab::Video, 16),
+            OptionsTab::Mods => (OptionsTab::Video, 18),
             OptionsTab::Game => (OptionsTab::Root, 0),
             OptionsTab::Video | OptionsTab::Debug => (OptionsTab::Root, 1),
             OptionsTab::Audio => (OptionsTab::Root, 2),

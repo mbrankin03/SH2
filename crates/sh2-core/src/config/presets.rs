@@ -14,6 +14,7 @@ impl AppConfig {
         match preset {
             EnhancedPreset::Ps2Authentic => {
                 self.video.handheld_low_ram_mode = false;
+                self.video.low_latency_mode = false;
                 self.video.texture_quality = WorldTextureQuality::OriginalPs2;
                 self.video.cutaway_quality = CutawayQuality::OriginalPs2;
                 self.video.cutaway_aspect_mode = crate::cutaway::CutawayAspectMode::Fit4x3Pillarbox;
@@ -81,6 +82,7 @@ impl AppConfig {
             }
             EnhancedPreset::Sh2ee => {
                 self.video.handheld_low_ram_mode = false;
+                self.video.low_latency_mode = false;
                 self.video.texture_quality = WorldTextureQuality::Sh2eeHd;
                 self.video.cutaway_quality = CutawayQuality::Sh2eeHd;
                 self.video.cutaway_aspect_mode =
@@ -145,6 +147,7 @@ impl AppConfig {
             }
             EnhancedPreset::NativeEnhanced => {
                 self.video.handheld_low_ram_mode = false;
+                self.video.low_latency_mode = true;
                 self.video.texture_quality = WorldTextureQuality::Ai4kMaster;
                 self.video.cutaway_quality = CutawayQuality::Ai4kMaster;
                 self.video.cutaway_aspect_mode =
@@ -212,6 +215,7 @@ impl AppConfig {
     #[must_use]
     pub fn detect_enhanced_preset(&self) -> EnhancedPreset {
         let is_ps2 = self.video.texture_quality == WorldTextureQuality::OriginalPs2
+            && !self.video.low_latency_mode
             && self.video.cutaway_quality == CutawayQuality::OriginalPs2
             && self.video.cutaway_aspect_mode == crate::cutaway::CutawayAspectMode::Fit4x3Pillarbox
             && self.video.fog_quality == FogQuality::ClassicPs2
@@ -267,6 +271,7 @@ impl AppConfig {
         }
 
         let is_sh2ee = self.video.texture_quality == WorldTextureQuality::Sh2eeHd
+            && !self.video.low_latency_mode
             && self.video.cutaway_quality == CutawayQuality::Sh2eeHd
             && self.video.cutaway_aspect_mode
                 == crate::cutaway::CutawayAspectMode::Fill16x9WidescreenCrop
@@ -322,6 +327,7 @@ impl AppConfig {
         }
 
         let is_native = self.video.texture_quality.uses_4k_albedo()
+            && self.video.low_latency_mode
             && self.video.cutaway_quality == CutawayQuality::Ai4kMaster
             && self.video.cutaway_aspect_mode
                 == crate::cutaway::CutawayAspectMode::Fill16x9WidescreenCrop

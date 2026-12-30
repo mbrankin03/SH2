@@ -54,6 +54,12 @@ pub struct VideoOptions {
     pub display_monitor: Option<String>,
     pub vsync: bool,
     pub framerate_cap: FrameRateCap,
+    /// Low-latency frame pacing (`native-upgrade`, `SH2-329`): configures swapchain
+    /// `desired_maximum_frame_latency = 1` and prefers low-latency present modes (`Mailbox` when
+    /// V-Sync is on, `Immediate` when V-Sync is off). Strictly `false` (`latency = 2`) in
+    /// `Default`, `Ps2Authentic`, and `Sh2ee`; `true` in `NativeEnhanced`.
+    #[serde(default)]
+    pub low_latency_mode: bool,
     pub fog_quality: FogQuality,
     /// Procedural film grain noise intensity in percentage (0 to 100).
     pub grain_intensity: u32,
@@ -221,6 +227,7 @@ impl Default for VideoOptions {
             display_monitor: None,
             vsync: true,
             framerate_cap: FrameRateCap::default(),
+            low_latency_mode: false,
             fog_quality: FogQuality::default(),
             // Strict 1:1 PS2 `DAT_002adb52 = 0x60` (`32/128` blend weight in `sh2gfw_Set_Noise`).
             grain_intensity: 100,

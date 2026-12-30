@@ -447,3 +447,44 @@ fn sh2_482_maria_lower_footstep_and_cld_switch_golden_vectors() {
     });
     assert!(m_first.unwrap() > j_first.unwrap());
 }
+
+#[test]
+fn sh2_482_first_person_modern_strafe_uses_3d_wall_f_bounce_back() {
+    // 1. Live SimulationCore enables `use_3d_wall_f_recoil` in modern FPS mode, not Vanilla 2D.
+    let mut sim_fps = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim_fps.modern_camera.enable_modern_fps_aiming = true;
+    sim_fps.set_camera_mode(GameplayCameraMode::FirstPerson);
+    let (fps_in, fps_is_tank) = sim_fps.prepare_locomotion_for_camera();
+    assert!(!fps_is_tank);
+    assert!(fps_in.use_3d_wall_f_recoil);
+
+    let mut sim_2d = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim_2d.set_camera_mode(GameplayCameraMode::ClassicPs2Rail);
+    sim_2d.input.config.scheme = ControlScheme::AnalogDirectional;
+    let (van2d_in, van2d_is_tank) = sim_2d.prepare_locomotion_for_camera();
+    assert!(!van2d_is_tank);
+    assert!(!van2d_in.use_3d_wall_f_recoil);
+
+    // 2. Stepping `WallF` frames 5..=9 with `is_tank = false` & `use_3d_wall_f_recoil = true`
+    //    flips `direction_offset` to `-PI` and bounces backward (`delta_position.z < 0.0`),
+    //    matching Tank 3D (`lower_wall_f_3d` `0x0011a170`).
+    let mut ctrl = PlayerLocomotionController::new();
+    ctrl.state = LocomotionState::Run2;
+    ctrl.enter_state(LocomotionState::WallF);
+    ctrl.speed_mps = 3.5;
+    let mut yaw = 0.0f32;
+    let mut bounce_out = None;
+    for frame in 0..8 {
+        let out = ctrl.update(&fps_in, &mut yaw, 1.0 / 30.0, false);
+        if frame == 6 {
+            bounce_out = Some(out);
+        }
+    }
+    let out = bounce_out.unwrap();
+    assert!((ctrl.direction_offset - (-PI)).abs() < 1e-5);
+    assert!(
+        out.delta_position.z < -1.0,
+        "First-Person WallF frame 6 must bounce backward (delta_z={})",
+        out.delta_position.z
+    );
+}

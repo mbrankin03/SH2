@@ -73,6 +73,10 @@ pub struct LocomotionInput {
     /// When `true`, enables the SH2:EE `DoubleFootstepFix.cpp` `0.20 s` inter-step cooldown
     /// (`AudioOptions::enable_double_footstep_fix`). Defaults to `false` (strict 1:1 Vanilla PS2).
     pub enable_double_footstep_fix: bool,
+    /// When `true`, applies 3D Tank `WallF` backward recoil bounce (`lower_wall_f_3d` `0x0011a170` /
+    /// `sh2pc.exe` `FUN_0054e310` `0x0054e310`) even while running on the 2D analog strafe path
+    /// (used by modern First-Person `modern_fps_strafe`). Defaults to `false` (strict 1:1 Vanilla 2D).
+    pub use_3d_wall_f_recoil: bool,
 }
 
 impl Default for LocomotionInput {
@@ -105,6 +109,7 @@ impl Default for LocomotionInput {
             fall_velocity: 0.0,
             retreat_turn_reverse: false,
             enable_double_footstep_fix: false,
+            use_3d_wall_f_recoil: false,
         }
     }
 }

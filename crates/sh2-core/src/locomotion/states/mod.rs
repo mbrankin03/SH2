@@ -402,10 +402,11 @@ impl PlayerLocomotionController {
                 // & `sh2pc.exe` `FUN_00547eb0` (`0x00547eb0`) / `FUN_0054e310` (`0x0054e310`):
                 // - Playable Maria (`0x10e`): frames `0..=3` keep speed; frames `>= 4` zero speed
                 //   and skip James's frames `5..=9` backward recoil & offset flip.
-                // - James (3D/Tank): frame `4` (or variable-`dt` crossing over frame `4`) or `> 9`
-                //   zeroes speed; frames `5..=9` flip `direction_offset` (`+PI/2`, `-PI/2`, `-PI`)
-                //   and ramp speed at `+5.0 m/s^2` up to `1.2 m/s`.
-                // - James (2D): identical speed ramp, but NEVER flips `direction_offset` (`+0xb4`).
+                // - James (3D/Tank or modern First-Person `use_3d_wall_f_recoil`): frame `4` (or
+                //   variable-`dt` crossing over frame `4`) or `> 9` zeroes speed; frames `5..=9`
+                //   flip `direction_offset` (`+PI/2`, `-PI/2`, `-PI`) and ramp speed at `+5.0 m/s^2`
+                //   up to `1.2 m/s`.
+                // - James (Vanilla 2D): identical speed ramp, but NEVER flips `direction_offset` (`+0xb4`).
                 let wf_frame = self.wall_f_frame as u32;
                 let crossed_frame_4 =
                     wf_frame >= 4 && self.wall_f_stop_phase == WallFStopPhase::Pending;
@@ -420,7 +421,7 @@ impl PlayerLocomotionController {
                     self.wall_f_stop_phase = WallFStopPhase::Zeroed;
                     target_offset = self.direction_offset;
                 } else if (5..=9).contains(&wf_frame) {
-                    if is_tank {
+                    if is_tank || input.use_3d_wall_f_recoil {
                         target_offset = match self.prev_state {
                             LocomotionState::StrafeLeftRun => PI * 0.5,
                             LocomotionState::StrafeRightRun => -PI * 0.5,

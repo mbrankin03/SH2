@@ -58,7 +58,8 @@ impl SimulationCore {
         if modern_fps_strafe {
             // Smooth 2D analog strafe in `look_yaw` basis (`PlayerUpdatePosition2D` `0x001153d0`)
             // without `diag_offset` body twist or digital `PlayerSideStep` snapping (`SH2-312`).
-            // Uses `is_tank = false` (2D `WallF` semantics per `lower_wall_f_2d` `0x001132c0`).
+            // Enables `use_3d_wall_f_recoil` so First-Person `WallF` bounces backward like 3D Tank
+            // (`lower_wall_f_3d` `0x0011a170` / `FUN_0054e310` `0x0054e310`).
             self.locomotion.unlock_2d_camera_latch();
             let forward_only_sprint = !self.input.state.ready_weapon_pressed
                 && self.input.state.is_running
@@ -96,6 +97,7 @@ impl SimulationCore {
                 is_digital_input: self.input.state.is_digital_input,
                 retreat_turn_reverse: self.input.config.retreat_turn
                     == crate::config::RetreatTurnMode::Reverse,
+                use_3d_wall_f_recoil: true,
                 ..Default::default()
             };
             (input, false)

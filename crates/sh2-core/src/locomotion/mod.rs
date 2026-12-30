@@ -325,13 +325,18 @@ impl PlayerLocomotionController {
             (effective_speed_mps * speed_multiplier) * SH2_WORLD_UNIT_SCALE;
 
         // `PlayerUpdatePosition2D` (`0x001153d0`) / `FUN_00548fa0` (`0x00548fa0`):
-        // - `WallF` (`0x11`): translates along `current_yaw` (`move_world_angle = current_yaw`).
+        // - `WallF` (`0x11`): translates along `current_yaw` in Vanilla 2D, or `current_yaw + direction_offset`
+        //   when `use_3d_wall_f_recoil` is set (modern First-Person matches 3D Tank bounce-back).
         // - `Fall` / `QuickTurn`: translates along `current_yaw + direction_offset`.
         // - Aiming (`is_aiming`): translates along `move_world_angle` without rotating yaw.
         // - Normal 2D: converges `current_yaw` via `PlayerChangeAngleToCameraY`, translates along `current_yaw`.
         let move_angle = if let Some(res_2d) = resolved_2d {
             if self.state == LocomotionState::WallF {
-                *current_yaw
+                if input.use_3d_wall_f_recoil {
+                    *current_yaw + self.direction_offset
+                } else {
+                    *current_yaw
+                }
             } else if is_2d_yaw_locked_state(self.state) {
                 *current_yaw + self.direction_offset
             } else if input.is_aiming {

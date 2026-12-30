@@ -157,6 +157,7 @@ pub fn run_headless_trace_diff(
         sim.snap_player_transform(start_pos, start_yaw);
         sim.camera.reset_to_player(start_pos, start_yaw);
     }
+    seed_frame0_camera_if_within_deadband(&mut sim, Vec3::from_array(first.camera.eye_mm));
 
     let sample_hz = trace.header.sample_hz.max(1);
     let fallback_frame_dt = Duration::from_secs_f64(1.0 / f64::from(sample_hz));
@@ -260,6 +261,35 @@ pub fn run_headless_trace_diff(
         max_yaw_err_deg,
         max_cam_eye_err_mm,
     })
+}
+
+/// Seeds `sim.camera`'s Frame-0 eye position from `retail_eye` strictly when it lies within
+/// `vcRenewalCamData`'s XZ arrival deadband (`SLUS_202.28` `0x0019c840` / `sh2pc.exe` `FUN_0051c100`
+/// `0x0051c100`: `0.1 / 0.002 = 50.0` mm plus single-tick IEEE-754 `f32` ULP stall margin) and
+/// matches `ideal_eye.y` within half an `f32` ULP.
+///
+/// Bails out for `SelfView` (where `vcRenewalCamData` skips the deadband under `VC_WARP_CAM_F`
+/// `0x04` at `view/vc_main.c:3417` / `sh2pc_00510000.c:8861-8873` and `step/mod.rs` forces
+/// `warp_cam = true`) and for non-finite `retail_eye` or `ideal_eye`. Larger offsets are left
+/// unseeded so genuine Frame-0 camera bugs still fail loud.
+pub(super) fn seed_frame0_camera_if_within_deadband(sim: &mut SimulationCore, retail_eye: Vec3) {
+    if sim.camera.mv_type == sh2_core::camera::CameraMovementType::SelfView {
+        return;
+    }
+    let ideal_eye = sim.camera.curr_snapshot.eye;
+    if !retail_eye.is_finite() || !ideal_eye.is_finite() {
+        return;
+    }
+    let half_ulp_y =
+        sh2_core::camera::kinematics::f32_half_ulp(ideal_eye.y.abs().max(retail_eye.y.abs()));
+    if (retail_eye.y - ideal_eye.y).abs() > half_ulp_y {
+        return;
+    }
+    let dist_xz = (retail_eye.x - ideal_eye.x).hypot(retail_eye.z - ideal_eye.z);
+    let stall_radius_mm = sim.camera.vc_renewal_xz_stall_radius_mm(retail_eye);
+    if dist_xz <= stall_radius_mm {
+        sim.camera.seed_trace_initial_eye(retail_eye);
+    }
 }
 
 /// Resolves the canonical retail `.cld` relative path for `room_id` (e.g. `"er01"` ->

@@ -11,7 +11,9 @@ use super::{
     sh_angle_regulate, vw_renewal_xz_velocity_to_target_pos, vw_ret_new_ang_spd_to_target_ang,
     vw_ret_new_velocity_to_target_val, CAM_MV_PRM_NRML, CAM_MV_PRM_ON_BOAT, CAM_MV_PRM_OUTDOOR,
     ROLL_ANG_ACCEL_AND_MAX_SPD, ROLL_ANG_LIM_GAIN, SELF_VIEW_WATCH_MV_PRM,
-    UNRESTRICTED_YAW_LIMIT_RAD, WATCH_MV_PRM_NRML, WATCH_MV_PRM_ON_BOAT, WATCH_MV_PRM_OUTDOOR,
+    UNRESTRICTED_YAW_LIMIT_RAD, VC_RENEWAL_CAM_DIST_OFS_SCALED, VC_RENEWAL_CAM_LIM_GAIN_FACTOR,
+    VC_RENEWAL_CAM_POS_SCALE_MM, VC_RENEWAL_CAM_SIDE_DEC, WATCH_MV_PRM_NRML, WATCH_MV_PRM_ON_BOAT,
+    WATCH_MV_PRM_OUTDOOR,
 };
 
 /// Resolves active watch and camera movement parameter profiles (`SLUS_202.28`
@@ -120,14 +122,14 @@ pub fn vc_renewal_cam_data(
     // `SLUS_202.28` `vcRenewalCamData` (`0x0019c840`, `vc_main.c:3419-3424`):
     // scale both XZ and Y by `/ 500.0` (`* 0.002`) for `vwRenewalXZVelocityToTargetPos` and
     // `vwRetNewVelocityToTargetVal`.
-    let scaled_cur = *cam_pos / 500.0;
-    let scaled_tgt = cam_tgt_pos / 500.0;
+    let scaled_cur = *cam_pos / VC_RENEWAL_CAM_POS_SCALE_MM;
+    let scaled_tgt = cam_tgt_pos / VC_RENEWAL_CAM_POS_SCALE_MM;
     vw_renewal_xz_velocity_to_target_pos(
-        0.1,
+        VC_RENEWAL_CAM_DIST_OFS_SCALED,
         prm.accel_xz,
         prm.max_spd_xz,
-        prm.accel_xz * 0.4,
-        6000.0,
+        prm.accel_xz * VC_RENEWAL_CAM_LIM_GAIN_FACTOR,
+        VC_RENEWAL_CAM_SIDE_DEC,
         cam_velo,
         scaled_cur,
         scaled_tgt,

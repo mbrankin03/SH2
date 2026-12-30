@@ -8,6 +8,8 @@ use crate::retail_bridge::packet::{
     RETAIL_MIRROR_SCHEMA_VERSION,
 };
 
+mod frame0_deadband;
+
 use super::{
     compare_frame, parse_golden_trace_jsonl, retail_input_to_gamepad_snapshot,
     run_headless_trace_diff, strict_vanilla_parity_config, validate_vanilla_parity_config,
@@ -15,7 +17,7 @@ use super::{
     TraceDiffTolerances, TraceEnvironmentInfo, TraceSubsystem,
 };
 
-fn sample_snapshot(frame_idx: u64, pos_mm: [f32; 3], yaw_rad: f32) -> MirroredSnapshot {
+pub(super) fn sample_snapshot(frame_idx: u64, pos_mm: [f32; 3], yaw_rad: f32) -> MirroredSnapshot {
     MirroredSnapshot {
         frame_idx,
         elapsed_ms: frame_idx * 16,
@@ -70,7 +72,7 @@ fn sample_snapshot(frame_idx: u64, pos_mm: [f32; 3], yaw_rad: f32) -> MirroredSn
     }
 }
 
-fn sample_header(sh2ee_loaded: bool) -> GoldenTraceHeader {
+pub(super) fn sample_header(sh2ee_loaded: bool) -> GoldenTraceHeader {
     GoldenTraceHeader {
         record_type: "header".to_string(),
         schema_version: RETAIL_MIRROR_SCHEMA_VERSION,

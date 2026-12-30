@@ -47,7 +47,7 @@ jobs:
 
       - name: Verify Embedded Binary Tables & Decomp Symbol Citations
         run: |
-          python3 scripts/verify_decomp_symbols.py
+          python3 scripts/verify_decomp_symbols.py --strict
           python3 scripts/check_orphaned_parity_helpers.py
 
       - name: Verify Retail Bridge PE Signatures (SH2-400)

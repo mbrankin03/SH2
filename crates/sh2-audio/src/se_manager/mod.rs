@@ -2,10 +2,12 @@
 //!
 //! Ported directly from `SLUS_202.28` (`sound/sh_sound.c`) and cross-checked against `sh2pc.exe`
 //! (`sh2pc_00510000.c`):
-//! - **`SeCallPos`** (`0x00192270` / `sh2pc 0x00516e90`): Allocates 2D managed looping SFX slots
-//!   (`flags & 8 != 0 && flags & 3 == 0`) and 3D channels (`se_id >= 40000`), handling priority-1
-//!   (`flags & 3 == 1`) 2D↔3D promotion/demotion (`SeChange2Dto3D` `0x00194d90`, `SeChange3Dto2D`
-//!   `0x00194e30`) and safe 2D demotion when all 8 3D channels are occupied.
+//! - **`SeCallPos`** (`SLUS_202.28` `0x00192270` / retail `sh2pc.exe` `FUN_00516e90` `0x00516e90`):
+//!   Allocates 2D managed looping SFX slots (`flags & 8 != 0 && flags & 3 == 0`) and 3D channels
+//!   (`se_id >= 40000`), handling priority-1 (`flags & 3 == 1`) 2D↔3D promotion/demotion
+//!   (`SeChange2Dto3D` `0x00194d90`, `SeChange3Dto2D` `0x00194e30`), duplicate-ID in-place updates
+//!   via `call FUN_005169f0` (`0x005169f0` at `0x5170df`), and safe 2D demotion when all 8 3D
+//!   channels are occupied.
 //! - **`Se2dManager`** (`0x001932f0` / `sh2pc 0x00516b90`): Manages the 4-slot persistent 2D SFX
 //!   pool (`se_2d_manage_data` `0x010e0750`) with room-change auto-stop, retail pause (`0.5`) /
 //!   normal & demo (`1.0`) ducking at `±dt * 0.5`, and `SeCallPosChange` (`0x001926e0`) `dt * 128.0`
@@ -28,14 +30,26 @@
 //!   matches retail `sh2pc.exe` via [`se_2d_duck_target`] and [`SE_2D_DUCK_RAMP_RATE`], while
 //!   `SeBgmManager` (`SLUS_202.28` `0x00194300` / `sh2pc.exe` `0x00516430`) retains all 3 tiers
 //!   (`0.5 / 0.7 / 1.0`) at `±dt / 2.0` via [`crate::bgm_manager::BgmDuckingMode::target_volume`].
-//! - In `sh2pc.exe` (`0x00516e90`), calling `SeCallPos` with a `se_id` already present in
-//!   `se_2d_manage_data` updates the existing slot and dispatches `SeCallPosChange`, whereas
-//!   `SLUS_202.28` (`0x00192270` line 195) returned `0xf` without modifying the slot.
+//! - In retail `sh2pc.exe` (`FUN_00516e90` `0x00516e90`), calling `SeCallPos` with a `se_id` already
+//!   present in `se_2d_manage_data` (`0x01d7ebd8`) updates that slot in-place (resetting `timer_secs`
+//!   at `+0x20` and `duck_fade` at `+0x24` to `0.0` while preserving `last_attenuation_byte` at `+0x1b`
+//!   and `last_direction_deg` at `+0x1c`), performs a normal `call FUN_005169f0` (`0x005169f0` /
+//!   `SeCallPosChange`) at `0x5170df` (with stack cleanup + `ret`), and returns `FUN_005169f0`'s
+//!   `eax` (`0x10` on success, `0x0f` if `param_1 == 0`, or `-1` / `0xffffffff` if `shSdSeChange`
+//!   `0x00514dd0` returns `-1` — without freeing the slot, unlike `FUN_00516b90` `0x00516b90`).
+//!   By contrast, `SLUS_202.28` (`0x00192270` line 195) returned `0xf` without modifying the slot.
+//!   [`SePoolManager::call_pos`] / [`SePoolManager::call_pos_with_dt`] match retail `sh2pc.exe`'s
+//!   in-place update and `FUN_005169f0` dispatch, returning [`SeCallResult::Played2d`] unconditionally
+//!   because `SePoolManager` is decoupled from the backend `active_spatial_handles` map
+//!   (`sh2-app/src/audio_dispatch/se_pool.rs`, which silently skips `Update2d` when no handle exists).
+//!   Retail `sh2pc.exe` also truncates `flags` to `u16` (`mov WORD PTR [esi+0x1d7ebf6], bx` at
+//!   `0x516fa8`), whereas [`Se2dSlot::flags`] is stored as `u32`.
 //! - **Intentional fix on 8-channel exhaustion**: When `shSd3dCall` returns `-1` for a priority-1
 //!   sound, both `SLUS_202.28` (`0x00192270` line 271) and `sh2pc.exe` (`0x00516e90` line 5309)
 //!   passed `param_2` (`>= 40000`) unchanged into the recursive `flags - 1` call (a retail bug that
-//!   retried 3D and returned `-1`). [`SePoolManager::call_pos`] intentionally demotes via
-//!   `change_3d_to_2d(se_id)` before recursing with `flags - 1` so the 2D fallback actually succeeds.
+//!   retried 3D and returned `-1`). [`SePoolManager::call_pos`] / [`SePoolManager::call_pos_with_dt`]
+//!   intentionally demote via `change_3d_to_2d(se_id)` before recursing with `flags - 1` so the 2D
+//!   fallback actually succeeds.
 
 pub mod change_list;
 mod pools;
@@ -57,6 +71,21 @@ pub use types::{
 use glam::Vec3;
 
 use crate::sfx_bank::{se_call_pos_direction, se_call_pos_distance};
+
+/// Sanitizes a caller volume into `[0.0, 1.0]`, mapping `NaN` / non-finite inputs to `0.0`.
+///
+/// Intentional safety invariant over raw `param_2` in retail `sh2pc.exe` `FUN_00516e90`
+/// (`0x00516e90`) / `FUN_005169f0` (`0x005169f0`), preventing `f32::NAN.clamp(0.0, 1.0)` from
+/// poisoning [`Se2dSlot::base_volume`] or truncating `255.0 - NaN * 255.0` to `atten = 0`
+/// (maximum volume). Matches [`crate::sfx_bank::se_call_pos_distance`] non-finite handling.
+#[inline]
+fn clamp_unit_volume(v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
 
 /// Combined 4-slot `Se2dManager` (`0x001932f0`) and 8-channel `Se3dManager` (`0x00193790`) pool state.
 #[derive(Debug, Clone)]
@@ -148,29 +177,86 @@ impl SePoolManager {
             .any(|ch| ch.is_some_and(|c| c.se_id == se_id))
     }
 
-    /// Dispatches a positional sound effect (`SeCallPos` `0x00192270`), recording backend actions into `actions`.
+    /// Dispatches a positional sound effect (`SLUS_202.28` `SeCallPos` `0x00192270` / retail
+    /// `sh2pc.exe` `FUN_00516e90` `0x00516e90`) using a deterministic 60 Hz step (`1.0 / 60.0` s)
+    /// when a duplicate managed 2D `se_id` dispatches `FUN_005169f0` (`0x005169f0` / `SeCallPosChange`).
+    ///
+    /// Delegates to [`Self::call_pos_with_dt`].
     pub fn call_pos(
+        &mut self,
+        base_volume: f32,
+        se_id: u32,
+        position: Option<Vec3>,
+        flags: u32,
+        listener: &SeListenerContext,
+        actions: &mut Vec<SeBackendAction>,
+    ) -> SeCallResult {
+        self.call_pos_with_dt(
+            base_volume,
+            se_id,
+            position,
+            flags,
+            listener,
+            1.0 / 60.0,
+            actions,
+        )
+    }
+
+    /// Dispatches a positional sound effect (`SLUS_202.28` `SeCallPos` `0x00192270` / retail
+    /// `sh2pc.exe` `FUN_00516e90` `0x00516e90`), recording backend actions into `actions`.
+    ///
+    /// For managed 2D sounds (`(flags & SE_FLAG_MANAGED_2D) != 0 && (flags & 3) == 0`), matches
+    /// retail `sh2pc.exe` `FUN_00516e90` (`0x00516e90`, `0x516ef0..0x516fbb`, `0x5170d3..0x5170ee`)
+    /// rather than `SLUS_202.28` `0x00192270` line 195:
+    /// - Searches existing `slots_2d` for `se_id` before checking free slots.
+    /// - If found, updates `room_id`, `position`, `base_volume` (sanitized to `[0.0, 1.0]` with
+    ///   non-finite values mapped to `0.0` — an intentional safety invariant over raw `param_2` in
+    ///   retail `sh2pc.exe`), and `flags`, resets `timer_secs` (`+0x20` = `0x01d7ebf8`) and
+    ///   `duck_fade` (`+0x24` = `0x01d7ebfc`) to `0.0`, preserves `last_attenuation_byte` (`+0x1b` =
+    ///   `0x01d7ebf3`), `last_direction_deg` (`+0x1c` = `0x01d7ebf4`), and `slew_frac_remainder`,
+    ///   and calls [`Self::call_pos_change`] (`call FUN_005169f0` `0x005169f0` at `0x5170df`, not a
+    ///   tail-call `jmp`) with the caller's sanitized volume and `dt_secs`.
+    /// - Retail `FUN_00516e90` returns `FUN_005169f0`'s `eax` (`0x10` on success, `0x0f` if
+    ///   `param_1 == 0`, or `-1` / `0xffffffff` if `shSdSeChange` `0x00514dd0` fails, without freeing
+    ///   the slot unlike `FUN_00516b90` `0x00516b90`). Because `SePoolManager` is decoupled from the
+    ///   backend `active_spatial_handles` map (`sh2-app/src/audio_dispatch/se_pool.rs`, which silently
+    ///   skips `Update2d` when no handle exists), this method returns [`SeCallResult::Played2d`]
+    ///   unconditionally for duplicate managed-2D updates.
+    #[allow(clippy::too_many_arguments)]
+    pub fn call_pos_with_dt(
         &mut self,
         base_volume: f32,
         mut se_id: u32,
         position: Option<Vec3>,
         flags: u32,
         listener: &SeListenerContext,
+        dt_secs: f32,
         actions: &mut Vec<SeBackendAction>,
     ) -> SeCallResult {
         if se_id == 0 {
             return SeCallResult::NotPlayed;
         }
+        let safe_vol = clamp_unit_volume(base_volume);
 
-        // 1. Register managed 2D looping sound (`(flags & 8) != 0 && (flags & 3) == 0`, lines 192-230)
+        // 1. Register or update managed 2D looping sound (`(flags & 8) != 0 && (flags & 3) == 0`;
+        //    `sh2pc.exe` `FUN_00516e90` `0x00516e90`, `0x516ec2..0x516fbb`).
         let mut managed_slot_idx: Option<usize> = None;
         if (flags & SE_FLAG_MANAGED_2D) != 0 && (flags & 3) == 0 {
-            if self
+            if let Some(dup_idx) = self
                 .slots_2d
                 .iter()
-                .any(|s| s.is_some_and(|slot| slot.se_id == se_id))
+                .position(|s| s.is_some_and(|slot| slot.se_id == se_id))
             {
-                return SeCallResult::NotPlayed;
+                if let Some(slot) = &mut self.slots_2d[dup_idx] {
+                    slot.room_id = listener.room_id;
+                    slot.position = position;
+                    slot.base_volume = safe_vol;
+                    slot.flags = flags;
+                    slot.timer_secs = 0.0;
+                    slot.duck_fade = 0.0;
+                }
+                self.call_pos_change(safe_vol, se_id, position, flags, listener, dt_secs, actions);
+                return SeCallResult::Played2d { se_id };
             }
             let Some(free_idx) = self.slots_2d.iter().position(|s| s.is_none()) else {
                 return SeCallResult::NotPlayed;
@@ -179,7 +265,7 @@ impl SePoolManager {
                 se_id,
                 room_id: listener.room_id,
                 position,
-                base_volume: base_volume.clamp(0.0, 1.0),
+                base_volume: safe_vol,
                 flags,
                 timer_secs: 0.0,
                 duck_fade: 0.0,
@@ -208,12 +294,12 @@ impl SePoolManager {
         // 3. Evaluate spatial attenuation & direction (lines 245-260)
         let atten_byte = if (flags & SE_FLAG_NO_DISTANCE) == 0 {
             if let Some(pos) = position {
-                se_call_pos_distance(base_volume, listener.camera_pos, listener.player_pos, pos)
+                se_call_pos_distance(safe_vol, listener.camera_pos, listener.player_pos, pos)
             } else {
-                (255.0 - base_volume.clamp(0.0, 1.0) * 255.0).clamp(0.0, 255.0) as u8
+                (255.0 - safe_vol * 255.0).clamp(0.0, 255.0) as u8
             }
         } else {
-            (255.0 - base_volume.clamp(0.0, 1.0) * 255.0).clamp(0.0, 255.0) as u8
+            (255.0 - safe_vol * 255.0).clamp(0.0, 255.0) as u8
         };
         let dir_deg = match position {
             Some(pos) => se_call_pos_direction(listener.wvs_matrix, pos),
@@ -245,7 +331,7 @@ impl SePoolManager {
                 room_id: listener.room_id,
                 flags,
                 position: position.unwrap_or(Vec3::ZERO),
-                base_volume: base_volume.clamp(0.0, 1.0),
+                base_volume: safe_vol,
             });
             if (flags & 3) == SE_FLAG_PRIO_1 {
                 self.se_3d_channel_number += 1;
@@ -268,12 +354,13 @@ impl SePoolManager {
             if fallback_id == 0 {
                 return SeCallResult::NotPlayed;
             }
-            self.call_pos(
+            self.call_pos_with_dt(
                 base_volume,
                 fallback_id,
                 position,
                 flags - 1,
                 listener,
+                dt_secs,
                 actions,
             )
         } else {
@@ -297,18 +384,16 @@ impl SePoolManager {
         if se_id == 0 {
             return;
         }
+        let safe_vol = clamp_unit_volume(base_volume);
         let (mut dir_deg, mut atten_i32) = match position {
-            None => (
-                0,
-                (255.0 - base_volume.clamp(0.0, 1.0) * 255.0).clamp(0.0, 255.0) as i32,
-            ),
+            None => (0, (255.0 - safe_vol * 255.0).clamp(0.0, 255.0) as i32),
             Some(pos) => {
                 let d = se_call_pos_direction(listener.wvs_matrix, pos);
                 let a = if (flags & SE_FLAG_NO_DISTANCE) == 0 {
-                    se_call_pos_distance(base_volume, listener.camera_pos, listener.player_pos, pos)
+                    se_call_pos_distance(safe_vol, listener.camera_pos, listener.player_pos, pos)
                         as i32
                 } else {
-                    (255.0 - base_volume.clamp(0.0, 1.0) * 255.0).clamp(0.0, 255.0) as i32
+                    (255.0 - safe_vol * 255.0).clamp(0.0, 255.0) as i32
                 };
                 (d, a)
             }

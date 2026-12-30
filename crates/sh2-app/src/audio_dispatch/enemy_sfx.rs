@@ -32,12 +32,13 @@ pub(crate) fn dispatch_enemy_sfx_events(
         match ev.kind {
             EnemySfxKind::Call => {
                 let flags = u32::from(ev.is_3d);
-                state.se_pool.call_pos(
+                state.se_pool.call_pos_with_dt(
                     ev.volume,
                     ev.se_id,
                     Some(pos),
                     flags,
                     &listener,
+                    dt_secs,
                     &mut actions,
                 );
             }

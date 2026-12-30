@@ -159,7 +159,10 @@ fn test_se_2d_manager_room_stop_ducking_and_slew() {
         &mut actions,
     );
     assert_eq!(res, SeCallResult::Played2d { se_id: 12_009 });
-    // Duplicate rejected per `SLUS_202.28` `0x00192270` line 195
+    // Duplicate updates the existing slot in-place and dispatches `FUN_005169f0` (`SeCallPosChange`),
+    // returning `0x10` (`Played2d`) per retail `sh2pc.exe` `FUN_00516e90` (`0x00516e90`), unlike
+    // `SLUS_202.28` `0x00192270` line 195 which returned `0xf`.
+    actions.clear();
     assert_eq!(
         pool.call_pos(
             1.0,
@@ -169,7 +172,15 @@ fn test_se_2d_manager_room_stop_ducking_and_slew() {
             &listener,
             &mut actions,
         ),
-        SeCallResult::NotPlayed
+        SeCallResult::Played2d { se_id: 12_009 }
+    );
+    assert_eq!(
+        actions,
+        vec![SeBackendAction::Update2d {
+            se_id: 12_009,
+            direction_deg: 0,
+            attenuation_byte: 0,
+        }]
     );
 
     // Tick 0.25s in PausedOrMenu: duck_fade ramps 0.0 -> 0.125 (`±dt * 0.5`), slew limit = (0.25 * 128) = 32

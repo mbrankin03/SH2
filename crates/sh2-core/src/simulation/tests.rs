@@ -383,3 +383,38 @@ fn test_sh2_491_ps2_camera_ticks_before_player_movement() {
         sim.camera.curr_snapshot.eye.x
     );
 }
+
+mod sh2_287_column_wiring_tests {
+    use super::*;
+    use crate::combat::{CombatMode, WeaponGrip};
+
+    #[test]
+    fn simulation_core_steps_player_column_gated_by_room_expansion() {
+        let mut sim = SimulationCore::default();
+        // Restroom (`er01`, `glb_crd = 6`, cell `0x1d0`) -> `RoomNameJms == 1` (`clPermColExpFlg[1] == 0`):
+        // aiming Hunting Rifle (weapon_id 3, 325mm target) stays clamped at base 175.0 mm.
+        sim.scenario.current_room = "er01".to_string();
+        sim.scenario.player_position = Vec3::new(-19500.0, 0.0, 19500.0);
+        for _ in 0..40 {
+            sim.step_player_column_for_combat(CombatMode::Ready, WeaponGrip::HuntingRifle, false);
+        }
+        assert!(
+            (sim.collision_config.radius - crate::collision::JAMES_MOVE_RADIUS).abs() < 1e-4,
+            "er01 should clamp column to 175.0 mm, got {}",
+            sim.collision_config.radius
+        );
+
+        // Observation Deck (`ob01`, `glb_crd = 5`) -> `RoomNameJms == 2` (`clPermColExpFlg[2] == 1`):
+        // aiming Hunting Rifle expands `collision_config.radius` to 325.0 mm.
+        sim.scenario.current_room = "ob01".to_string();
+        sim.scenario.player_position = Vec3::new(0.0, 0.0, 0.0);
+        for _ in 0..40 {
+            sim.step_player_column_for_combat(CombatMode::Ready, WeaponGrip::HuntingRifle, false);
+        }
+        assert!(
+            (sim.collision_config.radius - 325.0).abs() < 1e-4,
+            "ob01 should expand column to 325.0 mm, got {}",
+            sim.collision_config.radius
+        );
+    }
+}

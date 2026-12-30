@@ -1,4 +1,5 @@
-//! Fixed 60 Hz simulation stepping (`update` / `tick`) for [`SimulationCore`].
+//! Fixed 60 Hz simulation stepping (`update`, `tick`) and combat collision column updates for
+//! [`SimulationCore`].
 
 use std::time::Duration;
 
@@ -236,5 +237,35 @@ impl SimulationCore {
             self.tired_breath_latch = false;
         }
         out
+    }
+
+    /// Steps [`Self::player_column`] using `clPermitColumnExpansion` (`SLUS_202.28` `0x0013a750`
+    /// / `sh2pc.exe` `0x005252a0`) for the current `RoomNameJms()` room index and syncs
+    /// [`Self::collision_config`]'s radius to the converged `move_col.radius`.
+    pub fn step_player_column_for_combat(
+        &mut self,
+        mode: crate::combat::CombatMode,
+        weapon: crate::combat::WeaponGrip,
+        extra_override_to_base: bool,
+    ) {
+        self.player_column.is_maria =
+            self.scenario.character == crate::scenario::PlayableCharacter::Maria;
+        let glb_crd = crate::campaign::room_name::room_id_glb_crd(&self.scenario.current_room)
+            .unwrap_or_else(|| {
+                crate::campaign::room_name::stage_glb_crd(self.scenario.current_stage)
+            });
+        let pos = self.scenario.player_position;
+        let room_id = crate::campaign::room_name::room_name(pos.x, pos.z, glb_crd) as usize;
+        let action = crate::collision::PlayerColumnAction::from_combat_state(mode, weapon);
+        self.player_column.step_for_room(
+            pos,
+            self.scenario.player_yaw,
+            action,
+            room_id,
+            extra_override_to_base,
+        );
+        if self.player_column.move_col.active {
+            self.collision_config.radius = self.player_column.move_col.radius;
+        }
     }
 }

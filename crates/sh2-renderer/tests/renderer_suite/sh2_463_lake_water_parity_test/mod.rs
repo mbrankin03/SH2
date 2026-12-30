@@ -13,25 +13,25 @@ use cd01_smoke::render_retail_stage38_proof;
 use std::path::PathBuf;
 
 use glam::{Mat4, Vec3};
-use sh2_assets::formats::map::{BatchGroup, MapBatch, MapFile, MapMaterial};
+use sh2_assets::formats::map::MapFile;
 use sh2_core::boat::WaterGridSim;
 use sh2_core::config::WaterQualityMode;
-use sh2_core::effects::{
-    water_base_uv_offset, water_dudv_uv_addition, water_room_profile, ROOM_TOWN_LAKE,
-    WATER_SHORELINE_DEPTH_EXTERIOR_MM, WATER_WORLD_SCALE,
-};
 use sh2_renderer::fog::FogUniforms;
-use sh2_renderer::water::{
-    GpuOarRipple, WaterRippleBuffer, WaterUniforms, DEFAULT_WATER_HEIGHT_MM,
-};
+use sh2_renderer::water::{GpuOarRipple, WaterRippleBuffer, DEFAULT_WATER_HEIGHT_MM};
 use sh2_renderer::{GpuMap, RenderContext, RendererConfig};
 
 use super::harness::{readback_ldr_rgba8, save_png_rgba};
+use super::water_test_helpers::{
+    avg_region_rgb, build_lake_water_uniforms, push_box_batch, push_mat, push_quad,
+    setup_bright_ambient, stitch_side_by_side,
+};
 
-/// Mirrors `water/shader.wgsl` `vs_main` central-difference Y-down normal (`hh_class_water_00.c`
-/// `Object_Draw` `0x0025bd00`).
-fn central_diff_normal_y_down(h_l: f32, h_r: f32, h_d: f32, h_u: f32) -> Vec3 {
-    Vec3::new(h_r - h_l, -1000.0, h_u - h_d).normalize()
+/// Mirrors `water/shader.wgsl` `vs_main` forward-difference Y-down normal (`hh_class_water_00.c`
+/// `Object_Draw` `0x0025bd00`, `500.0` mm spacing, updated in `SH2-483`).
+fn forward_diff_normal_y_down(h00: f32, h10: f32, h01: f32) -> Vec3 {
+    let e1 = Vec3::new(500.0, h10 - h00, 0.0).normalize();
+    let e2 = Vec3::new(0.0, h01 - h00, 500.0).normalize();
+    e1.cross(e2).normalize()
 }
 
 /// Mirrors `SLUS_202.28` `Effect2/hh_class_water_00.c` `Specular_Calculator` (`0x0025bb80`).
@@ -49,15 +49,15 @@ fn ps2_specular(view_dir: Vec3, light_dir: Vec3, normal: Vec3) -> f32 {
 #[test]
 fn sh2_463_water_normal_matches_ps2_y_down_outer_product() {
     // Flat grid yields upward PS2 Y-down normal (0, -1, 0).
-    let flat = central_diff_normal_y_down(0.0, 0.0, 0.0, 0.0);
+    let flat = forward_diff_normal_y_down(0.0, 0.0, 0.0);
     assert!((flat - Vec3::new(0.0, -1.0, 0.0)).length() < 1e-6);
 
-    // Sloped grid matches `sceVu0OuterProduct(e1, e2)` with 500 mm cell spacing (span = 1000 mm).
-    let (h_l, h_r, h_d, h_u) = (-12.0_f32, 38.0_f32, 20.0_f32, -30.0_f32);
-    let e1 = Vec3::new(1000.0, h_r - h_l, 0.0);
-    let e2 = Vec3::new(0.0, h_u - h_d, 1000.0);
+    // Sloped grid matches `sceVu0OuterProduct(e1, e2)` with 500 mm cell spacing.
+    let (h00, h10, h01) = (-12.0_f32, 38.0_f32, -30.0_f32);
+    let e1 = Vec3::new(500.0, h10 - h00, 0.0);
+    let e2 = Vec3::new(0.0, h01 - h00, 500.0);
     let outer = e1.cross(e2).normalize();
-    let shader_n = central_diff_normal_y_down(h_l, h_r, h_d, h_u);
+    let shader_n = forward_diff_normal_y_down(h00, h10, h01);
     assert!(
         (shader_n - outer).length() < 1e-6,
         "shader_n={shader_n:?} must match sceVu0OuterProduct={outer:?}"
@@ -106,189 +106,43 @@ fn sh2_463_ps2_specular_and_fresnel_above_water() {
     assert!(fresnel_steep < fresnel_grazing);
 }
 
-fn push_box_batch(map: &mut MapFile, mat_index: usize, min: Vec3, max: Vec3) {
-    let corners = [
-        [min.x, min.y, min.z],
-        [max.x, min.y, min.z],
-        [max.x, max.y, min.z],
-        [min.x, max.y, min.z],
-        [min.x, min.y, max.z],
-        [max.x, min.y, max.z],
-        [max.x, max.y, max.z],
-        [min.x, max.y, max.z],
-    ];
-    let tris: &[[u32; 3]] = &[
-        [0, 1, 2],
-        [0, 2, 3],
-        [5, 4, 7],
-        [5, 7, 6],
-        [4, 0, 3],
-        [4, 3, 7],
-        [1, 5, 6],
-        [1, 6, 2],
-        [4, 5, 1],
-        [4, 1, 0],
-        [3, 2, 6],
-        [3, 6, 7],
-    ];
-    let mut indices = Vec::with_capacity(tris.len() * 6);
-    for t in tris {
-        indices.extend_from_slice(&[t[0], t[1], t[2], t[0], t[2], t[1]]);
-    }
-    map.batches.push(MapBatch {
-        group: BatchGroup::Opaque,
-        material_index: mat_index,
-        geo_id: 0,
-        bounds_min: [min.x, min.y, min.z],
-        bounds_max: [max.x, max.y, max.z],
-        positions: corners.to_vec(),
-        uvs: vec![[0.0, 0.0]; 8],
-        colors: vec![[255, 255, 255, 255]; 8],
-        normals: vec![[0.0, -1.0, 0.0]; 8],
-        indices,
-    });
-}
-
 fn make_lake_parity_scene_map(water_y: f32) -> MapFile {
     let mut map = MapFile {
         name: "sh2_463_lake_parity".to_string(),
         ..Default::default()
     };
     // `MapMaterial::color` is packed `0xAARRGGBB` in `GpuMap::from_map`.
-    map.materials.push(MapMaterial {
-        mode: 1,
-        texture_id: 0,
-        color: 0xff80_9040, // olive-green lakebed (`R=128, G=144, B=64`)
-        overlay: 0xff00_0000,
-        specularity: 0.0,
-    });
-    map.materials.push(MapMaterial {
-        mode: 1,
-        texture_id: 0,
-        color: 0xffff_2020, // red beacon
-        overlay: 0xff00_0000,
-        specularity: 0.0,
-    });
-    map.materials.push(MapMaterial {
-        mode: 1,
-        texture_id: 0,
-        color: 0xffff_d018, // yellow/amber beacon
-        overlay: 0xff00_0000,
-        specularity: 0.0,
-    });
+    let bed = push_mat(&mut map, 0xff80_9040); // olive-green lakebed
+    let red = push_mat(&mut map, 0xffff_2020); // red beacon
+    let amber = push_mat(&mut map, 0xffff_d018); // yellow/amber beacon
 
     // Sloped submerged lakebed from shallow near shore (`water_y - 200`) to deep bed.
-    map.batches.push(MapBatch {
-        group: BatchGroup::Opaque,
-        material_index: 0,
-        geo_id: 0,
-        bounds_min: [-11_000.0, water_y - 200.0, -9_000.0],
-        bounds_max: [11_000.0, water_y + 1_800.0, 11_000.0],
-        positions: vec![
+    push_quad(
+        &mut map,
+        bed,
+        [
             [-11_000.0, water_y - 200.0, -9_000.0],
             [11_000.0, water_y - 200.0, -9_000.0],
             [11_000.0, water_y + 1_800.0, 11_000.0],
             [-11_000.0, water_y + 1_800.0, 11_000.0],
         ],
-        uvs: vec![[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]],
-        colors: vec![[255, 255, 255, 255]; 4],
-        normals: vec![[0.0, -1.0, 0.0]; 4],
-        indices: vec![0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2],
-    });
+    );
 
     // Left bright red beacon pillar (reflects onto x < 512) and right yellow/amber pillar (x > 640).
     push_box_batch(
         &mut map,
-        1,
+        red,
         Vec3::new(-4_200.0, water_y - 5_500.0, 2_000.0),
         Vec3::new(-2_200.0, water_y + 300.0, 3_600.0),
     );
     push_box_batch(
         &mut map,
-        2,
+        amber,
         Vec3::new(2_200.0, water_y - 5_500.0, 2_000.0),
         Vec3::new(4_200.0, water_y + 300.0, 3_600.0),
     );
 
     map
-}
-
-fn stitch_side_by_side(panels: &[(&[u8], u32, u32)]) -> Vec<u8> {
-    let w = panels[0].1;
-    let h = panels[0].2;
-    let total_w = w * panels.len() as u32;
-    let mut out = vec![0u8; (total_w * h * 4) as usize];
-    for (p_idx, (rgba, _, _)) in panels.iter().enumerate() {
-        let x_off = p_idx as u32 * w;
-        for y in 0..h {
-            let src = (y * w * 4) as usize;
-            let dst = ((y * total_w + x_off) * 4) as usize;
-            out[dst..dst + (w * 4) as usize].copy_from_slice(&rgba[src..src + (w * 4) as usize]);
-        }
-    }
-    out
-}
-
-fn avg_region_rgb(rgba: &[u8], w: u32, x0: u32, y0: u32, x1: u32, y1: u32) -> [f32; 3] {
-    let (mut r, mut g, mut b, mut n) = (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
-    for y in y0..y1 {
-        for x in x0..x1 {
-            let i = ((y * w + x) * 4) as usize;
-            r += f64::from(rgba[i]);
-            g += f64::from(rgba[i + 1]);
-            b += f64::from(rgba[i + 2]);
-            n += 1.0;
-        }
-    }
-    [(r / n) as f32, (g / n) as f32, (b / n) as f32]
-}
-
-struct LakeTestFog {
-    color: [f32; 4],
-    near: f32,
-    far: f32,
-}
-
-fn build_uniforms(
-    vp: Mat4,
-    inv_proj: Mat4,
-    eye: Vec3,
-    mode: WaterQualityMode,
-    reflect: bool,
-    ripples: bool,
-    fog: LakeTestFog,
-) -> WaterUniforms {
-    let timer_ms = 1_500_i64;
-    let profile = water_room_profile(ROOM_TOWN_LAKE, 0).unwrap();
-    let uv_off = water_base_uv_offset(ROOM_TOWN_LAKE, 0, timer_ms, [0.0, 0.0]);
-    WaterUniforms {
-        view_proj: vp.to_cols_array_2d(),
-        inv_proj: inv_proj.to_cols_array_2d(),
-        cam_pos: [eye.x, eye.y, eye.z, 1.0],
-        light_dir: [0.15, -0.92, 0.36, 0.0],
-        water_tint: [0.04, 0.09, 0.12, 0.72],
-        fog_color: fog.color,
-        params: [
-            DEFAULT_WATER_HEIGHT_MM,
-            0.0,
-            if reflect { 1.0 } else { 0.0 },
-            if ripples { 1.0 } else { 0.0 },
-        ],
-        fog_and_spec: [fog.near, fog.far, 0.78, 0.45],
-        enhance_params: [
-            mode.shader_mode(),
-            water_dudv_uv_addition(timer_ms),
-            profile.dudv_scale,
-            profile.dudv_spec_scale,
-        ],
-        caustics_and_shore: [
-            profile.spec_mult,
-            profile.spec_uv_mult,
-            WATER_SHORELINE_DEPTH_EXTERIOR_MM,
-            0.0,
-        ],
-        base_uv_offset: [uv_off[0], uv_off[1], WATER_WORLD_SCALE, 0.0],
-    }
 }
 
 #[test]
@@ -318,19 +172,7 @@ fn sh2_463_lake_water_1280x720_reflection_refraction_and_fog() {
 
     let fog_color = [0.22_f32, 0.26, 0.30, 0.85];
     let (fog_near, fog_far) = (10_000.0_f32, 48_000.0_f32);
-    ctx.set_room_clear_color(false, None);
-    ctx.update_spotlight(&sh2_renderer::light::SpotlightUniforms {
-        ambient_tint: [1.0, 1.0, 1.0, 1.0],
-        map_ambient_c19: [1.0, 1.0, 1.0, 1.0],
-        fill_and_range: [0.0, 200_000.0, 0.0, 0.0],
-        parallel_dirs: [
-            [0.2, -0.9, -0.3, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ],
-        parallel_colors: [[0.8, 0.8, 0.8, 1.0], [0.0; 4], [0.0; 4]],
-        ..Default::default()
-    });
+    setup_bright_ambient(&ctx);
     ctx.update_fog(&FogUniforms {
         fog_color,
         fog_near,
@@ -354,18 +196,18 @@ fn sh2_463_lake_water_1280x720_reflection_refraction_and_fog() {
     let render = |mode, reflect, use_ripples| {
         ctx.water_reflection_pass_enabled
             .store(reflect, std::sync::atomic::Ordering::Relaxed);
-        let u = build_uniforms(
+        let u = build_lake_water_uniforms(
             vp,
             inv_proj,
             eye,
+            DEFAULT_WATER_HEIGHT_MM,
             mode,
             reflect,
             use_ripples,
-            LakeTestFog {
-                color: fog_color,
-                near: fog_near,
-                far: fog_far,
-            },
+            fog_color,
+            fog_near,
+            fog_far,
+            0.78,
         );
         ctx.water_pipeline.update(&ctx.queue, &u, &ripples);
         ctx.render_scene(Some(&scene_gpu), None, &[]);

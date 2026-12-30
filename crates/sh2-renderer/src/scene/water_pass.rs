@@ -7,10 +7,11 @@ use crate::frustum::Frustum;
 use crate::{MapDrawItem, RenderContext, SkeletalDrawItem};
 
 impl RenderContext {
-    /// Encodes Pass 0c (Toluca Lake Planar Reflection Pass) into `encoder` when both
-    /// `lake_water_enabled` and `water_reflection_pass_enabled` are active, using the dedicated
-    /// [`Self::water_camera_buffer`] and [`Self::water_geometry_bind_group`] so the entire frame
-    /// submits in a single `CommandEncoder` (`SH2-182`).
+    /// Encodes Pass 0c (Exterior Planar Water Reflection Pass) into `encoder` when
+    /// `water_reflection_pass_enabled` and any of `lake_water_enabled`, `forest_water_enabled`,
+    /// or `toluca_water_enabled` are active, using the dedicated [`Self::water_camera_buffer`] and
+    /// [`Self::water_geometry_bind_group`] so the entire frame submits in a single
+    /// `CommandEncoder` (`SH2-182`).
     pub(super) fn encode_water_reflection_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -18,16 +19,16 @@ impl RenderContext {
         skeletal_meshes: &[SkeletalDrawItem],
         vis_filter: Option<&MapPartVisibilityFilter>,
     ) {
-        let any_water = self
+        let draw_lake = self
             .lake_water_enabled
-            .load(std::sync::atomic::Ordering::Relaxed)
-            || self
-                .forest_water_enabled
-                .load(std::sync::atomic::Ordering::Relaxed)
-            || self
-                .toluca_water_enabled
-                .load(std::sync::atomic::Ordering::Relaxed);
-        if !any_water
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let draw_forest = self
+            .forest_water_enabled
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let draw_toluca = self
+            .toluca_water_enabled
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if (!draw_lake && !draw_forest && !draw_toluca)
             || !self
                 .water_reflection_pass_enabled
                 .load(std::sync::atomic::Ordering::Relaxed)
@@ -37,10 +38,19 @@ impl RenderContext {
         let Ok(main_cam) = self.last_camera_uniforms.lock().map(|g| *g) else {
             return;
         };
-        let plane_y = f32::from_bits(
-            self.water_plane_height_mm
-                .load(std::sync::atomic::Ordering::Relaxed),
-        );
+        // Read `water_pipeline.plane_height_mm()` when only the 48×48 lake pipeline is active so
+        // direct `ctx.water_pipeline.update(...)` calls cannot desync reflection `plane_y`.
+        // Note: all exterior water passes share a single 512×512 reflection target; when multiple
+        // exterior water flags are enabled simultaneously, `plane_y` falls back to
+        // `self.water_plane_height_mm` (last updated by `update_{lake,forest,toluca}_water`).
+        let plane_y = if draw_lake && !draw_forest && !draw_toluca {
+            self.water_pipeline.plane_height_mm()
+        } else {
+            f32::from_bits(
+                self.water_plane_height_mm
+                    .load(std::sync::atomic::Ordering::Relaxed),
+            )
+        };
         let main_vp = glam::Mat4::from_cols_array_2d(&main_cam.view_proj);
         let refl_vp = crate::water::mirrored_reflection_view_proj(main_vp, plane_y);
         let refl_frustum = Frustum::from_view_proj(refl_vp);
@@ -67,7 +77,10 @@ impl RenderContext {
                 main_cam.inv_view_proj
             },
             // Discard submerged geometry below the water plane in PS2 Y-down (`y <= plane_y`
-            // => `-y + plane_y >= 0`) so lakebeds never occlude reflected above-water landmarks.
+            // => `-y + plane_y >= 0`) with `0.0 mm` bias (`SH2-483`): unlike wall-mirror decals
+            // (`mirror_pass.rs:42` `+0.5 mm`), empirically verified `0.5/2.0/5.0 mm` biases leak
+            // submerged beds immediately under `plane_y` while `0.0 mm` shows zero seam gaps on
+            // retail `cd01.map` pier/pilings (max 0-3/255 delta in NativeEnhanced).
             clip_plane: [0.0, -1.0, 0.0, plane_y],
         };
         self.queue.write_buffer(

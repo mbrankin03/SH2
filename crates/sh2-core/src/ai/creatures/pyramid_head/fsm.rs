@@ -160,8 +160,8 @@ impl PyramidHeadController {
                 // 3. Swing (`2`, `0x32`): `dist < 900.0` && `|angle| < 10°`
                 // 4. Shove (`4`, `0x34`): `dist < 500.0` && `-40° < signed_angle < +30°`
                 // `enREDCanSeePlayer` (`SLUS_202.28` `0x0015f530:1106` / `sh2pc.exe` `0x004bf340`)
-                // calls `enCheckPath2` (`0x00145440` / `0x004a9d20`: `from.y - 850.0` mm, `NoThru`,
-                // no forbidden-area test).
+                // calls `enCheckPath2` (`0x00145440` / `0x004a9d20` -> `0x004a7550`: `from.y - 850.0`
+                // mm, retail `EyeRayMode::Thru`, no forbidden-area test).
                 let los_clear = !wall_source.has_geometry()
                     || check_path2_ray(
                         PathEnemyType::PyramidHead,

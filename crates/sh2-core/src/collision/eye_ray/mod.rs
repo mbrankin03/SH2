@@ -385,11 +385,13 @@ impl CollisionWorld {
     }
 
     /// `SpatialGrid`-accelerated AI line-of-sight probe parameterized by [`EyeRayMode`]
-    /// (`clCheckHitEyes` `SLUS_202.28` `0x00138ea0`):
+    /// (`clCheckHitEyes` `SLUS_202.28` `0x00138ea0` / `sh2pc.exe` `FUN_00527c00` `0x00527c00`):
     /// - [`EyeRayMode::AllNoThru`] (`2`): `enCheckHitEyes` (`0x00145540` / `sh2pc.exe` `0x004aa920`).
-    /// - [`EyeRayMode::NoThru`] (`0`): `enCheckHitEyes2` (`0x00145770`; skips `material == 12` and
-    ///   excludes `swd`). Note: retail `sh2pc.exe` `FUN_004a7550` (`0x004a7550`) drifted to mode `1`
-    ///   (`Thru`, skipping `9, 11, 12`).
+    /// - [`EyeRayMode::Thru`] (`1`): retail `enCheckHitEyes2` (`sh2pc.exe` `FUN_004a7550`
+    ///   `0x004a7550` -> `FUN_00527c00(..., 1)`; skips `swd` and `Thru` materials `9, 11, 12`.
+    ///   Jul 13, 2001 `SLUS_202.28` prototype `0x00145770` used mode `0` `NoThru`).
+    /// - [`EyeRayMode::NoThru`] (`0`): `enCheckPlayerHitEyes` (`SLUS_202.28` `0x00145920` /
+    ///   `sh2pc.exe` `FUN_004a7630` `0x004a7630`; skips `swd` and `material == 12`).
     ///
     /// - Returns **negative Euclidean distance** (`-dist`) when line-of-sight is **clear** (`< 0.0`).
     /// - Returns **positive hit distance** (`+hit_dist >= 0.0`) when occluded.

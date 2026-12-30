@@ -109,8 +109,10 @@ pub fn wall_source_has_geometry(wall_source: AiWallSource<'_>) -> bool {
 
 /// Evaluate `enCheckPath2` (`SLUS_202.28` `0x00145440` / `sh2pc.exe` `0x004a9d20`) for `enemy_type`,
 /// elevating both endpoints horizontally to `from.y + path2_ray_y_offset_mm(enemy_type)` and
-/// invoking `enCheckHitEyes2` (`SLUS_202.28` `0x00145770`, `EyeRayMode::NoThru`, no forbidden-area
-/// test). Note: retail `sh2pc.exe` `FUN_004a7550` (`0x004a7550`) drifted to mode `1` (`Thru`).
+/// invoking final retail `enCheckHitEyes2` (`sh2pc.exe` `FUN_004a7550` `0x004a7550` ->
+/// `FUN_00527c00(..., 1)`, `EyeRayMode::Thru`: skips `swd` and materials `9, 11, 12`; no
+/// forbidden-area test). Note: Jul 13, 2001 PS2 prototype `SLUS_202.28` `enCheckHitEyes2`
+/// (`0x00145770`) used mode `0` (`NoThru`), fixed to `Thru` before final retail master.
 ///
 /// - Returns **negative distance** (`-dist_mm`) when the segment is clear.
 /// - Returns **positive hit distance** (`+hit_dist_mm >= 0.0`) when occluded.
@@ -126,7 +128,7 @@ pub fn check_path2_ray(
     if !wall_source.has_geometry() {
         return -eye_from.distance(eye_to);
     }
-    wall_source.check_hit_eyes_no_thru(eye_from, eye_to)
+    wall_source.check_hit_eyes_thru(eye_from, eye_to)
 }
 
 /// Evaluate `enCheckPath` (`SLUS_202.28` `0x00145350` / `sh2pc.exe` `0x004aac90`) for `enemy_type`,

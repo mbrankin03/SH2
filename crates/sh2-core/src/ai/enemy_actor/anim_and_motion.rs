@@ -179,10 +179,11 @@ impl EnemyActor {
         }
     }
 
-    /// Apply hitback impulse displacement from `enMoveExec` (`0x00143aa0` lines 2113–2140).
-    pub fn step_hitback(&mut self) {
+    /// Apply hitback impulse displacement from `enMoveExec` (`0x00143aa0` lines 2113–2140)
+    /// scaled to the PS2 30 Hz decay rate for frame delta `dt` seconds.
+    pub fn step_hitback(&mut self, dt: f32) {
         let radius = self.size().radius;
-        let disp = self.stats_mut().step_hit_back(radius);
+        let disp = self.stats_mut().step_hit_back(radius, dt);
         if disp != Vec3::ZERO {
             let next = self.position() + disp;
             self.set_position(next);

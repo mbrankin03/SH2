@@ -370,7 +370,7 @@ impl AiSubsystem {
             enemy
                 .controller
                 .update_with_context(target, self.lighting, self.difficulty, ctx, dt);
-            enemy.step_hitback();
+            enemy.step_hitback(dt);
             if let Some(world) = collision {
                 if enemy.should_resolve_world_collision() {
                     let sz = enemy.size();

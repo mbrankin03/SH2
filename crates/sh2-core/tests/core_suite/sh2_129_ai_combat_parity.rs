@@ -43,14 +43,14 @@ fn golden_en_reduce_hp_hitback_and_endurance_cap() {
     assert_eq!(stats.endurance, 165.0);
     assert_eq!(stats.hitback_speed, 80.0);
 
-    // `enMoveExec` (`0x00143aa0`): hitback decays `* 0.5` per frame, clamped to `radius - 50.0` (100mm for SCU 150mm).
-    let d1 = stats.step_hit_back(150.0);
+    // `enMoveExec` (`0x00143aa0`): hitback decays `* 0.5` per 30 Hz PS2 tick, clamped to `radius - 50.0` (100mm for SCU 150mm).
+    let d1 = stats.step_hit_back(150.0, 1.0 / 30.0);
     assert!((d1.z - 40.0).abs() < 1e-4);
     assert!((stats.hitback_speed - 40.0).abs() < 1e-4);
 
     // Clamp test: large impulse `sp = 150.0` -> `hitback_speed = 300.0`, step 1 = `150.0` clamped to `150.0 - 50.0 = 100.0`.
     stats.set_hit_back([1.0, 0.0], 150.0);
-    let d_clamped = stats.step_hit_back(150.0);
+    let d_clamped = stats.step_hit_back(150.0, 1.0 / 30.0);
     assert!((d_clamped.x - 100.0).abs() < 1e-4);
 
     // `enAddEnduranceDT` (`0x00142310`): endurance recovery is capped at `min(max_endurance, current_hp)`.

@@ -24,7 +24,7 @@ impl EddieController {
         }
         // `enEDBCtrlSearch` `0x0014ac80:799-802`:
         // `vel = ((vel + sway) - ang * 0.0001) * 0.9; ang += vel;`
-        let s = c.dt * 30.0;
+        let s = c.dt * crate::ai::creatures::PS2_ENEMY_TICK_HZ;
         let next_vel = ((self.search_sway_vel + c.search_sway_sample * s.sqrt())
             - self.search_sway_ang * 0.0001 * s)
             * 0.9_f32.powf(s);

@@ -4,6 +4,7 @@
 //! - `SLUS_202.28`: `0x002a9ce0` (`door_pos`), `0x002a9cf0` (`room_corner[6]`), `0x002aa070..0x002aa248`, `0x0014ddd0` (`enNIKCtrlMain`).
 //! - `sh2pc.exe`: `0x004b1050..0x004b1360` (retail HP/speed/punch-limit retuning), `0x004b34a0`/`0x004b4220` (`+6` attack ID shift).
 
+use crate::ai::creatures::PS2_ENEMY_TICK_HZ;
 use glam::Vec3;
 
 /// Retail PC Eddie Room 1 HP table (`sh2pc 0x004b1360`; SLUS `0x002aa070` had `500.0` for Beginner).
@@ -248,7 +249,6 @@ impl HangingMeatPendulum {
     /// `Enemy/en_edb.c:2398-2422`: `vel -= disp * dt * 2.0`, `vel *= 1.0 - dt * 3.0`,
     /// `disp += vel * (dt * 30.0)` matching 30 Hz PS2 `disp += vel` framerate-independently).
     pub fn update(&mut self, dt: f32) {
-        const PS2_ENEMY_TICK_HZ: f32 = 30.0;
         let damp = (1.0 - dt * 3.0).max(0.0);
         self.vel_xz.0 = (self.vel_xz.0 - self.disp_xz.0 * dt * 2.0) * damp;
         self.vel_xz.1 = (self.vel_xz.1 - self.disp_xz.1 * dt * 2.0) * damp;

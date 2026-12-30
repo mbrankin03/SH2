@@ -15,9 +15,10 @@ impl AiSubsystem {
         mary_swarm_spawn: Option<(Vec3, f32)>,
         dt: f32,
     ) {
-        // Decay existing tribe alert TTLs (`enExecTask` `0x001413f0` lines 272–282), then post
+        // Decay existing tribe alert TTLs at the PS2 30 Hz task rate (`enExecTask` `0x001413f0`
+        // lines 272–282 / `sh2pc.exe` `FUN_004a8d70` `0x004a8d70` lines 6833–6844), then post
         // newly emitted alerts so same-frame listeners can observe them on the next tick.
-        self.tribe_bus.tick();
+        self.tribe_bus.tick_with_dt(dt);
         for &(radius, tribe_id, msg_type, pos, ttl) in &self.scratch_pending_tribe_posts {
             self.tribe_bus.post(radius, tribe_id, msg_type, pos, ttl);
         }

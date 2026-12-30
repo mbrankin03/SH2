@@ -469,7 +469,7 @@ impl EnemyActor {
 
     /// Force a regular non-boss enemy into downed state for stomp/kick testing.
     ///
-    /// Boss FSM transitions live exclusively in [`super::boss_damage`]; calling this helper on a
+    /// Boss FSM transitions live exclusively in `super::boss_damage`; calling this helper on a
     /// boss only updates stats/clip without transitioning its inner boss FSM.
     pub fn force_downed(&mut self, down_secs: f32) {
         self.stats_mut().down_timer = down_secs;

@@ -26,7 +26,7 @@ impl EnemyActor {
     /// `en{SCU,MKN,NSE}CtrlDamage` `0x00162bf0`, `0x001558a0`, `0x00158750`).
     ///
     /// All 6 bosses (`PyramidHead`, `TwinPyramidHead`, `FleshLips`, `AbstractDaddy`, `Eddie`,
-    /// `MaryBoss`) are intercepted by [`super::boss_damage::try_receive_boss_hit`]; the remainder
+    /// `MaryBoss`) are intercepted by `super::boss_damage::try_receive_boss_hit`; the remainder
     /// handles regular non-boss enemies (`LyingFigure`, `Mannequin`, `Nurse`, `Creeper`,
     /// `Mandarin`, `RoomInsect`).
     pub fn receive_hit_with_overflow_and_rng(

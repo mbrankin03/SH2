@@ -1,4 +1,4 @@
-//! Triage report & anomaly gallery writer for the autonomous 214-room visual sweep (`SH2-290`).
+//! Triage report & anomaly gallery writer for the autonomous 212-room visual sweep (`SH2-290`).
 //!
 //! Writes `<out_dir>/report.json` and `<out_dir>/index.html`, and emits a 4-frame contact strip
 //! PNG plus an amplified magenta diff-heatmap PNG **only for flagged rooms** so clean sweeps

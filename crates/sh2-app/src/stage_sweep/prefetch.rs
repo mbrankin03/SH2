@@ -17,7 +17,7 @@ use sh2_renderer::{
     PreparedGpuTexture, RenderContext,
 };
 
-use super::allowlist::filter_allowlisted_anomalies;
+use super::allowlist::filter_allowlisted_anomalies_for_mode;
 use super::catalog::{SweepRoomTarget, SweepTargetKind};
 use super::metrics::{
     compute_luminance_and_void, evaluate_anomalies, rgba_to_luma_bt601, AnomalyFlag,
@@ -175,7 +175,7 @@ pub(super) fn finalize_audit_entry(
 
     let raw_flags = evaluate_anomalies(&luma, &osc, &spatial, thresholds);
     let (anomalies, allowlisted_anomalies) =
-        filter_allowlisted_anomalies(&target.room_id, &raw_flags);
+        filter_allowlisted_anomalies_for_mode(&target.room_id, mode, &raw_flags);
     let passed = anomalies.is_empty();
 
     let (strip_png, heatmap_png) = if !passed {

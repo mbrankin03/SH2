@@ -1,4 +1,4 @@
-use super::super::DEFAULT_EXCLUDED_WALL_MAP_TIDS;
+use super::super::{DEFAULT_EXCLUDED_CORRUPT_4K_MAP_TIDS, DEFAULT_EXCLUDED_WALL_MAP_TIDS};
 use super::*;
 use crate::formats::dxt::encode_dds_rgba;
 
@@ -15,11 +15,63 @@ fn with_excluded_4k_map_tids_tracks_denylisted_ids() {
             "with_4k_dir must pre-seed DEFAULT_EXCLUDED_WALL_MAP_TIDS tid={tid}"
         );
     }
+    for &tid in DEFAULT_EXCLUDED_CORRUPT_4K_MAP_TIDS {
+        assert!(
+            loader.is_4k_map_tid_excluded(tid),
+            "with_4k_dir must pre-seed DEFAULT_EXCLUDED_CORRUPT_4K_MAP_TIDS tid={tid}"
+        );
+    }
     for tid in [3609, 5063, 5529, 5897, 5542, 4341, 6224] {
         assert!(
             !loader.is_4k_map_tid_excluded(tid),
             "Non-smudgy / Lanczos4 tid={tid} must NOT be excluded by default"
         );
+    }
+}
+
+#[test]
+fn default_excluded_corrupt_4k_map_tid_5787_preserves_rr91_window_glass() {
+    let resolver = crate::resolver::AssetPathResolver::resolve();
+    if !resolver.data_dir.join("bg/rr/rr91.map").is_file() {
+        return;
+    }
+    let loader = TextureLoader::new(&resolver.data_dir, resolver.sh2e_dir.as_deref());
+    assert_eq!(DEFAULT_EXCLUDED_CORRUPT_4K_MAP_TIDS, &[5787]);
+    assert!(loader.is_4k_map_tid_excluded(5787));
+    assert!(loader.load_4k_map_texture_dds(5787).is_none());
+    assert!(loader.load_4k_map_texture_override(5787).is_none());
+    assert!(loader.load_4k_normal_dds_for_mode(5787, false).is_none());
+    assert!(loader.load_4k_normal_dds_for_mode(5787, true).is_none());
+    assert!(loader.load_4k_normal_map_override(5787).is_none());
+    assert!(loader
+        .load_4k_neural_pbr_normal_map_override(5787)
+        .is_none());
+
+    // Positive control when the 4K pack is present: neighboring `rr91` texture `5786` remains enabled.
+    if loader.ai_4k_dir().is_some() {
+        assert!(
+            loader.load_4k_map_texture_dds(5786).is_some(),
+            "rr91 tid=5786 must remain enabled so tid=5787 exclusion is verified selectively"
+        );
+    }
+
+    let sh2e = loader
+        .load_sh2e_map("bg/rr/rr91.map", "rr91")
+        .expect("load sh2e rr91.map");
+    let hd4k = loader
+        .load_map_with_hd_overrides("bg/rr/rr91.map", "rr91")
+        .expect("load 4k rr91.map");
+    let sh2e_5787 = sh2e.textures.get(&5787).expect("sh2e 5787");
+    let hd4k_5787 = hd4k.textures.get(&5787).expect("4k 5787");
+    assert_eq!(
+        (hd4k_5787.width, hd4k_5787.height, hd4k_5787.kind),
+        (sh2e_5787.width, sh2e_5787.height, sh2e_5787.kind),
+        "rr91 tid=5787 must skip corrupt 4K DDS and keep sh2e/retail 512x512 DXT3"
+    );
+    assert_eq!(hd4k_5787.data, sh2e_5787.data);
+    if loader.ai_4k_dir().is_some() {
+        let hd4k_5786 = hd4k.textures.get(&5786).expect("4k 5786");
+        assert_eq!((hd4k_5786.width, hd4k_5786.height), (2048, 2048));
     }
 }
 

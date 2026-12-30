@@ -1,5 +1,5 @@
-//! Pipelined 2-slot double-buffered GPU readback ring and micro-walk/pan frame sequence
-//! executor for [`super::harness::HeadlessRoomHarness`] (`SH2-290`).
+//! Pipelined 2-slot double-buffered GPU readback ring and pure yaw-pan frame sequence
+//! executor for [`super::harness::HeadlessRoomHarness`] (`SH2-290`, `SH2-484`).
 
 use std::sync::mpsc;
 
@@ -14,8 +14,17 @@ use super::oscillation::RotationReprojection;
 use super::prefetch::configure_room_environment;
 use super::report::VisualSweepMode;
 
-/// Micro-walk forward step per frame in PS2 world millimeters (`SH2-290`).
-pub const MICRO_WALK_MM_PER_TICK: f32 = 2.0;
+/// Micro-walk forward step per frame in PS2 world millimeters (`SH2-290`, `SH2-484`).
+///
+/// Set to `0.0` (pure yaw pan) because [`RotationReprojection::from_views`] strips camera
+/// translation (`m.w_axis = Vec4::W`), forming an exact 2D pure-rotation homography. Non-zero
+/// forward translation (`2.0 mm/tick`) violated that assumption on near-field geometry, creating
+/// false-positive parallax oscillation on static grazing walls and foreground grates (`ma13`
+/// Enhanced `50.03 -> 11.81`, `ps109` Vanilla/Enhanced `41.30/51.19 -> 16.45/16.74`, `rr41`
+/// Vanilla `32.67 -> 26.89`, `rr25` Vanilla `31.59 -> 27.52`, `ps113` Enhanced `33.05 -> 23.24`,
+/// `rr49` Enhanced `31.45 -> 25.22`), while pure `+0.5°/tick` yaw rotation still shifts clip
+/// depth and subpixel sampling every frame to catch Z-fighting, dropouts, and alpha-test flicker.
+pub const MICRO_WALK_MM_PER_TICK: f32 = 0.0;
 
 /// Deterministic yaw pan per frame in degrees (`SH2-290`).
 pub const MICRO_PAN_DEG_PER_TICK: f32 = 0.5;
@@ -36,7 +45,7 @@ const SWEEP_VFOV_DEG: f32 = 50.0;
 /// ceiling-less PS2 indoor rooms frame walls & floor rather than empty sky above walls.
 const LOOK_DOWN_OFFSET_MM: f32 = 300.0;
 
-/// Output of one pipelined micro-walk/pan render sequence.
+/// Output of one pipelined pure yaw-pan render sequence.
 pub(super) struct SequenceReadback {
     pub frames: Vec<Vec<u8>>,
     pub spatial: SpatialInvariants,
@@ -76,8 +85,9 @@ impl ReadbackRing {
         }
     }
 
-    /// Renders `frame_count` frames with the deterministic micro-walk (`+2 mm/tick`) + yaw pan
-    /// (`+0.5°/tick`) stimulus, overlapping GPU execution with CPU readback across the 2 slots.
+    /// Renders `frame_count` frames with the deterministic pure yaw pan (`+0.5°/tick`,
+    /// `MICRO_WALK_MM_PER_TICK = 0.0`) stimulus, overlapping GPU execution with CPU readback
+    /// across the 2 slots.
     pub(super) fn render_pipelined_sequence(
         &self,
         ctx: &RenderContext,
@@ -108,18 +118,21 @@ impl ReadbackRing {
 
         for t in 0..frame_count {
             let yaw = target.initial_yaw_rad + (t as f32) * MICRO_PAN_DEG_PER_TICK.to_radians();
-            let walk_mm = (t as f32) * MICRO_WALK_MM_PER_TICK;
-            let base_fwd = Vec3::new(
-                target.initial_yaw_rad.sin(),
-                0.0,
-                target.initial_yaw_rad.cos(),
-            );
             let fwd = Vec3::new(yaw.sin(), 0.0, yaw.cos());
 
+            let (dx, dz) = if MICRO_WALK_MM_PER_TICK != 0.0 {
+                let walk_mm = (t as f32) * MICRO_WALK_MM_PER_TICK;
+                (
+                    target.initial_yaw_rad.sin() * walk_mm,
+                    target.initial_yaw_rad.cos() * walk_mm,
+                )
+            } else {
+                (0.0, 0.0)
+            };
             let eye = Vec3::new(
-                target.spawn_pos_mm[0] + base_fwd.x * walk_mm,
+                target.spawn_pos_mm[0] + dx,
                 target.spawn_pos_mm[1] - SWEEP_EYE_HEIGHT_MM,
-                target.spawn_pos_mm[2] + base_fwd.z * walk_mm,
+                target.spawn_pos_mm[2] + dz,
             );
             let look_target = eye + fwd * LOOK_AHEAD_MM + Vec3::new(0.0, LOOK_DOWN_OFFSET_MM, 0.0);
 

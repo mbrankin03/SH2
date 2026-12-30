@@ -1,4 +1,4 @@
-//! Headless stage & 214-room visual, luminance, and 16×16-tile oscillation sweep subsystem
+//! Headless stage & 212-room visual, luminance, and 16×16-tile oscillation sweep subsystem
 //! (`--smoke-sweep-all-stages` and `--visual-sweep-all-rooms`, `SH2-290`).
 
 pub mod allowlist;
@@ -68,7 +68,7 @@ pub struct VisualSweepConfig {
     pub out_dir: PathBuf,
     /// Rendering modes to audit per room (default: `[VanillaPs2, Enhanced]`).
     pub modes: Vec<VisualSweepMode>,
-    /// Consecutive micro-walk frames per `(room, mode)` (default: `16`).
+    /// Consecutive pure yaw-pan frames per `(room, mode)` (default: `16`).
     pub frame_count: usize,
     /// Optional room filter / cap.
     pub filter: CatalogFilter,

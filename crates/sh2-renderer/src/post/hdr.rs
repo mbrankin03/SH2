@@ -119,11 +119,13 @@ pub struct HdrBindGroupInputs<'a> {
     pub prev_frame_hdr_view: &'a wgpu::TextureView,
 }
 
-/// Shared GPU views and buffers used to allocate [`HdrOutputResources`] (`SH2-469`).
+/// Shared GPU views and buffers used to allocate [`HdrOutputResources`] (`SH2-469`, `SH2-504`).
 pub struct HdrOutputTargetInputs<'a> {
     pub post_buffer: &'a wgpu::Buffer,
     pub fog_color_view: &'a wgpu::TextureView,
     pub hdr_color_view: &'a wgpu::TextureView,
+    /// Optional Pre-Grain SMAA output view for zero-copy SMAA -> HDR scRGB wiring (`SH2-504`).
+    pub smaa_output_view: Option<&'a wgpu::TextureView>,
     pub noise_view: &'a wgpu::TextureView,
     pub noise_sampler: &'a wgpu::Sampler,
     pub depth_view: &'a wgpu::TextureView,
@@ -370,6 +372,8 @@ pub struct HdrOutputResources {
     pub prev_frame_view: wgpu::TextureView,
     pub fog_bind_group: wgpu::BindGroup,
     pub direct_bind_group: wgpu::BindGroup,
+    /// Zero-copy bind group sampling `smaa.output_view` directly when Pre-Grain SMAA 1x is active (`SH2-504`).
+    pub smaa_bind_group: Option<wgpu::BindGroup>,
 }
 
 impl HdrOutputResources {
@@ -438,6 +442,21 @@ impl HdrOutputResources {
                 prev_frame_hdr_view: &prev_frame_view,
             },
         );
+        let smaa_bind_group = inputs.smaa_output_view.map(|smaa_view| {
+            pipeline.create_bind_group(
+                device,
+                HdrBindGroupInputs {
+                    post_buffer: inputs.post_buffer,
+                    src_view: smaa_view,
+                    dst_view: &output_view,
+                    noise_view: inputs.noise_view,
+                    noise_sampler: inputs.noise_sampler,
+                    depth_view: inputs.depth_view,
+                    camera_buffer: inputs.camera_buffer,
+                    prev_frame_hdr_view: &prev_frame_view,
+                },
+            )
+        });
         Self {
             output_texture,
             output_view,
@@ -445,6 +464,7 @@ impl HdrOutputResources {
             prev_frame_view,
             fog_bind_group,
             direct_bind_group,
+            smaa_bind_group,
         }
     }
 }

@@ -86,6 +86,7 @@ impl RenderContext {
         // When `shadow_after_fog` is true, Pass 1.5/1.5b has not written `screen_shadow_view`
         // for this frame yet, so bind `bind_group_pre_shadow` (1x1 zero fallback) to avoid
         // 1-frame stale shadow ghosting during camera motion (`SH2-442`).
+        let mut gtao_fog_bg: Option<std::sync::Arc<wgpu::BindGroup>> = None;
         if self
             .contact_gtao_enabled
             .load(std::sync::atomic::Ordering::Relaxed)
@@ -107,31 +108,40 @@ impl RenderContext {
                         cpass.set_bind_group(0, gtao_bg, &[]);
                         cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
                     }
-                    encoder.copy_texture_to_texture(
-                        wgpu::ImageCopyTexture {
-                            texture: &gtao.color_texture,
-                            mip_level: 0,
-                            origin: wgpu::Origin3d::ZERO,
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        wgpu::ImageCopyTexture {
-                            texture: &self.hdr_color_texture,
-                            mip_level: 0,
-                            origin: wgpu::Origin3d::ZERO,
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        wgpu::Extent3d {
-                            width: self.config.width.max(1),
-                            height: self.config.height.max(1),
-                            depth_or_array_layers: 1,
-                        },
-                    );
+                    if self.config.enable_fog {
+                        // Zero-copy GTAO -> Fog (`SH2-504`): bind `gtao.color_view` directly as
+                        // `FogComputePipeline`'s input instead of copying `gtao.color_texture`
+                        // back into `hdr_color_texture` (~132 MB/frame saved at 4K).
+                        gtao_fog_bg = Some(std::sync::Arc::clone(&gtao.fog_bind_group));
+                    } else {
+                        // Fog-disabled fallback: downstream overlays and direct post/SMAA paths
+                        // render into and read from `hdr_color_texture`.
+                        encoder.copy_texture_to_texture(
+                            wgpu::ImageCopyTexture {
+                                texture: &gtao.color_texture,
+                                mip_level: 0,
+                                origin: wgpu::Origin3d::ZERO,
+                                aspect: wgpu::TextureAspect::All,
+                            },
+                            wgpu::ImageCopyTexture {
+                                texture: &self.hdr_color_texture,
+                                mip_level: 0,
+                                origin: wgpu::Origin3d::ZERO,
+                                aspect: wgpu::TextureAspect::All,
+                            },
+                            wgpu::Extent3d {
+                                width: self.config.width.max(1),
+                                height: self.config.height.max(1),
+                                depth_or_array_layers: 1,
+                            },
+                        );
+                    }
                 }
             }
         }
 
         if self.config.enable_fog {
-            let fog_bg = self.fog_bind_group();
+            let fog_bg = gtao_fog_bg.unwrap_or_else(|| self.fog_bind_group());
             {
                 let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("Volumetric Fog Compute Pass"),
@@ -213,7 +223,7 @@ impl RenderContext {
                             }),
                             stencil_ops: Some(wgpu::Operations {
                                 load: wgpu::LoadOp::Load,
-                                store: wgpu::StoreOp::Store,
+                                store: wgpu::StoreOp::Discard,
                             }),
                         }),
                         timestamp_writes: None,
@@ -268,7 +278,7 @@ impl RenderContext {
                             }),
                             stencil_ops: Some(wgpu::Operations {
                                 load: wgpu::LoadOp::Load,
-                                store: wgpu::StoreOp::Store,
+                                store: wgpu::StoreOp::Discard,
                             }),
                         }),
                         timestamp_writes: None,
@@ -319,7 +329,7 @@ impl RenderContext {
                             }),
                             stencil_ops: Some(wgpu::Operations {
                                 load: wgpu::LoadOp::Load,
-                                store: wgpu::StoreOp::Store,
+                                store: wgpu::StoreOp::Discard,
                             }),
                         }),
                         timestamp_writes: None,
@@ -377,7 +387,7 @@ impl RenderContext {
                         }),
                         stencil_ops: Some(wgpu::Operations {
                             load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
+                            store: wgpu::StoreOp::Discard,
                         }),
                     }),
                     timestamp_writes: None,

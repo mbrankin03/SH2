@@ -132,6 +132,29 @@ impl RenderContext {
         if let Ok(mut g) = self.fog_bind_group.write() {
             *g = bg;
         }
+        if let Ok(mut gtao_guard) = self.gtao_resources.write() {
+            if let Some(ref mut gtao) = *gtao_guard {
+                gtao.fog_bind_group = Arc::new(Self::create_fog_bind_group(
+                    &self.device,
+                    &self.fog_pipeline,
+                    &self.fog_buffer,
+                    &self.camera_buffer,
+                    &self.spotlight_buffer,
+                    &self.depth_sample_view,
+                    &gtao.color_view,
+                    &self.fog_color_view,
+                    &self.shadow_depth_view,
+                    &self.fog_noise_view,
+                    &self.fog_noise_sampler,
+                    &self.cluster_uniform_buffer,
+                    &self.cluster_lights_buffer,
+                    &self.cluster_grid_buffer,
+                    &self.cluster_light_indices_buffer,
+                    &self.shadow_atlas_uniform_buffer,
+                    atlas_view,
+                ));
+            }
+        }
     }
 
     pub(crate) fn ensure_pcss_shadow_allocated(&self) {

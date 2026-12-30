@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::post;
 
-use super::{GtaoTargetResources, RenderContext};
+use super::{GtaoTargetResources, RenderContext, SmaaTargetResources};
 
 impl RenderContext {
     // ── Bind-group accessors (RwLock<Arc<wgpu::BindGroup>>) ─────────────────────────────────────
@@ -116,20 +116,58 @@ impl RenderContext {
 
     // ── 1. SMAA 1x lazy resources ───────────────────────────────────────────────────────────────
 
+    pub(super) fn build_smaa_resources(&self, width: u32, height: u32) -> SmaaTargetResources {
+        let smaa = post::smaa::SmaaResources::new(
+            &self.device,
+            &self.smaa_pipeline,
+            width,
+            height,
+            &self.fog_color_view,
+            &self.hdr_color_view,
+        );
+        let post_bind_group = Arc::new(Self::create_post_bind_group(
+            &self.device,
+            &self.post_pipeline,
+            "Post Bind Group (Zero-Copy SMAA, SH2-504)",
+            &self.post_buffer,
+            &smaa.output_view,
+            &self.ldr_output_view,
+            &self.depth_sample_view,
+            &self.camera_buffer,
+            &self.prev_frame_view,
+        ));
+        SmaaTargetResources {
+            smaa,
+            post_bind_group,
+        }
+    }
+
     pub(crate) fn ensure_smaa_allocated(&self) {
         if self.is_smaa_allocated() {
             return;
         }
+        // Global lock order: `smaa_resources` -> `hdr_output_resources`.
         if let Ok(mut guard) = self.smaa_resources.write() {
             if guard.is_none() {
-                *guard = Some(post::smaa::SmaaResources::new(
-                    &self.device,
-                    &self.smaa_pipeline,
-                    self.config.width,
-                    self.config.height,
-                    &self.fog_color_view,
-                    &self.hdr_color_view,
-                ));
+                let res = self.build_smaa_resources(self.config.width, self.config.height);
+                if let Ok(mut hdr_guard) = self.hdr_output_resources.write() {
+                    if let Some(ref mut hdr) = *hdr_guard {
+                        hdr.smaa_bind_group = Some(self.hdr_output_pipeline.create_bind_group(
+                            &self.device,
+                            post::HdrBindGroupInputs {
+                                post_buffer: &self.post_buffer,
+                                src_view: &res.smaa.output_view,
+                                dst_view: &hdr.output_view,
+                                noise_view: &self.post_pipeline.ps2_noise_view,
+                                noise_sampler: &self.post_pipeline.ps2_noise_sampler,
+                                depth_view: &self.depth_sample_view,
+                                camera_buffer: &self.camera_buffer,
+                                prev_frame_hdr_view: &hdr.prev_frame_view,
+                            },
+                        ));
+                    }
+                }
+                *guard = Some(res);
             }
         }
     }
@@ -137,41 +175,84 @@ impl RenderContext {
     pub(crate) fn release_smaa_resources(&self) {
         if let Ok(mut guard) = self.smaa_resources.write() {
             *guard = None;
+            if let Ok(mut hdr_guard) = self.hdr_output_resources.write() {
+                if let Some(ref mut hdr) = *hdr_guard {
+                    hdr.smaa_bind_group = None;
+                }
+            }
         }
     }
 
     // ── 2. Contact GTAO lazy resources ──────────────────────────────────────────────────────────
 
+    pub(super) fn build_gtao_resources(
+        &self,
+        width: u32,
+        height: u32,
+        atlas_view: &wgpu::TextureView,
+    ) -> GtaoTargetResources {
+        let (color_texture, color_view) = Self::create_gtao_target(&self.device, width, height);
+        let bind_group = self.gtao_pipeline.create_bind_group(
+            &self.device,
+            &self.camera_buffer,
+            &self.depth_sample_view,
+            &self.hdr_color_view,
+            &color_view,
+            &self.screen_shadow_view,
+        );
+        let bind_group_pre_shadow = self.gtao_pipeline.create_bind_group(
+            &self.device,
+            &self.camera_buffer,
+            &self.depth_sample_view,
+            &self.hdr_color_view,
+            &color_view,
+            &self.dummy_shadow_mask_view,
+        );
+        let fog_bind_group = Arc::new(Self::create_fog_bind_group(
+            &self.device,
+            &self.fog_pipeline,
+            &self.fog_buffer,
+            &self.camera_buffer,
+            &self.spotlight_buffer,
+            &self.depth_sample_view,
+            &color_view,
+            &self.fog_color_view,
+            &self.shadow_depth_view,
+            &self.fog_noise_view,
+            &self.fog_noise_sampler,
+            &self.cluster_uniform_buffer,
+            &self.cluster_lights_buffer,
+            &self.cluster_grid_buffer,
+            &self.cluster_light_indices_buffer,
+            &self.shadow_atlas_uniform_buffer,
+            atlas_view,
+        ));
+        GtaoTargetResources {
+            color_texture,
+            color_view,
+            bind_group,
+            bind_group_pre_shadow,
+            fog_bind_group,
+        }
+    }
+
     pub(crate) fn ensure_gtao_allocated(&self) {
         if self.is_gtao_allocated() {
             return;
         }
+        // Global lock order: `shadow_atlas_target` -> `gtao_resources`.
+        let atlas_guard = self.shadow_atlas_target.read().ok();
         if let Ok(mut guard) = self.gtao_resources.write() {
             if guard.is_none() {
-                let (color_texture, color_view) =
-                    Self::create_gtao_target(&self.device, self.config.width, self.config.height);
-                let bind_group = self.gtao_pipeline.create_bind_group(
-                    &self.device,
-                    &self.camera_buffer,
-                    &self.depth_sample_view,
-                    &self.hdr_color_view,
-                    &color_view,
-                    &self.screen_shadow_view,
-                );
-                let bind_group_pre_shadow = self.gtao_pipeline.create_bind_group(
-                    &self.device,
-                    &self.camera_buffer,
-                    &self.depth_sample_view,
-                    &self.hdr_color_view,
-                    &color_view,
-                    &self.dummy_shadow_mask_view,
-                );
-                *guard = Some(GtaoTargetResources {
-                    color_texture,
-                    color_view,
-                    bind_group,
-                    bind_group_pre_shadow,
-                });
+                let atlas_view = atlas_guard
+                    .as_deref()
+                    .and_then(|g| g.as_ref())
+                    .map_or(&self.dummy_depth_view, |t| &t.view);
+                *guard = Some(self.build_gtao_resources(
+                    self.config.width,
+                    self.config.height,
+                    atlas_view,
+                ));
             }
         }
     }
@@ -188,8 +269,14 @@ impl RenderContext {
         if self.is_hdr_output_allocated() {
             return;
         }
+        // Global lock order: `smaa_resources` -> `hdr_output_resources`.
+        let smaa_guard = self.smaa_resources.read().ok();
         if let Ok(mut guard) = self.hdr_output_resources.write() {
             if guard.is_none() {
+                let smaa_output_view = smaa_guard
+                    .as_deref()
+                    .and_then(|g| g.as_ref())
+                    .map(|s| &s.smaa.output_view);
                 *guard = Some(post::HdrOutputResources::new(
                     &self.device,
                     &self.hdr_output_pipeline,
@@ -199,6 +286,7 @@ impl RenderContext {
                         post_buffer: &self.post_buffer,
                         fog_color_view: &self.fog_color_view,
                         hdr_color_view: &self.hdr_color_view,
+                        smaa_output_view,
                         noise_view: &self.post_pipeline.ps2_noise_view,
                         noise_sampler: &self.post_pipeline.ps2_noise_sampler,
                         depth_view: &self.depth_sample_view,

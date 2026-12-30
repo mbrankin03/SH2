@@ -2,7 +2,7 @@
 //! (`SH2-491`).
 //!
 //! Ground truth:
-//! - `SLUS_202.28` `draw_main` (`0x0019feb0`, `sh2gfw_drawloop_main.c:164-170`) calls
+//! - `SLUS_202.28` `draw_main` (`0x0019feb0`, `sh2gfw_drawloop_main.c:164,171`) calls
 //!   `sh2gfw_test_shcamera_main` (`0x00174290`) -> `vcMoveAndSetCamera` (`0x0019df50`) ->
 //!   `vcPreSetCharaDataForCamera` (`0x0026f780`) BEFORE `Draw_Character_And_Shadow` (`0x001a0500`)
 //!   -> `sh2gfw_Exec_AnimeAndCollision` (`0x0012e760`) -> `shCharacterExecFunctionAll` (`0x0011ea50`)

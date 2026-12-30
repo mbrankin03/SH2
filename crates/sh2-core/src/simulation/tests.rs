@@ -1,5 +1,6 @@
 use super::*;
 use crate::events::StageTransitionCommand;
+use std::time::Duration;
 
 #[test]
 fn test_simulation_core_dual_scenarios() {

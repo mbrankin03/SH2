@@ -309,3 +309,44 @@ fn sh2_451_boss_soft_cam_rails_allow_mode_cycling_while_hard_locks_block() {
         GameplayCameraMode::ClassicPs2Rail
     );
 }
+
+#[test]
+fn sh2_491_r3_on_soft_event_road_entry_tick_overrides_immediately_without_locking() {
+    let ru73_path = retail_bg_path("ru/ru73.cam");
+    if !ru73_path.exists() {
+        return;
+    }
+
+    let ru73_cam =
+        parse_cam(&std::fs::read(&ru73_path).expect("read ru73.cam")).expect("parse ru73");
+    let r4_center = ru73_cam.records[4].lim_sw.center();
+    let r0_pos = Vec3::new(62_496.0, -16_005.0, 58_516.0);
+    let r4_pos = Vec3::new(r4_center[0], -16_005.0, r4_center[2]);
+
+    // Tick N: player is on normal road [0] in OverTheShoulder (not in soft event road [4]).
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim.camera.set_cam_file(Some(ru73_cam));
+    sim.camera.active_room_id = Some("ru73".to_string());
+    sim.scenario.current_stage = 48;
+    sim.scenario.current_room = "ru73".to_string();
+    sim.snap_player_transform(r0_pos, 0.0);
+    sim.reset_cameras_to_player(r0_pos, 0.0);
+    sim.set_camera_mode(GameplayCameraMode::OverTheShoulder);
+    sim.tick();
+    assert_eq!(sim.camera.active_road_index, Some(0));
+    assert_eq!(sim.modern_camera.soft_event_road_index, None);
+    assert_eq!(sim.modern_camera.overridden_event_road_index, None);
+
+    // Tick N+1: player enters soft event road [4] and presses `R3`/`V` on the exact same tick.
+    sim.snap_player_transform(r4_pos, 0.0);
+    sim.input.press_camera_mode_cycle();
+    sim.tick();
+
+    assert_eq!(sim.camera.active_road_index, Some(4));
+    assert_eq!(sim.active_camera_mode(), GameplayCameraMode::FirstPerson);
+    assert_eq!(sim.modern_camera.overridden_event_road_index, Some(4));
+    assert!(matches!(
+        sim.modern_camera.handoff,
+        ExternalCameraHandoff::GameplayActive
+    ));
+}

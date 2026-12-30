@@ -193,7 +193,20 @@ fn sh2_255_maria_friendly_fire_enemy_damage_and_death_triggers_game_over() {
     arena.ai.maria.main_state = MariaMainState::Stand;
     arena.ai.maria.invuln_timer = 0.0;
     arena.ai.maria.receive_damage(80.0, false);
+    assert!(arena.ai.maria.is_fatal_latched());
+    assert!(!arena.ai.maria.is_death_anim_finished());
     assert!(arena.ai.maria.is_dead());
+    assert_eq!(arena.ai.maria.state, MariaState::Downed);
+
+    // Step Maria's fatal damage clip (`mar_sub_damage` `0x00225690`) to completion before
+    // asserting `MariaState::Dead` (`DAT_003c8410 = 2`).
+    for _ in 0..180 {
+        arena.ai.maria.update(Vec3::ZERO, 0.0, &[], 1.0 / 60.0);
+        if arena.ai.maria.is_death_anim_finished() {
+            break;
+        }
+    }
+    assert!(arena.ai.maria.is_death_anim_finished());
     assert_eq!(arena.ai.maria.state, MariaState::Dead);
 
     // Also verify enemy attack & separation wiring doesn't panic with Maria present.

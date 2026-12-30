@@ -45,20 +45,22 @@ pub(crate) fn run_active_gameplay(
         );
     }
 
-    // 1. Check `PlayerEventJamesDeadly` (`0x00283840`), `PlayerEventMariaDeadly` (`0x00283880`,
-    //    `Event/event.c:258`), and `PlayerEventDeadAnimeFinish` (`0x00283820`, `Event/event.c:312-325`):
-    //    - While `DAT_003c8410 == 1` (`player_death_anim_in_progress`), lock player input and
+    // 1. Check `PlayerEventJamesDeadly` (`0x00283840`), `PlayerEventMariaDeadly` (`0x00283880` /
+    //    `FUN_0053b100` `0x0053b100`, `Event/event.c:258`), and `PlayerEventDeadAnimeFinish`
+    //    (`0x00283820` / `FUN_0053b0d0` `0x0053b0d0`, `Event/event.c:312-325`):
+    //    - While `DAT_003c8410 != 2` (`player_death_anim_in_progress` for James's
+    //      `CombatMode::Dying` or Maria's fatal `mar_sub_damage` clip), lock player input and
     //      suppress menus/events while the death collapse animation plays.
-    //    - Once `DAT_003c8410 == 2` (`!player_death_anim_in_progress`), or immediately when
-    //      companion Maria dies (`flag(15) && input.maria_dead`), start the PS2 fade-out
+    //    - Once `DAT_003c8410 == 2` (`!player_death_anim_in_progress`), start the PS2 fade-out
     //      (`ScreenEffectFadeStart(1.0, 1)`), clear messages (`fontClear()`), play `SE_GAME_OVER`
     //      (`shSdCall(0x3f4)`), and enter `GameOverFadeOut` -> `GameOver`.
     let maria_fatal = sim.scenario.flags.get(15) && input.maria_dead;
     if sim.scenario.health <= 0.0 || maria_fatal {
         *player_locked = true;
-        if !maria_fatal && input.player_death_anim_in_progress {
-            // Keep 3D simulation & combat animation stepping so `CombatMode::Dying` advances
-            // `DEATH_COLLAPSE` to `CombatMode::Dead` (`PlayerEventDeadAnimeFinish` `0x00283820`).
+        if input.player_death_anim_in_progress {
+            // Keep 3D simulation & combat/companion animation stepping so `CombatMode::Dying`
+            // or Maria's fatal `mar_sub_damage` (`0x00225690`) clip advances to completion
+            // (`PlayerEventDeadAnimeFinish` `0x00283820` / `FUN_0053b0d0` `0x0053b0d0`).
             effects.allow_gameplay_sim = true;
             return GameplayStepOutcome::Continue;
         }

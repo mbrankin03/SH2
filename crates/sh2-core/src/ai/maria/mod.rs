@@ -208,6 +208,12 @@ pub struct MariaCompanionController {
     /// against James's floor-height global (`_DAT_003c7f04` / `DAT_01fb7c98`) instead of Maria's
     /// own `_DAT_011b6b54`; here we compare against Maria's own sampled `floor_y`.
     pub post_flag_timer: i32,
+    /// Sticky fatal-damage latch (`SLUS_202.28` `DAT_011b6e36` `0x002270d0` / `sh2pc.exe`
+    /// `DAT_01fb0f4c` `0x0052d630`); survives `+1.0 HP/s` regen until fatal clip completion.
+    pub fatal_damage_latched: bool,
+    /// Set when Maria's fatal clip finishes (`mar_sub_damage` `0x00225690:1132` -> `DAT_003c8410 = 2`
+    /// / `DAT_01fb8117 = 2`), signaling `PlayerEventDeadAnimeFinish` (`0x00283820` / `0x0053b0d0`).
+    pub death_anim_finished: bool,
 }
 
 impl Default for MariaCompanionController {
@@ -251,6 +257,8 @@ impl MariaCompanionController {
             anim: CreatureAnimationController::new_maria(),
             pending_damage_events: Vec::new(),
             post_flag_timer: 0,
+            fatal_damage_latched: false,
+            death_anim_finished: false,
         }
     }
 
@@ -267,6 +275,8 @@ impl MariaCompanionController {
         self.speed_param = 0.0;
         self.bumped_this_tick = false;
         self.post_flag_timer = 0;
+        self.fatal_damage_latched = false;
+        self.death_anim_finished = false;
         self.trail.clear();
     }
 
@@ -303,6 +313,8 @@ impl MariaCompanionController {
         self.fatigue_ticks = 0;
         self.has_los_to_james = true;
         self.bumped_this_tick = false;
+        self.fatal_damage_latched = false;
+        self.death_anim_finished = false;
         self.distance_to_james = MARIA_CONNECT_OFFSET_MM;
         self.trail.clear();
         self.anim.sync_maria(self.state);
@@ -324,15 +336,35 @@ impl MariaCompanionController {
         self.fatigue_ticks = 0;
         self.bumped_this_tick = false;
         self.post_flag_timer = 0;
+        self.fatal_damage_latched = false;
+        self.death_anim_finished = false;
         self.trail.clear();
         self.distance_to_james = 0.0;
         self.pending_damage_events.clear();
     }
 
-    /// Returns `true` when Maria is present and dead (`PlayerEventMariaDeadly` `SLUS_202.28` `0x00283880`).
+    /// Returns `true` when Maria latched fatal damage (`PlayerEventMariaDeadly` `0x00283880` /
+    /// `FUN_0053b100` `0x0053b100`: `DAT_011b6e36 != 0` / `DAT_01fb0f4c != 0`).
+    #[must_use]
+    pub fn is_fatal_latched(&self) -> bool {
+        self.is_present && self.fatal_damage_latched
+    }
+
+    /// Returns `true` when Maria's fatal clip completed (`mar_sub_damage` `0x00225690` ->
+    /// `DAT_003c8410 = 2` / `PlayerEventDeadAnimeFinish` `0x00283820` / `FUN_0053b0d0` `0x0053b0d0`).
+    #[must_use]
+    pub fn is_death_anim_finished(&self) -> bool {
+        self.is_present && self.death_anim_finished
+    }
+
+    /// Returns `true` when Maria is fatally downed or dead (`PlayerEventMariaDeadly` `0x00283880` /
+    /// `FUN_0053b100` `0x0053b100`), excluding her from combat and separation during collapse.
     #[must_use]
     pub fn is_dead(&self) -> bool {
-        self.is_present && (self.state == MariaState::Dead || self.health <= 0.0)
+        self.is_present
+            && (self.fatal_damage_latched
+                || self.death_anim_finished
+                || self.state == MariaState::Dead)
     }
 
     /// Evaluates sub-frame interpolated `(position, yaw)` for rendering at `alpha` in `[0.0, 1.0]`.
@@ -384,12 +416,19 @@ impl MariaCompanionController {
 
     /// Apply damage to Maria with an explicit retail attack ID (`sh2pc.exe` `FUN_0052d630`
     /// `0x0052d630` / `SLUS_202.28` `MariaCheckDamage` `0x002270d0`):
+    /// - Stomp attack IDs (`0x1f..=0x29` in `FUN_0052d630:7286`, shifted `+6` from `SLUS_202.28`
+    ///   `0x19..=0x23`) are ignored.
     /// - Player melee attacks (`0x08..=0x1e`, `(7 < id) && (id < 0x1f)` in `FUN_0052d630`,
     ///   shifted `+6` from `SLUS_202.28`'s `< 0x19` for Born From a Wish) are scaled by `0.1x`
     ///   before `FUN_00539bd0` (`0x00539bd0`) routes them to `mar_damage_by_jms` (`id < 0x2a`).
     /// - Player firearm attacks (`0x01..=0x07`) deal full `1.0x` damage and route to
     ///   `mar_damage_by_jms`.
     /// - Enemy attacks (`>= 0x2a`) deal full `1.0x` damage and route to `mar_damage_by_enemy`.
+    /// - Instant-fatal attack IDs (`1 | 2 | 4 | 6 | 0x13..=0x16 | 0x32 | 0x33` in
+    ///   `FUN_0052d630:7300-7315`, shifted `+6` from `SLUS_202.28` `0x2c`/`0x2d` -> `0x32`/`0x33`)
+    ///   or `health <= 0.0` latch `fatal_damage_latched` (`DAT_011b6e36` / `DAT_01fb0f4c`) and
+    ///   play the damage collapse clip before `mar_sub_damage` (`0x00225690`) sets
+    ///   `death_anim_finished` (`DAT_003c8410 = 2`).
     pub fn receive_damage_with_attack_id(&mut self, damage: f32, attack_id: u16) {
         // `FUN_0052d630` (`sh2pc_00520000.c:7285`) checks `DAT_01fb0f4b == 0 && DAT_01fb0f4c == 0`;
         // the upstream hit-detection gate `shBattleNoDamageHumanMaria` (`SLUS_202.28` `0x00124d60`,
@@ -397,10 +436,17 @@ impl MariaCompanionController {
         // blocks hits whenever `DAT_01fb0f4b != 0 || _DAT_01fb0f28 != 0.0` (in `Damaged` or
         // post-damage invulnerability).
         if !self.is_present
+            || self.fatal_damage_latched
+            || self.death_anim_finished
             || self.state == MariaState::Dead
             || self.main_state == MariaMainState::Damaged
             || self.invuln_timer > 0.0
         {
+            return;
+        }
+        // `FUN_0052d630` (`sh2pc_00520000.c:7286`): ignore stomp attack IDs `0x1f..=0x29`
+        // (shifted `+6` from `SLUS_202.28` `MariaCheckDamage` `0x002270d0:2013` `0x19..=0x23`).
+        if (0x1f..=0x29).contains(&attack_id) {
             return;
         }
         let is_melee_friendly_fire = (8..0x1f).contains(&attack_id);
@@ -413,20 +459,21 @@ impl MariaCompanionController {
             self.pending_damage_events.push((attack_id, effective_dmg));
         }
         self.health = (self.health - effective_dmg).max(0.0);
+        // `FUN_0052d630` (`sh2pc_00520000.c:7300-7315`) / `MariaCheckDamage` (`0x002270d0:2030-2039`):
+        // latch `DAT_01fb0f4c` / `DAT_011b6e36` on instant-fatal attack IDs or `health <= 0.0`.
+        if self.health <= 0.0 || matches!(attack_id, 1 | 2 | 4 | 6 | 0x13..=0x16 | 0x32 | 0x33) {
+            self.fatal_damage_latched = true;
+        }
         // `MariaCheckDamage` (`0x002270d0:2015`) / `FUN_0052d630` (`sh2pc_00520000.c:7289`):
         // reset `relax_phase` and `relax_timer` on hit; `invuln_timer` is armed on exiting
         // `Damaged` -> `Stand` (`mar_muteki_set` `0x002249c0:600` / `sh2pc.exe` `0x0052a60c`).
+        // Enter `Downed` (not `Dead`) so `mar_sub_damage` (`0x00225690`) advances the collapse
+        // clip to completion before setting `death_anim_finished` (`DAT_003c8410 = 2`).
         self.relax_phase = 0;
         self.relax_timer = 0.0;
-        if self.health <= 0.0 {
-            self.state = MariaState::Dead;
-            self.main_state = MariaMainState::Damaged;
-            self.sub_state = MariaSubState::Damage;
-        } else {
-            self.main_state = MariaMainState::Damaged;
-            self.sub_state = MariaSubState::Damage;
-            self.state = MariaState::Downed;
-        }
+        self.main_state = MariaMainState::Damaged;
+        self.sub_state = MariaSubState::Damage;
+        self.state = MariaState::Downed;
         self.anim.sync_maria(self.state);
     }
 

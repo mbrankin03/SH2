@@ -35,7 +35,7 @@ impl MariaCompanionController {
 
     /// Maps `(main_state, sub_state)` to [`MariaState`] for skeletal animation sync.
     fn sync_high_level_state(&mut self) {
-        if self.health <= 0.0 {
+        if self.death_anim_finished {
             self.state = MariaState::Dead;
             return;
         }
@@ -74,7 +74,7 @@ impl MariaCompanionController {
         dt: f32,
     ) {
         self.bumped_this_tick = false;
-        if !self.is_present || self.state == MariaState::Dead {
+        if !self.is_present || self.death_anim_finished || self.state == MariaState::Dead {
             return;
         }
         self.prev_position = self.position;
@@ -129,10 +129,17 @@ impl MariaCompanionController {
         // 6. `Boredom` (`idle_timer >= 6.0`)
         // 7. `Stand`
         if self.main_state == MariaMainState::Damaged {
-            // `mar_sub_damage` (`SLUS_202.28` `0x00225690:1125-1134` / `sh2pc.exe` `0x0052cc66`):
-            // stay in `Damaged` until the damage animation finishes, then return to `Stand` where
-            // `mar_muteki_set` (`0x002249c0:600` / `0x0052a60c`) arms the `2.0s` invuln timer.
+            // `mar_sub_damage` (`SLUS_202.28` `0x00225690:1125-1135` / `sh2pc.exe` `0x0052cc66`):
+            // stay in `Damaged` until the damage animation finishes. If `DAT_011b6e36` /
+            // `DAT_01fb0f4c` (`fatal_damage_latched`) is set, mark `DAT_003c8410 = 2`
+            // (`death_anim_finished = true`) without arming `invuln_timer`; otherwise return to
+            // `Stand` where `mar_muteki_set` (`0x002249c0:600` / `0x0052a60c`) arms `2.0s` invuln.
             if self.anim.is_clip_finished() {
+                if self.fatal_damage_latched {
+                    self.death_anim_finished = true;
+                    self.state = MariaState::Dead;
+                    return;
+                }
                 self.main_state = MariaMainState::Stand;
                 self.sub_state = MariaSubState::Stand;
                 self.invuln_timer = MARIA_INVULN_SECS;

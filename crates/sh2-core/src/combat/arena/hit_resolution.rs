@@ -138,8 +138,9 @@ impl CombatArena {
             }
         }
 
-        // Player melee friendly fire against companion Maria (`MariaCheckDamage` `SLUS_202.28`
-        // `0x002270d0:2026`: `0.1x` damage multiplier for player attacks `8..=24`).
+        // Player melee friendly fire against companion Maria (`FUN_0052d630` `0x0052d630` /
+        // `MariaCheckDamage` `0x002270d0`: `0.1x` for `8..0x1f`, stomp `0x1f..=0x29` ignored,
+        // Great Knife `0x13..=0x16` instant-fatal).
         if isolated_idx.is_none() && self.ai.maria.is_present && !self.ai.maria.is_dead() {
             let maria_hb = self.ai.maria.hitbox();
             let hit_maria = rays.iter().any(|&(seg_start, seg_end)| {
@@ -153,7 +154,9 @@ impl CombatArena {
                     .is_some_and(|t| wall_t.is_none_or(|wt| t <= wt))
             });
             if hit_maria {
-                self.ai.maria.receive_damage(atk.ap, true);
+                self.ai
+                    .maria
+                    .receive_damage_with_attack_id(atk.ap, atk.id as u16);
             }
         }
 

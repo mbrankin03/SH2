@@ -177,14 +177,16 @@ pub(super) fn tick_and_render_3d(
     // `SLUS_202.28` `PlayerEventDeadAnimeFinish` (`0x00283820`, `DAT_003c8410 == 2`) /
     // `sh2pc.exe` `FUN_0053b0d0` (`0x0053b0d0`, `DAT_01fb8117 == 2`):
     // while `CombatMode::Dying` or Maria's fatal damage clip (`DAT_011b6e36` / `DAT_01fb0f4c`)
-    // is playing, hold off Game Over fade-out until collapse finishes.
+    // is playing, hold off Game Over fade-out until either collapse finishes first (matching the
+    // shared `DAT_003c8410 = 2` / `DAT_01fb8117 = 2` byte).
     let maria_present = state.combat_arena.ai.maria.is_present && !state.active_maria;
-    let maria_fatal_anim_in_progress = maria_present
-        && state.combat_arena.ai.maria.is_fatal_latched()
-        && !state.combat_arena.ai.maria.is_death_anim_finished();
-    tick_input.player_death_anim_in_progress = state.combat_arena.player.mode
-        == sh2_core::combat::CombatMode::Dying
-        || maria_fatal_anim_in_progress;
+    let james_dying = state.combat_arena.player.mode == sh2_core::combat::CombatMode::Dying;
+    let james_dead = state.combat_arena.player.mode == sh2_core::combat::CombatMode::Dead;
+    let maria_finished = maria_present && state.combat_arena.ai.maria.is_death_anim_finished();
+    let maria_fatal_anim_in_progress =
+        maria_present && state.combat_arena.ai.maria.is_fatal_latched() && !maria_finished;
+    tick_input.player_death_anim_in_progress =
+        !james_dead && !maria_finished && (james_dying || maria_fatal_anim_in_progress);
     // Live Maria companion telemetry (`sh2pc.exe` `0x0048ed1e..0x0048ed8c` & `PlayerEventMariaDeadly`
     // `0x00283880` / `FUN_0053b100` `0x0053b100`).
     if maria_present {

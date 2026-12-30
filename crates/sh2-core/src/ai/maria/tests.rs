@@ -322,3 +322,52 @@ fn test_maria_cld_wall_slide_and_floor_probe() {
         maria.position.y
     );
 }
+
+#[test]
+fn sh2_501_live_combat_arena_handgun_shot_latches_instant_fatal_and_finishes_clip() {
+    use crate::combat::{CombatArena, CombatMode, WeaponGrip};
+
+    let mut arena = CombatArena::new();
+    arena.player_position = Vec3::ZERO;
+    arena.player_yaw = 0.0;
+    arena.player.equip_weapon(WeaponGrip::Handgun);
+    arena.player.mode = CombatMode::Ready;
+    // Place Maria directly ahead (+Z) with high HP so we prove Handgun (`atk.id = 1`/`2`)
+    // flows through `hit_dispatch.rs` -> `receive_damage_with_attack_id` and latches fatal
+    // even while `health > 0.0` (`FUN_0052d630:7300-7315`).
+    arena
+        .ai
+        .maria
+        .spawn(Vec3::new(0.0, 0.0, 900.0), std::f32::consts::PI);
+    arena.ai.maria.max_health = 500.0;
+    arena.ai.maria.health = 500.0;
+
+    let dt = 1.0 / 60.0;
+    for tick in 0..60 {
+        arena.tick(true, tick == 0, false, dt);
+        if arena.ai.maria.is_fatal_latched() {
+            break;
+        }
+    }
+    assert!(
+        arena.ai.maria.is_fatal_latched(),
+        "live Handgun shot in CombatArena must latch fatal_damage_latched via atk.id"
+    );
+    assert!(
+        arena.ai.maria.health > 0.0,
+        "instant-fatal Handgun latch must trigger even with HP > 0.0"
+    );
+    assert!(!arena.ai.maria.is_death_anim_finished());
+    assert_eq!(arena.ai.maria.state, MariaState::Downed);
+
+    // Step live `CombatArena::tick` until Maria's fatal damage clip completes (`DAT_003c8410 = 2`).
+    for _ in 0..180 {
+        arena.tick(false, false, false, dt);
+        if arena.ai.maria.is_death_anim_finished() {
+            break;
+        }
+    }
+    assert!(arena.ai.maria.is_death_anim_finished());
+    assert_eq!(arena.ai.maria.state, MariaState::Dead);
+    assert_eq!(arena.ai.maria.invuln_timer, 0.0);
+}

@@ -336,9 +336,9 @@ fn maria_damage_events_feed_playing_info_with_melee_0_1x_firearm_1x_and_pc_0x2a_
     maria.is_present = true;
     let mut playing = PlayingInfo::default();
 
-    // 1. Non-instant-fatal player firearm attacks (`0x03`, `0x07` in `0x01..=0x07`; `0x01`/`0x02`/
-    //    `0x04`/`0x06` latch `DAT_01fb0f4c` instant-fatal in `FUN_0052d630:7300-7315`): full 1.0x
-    //    damage -> mar_damage_by_jms (`FUN_0052d630` `0x0052d630`: 0.1x only for `7 < id < 0x1f`).
+    // 1. Unused `< 8` non-fatal test IDs (`0x03`, `0x07` — all real James firearm IDs `1, 2, 4, 6`
+    //    latch `DAT_01fb0f4c` instant-fatal in `FUN_0052d630:7300-7315`): full 1.0x damage ->
+    //    mar_damage_by_jms (`FUN_0052d630` `0x0052d630`: 0.1x only for `7 < id < 0x1f`).
     maria.receive_damage_with_attack_id(10.0, 0x03);
     maria.main_state = MariaMainState::Stand;
     maria.invuln_timer = 0.0;

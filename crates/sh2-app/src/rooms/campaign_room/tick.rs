@@ -9,8 +9,11 @@ use crate::rooms::fmv_player::{
 };
 use crate::rooms::RoomController;
 use crate::state::AppState;
-use sh2_core::campaign::{CampaignPhase, OverlayMenuKind};
+use sh2_core::campaign::CampaignPhase;
 use sh2_core::cutscene::DramaDemoStep;
+
+#[path = "tick_phases.rs"]
+mod phases;
 
 use super::{
     apply_campaign_gamepad_directions, apply_campaign_gamepad_snapshot, cutaway,
@@ -132,6 +135,25 @@ pub(super) fn tick_and_render_3d(
                 .map(|s| s.player.msg_frame.max(s.player.scene_frame))
         })
         .flatten();
+    let dev_time_scale = {
+        #[cfg(feature = "dev-tools")]
+        {
+            state
+                .dev_assists
+                .effective_time_scale(state.dev_console.enabled)
+        }
+        #[cfg(not(feature = "dev-tools"))]
+        {
+            1.0_f32
+        }
+    };
+    let campaign_dt_sec = dt_sec.min((2.0 / 60.0) * dev_time_scale);
+    tick_input.drama_demo_dt_secs = (in_drama_demo && !is_paused).then_some(campaign_dt_sec);
+    tick_input.retract_doorway_piston = in_drama_demo
+        && state
+            .drama_demo_session
+            .as_ref()
+            .is_some_and(|s| s.player.piston_fix.doorway_piston_culled);
     let was_fmv = matches!(
         state.campaign_orchestrator.as_ref().map(|o| &o.phase),
         Some(CampaignPhase::FmvPlayback { .. })
@@ -196,13 +218,7 @@ pub(super) fn tick_and_render_3d(
     // Clamp single-frame campaign delta to PS2 `shSetDF(2)` (`2.0 / 60.0` s, `SLUS_202.28`
     // `0x00220170`) so any OS/load hiccup cannot consume an entire fade ramp in one tick.
     // Under `--dev` speed-playtest fast-forward (`SH2-380`), scale the cap proportionally.
-    #[cfg(feature = "dev-tools")]
-    let dev_time_scale = state
-        .dev_assists
-        .effective_time_scale(state.dev_console.enabled);
-    #[cfg(not(feature = "dev-tools"))]
-    let dev_time_scale = 1.0_f32;
-    let campaign_dt_sec = dt_sec.min((2.0 / 60.0) * dev_time_scale);
+    // (`campaign_dt_sec` is computed above so `drama_demo_dt_secs` shares the exact same cap.)
     // Only step `CampaignOrchestrator` and apply its `CampaignEffects` when `!is_paused`.
     // In `SLUS_202.28` `PlayableMain` (`0x0020b3c0`, `gamemain.c:462-636`), `ChizuMain`
     // (`0x001c6b90`, `Event/chizu.c:23-165`), `PauseDisp` (`0x00298bb0`, `pause.c:89-217`),
@@ -322,116 +338,7 @@ pub(super) fn tick_and_render_3d(
         state.sim_core.collision = merged_collision;
     }
 
-    match state.campaign_orchestrator.as_ref().map(|o| &o.phase) {
-        Some(CampaignPhase::GameOver) => {
-            if !was_game_over {
-                state.ingame_menus.gameover = sh2_ui::GameOverScreen::new();
-                // `sh2pc.exe` `FUN_00497ad0` (`0x00497ad0`, `0x3f4` + `0xeaef`):
-                // silence active stage BGM and looping/spatial SEs when entering Game Over.
-                state.bgm_manager.stop_all(state.audio_engine.as_mut());
-                state.se_pool.reset();
-                state.chainsaw_sfx.stop();
-                state.standalone_stage_audio.reset();
-                if let Some(ref mut eng) = state.audio_engine {
-                    eng.stop_radio_tracks();
-                }
-                if let Some(ref mut bank) = state.audio_bank {
-                    bank.stop_all_gameplay_se();
-                }
-            }
-            state.ingame_menus.gameover.tick(dt_sec);
-        }
-        Some(CampaignPhase::ActiveGameplay) => {
-            if should_clear_save_load_on_active_gameplay(was_save_menu_fade_out) {
-                state.ingame_menus.save_load = None;
-                state.ingame_menus.pending_save_thumbnail_capture = false;
-                state.ingame_menus.cached_save_thumbnail = None;
-            }
-            state.ingame_menus.red_cross.tick(
-                dt_sec,
-                state.sim_core.scenario.health,
-                state.sim_core.scenario.max_health,
-            );
-        }
-        Some(CampaignPhase::SaveMenuFadeOut) => {
-            // `frame/mod.rs` -> `state.ingame_menus.tick(real_dt)` already ticks `save_load`
-            // once per frame with real `dt` (`SH2-335`).
-        }
-        Some(CampaignPhase::OverlayMenu(OverlayMenuKind::Save)) => {
-            if state.ingame_menus.save_load.is_none() {
-                state.clear_held_gameplay_keys();
-                state.ingame_menus.save_load = Some(crate::ingame_menus::build_save_load_screen(
-                    state,
-                    sh2_ui::SaveLoadMode::Save,
-                ));
-            }
-        }
-        Some(CampaignPhase::OverlayMenu(OverlayMenuKind::Map)) => {
-            if !state.ingame_menus.map_viewer.is_open {
-                let program_map_id = state
-                    .campaign_orchestrator
-                    .as_ref()
-                    .and_then(|o| o.active_program_map_id);
-                if let Some(map_id) = program_map_id {
-                    crate::ingame_menus::open_map_by_id(state, map_id, false);
-                } else {
-                    crate::ingame_menus::open_map_direct(state, false);
-                }
-            }
-        }
-        Some(CampaignPhase::OverlayMenu(OverlayMenuKind::Inventory)) => {
-            if !state.ingame_menus.inventory.is_open {
-                crate::ingame_menus::open_inventory(state);
-            }
-        }
-        Some(CampaignPhase::OverlayMenu(OverlayMenuKind::Memo)) => {
-            if !state.ingame_menus.memo_reader.is_open {
-                crate::ingame_menus::open_memo_reader(state, false);
-            }
-        }
-        Some(CampaignPhase::EndingCredits {
-            ending_stage,
-            showing_results: false,
-        }) => {
-            let stage = *ending_stage;
-            let seq = state.campaign_credits_seq.get_or_insert_with(|| {
-                let ending = match stage {
-                    48 => sh2_core::endings::GameEnding::Leave,
-                    49 => sh2_core::endings::GameEnding::Maria,
-                    50 => sh2_core::endings::GameEnding::InWater,
-                    51 => sh2_core::endings::GameEnding::Rebirth,
-                    52 => sh2_core::endings::GameEnding::Dog,
-                    53 => sh2_core::endings::GameEnding::Ufo,
-                    54 => sh2_core::endings::GameEnding::BornFromAWish,
-                    _ => sh2_core::endings::GameEnding::Leave,
-                };
-                let sh2ee_installed = state.menu_ctrl.options_menu.sh2ee_installed;
-                let sh2ee_enabled = state
-                    .menu_ctrl
-                    .options_menu
-                    .original_config
-                    .sh2ee_effectively_enabled(sh2ee_installed);
-                let sh2ee_credits_active = sh2ee_enabled
-                    && sh2_assets::AssetPathResolver::resolve()
-                        .resolve_credits_bik(true)
-                        .is_some_and(|(_, src)| {
-                            src == sh2_assets::MovieResolutionSource::Sh2eeOverride
-                        });
-                sh2_ui::credits::EndingCreditsSequence::start_for_sh2ee(
-                    ending,
-                    sh2ee_credits_active,
-                )
-            });
-            seq.tick(dt_sec, false);
-            let prefer_sh2ee = state
-                .menu_ctrl
-                .options_menu
-                .original_config
-                .sh2ee_effectively_enabled(state.menu_ctrl.options_menu.sh2ee_installed);
-            seq.prepare_ufo_slide_from_disk(&state.bgm_manager.game_root, prefer_sh2ee);
-        }
-        _ => {}
-    }
+    phases::sync_campaign_phase_ui(state, dt_sec, was_game_over, was_save_menu_fade_out);
 
     let now_in_drama_demo = matches!(
         state.campaign_orchestrator.as_ref().map(|o| &o.phase),

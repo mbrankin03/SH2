@@ -1,14 +1,12 @@
 //! `DramaDemoPlayer` initialization, playback ticking, voice sync, seeking, skipping, and queries.
 
 use glam::Vec3;
-use sh2_assets::formats::demo::{
-    DemoDdsEvaluator, DemoDdsFile, DemoLightKind, DemoLightState, DEMO_MAX_LIGHTS,
-};
+use sh2_assets::formats::demo::{DemoDdsEvaluator, DemoDdsFile, DemoLightKind};
 
 use super::super::atmosphere::AtmosphereGradingEvaluation;
 use super::super::catalog::DramaDemoPlayInfo;
 use super::super::culling::ShotActorVisibility;
-use super::super::piston_kinematics::{ClosetDoorReplacementState, PistonArrayRuntime};
+use super::super::piston_kinematics::ClosetDoorReplacementState;
 use super::super::special_fx::{SpecialFxEvaluation, SPECIAL_FX_REFERENCE_HEIGHT};
 use super::super::stage_fixes::{
     evaluate_eddie_laura_cutscene, ClosetCutsceneFixState, EddieLauraCutsceneState,
@@ -132,7 +130,6 @@ impl DramaDemoPlayer {
             maria_fog_counters: (false, false),
             atmosphere: AtmosphereGradingEvaluation::default(),
             special_fx: SpecialFxEvaluation::default(),
-            piston_array: PistonArrayRuntime::new(),
             closet_door: ClosetDoorReplacementState::default(),
             camera,
             current_state: init_state,
@@ -143,7 +140,8 @@ impl DramaDemoPlayer {
         player
     }
 
-    /// Updates whether SH2:EE cutscene continuity fixes (e.g. `EddieLauraCutscene.cpp`) are active.
+    /// Updates whether SH2:EE cutscene parity fixes (e.g. `EddieLauraCutscene.cpp`,
+    /// `ClosetCutscene.cpp` `b_doo.glb`, `PlayWavSound.cpp` bonus audio) are active.
     pub fn set_sh2ee_world_fixes(&mut self, enabled: bool) {
         self.enable_sh2ee_world_fixes = enabled;
         self.eddie_laura_fix = evaluate_eddie_laura_cutscene(
@@ -152,6 +150,7 @@ impl DramaDemoPlayer {
             self.total_frames() as f32,
             enabled,
         );
+        self.sync_closet_door();
     }
 
     /// Updates the active viewport aspect ratio (`width / height`) and widescreen mode,
@@ -456,13 +455,6 @@ impl DramaDemoPlayer {
         }
 
         self.current_state = sampled;
-        if PistonArrayRuntime::is_piston_room_active(0, self.info.demo_no) {
-            self.piston_array.step(
-                effective_dt,
-                self.info.demo_no,
-                self.current_state.camera_pos[0],
-            );
-        }
         self.sync_camera_and_actors();
         self.last_df_hook = df_hook;
         df_hook
@@ -492,45 +484,6 @@ impl DramaDemoPlayer {
                 .sample_at(self.scene_frame, self.info.offset_x, self.info.offset_z);
         self.current_state = sampled;
         self.piston_fix = PistonRoomFixState::default();
-        self.piston_array = PistonArrayRuntime::new();
         self.sync_camera_and_actors();
-    }
-
-    /// Returns the raw `.dds` light slice (`0..total_lights().min(DEMO_MAX_LIGHTS)`) in exact
-    /// `.dds` slot order (`Point`, then `Spot`, then `Directional`) matching `DramaDemoMain`
-    /// (`SLUS_202.28` `Event/demoview.c` `0x001b0f00` lines 444–551).
-    pub fn dds_lights(&self) -> &[DemoLightState] {
-        let total_lights = self
-            .evaluator
-            .script
-            .header
-            .total_lights()
-            .min(DEMO_MAX_LIGHTS);
-        &self.current_state.lights[..total_lights]
-    }
-
-    /// Returns all currently visible dynamic lights from the `.dds` light slots
-    /// (`0..total_lights().min(DEMO_MAX_LIGHTS)`), preserving exact `.dds` slot order.
-    pub fn active_lights(&self) -> impl Iterator<Item = &DemoLightState> {
-        self.dds_lights().iter().filter(|l| l.visible)
-    }
-
-    /// Returns the primary active dynamic light from the `.dds` light slots (`0..DEMO_MAX_LIGHTS`),
-    /// suitable for driving the stage spotlight / point light shader uniform.
-    pub fn primary_active_light(&self) -> Option<&DemoLightState> {
-        self.active_lights().next()
-    }
-
-    /// Returns the final player (`hhh_jms_pos` / `hhl_jms_pos` / `hll_jms_pos` / `lll_jms_pos` / `hhh_mar_pos` / `lll_mar_pos`)
-    /// world position and yaw (`CharaSetPos` hand-off at cutscene completion).
-    pub fn player_handoff_transform(&self) -> Option<(Vec3, f32)> {
-        self.actors
-            .iter()
-            .find(|a| {
-                a.anim_info
-                    .map(|info| matches!(info.kind_id, 0x0100..=0x0103 | 0x0105..=0x0106))
-                    .unwrap_or(false)
-            })
-            .map(|a| (a.position, a.yaw_radians))
     }
 }

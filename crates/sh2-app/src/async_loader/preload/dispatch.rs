@@ -115,6 +115,7 @@ pub(crate) fn compute_room_prep_specs(
         room_id: (!manifest.is_outdoor).then_some(room_name),
         camera_pos_mm: None,
         player_pos_mm: None,
+        retract_doorway_piston: false,
     });
     let mut missing_stage_models = Vec::new();
     let mut seen_sm = HashSet::new();

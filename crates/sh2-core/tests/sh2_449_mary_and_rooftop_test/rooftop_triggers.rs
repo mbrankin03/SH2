@@ -25,6 +25,7 @@ fn sh2_449_rooftop_stairwell_flags_503_504_and_lsi_bone_drops() {
             room_id: Some(73),
             camera_pos_mm: None,
             player_pos_mm: Some(pos),
+            retract_doorway_piston: false,
         })
     };
 

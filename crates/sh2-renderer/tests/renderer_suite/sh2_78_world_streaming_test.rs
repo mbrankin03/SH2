@@ -162,6 +162,7 @@ fn test_retail_music_box_org_mdl_matches_stagemdl_figurine_bones() {
         room_id: None,
         camera_pos_mm: None,
         player_pos_mm: None,
+        retract_doorway_piston: false,
     });
     assert_eq!(out.instances[0].model_kind_id, MODEL_KIND_HOTEL_MUSIC_BOX);
     for ov in &out.instances[0].bone_overrides {

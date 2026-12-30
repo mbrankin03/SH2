@@ -18,6 +18,15 @@ use super::super::super::state::CampaignPhase;
 use super::super::CampaignOrchestrator;
 use crate::events::stagemdl::StageModelTickInput;
 
+/// Bundled arguments for [`CampaignOrchestrator::sync_resident_stage_assets`].
+pub(super) struct ResidentStageSyncArgs {
+    pub enable_sh2ee_world_fixes: bool,
+    pub drama_demo_frame: Option<f32>,
+    pub retract_doorway_piston: bool,
+    pub drama_demo_dt_secs: Option<f32>,
+    pub stage_runtime_ran: bool,
+}
+
 impl CampaignOrchestrator {
     /// Runs `StageModelManager::on_room_init` (`sh2pc.exe` `0x00582a97..0x00582b66`) for the
     /// destination stage/room immediately after `connectMain` executes `ConnectStep::RoomInit`.
@@ -44,11 +53,16 @@ impl CampaignOrchestrator {
     pub(super) fn sync_resident_stage_assets(
         &mut self,
         sim: &mut SimulationCore,
-        enable_sh2ee_world_fixes: bool,
-        drama_demo_frame: Option<f32>,
-        stage_runtime_ran: bool,
+        args: ResidentStageSyncArgs,
         effects: &mut CampaignEffects,
     ) {
+        let ResidentStageSyncArgs {
+            enable_sh2ee_world_fixes,
+            drama_demo_frame,
+            retract_doorway_piston,
+            drama_demo_dt_secs,
+            stage_runtime_ran,
+        } = args;
         let keep_stage_assets_resident = match self.phase {
             CampaignPhase::ActiveGameplay
             | CampaignPhase::OverlayMenu(_)
@@ -144,17 +158,33 @@ impl CampaignOrchestrator {
                     crate::fog::room_id_from_stage_code(&sim.scenario.current_room) as u16;
             }
             let camera_eye_mm = sim.active_camera_snapshot(1.0).eye.to_array();
-            let mut frozen_models = self.stage_models.clone();
-            let mdl_out = frozen_models.tick(&StageModelTickInput {
+            // Advance Stage 35 (`cda.mdl` pistons) live during `DramaDemo` while keeping all
+            // other stages/phases strictly frozen (`dt_secs = 0.0`, cloned `StageModelManager`)
+            // so zero non-Stage-35 RNG, audio, or flags mutate outside `ActiveGameplay` (`SH2-474`).
+            let advance_stage35_in_demo = matches!(self.phase, CampaignPhase::DramaDemo { .. })
+                && sim.scenario.current_stage == 35
+                && drama_demo_dt_secs.is_some_and(|d| d > 0.0);
+            let mdl_input = StageModelTickInput {
                 stage_id: sim.scenario.current_stage,
-                dt_secs: 0.0,
+                dt_secs: if advance_stage35_in_demo {
+                    drama_demo_dt_secs.unwrap_or(0.0)
+                } else {
+                    0.0
+                },
                 flags: &sim.scenario.flags,
                 enable_sh2ee_fixes: enable_sh2ee_world_fixes,
                 sixty_fps_mode: true,
                 room_id: Some(numeric_room),
                 camera_pos_mm: Some(camera_eye_mm),
                 player_pos_mm: Some(sim.scenario.player_position.to_array()),
-            });
+                retract_doorway_piston,
+            };
+            let mdl_out = if advance_stage35_in_demo {
+                self.stage_models.tick(&mdl_input)
+            } else {
+                let mut frozen_models = self.stage_models.clone();
+                frozen_models.tick(&mdl_input)
+            };
             effects.active_stage_models = mdl_out.instances;
             effects.room_translations = mdl_out.room_translations;
         }

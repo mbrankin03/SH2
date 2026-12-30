@@ -6,13 +6,14 @@ use sh2_assets::formats::demo::{DemoDdsEvaluator, DemoKeyframeState};
 use super::atmosphere::AtmosphereGradingEvaluation;
 use super::catalog::DramaDemoPlayInfo;
 use super::culling::ShotActorVisibility;
-use super::piston_kinematics::{ClosetDoorReplacementState, PistonArrayRuntime};
+use super::piston_kinematics::ClosetDoorReplacementState;
 use super::special_fx::SpecialFxEvaluation;
 use super::stage_fixes::{ClosetCutsceneFixState, PistonRoomFixState};
 use super::widescreen::{CutsceneBorderMode, CutsceneWidescreenMode};
 
 mod actor;
 mod playback;
+mod queries;
 mod sync;
 mod voice_sync;
 
@@ -104,9 +105,8 @@ pub struct DramaDemoPlayer {
     pub atmosphere: AtmosphereGradingEvaluation,
     /// Resolved PS2 screen-space DoF (`Kari_hisyakai`) and GS motion blur (`enSetBlur`) state (`SH2-105`).
     pub special_fx: SpecialFxEvaluation,
-    /// Stateful 24-piston array kinematics for the Abstract Daddy boss room (`SH2-105`).
-    pub piston_array: PistonArrayRuntime,
-    /// Wood Side Room 307 `b_doo` closet door replacement transform and bonus audio trigger (`SH2-105`).
+    /// Wood Side Room 307 `b_doo.glb` closet door replacement transform and bonus audio trigger
+    /// (`SH2-105`, `SH2-474`; strictly gated on `enable_sh2ee_world_fixes`).
     pub closet_door: ClosetDoorReplacementState,
     /// Evaluated camera snapshot for the current frame.
     pub camera: CutsceneCameraSnapshot,

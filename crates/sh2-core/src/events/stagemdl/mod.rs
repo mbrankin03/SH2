@@ -21,8 +21,11 @@
 mod eddie_meat;
 mod hotel_and_wish;
 mod labyrinth;
+mod labyrinth_en;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_sh2_474;
 mod types;
 
 pub use eddie_meat::*;
@@ -202,9 +205,9 @@ impl StageModelManager {
             // Stage 34: Labyrinth West — Rotating Cube (`0x0522`), Elevator Gate (`0x0530`), Fan (`0x0523`)
             34 => labyrinth::tick_stage34_labyrinth_w(self, input, dt, &mut out),
             // Stage 35: Labyrinth East (`ps97`) — Abstract Daddy 24-bone wall pistons (`0x051f`)
-            35 => labyrinth::tick_stage35_labyrinth_e(self, dt, &mut out),
+            35 => labyrinth_en::tick_stage35_labyrinth_e(self, input, dt, &mut out),
             // Stage 36: Labyrinth North — 6 Hanging Noose Ropes (`0x041c`) & Prisoner Cage (`0x043a`)
-            36 => labyrinth::tick_stage36_labyrinth_n(input, &mut out),
+            36 => labyrinth_en::tick_stage36_labyrinth_n(input, &mut out),
             // Stage 37: Eddie Boss (`ps193`) — 11 Hanging Meat Carcasses (`0x0421`, `b_nik.mdl` + `b_nik.anm`)
             37 => eddie_meat::tick_stage37_eddie_boss(self, input, dt, &mut out),
             // Stage 40: Lakeview Hotel 1F Lobby — Music Box (`0x0524`) & 3F Corridor Key (`0x0747`)

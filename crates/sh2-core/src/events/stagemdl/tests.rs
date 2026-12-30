@@ -15,6 +15,7 @@ fn tick_input(stage_id: u16, dt_secs: f32, flags: &EventFlags) -> StageModelTick
         room_id: None,
         camera_pos_mm: None,
         player_pos_mm: None,
+        retract_doorway_piston: false,
     }
 }
 

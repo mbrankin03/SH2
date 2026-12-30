@@ -446,69 +446,8 @@ pub(crate) struct AppState {
     pub sh2ee_ty3_glb: Option<sh2_renderer::GlbGpuModel>,
     pub sh2ee_mon_glb: Option<sh2_renderer::GlbGpuModel>,
     pub sh2ee_dmr_glb: Option<sh2_renderer::GlbGpuModel>,
+    pub sh2ee_b_doo_glb: Option<sh2_renderer::GlbGpuModel>,
 }
 
 #[cfg(test)]
-mod tests {
-    use super::hud_and_cursor::should_evaluate_hdr_swapchain;
-    use super::AppState;
-
-    #[test]
-    fn test_sh2_236_should_show_os_cursor_only_for_dev_overlays() {
-        assert!(!AppState::should_show_os_cursor(true, false, false));
-        assert!(AppState::should_show_os_cursor(false, false, false));
-        assert!(AppState::should_show_os_cursor(true, true, false));
-        assert!(AppState::should_show_os_cursor(true, false, true));
-        assert!(AppState::should_show_os_cursor(true, true, true));
-    }
-
-    #[test]
-    fn test_sh2_311_hdr_swapchain_cache_evaluates_once_and_resets_on_toggle_or_recreate() {
-        let mut cache: Option<bool> = None;
-
-        // First frame requesting HDR on an SDR-only surface evaluates once and caches Some(true).
-        assert!(should_evaluate_hdr_swapchain(&mut cache, true, false, true));
-        assert_eq!(cache, Some(true));
-
-        // Subsequent frames with the same request skip surface.get_capabilities().
-        assert!(!should_evaluate_hdr_swapchain(
-            &mut cache, true, false, true
-        ));
-        assert!(!should_evaluate_hdr_swapchain(
-            &mut cache, true, false, true
-        ));
-
-        // Toggling HDR off updates the cache; already SDR so no capabilities query needed.
-        assert!(!should_evaluate_hdr_swapchain(
-            &mut cache, false, false, true
-        ));
-        assert_eq!(cache, Some(false));
-
-        // Toggling HDR back on re-evaluates once.
-        assert!(should_evaluate_hdr_swapchain(&mut cache, true, false, true));
-        assert_eq!(cache, Some(true));
-        assert!(!should_evaluate_hdr_swapchain(
-            &mut cache, true, false, true
-        ));
-
-        // Surface recreation resets cache to None, causing a single re-evaluation.
-        cache = None;
-        assert!(should_evaluate_hdr_swapchain(&mut cache, true, false, true));
-        assert_eq!(cache, Some(true));
-    }
-
-    #[test]
-    fn test_sh2_311_hdr_swapchain_cache_skips_when_surface_missing() {
-        let mut cache: Option<bool> = None;
-
-        // Suspended / missing surface must neither evaluate nor poison the cache.
-        assert!(!should_evaluate_hdr_swapchain(
-            &mut cache, true, false, false
-        ));
-        assert_eq!(cache, None);
-
-        // Once the surface is present, it evaluates cleanly.
-        assert!(should_evaluate_hdr_swapchain(&mut cache, true, false, true));
-        assert_eq!(cache, Some(true));
-    }
-}
+mod tests;

@@ -419,6 +419,8 @@ pub(crate) fn finalize_drama_demo(
         loaded_sh2ee_world_fixes: prepared.enable_sh2ee_world_fixes,
         closet_gunshot_tracker: sh2_core::ClosetGunshotTracker::default(),
         clock_push_se_fired: false,
+        closet_bonus_audio_played: false,
+        closet_bonus_audio_handle: None,
         cached_handgun_muzzle_ray: None,
         cached_james_chest_light: None,
         catalog_index: prepared.catalog_index,

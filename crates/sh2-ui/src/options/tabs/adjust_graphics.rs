@@ -101,8 +101,7 @@ impl OptionsMenu {
                 } else {
                     v.cutscene_widescreen_mode.prev()
                 };
-                if !self.sh2ee_installed
-                    && next == sh2_assets::formats::demo::CutsceneWidescreenMode::Sh2eeZoom16x9
+                if !self.sh2ee_installed && next == sh2_core::CutsceneWidescreenMode::Sh2eeZoom16x9
                 {
                     next = if forward { next.next() } else { next.prev() };
                 }

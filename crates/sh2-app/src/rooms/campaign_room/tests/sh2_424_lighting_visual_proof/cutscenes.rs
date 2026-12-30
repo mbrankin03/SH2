@@ -3,13 +3,13 @@
 //! - `ru21` (`fire_agl`, demo 83) at frame `187.3` (Note 48)
 //! - `bw01` (`bp_edi_1`, demo 25) at frame `253.5` (Note 36)
 
-use sh2_assets::formats::demo::{CutsceneBorderMode, CutsceneWidescreenMode};
 use sh2_assets::AssetPathResolver;
 use sh2_core::config::GameLanguage;
 use sh2_core::cutscene::drama_demo_catalog_position_by_id;
 use sh2_core::lighting::stage_draw_hooks::{
     evaluate_stage_predraw_hooks, StageDrawHookState, StagePreDrawInput, MAP_ID_RU21,
 };
+use sh2_core::{CutsceneBorderMode, CutsceneWidescreenMode};
 use sh2_renderer::effects::{FxTextureSlot, GpuFxQuad};
 use sh2_renderer::light::{
     build_cutscene_light_uniforms_with_profile, CharacterLightPool, CutsceneLightInput,

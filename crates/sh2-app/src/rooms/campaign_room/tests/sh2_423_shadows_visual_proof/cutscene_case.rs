@@ -4,7 +4,6 @@ use glam::Vec3;
 use sh2_assets::formats::anm::{
     compute_skin_matrices_with_inv_into, evaluate_pose_into, interpolate_frames_into,
 };
-use sh2_assets::formats::demo::{CutsceneBorderMode, CutsceneWidescreenMode};
 use sh2_core::config::{
     FogQuality, GameLanguage, LightingProfile, ShadowQualityMode, WorldTextureQuality,
 };
@@ -16,6 +15,7 @@ use sh2_core::lighting::{
     ShadowChapter,
 };
 use sh2_core::scenario::ScenarioKind;
+use sh2_core::{CutsceneBorderMode, CutsceneWidescreenMode};
 use sh2_renderer::fog::FogUniforms;
 use sh2_renderer::light::{
     build_cutscene_light_uniforms_with_profile, CharacterLightPool, CutsceneLightInput,

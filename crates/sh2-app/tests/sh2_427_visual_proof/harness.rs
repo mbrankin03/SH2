@@ -8,12 +8,13 @@ use glam::{Mat4, Vec3};
 use sh2_assets::formats::anm::{
     compute_bind_locals, compute_skin_matrices_with_inv, evaluate_pose, parse_anm, AnimationFile,
 };
-use sh2_assets::formats::demo::{parse_demo_dds, CutsceneWidescreenMode, STANDARD_16X9_ASPECT};
+use sh2_assets::formats::demo::parse_demo_dds;
 use sh2_assets::formats::map::{parse_map, MapFile};
 use sh2_assets::formats::mdls::{parse_mdl, ModelFile};
 use sh2_core::cutscene::{
     find_drama_demo_by_id, should_cull_parked_offscreen_actor, DramaDemoPlayer,
 };
+use sh2_core::{authored_4x3_fov_radians, CutsceneWidescreenMode, STANDARD_16X9_ASPECT};
 use sh2_renderer::fog::FogUniforms;
 use sh2_renderer::light::SpotlightUniforms;
 use sh2_renderer::post::PostUniforms;
@@ -301,9 +302,8 @@ pub(crate) fn render_demo(
     player.seek_to_frame(scene_frame, false);
     let cam = &player.camera;
     set_cam(ctx, cam.eye, cam.interest, cam.fov_y_radians);
-    let (fov_y_4x3, fov_x_4x3) = player
-        .current_state
-        .authored_4x3_fov_radians(player.info.fov_scale());
+    let (fov_y_4x3, fov_x_4x3) =
+        authored_4x3_fov_radians(player.current_state.camera_plane, player.info.fov_scale());
     let offset = Vec3::new(player.info.offset_x, 0.0, player.info.offset_z);
 
     let mut skins = Vec::new();

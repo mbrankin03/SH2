@@ -22,13 +22,14 @@ use sh2_assets::formats::anm::{
     compute_bind_locals, compute_skin_matrices_with_inv_into, evaluate_pose_into, parse_anm,
 };
 use sh2_assets::formats::cls::parse_cls;
-use sh2_assets::formats::demo::{parse_demo_dds, CutsceneBorderMode, CutsceneWidescreenMode};
+use sh2_assets::formats::demo::parse_demo_dds;
 use sh2_assets::formats::mdls::{parse_mdl, ModelFile};
 use sh2_assets::formats::sound::parse_afs_index;
 use sh2_core::cutscene::{
     drama_demo_catalog_get, drama_demo_catalog_len, DemoDeltaFrameHook, DemoVoiceBufferState,
     DramaDemoPlayInfo, DramaDemoPlayer, DramaDemoStep,
 };
+use sh2_core::{CutsceneBorderMode, CutsceneWidescreenMode};
 
 use crate::require_retail_root;
 

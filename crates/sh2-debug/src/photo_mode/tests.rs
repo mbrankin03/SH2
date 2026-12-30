@@ -1,11 +1,11 @@
 //! Unit tests for Real-Time 6-DOF Photo Mode & `.dds` Cutscene Director Inspector (`SH2-89`).
 
 use glam::Vec3;
-use sh2_assets::formats::demo::{
-    CutsceneWidescreenMode, DemoCameraOp, DemoDdsFile, DemoDdsHeader, DemoFrameRecord,
-    AUTHORED_4X3_ASPECT, STANDARD_16X9_ASPECT, SUPER_ULTRAWIDE_32X9_ASPECT, ULTRAWIDE_21X9_ASPECT,
+use sh2_assets::formats::demo::{DemoCameraOp, DemoDdsFile, DemoDdsHeader, DemoFrameRecord};
+use sh2_core::cutscene::{
+    CutsceneWidescreenMode, DramaDemoPlayer, AUTHORED_4X3_ASPECT, DRAMA_DEMO_CATALOG,
+    STANDARD_16X9_ASPECT, SUPER_ULTRAWIDE_32X9_ASPECT, ULTRAWIDE_21X9_ASPECT,
 };
-use sh2_core::cutscene::{DramaDemoPlayer, DRAMA_DEMO_CATALOG};
 
 use super::*;
 

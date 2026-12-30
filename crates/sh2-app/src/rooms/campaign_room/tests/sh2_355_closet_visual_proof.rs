@@ -11,7 +11,6 @@ use glam::Vec3;
 use sh2_assets::formats::anm::{
     compute_skin_matrices_with_inv_into, evaluate_pose_into, interpolate_frames_into, mat4_mul,
 };
-use sh2_assets::formats::demo::{CutsceneBorderMode, CutsceneWidescreenMode};
 use sh2_core::config::{GameLanguage, LightingProfile, WorldTextureQuality};
 use sh2_core::cutscene::{
     compute_demo_handgun_muzzle_ray, demo_pyramid_head_has_great_knife,
@@ -21,6 +20,7 @@ use sh2_core::cutscene::{
 use sh2_core::effects::{FxRng, GunFxSystem, GunFxWeaponKind};
 use sh2_core::lighting::{evaluate_ps2_flashlight_rgb, lookup_draw_env, PS2_FLASHLIGHT_INNER_COS};
 use sh2_core::timing::FlashlightSweepState;
+use sh2_core::{CutsceneBorderMode, CutsceneWidescreenMode};
 use sh2_renderer::effects::{
     append_gun_fx_quads, GpuFxQuad, GUN_FX_ATLAS_PATH, GUN_FX_TEXTURE_SLOT,
 };

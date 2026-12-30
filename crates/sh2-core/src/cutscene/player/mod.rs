@@ -1,9 +1,7 @@
 //! Runtime cutscene state machine (`DramaDemoPlayer`, `CutsceneCameraSnapshot`, `CutsceneActorRuntime`) (`SH2-63`).
 
 use serde::{Deserialize, Serialize};
-use sh2_assets::formats::demo::{
-    CutsceneBorderMode, CutsceneWidescreenMode, DemoDdsEvaluator, DemoKeyframeState,
-};
+use sh2_assets::formats::demo::{DemoDdsEvaluator, DemoKeyframeState};
 
 use super::atmosphere::AtmosphereGradingEvaluation;
 use super::catalog::DramaDemoPlayInfo;
@@ -11,6 +9,7 @@ use super::culling::ShotActorVisibility;
 use super::piston_kinematics::{ClosetDoorReplacementState, PistonArrayRuntime};
 use super::special_fx::SpecialFxEvaluation;
 use super::stage_fixes::{ClosetCutsceneFixState, PistonRoomFixState};
+use super::widescreen::{CutsceneBorderMode, CutsceneWidescreenMode};
 
 mod actor;
 mod playback;

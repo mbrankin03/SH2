@@ -18,6 +18,7 @@ mod piston_kinematics;
 mod player;
 mod special_fx;
 mod stage_fixes;
+mod widescreen;
 
 pub use anim_info::{
     demo_fov_scale_for_demo_no, demo_light_decay_bounds, derive_demo_actor_anm_and_cls_paths,
@@ -72,11 +73,6 @@ pub use player::{
     CutsceneActorRuntime, CutsceneCameraSnapshot, DemoDeltaFrameHook, DemoVoiceBufferState,
     DramaDemoPlayer, DramaDemoStep,
 };
-pub use sh2_assets::formats::demo::{
-    authored_4x3_fov_radians, compute_widescreen_scr_z, CutsceneBorderMode, CutsceneWidescreenMode,
-    AUTHORED_4X3_ASPECT, SH2EE_16X9_SCR_Z_ZOOM, STANDARD_16X9_ASPECT, SUPER_ULTRAWIDE_32X9_ASPECT,
-    ULTRAWIDE_21X9_ASPECT,
-};
 pub use special_fx::{
     evaluate_eddie_boss_death_blur, evaluate_mary_boss_blur_factor, MotionBlurRampWindow,
     SpecialFxEvalInput, SpecialFxEvaluation, ANGELA_ABSTRACT_DADDY_BLUR_RAMPS,
@@ -116,6 +112,11 @@ pub use stage_fixes::{
     OBSERVATION_DECK_ORIG_MAX_POS_X, OBSERVATION_DECK_ULTRAWIDE_MAX_POS_X,
     PISTON_DOORWAY_PROP_OFFSET, PISTON_ROOM_DOOR_OPEN_CAM_X, R_APT_E_RM_307_ID, R_FINAL_BOSS_RM_ID,
     R_HTL_ALT_RPT_BOSS_RM_ID,
+};
+pub use widescreen::{
+    authored_4x3_fov_radians, compute_widescreen_scr_z, compute_widescreen_vertical_fov_radians,
+    CutsceneBorderMode, CutsceneWidescreenMode, AUTHORED_4X3_ASPECT, SH2EE_16X9_SCR_Z_ZOOM,
+    STANDARD_16X9_ASPECT, SUPER_ULTRAWIDE_32X9_ASPECT, ULTRAWIDE_21X9_ASPECT,
 };
 
 /// Native keyframe rate of Silent Hill 2 `.dds`, `.anm`, and `.cls` cutscene data (30.0 FPS).

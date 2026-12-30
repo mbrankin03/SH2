@@ -1,11 +1,8 @@
 //! Stateful `.dds` keyframe evaluator (`DdsPlay` / `DramaDemoInit` / `DramaDemoSkipLast`) (`SH2-63`).
 
-use super::widescreen::{
-    authored_4x3_fov_radians, compute_widescreen_scr_z, CutsceneWidescreenMode,
-};
 use super::{
-    dds_rotation_to_interest, DemoCameraOp, DemoCharOp, DemoDdsFile, DemoLightKind, DemoLightOp,
-    DEMO_MAX_CHARS, DEMO_MAX_LIGHTS, DEMO_SCREEN_SY,
+    clamp_demo_scr_z, dds_rotation_to_interest, raw_demo_scr_z, DemoCameraOp, DemoCharOp,
+    DemoDdsFile, DemoLightKind, DemoLightOp, DEMO_MAX_CHARS, DEMO_MAX_LIGHTS, DEMO_SCREEN_SY,
 };
 
 /// Evaluates state of a single dynamic light at a keyframe (`SceneLight` in `DdsPlayLight`).
@@ -179,28 +176,31 @@ impl DemoKeyframeState {
         }
     }
 
-    /// Computes aspect-aware vertical field-of-view in radians (`fov_y`) from `camera_plane`,
-    /// `demo_fov_scale`, `viewport_aspect`, and [`CutsceneWidescreenMode`] (`DdsPlay` at `0x4a176b` / `SH2-77`):
+    /// Computes the native 1:1 PS2/PC projection focal distance `scr_z` (`_VbScreenInfo` /
+    /// `DAT_01f80fc0`) from `camera_plane` and `demo_fov_scale` (`DdsPlay` in `SLUS_202.28`
+    /// `0x001b1980` `Event/demoview.c`, `sh2pc.exe` `0x004a176b` / `0x004a17b1` / `0x006b06ac`):
     ///
-    /// $$\text{scr\_z} = \text{plane} \times 1.14702 \times \text{demo\_fov\_scale}$$
-    /// $$\text{fov\_y} = 2 \arctan\left(\frac{224.0}{\text{scr\_z}}\right)$$
+    /// $$\text{scr\_z} = \text{camera\_plane} \times 1.14702 \times \text{demo\_fov\_scale}$$
+    ///
+    /// Non-finite (`NaN`/`±Inf`) or non-positive `demo_fov_scale` values normalize to `1.0` via
+    /// [`raw_demo_scr_z`]. Non-finite results or values below the defensive floor
+    /// [`super::MIN_VALID_SCR_Z`] (`50.0`, distinct from `vcSetProjectionValue`'s `param_1 == 0.0`
+    /// check in `SLUS_202.28` `0x0019db80`) fall back to [`DEMO_SCREEN_SY`] (`448.0`,
+    /// `vcSetProjectionValue` `0x0019db80` / `0x0019db98`) via [`clamp_demo_scr_z`].
     #[inline]
-    pub fn vertical_fov_radians(
-        &self,
-        demo_fov_scale: f32,
-        viewport_aspect: f32,
-        mode: CutsceneWidescreenMode,
-    ) -> f32 {
-        let scr_z =
-            compute_widescreen_scr_z(self.camera_plane, demo_fov_scale, viewport_aspect, mode);
-        2.0 * (DEMO_SCREEN_SY * 0.5 / scr_z).atan()
+    pub fn native_scr_z(&self, demo_fov_scale: f32) -> f32 {
+        clamp_demo_scr_z(raw_demo_scr_z(self.camera_plane, demo_fov_scale))
     }
 
-    /// Returns the authored `4:3` vertical and horizontal field-of-view `(fov_y_4x3, fov_x_4x3)` in radians
-    /// for 4:3 off-screen parked actor frustum culling (`SH2-77`).
+    /// Computes the native 1:1 PS2/PC vertical field-of-view in radians (`fov_y`) for the
+    /// authored `4:3` (`640x448`) frame (`DdsPlay` in `SLUS_202.28` `0x001b1980`, `sh2pc.exe`
+    /// `0x004a176b` / `0x006b06ac`):
+    ///
+    /// $$\text{fov\_y} = 2 \arctan\left(\frac{224.0}{\text{native\_scr\_z}}\right)$$
     #[inline]
-    pub fn authored_4x3_fov_radians(&self, demo_fov_scale: f32) -> (f32, f32) {
-        authored_4x3_fov_radians(self.camera_plane, demo_fov_scale)
+    pub fn native_vertical_fov_radians(&self, demo_fov_scale: f32) -> f32 {
+        let scr_z = self.native_scr_z(demo_fov_scale);
+        2.0 * (DEMO_SCREEN_SY * 0.5 / scr_z).atan()
     }
 }
 

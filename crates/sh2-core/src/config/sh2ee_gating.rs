@@ -47,7 +47,7 @@ impl AppConfig {
             || self.video.water_quality == WaterQualityMode::EnhancedEdition
             || self.video.fmv_source == FmvCutsceneSource::Enhanced1080p60
             || self.video.cutscene_widescreen_mode
-                == sh2_assets::formats::demo::CutsceneWidescreenMode::Sh2eeZoom16x9
+                == crate::cutscene::CutsceneWidescreenMode::Sh2eeZoom16x9
             || self.video.enable_enhanced_title_screen
             || self.video.enable_enhanced_rain
             || matches!(
@@ -99,10 +99,10 @@ impl AppConfig {
             self.video.fmv_source = FmvCutsceneSource::VanillaPc;
         }
         if self.video.cutscene_widescreen_mode
-            == sh2_assets::formats::demo::CutsceneWidescreenMode::Sh2eeZoom16x9
+            == crate::cutscene::CutsceneWidescreenMode::Sh2eeZoom16x9
         {
             self.video.cutscene_widescreen_mode =
-                sh2_assets::formats::demo::CutsceneWidescreenMode::Pillarbox4x3;
+                crate::cutscene::CutsceneWidescreenMode::Pillarbox4x3;
         }
         self.video.enable_enhanced_rain = false;
         self.video.enable_enhanced_title_screen = false;
@@ -228,9 +228,9 @@ impl AppConfig {
         }
         if let Some(borders) = prefs.disable_cutscene_borders {
             self.video.cutscene_border_mode = match borders {
-                0 => sh2_assets::formats::demo::CutsceneBorderMode::Enabled,
-                1 => sh2_assets::formats::demo::CutsceneBorderMode::Disabled,
-                2 | 3 => sh2_assets::formats::demo::CutsceneBorderMode::Auto,
+                0 => crate::cutscene::CutsceneBorderMode::Enabled,
+                1 => crate::cutscene::CutsceneBorderMode::Disabled,
+                2 | 3 => crate::cutscene::CutsceneBorderMode::Auto,
                 _ => self.video.cutscene_border_mode,
             };
         }
@@ -388,7 +388,7 @@ mod tests {
         assert!(cfg.video.enable_enhanced_rain);
         assert_eq!(
             cfg.video.cutscene_border_mode,
-            sh2_assets::formats::demo::CutsceneBorderMode::Auto
+            crate::cutscene::CutsceneBorderMode::Auto
         );
         assert!(cfg.audio.enable_restored_cut_audio);
         assert!(cfg.audio.enable_chainsaw_sound_fix);

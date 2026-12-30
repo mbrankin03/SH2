@@ -11,7 +11,6 @@
 use std::path::Path;
 
 use glam::{Mat4, Vec3};
-use sh2_assets::formats::demo::{CutsceneBorderMode, CutsceneWidescreenMode};
 use sh2_core::ai::creatures::insects::{
     RoomInsectController, APART_E2F_INSECT_COUNT, APART_E2F_INSECT_HOME_POS_MM,
 };
@@ -30,6 +29,7 @@ use sh2_core::lighting::{
 };
 use sh2_core::scenario::ScenarioKind;
 use sh2_core::SimulationCore;
+use sh2_core::{CutsceneBorderMode, CutsceneWidescreenMode};
 use sh2_renderer::effects::{FxTextureSlot, GpuFxQuad};
 use sh2_renderer::light::{
     build_cutscene_light_uniforms_with_extras, CharacterLightPool, CutsceneJamesFlashlight,

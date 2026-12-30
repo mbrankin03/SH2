@@ -157,13 +157,13 @@ pub struct VideoOptions {
     #[serde(default)]
     pub font_renderer: UiFontRenderer,
     /// In-engine 3D cutscene aspect framing mode (`SH2-77`, `SH2-286`).
-    /// Defaults strictly to [`sh2_assets::formats::demo::CutsceneWidescreenMode::Pillarbox4x3`] in Vanilla PS2 mode.
+    /// Defaults strictly to [`crate::cutscene::CutsceneWidescreenMode::Pillarbox4x3`] in Vanilla PS2 mode.
     #[serde(default)]
-    pub cutscene_widescreen_mode: sh2_assets::formats::demo::CutsceneWidescreenMode,
+    pub cutscene_widescreen_mode: crate::cutscene::CutsceneWidescreenMode,
     /// Top/bottom cutscene letterbox bar policy (`SH2-77`, `SH2-286`).
-    /// Defaults strictly to [`sh2_assets::formats::demo::CutsceneBorderMode::Enabled`] in Vanilla PS2 mode.
+    /// Defaults strictly to [`crate::cutscene::CutsceneBorderMode::Enabled`] in Vanilla PS2 mode.
     #[serde(default)]
-    pub cutscene_border_mode: sh2_assets::formats::demo::CutsceneBorderMode,
+    pub cutscene_border_mode: crate::cutscene::CutsceneBorderMode,
     /// Optional path to an extracted custom Adreno Vulkan driver `.so` loaded via `libadrenotools`
     /// on Android (e.g., Mesa Turnip / Qualcomm Apex, `SH2-299`).
     /// `None` (default) uses the stock system Vulkan driver. Untouched by `Ps2Authentic`.
@@ -236,8 +236,8 @@ impl Default for VideoOptions {
             enable_enhanced_title_screen: true,
             fmv_source: FmvCutsceneSource::default(),
             font_renderer: UiFontRenderer::default(),
-            cutscene_widescreen_mode: sh2_assets::formats::demo::CutsceneWidescreenMode::default(),
-            cutscene_border_mode: sh2_assets::formats::demo::CutsceneBorderMode::default(),
+            cutscene_widescreen_mode: crate::cutscene::CutsceneWidescreenMode::default(),
+            cutscene_border_mode: crate::cutscene::CutsceneBorderMode::default(),
             custom_vulkan_driver_path: None,
             handheld_low_ram_mode: false,
         }

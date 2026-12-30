@@ -14,8 +14,8 @@ use sh2_assets::formats::demo::{
     DemoKeyframeState,
 };
 use sh2_core::{
-    evaluate_meeting_maria_fog_counters, find_drama_demo_by_id,
-    observation_deck_border_alpha_factor, observation_deck_fog_bounds_x,
+    compute_widescreen_vertical_fov_radians, evaluate_meeting_maria_fog_counters,
+    find_drama_demo_by_id, observation_deck_border_alpha_factor, observation_deck_fog_bounds_x,
     observation_deck_wrap_particle_x, ClosetCutsceneFixState, CutsceneBorderBars,
     CutsceneBorderMode, CutsceneWidescreenMode, DramaDemoPlayInfo, DramaDemoPlayer,
     FinalBossRoomFixState, OverlaySpriteQuad, PillarboxViewportLayout, PistonRoomFixState,

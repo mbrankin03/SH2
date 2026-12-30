@@ -28,13 +28,12 @@
 //!      until it begins moving toward or enters the active `4:3` staging cone.
 
 use glam::{Mat4, Vec3};
-use sh2_assets::formats::demo::{
-    CutsceneWidescreenMode, DemoDdsEvaluator, DemoDdsFile, AUTHORED_4X3_ASPECT, DEMO_MAX_CHARS,
-};
+use sh2_assets::formats::demo::{DemoDdsEvaluator, DemoDdsFile, DEMO_MAX_CHARS};
 
 use super::anim_info::DramaDemoAnimInfo;
 use super::catalog::DramaDemoPlayInfo;
 use super::player::CutsceneActorRuntime;
+use super::widescreen::{authored_4x3_fov_radians, CutsceneWidescreenMode, AUTHORED_4X3_ASPECT};
 
 /// Maximum per-frame root displacement (in PS2 world units / mm per 30 FPS frame) below which
 /// an off-screen actor outside the `4:3` frustum is classified as stationary ("parked").
@@ -332,7 +331,7 @@ impl ShotActorVisibility {
             let (state, _) = eval.sample_at(f as f32, info.offset_x, info.offset_z);
             let eye = Vec3::from_array(state.camera_pos);
             let interest = Vec3::from_array(state.camera_interest);
-            let (fov_y_4x3, fov_x_4x3) = state.authored_4x3_fov_radians(fov_scale);
+            let (fov_y_4x3, fov_x_4x3) = authored_4x3_fov_radians(state.camera_plane, fov_scale);
             let shot_flags = &mut shot_actor_enters_4x3[shot_idx as usize];
 
             for actor in actors {

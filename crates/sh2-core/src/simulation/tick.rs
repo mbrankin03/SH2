@@ -240,8 +240,9 @@ impl SimulationCore {
     }
 
     /// Steps [`Self::player_column`] using `clPermitColumnExpansion` (`SLUS_202.28` `0x0013a750`
-    /// / `sh2pc.exe` `0x005252a0`) for the current `RoomNameJms()` room index and syncs
-    /// [`Self::collision_config`]'s radius to the converged `move_col.radius`.
+    /// / `sh2pc.exe` `FUN_00525160` `0x00525160`, `sh2pc_00520000.c:2959-2966`) for the current
+    /// `RoomNameJms()` room index and syncs [`Self::collision_config`]'s radius to the converged
+    /// `move_col.radius`.
     pub fn step_player_column_for_combat(
         &mut self,
         mode: crate::combat::CombatMode,

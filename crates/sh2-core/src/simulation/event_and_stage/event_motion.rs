@@ -199,7 +199,7 @@ impl SimulationCore {
 
     /// Halts player locomotion to `Stand` and keeps James's `Idle` animation (and any outgoing
     /// `Walk/Run -> Idle` crossfade) advancing while gameplay input is locked during a stage event
-    /// message (`SLUS_202.28` `PlayableMain` `0x0020b3c0` / `sh2pc.exe` `0x00538920`, `SH2-233`).
+    /// message (`SLUS_202.28` `PlayableMain` `0x0020b3c0`, `SH2-233`).
     pub fn tick_locked_event_idle(&mut self, dt_sec: f32) {
         self.locomotion.reset_to_stand();
         self.last_locomotion = LocomotionOutput {

@@ -1,6 +1,5 @@
 //! Post-tick combat SFX draining, delayed hit SFX queue, hanging meat impulses, wall-hit
-//! DualShock rumble, blood/gun VFX dispatch, and R2 attack-pressure resolution (`SH2-13`, `SH2-312`,
-//! `SH2-319`, `SH2-450`, `SH2-451`).
+//! DualShock rumble, and blood/gun VFX dispatch (`SH2-13`, `SH2-312`, `SH2-450`, `SH2-451`).
 
 use crate::state::AppState;
 
@@ -239,25 +238,4 @@ pub(in super::super) fn maybe_emit_firearm_ballistic_fx(
         enable_spark_lights,
         rng,
     );
-}
-
-/// Converts `r2_analog_pressure` into a PS2 `0..=255` melee attack pressure sample **only** when
-/// `R2` (`0x80000`) is bound to the `Action` slot (`ps2_bindings.actions[5]`) or Modern FPS aiming
-/// remaps `R2 -> Attack` (`modern_fps_r2_is_attack`).
-///
-/// On standard PS2 Type 1/2/3 (`Action = Cross`, `Aim = R2`), holding `R2` to aim must return
-/// `None` so digital face-button taps use the `200 ms` Light/Heavy tap-vs-hold timer instead of
-/// synthesizing `255 >= 193` (`0xC0 < pressure`, `sh2pc.exe` `0x005343a0`).
-pub(crate) fn resolve_controller_attack_pressure(
-    r2_analog_pressure: f32,
-    ps2_action_binding_mask: u32,
-    modern_fps_r2_is_attack: bool,
-) -> Option<u8> {
-    const PS2_PAD_R2_MASK: u32 = 0x80000;
-    let r2_is_attack = (ps2_action_binding_mask & PS2_PAD_R2_MASK) != 0 || modern_fps_r2_is_attack;
-    if r2_is_attack && r2_analog_pressure > 0.0 {
-        Some((r2_analog_pressure * 255.0).round().clamp(1.0, 255.0) as u8)
-    } else {
-        None
-    }
 }

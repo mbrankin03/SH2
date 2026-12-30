@@ -119,9 +119,9 @@ pub enum BlendMode {
     /// Used for 180° quick turns (`Clips 109/110`), weapon swings, shots, kicks, and hits.
     Cut,
     /// Mode 4: Pose crossfade from the previous clip's playhead over `duration_secs`
-    /// (authentically `8.0 / 30.0 = 0.2667s` for locomotion transitions without shared gait phase).
+    /// (authentically `8.0 / 60.0 = 0.1333s` for locomotion transitions without shared gait phase).
     PoseCrossfade { duration_secs: f32 },
-    /// Mode 10: Gait phase-locked crossfade over `duration_secs` (`32.0 / 30.0 = 1.0667s`).
+    /// Mode 10: Gait phase-locked crossfade over `duration_secs` (`32.0 / 60.0 = 0.5333s`).
     /// Preserves the normalized stride phase `[0.0, 1.0)` when transitioning between 24-frame
     /// walk, strafe, and run cycles so footsteps never hitch or cross mid-stride.
     GaitPhaseSync { duration_secs: f32 },
@@ -130,7 +130,7 @@ pub enum BlendMode {
 impl Default for BlendMode {
     fn default() -> Self {
         Self::PoseCrossfade {
-            duration_secs: 0.15,
+            duration_secs: MODE4_POSE_BLEND_DURATION_SECS,
         }
     }
 }

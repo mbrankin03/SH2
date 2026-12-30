@@ -7,9 +7,9 @@
 //!   - `0x54bbb0` (`TurnLeft` / `TurnRight`): spot-turn playback rate scales with angular velocity `tx`
 //!     (and `1.5x` when run is held).
 //!   - `0x531a00`: Selects animation clip from `_AnimeInfo` table `0x6ceac4` (`101..127`) and transition mode:
-//!     - **Mode 10 (`32` frames = `1.0667s`)**: Preserves normalized stride phase across 24-frame walk,
+//!     - **Mode 10 (`32` VBlanks = `0.5333s`)**: Preserves normalized stride phase across 24-frame walk,
 //!       strafe, and run stages (`phase_kept`).
-//!     - **Mode 4 (`8` frames = `0.2667s`)**: Standard pose crossfade from the current frame.
+//!     - **Mode 4 (`8` VBlanks = `0.1333s`)**: Standard pose crossfade from the current frame.
 //!     - **Mode 2 (`0` frames = immediate cut)**: Used for 180° quick turns (`Clips 109/110`).
 
 use crate::locomotion::{LocomotionOutput, LocomotionState, SH2_WORLD_UNIT_SCALE};
@@ -244,12 +244,12 @@ impl LocomotionAnimationSync {
             // Mode 2: Quick 180° turns cut in immediately without crossfade
             BlendMode::Cut
         } else if Self::preserves_gait_phase(current_anim_state, state) {
-            // Mode 10: 32-frame (1.0667s) gait-synchronized crossfade keeping stride phase
+            // Mode 10: 32-VBlank (0.5333s) gait-synchronized crossfade keeping stride phase
             BlendMode::GaitPhaseSync {
                 duration_secs: MODE10_GAIT_SYNC_BLEND_DURATION_SECS,
             }
         } else {
-            // Mode 4: 8-frame (0.2667s) standard pose crossfade
+            // Mode 4: 8-VBlank (0.1333s) standard pose crossfade
             BlendMode::PoseCrossfade {
                 duration_secs: MODE4_POSE_BLEND_DURATION_SECS,
             }

@@ -24,28 +24,72 @@ pub(crate) fn step_audio_managers(state: &mut AppState, dt: Duration, is_paused:
     step_pocket_radio(state, dt, is_paused);
 }
 
-/// Resolves whether retail `sh2pc.exe` `FUN_00516b90` (`0x00516b90`, `sh2pc_00510000.c:5045`)
-/// active-gameplay gate (`DAT_00932174 == 0xd && DAT_00932178 == 4`) holds for `Se2dManager`
-/// room-change auto-stop (`SH2-502`).
-fn resolve_se2d_active_gameplay_mode(state: &AppState, is_paused: bool) -> bool {
-    if is_paused
-        || state.menu_ctrl.pause_menu.is_open
-        || state.ingame_menus.is_any_open()
-        || state
-            .drama_demo_session
-            .as_ref()
-            .is_some_and(|s| s.player.step != sh2_core::cutscene::DramaDemoStep::Finished)
-    {
+/// Pure helper resolving whether retail `sh2pc.exe` `FUN_00516b90` (`0x00516b90`,
+/// `sh2pc_00510000.c:5045`) active-gameplay gate (`DAT_00932174 == 0xd && DAT_00932178 == 4`)
+/// holds for `Se2dManager` room-change auto-stop (`SH2-502`).
+///
+/// - Real-time `.dds` cutscenes (`CampaignPhase::DramaDemo`) execute inside `PlayableMain`
+///   `case 4` (`EventMain`, `sh2pc_00400000.c:3021-3130`), setting `DAT_00932194 |= 0x40`
+///   (`SLUS_202.28` `DramaDemoMain` `0x001b0f00`) without changing `DAT_00932174` (`0xd`) or
+///   `DAT_00932178` (`4`), so `DramaDemo` returns `true`.
+/// - Pre-rendered FMV cutscenes (`CampaignPhase::FmvPlayback`) run under `DAT_00932178 == 0xe` /
+///   `0xf` (`PlayableMain` steps `13..=14`), and pause/overlay menus run under `5..=9`, so they
+///   return `false`.
+pub(crate) fn is_se2d_active_gameplay_mode(
+    campaign_phase: Option<&sh2_core::campaign::CampaignPhase>,
+    active_test_room: TestRoomKind,
+    is_paused: bool,
+    pause_menu_open: bool,
+    ingame_menu_open: bool,
+) -> bool {
+    if is_paused || pause_menu_open || ingame_menu_open {
         return false;
     }
-    if let Some(orch) = state.campaign_orchestrator.as_ref() {
-        matches!(
-            orch.phase,
+    if let Some(phase) = campaign_phase {
+        match phase {
             sh2_core::campaign::CampaignPhase::ActiveGameplay
-        )
+            | sh2_core::campaign::CampaignPhase::DramaDemo { .. } => true,
+            sh2_core::campaign::CampaignPhase::Prologue { .. }
+            | sh2_core::campaign::CampaignPhase::RoomLoading { .. }
+            | sh2_core::campaign::CampaignPhase::DoorTransition { .. }
+            | sh2_core::campaign::CampaignPhase::FmvPlayback { .. }
+            | sh2_core::campaign::CampaignPhase::OverlayMenu(_)
+            | sh2_core::campaign::CampaignPhase::SavePointFadeOut { .. }
+            | sh2_core::campaign::CampaignPhase::SaveMenuFadeOut
+            | sh2_core::campaign::CampaignPhase::GameOverFadeOut
+            | sh2_core::campaign::CampaignPhase::GameOver
+            | sh2_core::campaign::CampaignPhase::EndingCredits { .. } => false,
+        }
     } else {
-        state.active_test_room == TestRoomKind::CombatArena
+        match active_test_room {
+            TestRoomKind::CombatArena
+            | TestRoomKind::ObservationDeck
+            | TestRoomKind::RestroomStart
+            | TestRoomKind::HotelBoilerRoom
+            | TestRoomKind::SyntheticFogRunway
+            | TestRoomKind::FallbackSandbox => true,
+            TestRoomKind::ModelAndTextureViewer
+            | TestRoomKind::FmvCutsceneViewer
+            | TestRoomKind::LoadingScreenTest
+            | TestRoomKind::GrappleAnimationRoom
+            | TestRoomKind::AudioDebugRoom
+            | TestRoomKind::SurfaceSfxTestRoom
+            | TestRoomKind::InventoryAndItemsRoom
+            | TestRoomKind::PuzzleAndCutawayRoom
+            | TestRoomKind::HorrorTriggersRoom
+            | TestRoomKind::StoryStagesAndEndingsRoom => false,
+        }
     }
+}
+
+fn resolve_se2d_active_gameplay_mode(state: &AppState, is_paused: bool) -> bool {
+    is_se2d_active_gameplay_mode(
+        state.campaign_orchestrator.as_ref().map(|o| &o.phase),
+        state.active_test_room,
+        is_paused,
+        state.menu_ctrl.pause_menu.is_open,
+        state.ingame_menus.is_any_open(),
+    )
 }
 
 fn resolve_radio_ducking_state(
@@ -265,4 +309,158 @@ fn step_se_pool_manager(
         .se_pool
         .tick_3d(&listener, &finished_channels, &mut actions);
     crate::audio_dispatch::dispatch_se_pool_actions(state, &actions);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sh2_core::campaign::{
+        CampaignPhase, ConnectStep, FmvExitState, OverlayMenuKind, RoomLoadTarget,
+    };
+    use sh2_core::config::{ActionDifficulty, RiddleDifficulty};
+    use sh2_core::event_camera::PostSequenceRestorePolicy;
+    use sh2_core::events::{ClearData, StageTransitionCommand};
+    use sh2_core::scenario::ScenarioKind;
+
+    #[test]
+    fn se2d_active_gameplay_mode_covers_all_campaign_phases_and_pause_gates() {
+        let active_phases = [
+            CampaignPhase::ActiveGameplay,
+            CampaignPhase::DramaDemo {
+                demo_no: 1,
+                post_pos: None,
+                post_yaw: None,
+                restore_policy: PostSequenceRestorePolicy::ReevaluateAtPlayerPose,
+                chain_cursor: 0,
+            },
+        ];
+        for phase in &active_phases {
+            assert!(
+                is_se2d_active_gameplay_mode(
+                    Some(phase),
+                    TestRoomKind::AudioDebugRoom,
+                    false,
+                    false,
+                    false,
+                ),
+                "expected active gameplay true for {phase:?}"
+            );
+            assert!(!is_se2d_active_gameplay_mode(
+                Some(phase),
+                TestRoomKind::CombatArena,
+                true,
+                false,
+                false,
+            ));
+            assert!(!is_se2d_active_gameplay_mode(
+                Some(phase),
+                TestRoomKind::CombatArena,
+                false,
+                true,
+                false,
+            ));
+            assert!(!is_se2d_active_gameplay_mode(
+                Some(phase),
+                TestRoomKind::CombatArena,
+                false,
+                false,
+                true,
+            ));
+        }
+
+        let inactive_phases = [
+            CampaignPhase::Prologue {
+                scenario: ScenarioKind::LetterFromSilentHeaven,
+                action_difficulty: ActionDifficulty::Normal,
+                riddle_difficulty: RiddleDifficulty::Normal,
+                clear_data: ClearData::default(),
+                rng_seed: 0,
+            },
+            CampaignPhase::RoomLoading {
+                target: RoomLoadTarget {
+                    stage_id: 2,
+                    room_override: Some("er01".to_string()),
+                    spawn_pos: [0.0; 3],
+                    spawn_yaw: 0.0,
+                    is_connected_stage: false,
+                    show_loading_screen: false,
+                },
+                connect_step: ConnectStep::StageOverlay,
+                assets_ready: false,
+            },
+            CampaignPhase::DoorTransition {
+                command: StageTransitionCommand {
+                    dest_stage: 2,
+                    stage_change_mode: 0,
+                    is_connected_stage: false,
+                    observation_mode: false,
+                    dest_pos: [0.0; 3],
+                    dest_rot_y: 0.0,
+                },
+                resolved_room: "ob01".to_string(),
+                connect_step: ConnectStep::StageOverlay,
+                fade_out_complete: false,
+                assets_ready: false,
+                loading_screen_active: false,
+            },
+            CampaignPhase::FmvPlayback {
+                movie_id: "toilet",
+                post_stage: None,
+                post_pos: None,
+                post_yaw: None,
+                post_demo: None,
+                post_fmv: None,
+                post_ending_stage: None,
+                completion_flag: None,
+                chain_cursor: 0,
+                exit_state: FmvExitState::Playing,
+            },
+            CampaignPhase::OverlayMenu(OverlayMenuKind::Inventory),
+            CampaignPhase::SavePointFadeOut {
+                save_point_name_id: 0,
+            },
+            CampaignPhase::SaveMenuFadeOut,
+            CampaignPhase::GameOverFadeOut,
+            CampaignPhase::GameOver,
+            CampaignPhase::EndingCredits {
+                ending_stage: 48,
+                showing_results: false,
+            },
+        ];
+        for phase in &inactive_phases {
+            assert!(
+                !is_se2d_active_gameplay_mode(
+                    Some(phase),
+                    TestRoomKind::CombatArena,
+                    false,
+                    false,
+                    false,
+                ),
+                "expected active gameplay false for {phase:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn se2d_active_gameplay_mode_covers_all_test_room_kinds() {
+        let playable_rooms = [
+            TestRoomKind::CombatArena,
+            TestRoomKind::ObservationDeck,
+            TestRoomKind::RestroomStart,
+            TestRoomKind::HotelBoilerRoom,
+            TestRoomKind::SyntheticFogRunway,
+            TestRoomKind::FallbackSandbox,
+        ];
+        for room in TestRoomKind::ALL {
+            let expected = playable_rooms.contains(&room);
+            assert_eq!(
+                is_se2d_active_gameplay_mode(None, room, false, false, false),
+                expected,
+                "unexpected active gameplay mode for {room:?}"
+            );
+            assert!(!is_se2d_active_gameplay_mode(
+                None, room, true, false, false
+            ));
+        }
+    }
 }

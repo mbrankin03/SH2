@@ -34,6 +34,7 @@ pub(super) fn create_bilateral_pipelines(
     device: &wgpu::Device,
     hdr_color_format: wgpu::TextureFormat,
     darken_bind_group_layout: &wgpu::BindGroupLayout,
+    cache: Option<&wgpu::PipelineCache>,
 ) -> BilateralPipelines {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("2-Pass Separable Depth-Aware Bilateral Shadow Shader (SH2-445)"),
@@ -124,7 +125,7 @@ pub(super) fn create_bilateral_pipelines(
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
         multiview: None,
-        cache: None,
+        cache,
     });
 
     let make_vert_pipeline = |label: &str,
@@ -162,7 +163,7 @@ pub(super) fn create_bilateral_pipelines(
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         })
     };
 

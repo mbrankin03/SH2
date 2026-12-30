@@ -19,6 +19,15 @@ pub struct SurfaceBlitter {
 
 impl SurfaceBlitter {
     pub fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
+        Self::new_with_cache(device, target_format, None)
+    }
+
+    /// Creates a [`SurfaceBlitter`] using an optional on-disk [`wgpu::PipelineCache`] (`SH2-328`).
+    pub fn new_with_cache(
+        device: &wgpu::Device,
+        target_format: wgpu::TextureFormat,
+        cache: Option<&wgpu::PipelineCache>,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Surface Blit Shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("blit.wgsl").into()),
@@ -89,7 +98,7 @@ impl SurfaceBlitter {
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         // Decode display-space sRGB (`Rgba8Unorm`) -> linear when targeting either an sRGB
@@ -128,7 +137,7 @@ impl SurfaceBlitter {
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {

@@ -146,7 +146,11 @@ impl HdrOutputPipeline {
     pub const WGSL_SHADER: &'static str = include_str!("hdr_output.wgsl");
 
     /// Creates the HDR scRGB output compute pipeline and default calibration uniform buffer.
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cache: Option<&wgpu::PipelineCache>,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("HDR scRGB Output Compute Shader (SH2-97)"),
             source: wgpu::ShaderSource::Wgsl(Self::WGSL_SHADER.into()),
@@ -258,7 +262,7 @@ impl HdrOutputPipeline {
             module: &shader,
             entry_point: Some("main"),
             compilation_options: Default::default(),
-            cache: None,
+            cache,
         });
 
         let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {

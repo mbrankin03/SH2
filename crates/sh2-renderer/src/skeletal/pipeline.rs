@@ -81,11 +81,13 @@ impl SkeletalPipeline {
             texture_bind_group_layout,
             false,
             false,
+            None,
         )
     }
 
     /// Compiles all cull-mode and transparency-stage skeletal pipelines, optionally including 4x/8x
     /// MSAA opaque variants when supported (`SH2-433`).
+    #[allow(clippy::too_many_arguments)]
     pub fn new_with_msaa(
         device: &wgpu::Device,
         hdr_format: wgpu::TextureFormat,
@@ -94,6 +96,7 @@ impl SkeletalPipeline {
         texture_bind_group_layout: &wgpu::BindGroupLayout,
         msaa4x_supported: bool,
         msaa8x_supported: bool,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
         let bone_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -204,7 +207,7 @@ impl SkeletalPipeline {
                         alpha_to_coverage_enabled: false,
                     },
                     multiview: None,
-                    cache: None,
+                    cache,
                 })
             })
         };
@@ -314,7 +317,7 @@ impl SkeletalPipeline {
                     }),
                     multisample: wgpu::MultisampleState::default(),
                     multiview: None,
-                    cache: None,
+                    cache,
                 })
             })
         };

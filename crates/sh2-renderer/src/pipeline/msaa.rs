@@ -112,6 +112,7 @@ pub(super) fn create_opaque_msaa_a2c_pipeline(
     depth_format: wgpu::TextureFormat,
     opaque_state: MapBatchRenderState,
     sample_count: u32,
+    cache: Option<&wgpu::PipelineCache>,
 ) -> wgpu::RenderPipeline {
     let label = format!("Geometry Opaque & Cutout {sample_count}x MSAA + A2C Pipeline (SH2-433)");
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -155,7 +156,7 @@ pub(super) fn create_opaque_msaa_a2c_pipeline(
             alpha_to_coverage_enabled: true,
         },
         multiview: None,
-        cache: None,
+        cache,
     })
 }
 
@@ -202,6 +203,7 @@ impl MsaaResolvePipeline {
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
         msaa8x_supported: bool,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
         let depth_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("MSAA Reverse-Z Depth Resolve Shader (SH2-433)"),
@@ -283,7 +285,7 @@ impl MsaaResolvePipeline {
                 }),
                 multisample: wgpu::MultisampleState::default(),
                 multiview: None,
-                cache: None,
+                cache,
             })
         };
 
@@ -320,7 +322,7 @@ impl MsaaResolvePipeline {
                     alpha_to_coverage_enabled: false,
                 },
                 multiview: None,
-                cache: None,
+                cache,
             })
         };
 

@@ -216,7 +216,11 @@ impl PostProcessPipeline {
 
     /// Creates the post-processing compute pipeline and uploads the initial `128x128`
     /// `R8Unorm` PS2 LCG noise texture (`sh2gfw_test_MakeNoise` `0x00177c50`).
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cache: Option<&wgpu::PipelineCache>,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Post Process Compute Shader"),
             source: wgpu::ShaderSource::Wgsl(Self::WGSL_SHADER.into()),
@@ -318,7 +322,7 @@ impl PostProcessPipeline {
             module: &shader,
             entry_point: Some("main"),
             compilation_options: Default::default(),
-            cache: None,
+            cache,
         });
 
         let ps2_noise_texture = device.create_texture(&wgpu::TextureDescriptor {

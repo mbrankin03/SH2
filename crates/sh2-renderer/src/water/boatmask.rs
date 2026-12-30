@@ -113,6 +113,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         hdr_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
         camera_buffer: &wgpu::Buffer,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Toluca Lake Boatmask Shader (SH2-283)"),
@@ -262,7 +263,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             }),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         let (raw_verts, indices) = build_boatmask_grid_mesh();

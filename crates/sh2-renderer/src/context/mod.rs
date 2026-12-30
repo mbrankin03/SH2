@@ -17,7 +17,13 @@ pub use dds_fast_path::{
     prepare_map_texture_from_map_tex_with_atlas_mode, prepare_map_texture_from_map_tex_with_policy,
     prepare_precompressed_dds_cpu, prepare_precompressed_dds_cpu_with_atlas_mode,
 };
-pub use init::{select_memory_hints, select_required_device_features};
+pub use init::{
+    compute_adapter_fingerprint, compute_shader_fingerprint, decode_validated_cache,
+    default_pipeline_cache_path, encode_cache_blob, has_valid_pipeline_cache_on_disk,
+    select_memory_hints, select_required_device_features, write_cache_atomic, CacheRejectReason,
+    PipelineCacheLoadStatus, PIPELINE_CACHE_HEADER_BYTES, PIPELINE_CACHE_MAGIC,
+    PIPELINE_CACHE_MAX_BYTES, PIPELINE_CACHE_VERSION,
+};
 pub use textures::{
     downsample_rgba8_to_max_dim, generate_normal_roughness_mipmap_chain_rgba,
     prepare_astc_texture_cpu, prepare_map_texture_cpu, prepare_map_texture_cpu_owned,
@@ -64,6 +70,16 @@ pub struct RenderContext {
     pub device: Arc<wgpu::Device>,
     pub queue: Arc<wgpu::Queue>,
     pub config: RendererConfig,
+    /// Optional on-disk Vulkan [`wgpu::PipelineCache`] (`native-upgrade`, `SH2-328`).
+    pub(crate) pipeline_cache: Option<Arc<wgpu::PipelineCache>>,
+    /// Configured on-disk cache path for startup/shutdown flushes (`native-upgrade`, `SH2-328`).
+    pub(crate) pipeline_cache_path: Option<std::path::PathBuf>,
+    /// Adapter/driver fingerprint bound to [`Self::pipeline_cache`] (`native-upgrade`, `SH2-328`).
+    pub(crate) pipeline_cache_adapter_fp: u64,
+    /// Outcome of initial pipeline cache loading (`WarmHit` vs `ColdMiss` / `Rebuilt`, `SH2-328`).
+    pub(crate) pipeline_cache_status: PipelineCacheLoadStatus,
+    /// Wall-clock milliseconds spent building startup GPU pipelines (`SH2-328`).
+    pub(crate) pipeline_build_elapsed_ms: f64,
 
     pub depth_format: wgpu::TextureFormat,
     pub hdr_format: wgpu::TextureFormat,

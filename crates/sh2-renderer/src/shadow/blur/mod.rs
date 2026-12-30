@@ -80,6 +80,7 @@ impl ShadowBlurPipeline {
         hdr_color_format: wgpu::TextureFormat,
         stencil_format: wgpu::TextureFormat,
         darken_bind_group_layout: &wgpu::BindGroupLayout,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("PS2 Soft Stencil Shadow Blur Shader"),
@@ -177,7 +178,7 @@ impl ShadowBlurPipeline {
                 }),
                 multisample: wgpu::MultisampleState::default(),
                 multiview: None,
-                cache: None,
+                cache,
             });
 
         let blur_pass_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -198,7 +199,7 @@ impl ShadowBlurPipeline {
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         let make_composite = |label: &str, mode: ShadowCompositeMode| {
@@ -227,7 +228,7 @@ impl ShadowBlurPipeline {
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
                 multiview: None,
-                cache: None,
+                cache,
             })
         };
 
@@ -243,6 +244,7 @@ impl ShadowBlurPipeline {
             device,
             hdr_color_format,
             darken_bind_group_layout,
+            cache,
         );
 
         let linear_sampler = device.create_sampler(&wgpu::SamplerDescriptor {

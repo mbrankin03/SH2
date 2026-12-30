@@ -59,11 +59,13 @@ impl PlanarMirrorPipeline {
             common_bind_group_layout,
             false,
             false,
+            None,
         )
     }
 
     /// Creates the stenciled planar mirror pipelines, optionally building 4x/8x MSAA depth-write
     /// variants when supported (`SH2-433`).
+    #[allow(clippy::too_many_arguments)]
     pub fn new_with_msaa(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -72,6 +74,7 @@ impl PlanarMirrorPipeline {
         common_bind_group_layout: &wgpu::BindGroupLayout,
         msaa4x_supported: bool,
         msaa8x_supported: bool,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Planar Mirror WGSL Shader"),
@@ -203,7 +206,7 @@ impl PlanarMirrorPipeline {
                 }),
                 multisample: wgpu::MultisampleState::default(),
                 multiview: None,
-                cache: None,
+                cache,
             });
 
         let map_stencil_mask_pipeline =
@@ -245,7 +248,7 @@ impl PlanarMirrorPipeline {
                 }),
                 multisample: wgpu::MultisampleState::default(),
                 multiview: None,
-                cache: None,
+                cache,
             });
 
         let build_depth_write = |label: &str,
@@ -296,7 +299,7 @@ impl PlanarMirrorPipeline {
                     alpha_to_coverage_enabled: false,
                 },
                 multiview: None,
-                cache: None,
+                cache,
             })
         };
 
@@ -383,7 +386,7 @@ impl PlanarMirrorPipeline {
                 }),
                 multisample: wgpu::MultisampleState::default(),
                 multiview: None,
-                cache: None,
+                cache,
             });
 
         let default_quad = [

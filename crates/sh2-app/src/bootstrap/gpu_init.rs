@@ -322,19 +322,35 @@ pub(super) fn init_window_and_gpu(
         enable_post: true,
     };
 
-    let render_ctx = RenderContext::from_device(
+    let pipeline_cache_path = sh2_renderer::default_pipeline_cache_path(&app_data_dir);
+    let cold_shader_prewarm = required_features.contains(wgpu::Features::PIPELINE_CACHE)
+        && !sh2_renderer::has_valid_pipeline_cache_on_disk(&pipeline_cache_path, &adapter_info);
+    if cold_shader_prewarm {
+        window.set_title("Silent Hill 2 Open Port - Preparing shaders...");
+        tracing::info!(
+            "[GPU] Preparing shaders... (cold pipeline cache build -> {})",
+            pipeline_cache_path.display()
+        );
+    }
+
+    let render_ctx = RenderContext::from_device_with_pipeline_cache(
         instance,
         adapter,
         Arc::clone(&device),
         Arc::clone(&queue),
         render_config,
+        Some(pipeline_cache_path),
     );
+    if cold_shader_prewarm {
+        window.set_title("Silent Hill 2 Open Port - Interactive Character & Skeletal Animation");
+    }
     render_ctx.set_hdr_output_enabled(hdr_active);
     render_ctx.update_hdr_output(&sh2_renderer::post::HdrOutputUniforms::new(
         startup_config.video.hdr_peak_nits as f32,
         startup_config.video.hdr_paper_white_nits as f32,
     ));
-    let blitter = SurfaceBlitter::new(&device, surface_format);
+    let blitter =
+        SurfaceBlitter::new_with_cache(&device, surface_format, render_ctx.pipeline_cache());
     let blit_bind_group = render_ctx.create_present_blit_bind_group(&blitter);
 
     GpuSurfaceBundle {

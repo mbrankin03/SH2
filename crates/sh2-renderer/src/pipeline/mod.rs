@@ -53,7 +53,7 @@ impl GeometryPipeline {
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
     ) -> Self {
-        Self::new_with_msaa(device, color_format, depth_format, false, false)
+        Self::new_with_msaa(device, color_format, depth_format, false, false, None)
     }
 
     /// Creates the level geometry pipelines, optionally building 4x/8x MSAA + Alpha-to-Coverage
@@ -64,6 +64,7 @@ impl GeometryPipeline {
         depth_format: wgpu::TextureFormat,
         msaa4x_supported: bool,
         msaa8x_supported: bool,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
         let shader_src = format!(
             "{}\n{}\n{}\n{}\n{}",
@@ -102,6 +103,7 @@ impl GeometryPipeline {
             decal_state,
             transparent_state,
             primitive_state,
+            cache,
         );
 
         let pipeline_msaa4x_a2c = msaa4x_supported.then(|| {
@@ -114,6 +116,7 @@ impl GeometryPipeline {
                 depth_format,
                 opaque_state,
                 4,
+                cache,
             )
         });
         let pipeline_msaa8x_a2c = msaa8x_supported.then(|| {
@@ -126,6 +129,7 @@ impl GeometryPipeline {
                 depth_format,
                 opaque_state,
                 8,
+                cache,
             )
         });
 
@@ -139,6 +143,7 @@ impl GeometryPipeline {
             primitive_state,
             decal_state,
             transparent_state,
+            cache,
         );
 
         Self {

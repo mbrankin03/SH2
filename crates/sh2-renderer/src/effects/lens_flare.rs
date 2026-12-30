@@ -392,7 +392,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     /// Creates the additive-blended screen-space lens flare render pipeline.
     #[must_use]
-    pub fn new(device: &wgpu::Device, hdr_color_format: wgpu::TextureFormat) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        hdr_color_format: wgpu::TextureFormat,
+        cache: Option<&wgpu::PipelineCache>,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Lens Flare Shader"),
             source: wgpu::ShaderSource::Wgsl(Self::WGSL_SHADER.into()),
@@ -524,7 +528,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         Self {

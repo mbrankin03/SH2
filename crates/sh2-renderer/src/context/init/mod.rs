@@ -6,73 +6,46 @@ use crate::{effects, pipeline, post, shadow, skeletal};
 
 mod adapter;
 mod bind_groups;
+mod pipeline_cache;
 mod samplers;
 mod shadow_pipelines;
 mod water_pipelines;
 
 pub use adapter::{select_memory_hints, select_required_device_features};
+pub use pipeline_cache::{
+    compute_adapter_fingerprint, compute_shader_fingerprint, decode_validated_cache,
+    default_pipeline_cache_path, encode_cache_blob, has_valid_pipeline_cache_on_disk,
+    write_cache_atomic, CacheRejectReason, PipelineCacheLoadStatus, PIPELINE_CACHE_HEADER_BYTES,
+    PIPELINE_CACHE_MAGIC, PIPELINE_CACHE_MAX_BYTES, PIPELINE_CACHE_VERSION,
+};
 
 use super::buffers::create_initial_buffers;
 use super::initial_textures::create_initial_textures;
 use super::{RenderContext, RendererConfig};
-use adapter::request_headless_adapter;
 use bind_groups::create_initial_bind_groups;
 use samplers::create_default_samplers_and_textures;
 
 impl RenderContext {
-    /// Creates a headless [`RenderContext`] using platform-appropriate [`wgpu::MemoryHints`].
-    pub fn new_headless(config: RendererConfig) -> Option<Self> {
-        Self::new_headless_with_memory_hints(config, false)
-    }
-
-    /// Creates a headless [`RenderContext`] with explicit Handheld / Low-RAM memory-hint control
-    /// (`SH2-298`).
-    pub fn new_headless_with_memory_hints(
-        config: RendererConfig,
-        low_ram_profile: bool,
-    ) -> Option<Self> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::all(),
-            ..Default::default()
-        });
-
-        let adapter = request_headless_adapter(&instance)?;
-
-        let required_features = select_required_device_features(adapter.features());
-
-        let memory_hints = select_memory_hints(cfg!(target_os = "android"), low_ram_profile);
-        let (device, queue) = pollster::block_on(adapter.request_device(
-            &wgpu::DeviceDescriptor {
-                label: Some("SH2 Render Device"),
-                required_features,
-                required_limits: wgpu::Limits::default(),
-                memory_hints,
-            },
-            None,
-        ))
-        .ok()?;
-
-        let device = Arc::new(device);
-        let queue = Arc::new(queue);
-
-        Some(Self::from_device(instance, adapter, device, queue, config))
-    }
-
-    /// Returns `true` when the active `wgpu` adapter is a CPU/software rasterizer (e.g. Mesa
-    /// Lavapipe or WARP), used by golden SSIM tests to select the deterministic software tier
-    /// (`SH2-293`).
-    #[must_use]
-    pub fn is_software_adapter(&self) -> bool {
-        self.adapter.get_info().device_type == wgpu::DeviceType::Cpu
-    }
-
-    pub fn from_device(
+    /// Initializes [`RenderContext`] from an existing device/queue with an optional on-disk
+    /// [`wgpu::PipelineCache`] (`native-upgrade`, `SH2-328`).
+    pub fn from_device_with_pipeline_cache(
         instance: wgpu::Instance,
         adapter: wgpu::Adapter,
         device: Arc<wgpu::Device>,
         queue: Arc<wgpu::Queue>,
         config: RendererConfig,
+        pipeline_cache_path: Option<std::path::PathBuf>,
     ) -> Self {
+        let adapter_info = adapter.get_info();
+        let (pipeline_cache, pipeline_cache_status, pipeline_cache_adapter_fp) =
+            pipeline_cache::load_or_create_pipeline_cache(
+                &device,
+                &adapter_info,
+                pipeline_cache_path.as_deref(),
+            );
+        let cache = pipeline_cache.as_deref();
+        let pipeline_build_start = std::time::Instant::now();
+
         let scene_depth_format = adapter::select_scene_depth_stencil_format(&device);
         let (
             (depth_texture, depth_view, depth_sample_view),
@@ -97,6 +70,7 @@ impl RenderContext {
             scene_depth_format,
             msaa4x_supported,
             msaa8x_supported,
+            cache,
         );
         let msaa_resolve_pipeline = msaa4x_supported.then(|| {
             pipeline::MsaaResolvePipeline::new(
@@ -104,6 +78,7 @@ impl RenderContext {
                 Self::HDR_FORMAT,
                 scene_depth_format,
                 msaa8x_supported,
+                cache,
             )
         });
         let skeletal_pipeline = skeletal::SkeletalPipeline::new_with_msaa(
@@ -114,12 +89,14 @@ impl RenderContext {
             &geometry_pipeline.texture_bind_group_layout,
             msaa4x_supported,
             msaa8x_supported,
+            cache,
         );
         let debug_line_pipeline = pipeline::DebugLinePipeline::new(
             &device,
             Self::HDR_FORMAT,
             scene_depth_format,
             &geometry_pipeline.bind_group_layout,
+            cache,
         );
         let shadow_pipelines::ShadowAndFogPipelines {
             fog_pipeline,
@@ -139,6 +116,7 @@ impl RenderContext {
             scene_depth_format,
             &geometry_pipeline.bind_group_layout,
             &skeletal_pipeline.bone_bind_group_layout,
+            cache,
         );
         let textures = create_initial_textures(&device, &queue, config, &shadow_blur_pipeline);
         let water_pipelines::WaterPipelines {
@@ -158,6 +136,7 @@ impl RenderContext {
             &geometry_pipeline.bind_group_layout,
             msaa4x_supported,
             msaa8x_supported,
+            cache,
         );
         let water_pipelines::FxPipelines {
             lens_flare_pipeline,
@@ -166,11 +145,16 @@ impl RenderContext {
             billboard_fx_pipeline,
             rain_pipeline,
             blood_pipeline,
-        } = water_pipelines::create_fx_pipelines(&device, Self::HDR_FORMAT, scene_depth_format);
-        let gtao_pipeline = post::ContactGtaoPipeline::new(&device, &queue);
-        let smaa_pipeline = post::SmaaPipeline::new(&device, &queue);
-        let post_pipeline = post::PostProcessPipeline::new(&device, &queue);
-        let hdr_output_pipeline = post::HdrOutputPipeline::new(&device, &queue);
+        } = water_pipelines::create_fx_pipelines(
+            &device,
+            Self::HDR_FORMAT,
+            scene_depth_format,
+            cache,
+        );
+        let gtao_pipeline = post::ContactGtaoPipeline::new(&device, &queue, cache);
+        let smaa_pipeline = post::SmaaPipeline::new(&device, &queue, cache);
+        let post_pipeline = post::PostProcessPipeline::new(&device, &queue, cache);
+        let hdr_output_pipeline = post::HdrOutputPipeline::new(&device, &queue, cache);
 
         let buffers = create_initial_buffers(&device);
         let boatmask_pipeline = crate::water::BoatMaskPipeline::new(
@@ -179,6 +163,14 @@ impl RenderContext {
             Self::HDR_FORMAT,
             scene_depth_format,
             &buffers.camera_buffer,
+            cache,
+        );
+        let pipeline_build_elapsed_ms = pipeline_build_start.elapsed().as_secs_f64() * 1000.0;
+        tracing::info!(
+            "[PipelineCache] Startup pipelines built in {:.1} ms (status={:?}, adapter={})",
+            pipeline_build_elapsed_ms,
+            pipeline_cache_status,
+            adapter_info.name
         );
 
         let bind_groups = create_initial_bind_groups(
@@ -243,6 +235,11 @@ impl RenderContext {
             device,
             queue,
             config,
+            pipeline_cache,
+            pipeline_cache_path,
+            pipeline_cache_adapter_fp,
+            pipeline_cache_status,
+            pipeline_build_elapsed_ms,
             depth_format: scene_depth_format,
             hdr_format: Self::HDR_FORMAT,
             output_format: Self::OUTPUT_FORMAT,
@@ -491,6 +488,9 @@ impl RenderContext {
             1,
             1,
         );
+        if ctx.pipeline_cache_status.is_cold_build() {
+            ctx.flush_pipeline_cache_async();
+        }
         ctx
     }
 }

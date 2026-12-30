@@ -125,6 +125,7 @@ impl ForestPondWaterPipeline {
         refraction_view: &wgpu::TextureView,
         depth_view: &wgpu::TextureView,
         utility: &WaterUtilityTextures,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
         Self::new_with_grid(
             device,
@@ -136,6 +137,7 @@ impl ForestPondWaterPipeline {
             utility,
             FOREST_WATER_GRID_NX,
             FOREST_WATER_GRID_NZ,
+            cache,
         )
     }
 
@@ -152,6 +154,7 @@ impl ForestPondWaterPipeline {
         utility: &WaterUtilityTextures,
         grid_nx: usize,
         grid_nz: usize,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
         let grid_nx = grid_nx.max(2);
         let grid_nz = grid_nz.max(2);
@@ -322,7 +325,7 @@ impl ForestPondWaterPipeline {
             }),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         // Build `grid_nx × grid_nz` vertex grid (`HH_Class_Water_90` 52×34 or `HH_Class_Water_80` 35×35).

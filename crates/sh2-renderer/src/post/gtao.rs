@@ -68,7 +68,11 @@ impl ContactGtaoPipeline {
     pub const WGSL_SHADER: &'static str = include_str!("gtao.wgsl");
 
     /// Creates the Contact GTAO compute pipeline and default uniform buffer.
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cache: Option<&wgpu::PipelineCache>,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Contact GTAO Compute Shader (SH2-102)"),
             source: wgpu::ShaderSource::Wgsl(Self::WGSL_SHADER.into()),
@@ -153,7 +157,7 @@ impl ContactGtaoPipeline {
             module: &shader,
             entry_point: Some("main"),
             compilation_options: Default::default(),
-            cache: None,
+            cache,
         });
 
         let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {

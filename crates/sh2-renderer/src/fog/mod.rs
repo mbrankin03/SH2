@@ -330,7 +330,7 @@ impl FogComputePipeline {
 
     /// Creates the volumetric fog compute pipeline and its 9-binding layout.
     #[must_use]
-    pub fn new(device: &wgpu::Device) -> Self {
+    pub fn new(device: &wgpu::Device, cache: Option<&wgpu::PipelineCache>) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Volumetric Fog Compute Shader"),
             source: wgpu::ShaderSource::Wgsl(Self::WGSL_SHADER.into()),
@@ -515,7 +515,7 @@ impl FogComputePipeline {
             module: &shader,
             entry_point: Some("main"),
             compilation_options: Default::default(),
-            cache: None,
+            cache,
         });
 
         Self {

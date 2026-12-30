@@ -25,6 +25,7 @@ pub(super) fn create_reflected_geometry_pipelines(
     primitive_state: wgpu::PrimitiveState,
     decal_state: MapBatchRenderState,
     transparent_state: MapBatchRenderState,
+    cache: Option<&wgpu::PipelineCache>,
 ) -> ReflectedGeometryPipelines {
     let stencil_equal_keep = wgpu::StencilFaceState {
         compare: wgpu::CompareFunction::Equal,
@@ -75,7 +76,7 @@ pub(super) fn create_reflected_geometry_pipelines(
             }),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         })
     };
 
@@ -130,7 +131,7 @@ pub(super) fn create_reflected_geometry_pipelines(
         }),
         multisample: wgpu::MultisampleState::default(),
         multiview: None,
-        cache: None,
+        cache,
     });
 
     ReflectedGeometryPipelines {

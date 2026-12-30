@@ -227,6 +227,7 @@ impl ShadowAtlasPipeline {
         device: &wgpu::Device,
         depth_format: wgpu::TextureFormat,
         bone_bind_group_layout: &wgpu::BindGroupLayout,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
         let static_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Shadow Atlas Static Depth Shader"),
@@ -312,7 +313,7 @@ impl ShadowAtlasPipeline {
             depth_stencil: depth_stencil.clone(),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         // Match `SkeletalVertex` exact field offsets via `offset_of!` (`pos=0, bone_indices=40, weights=56`, 72-byte stride).
@@ -361,7 +362,7 @@ impl ShadowAtlasPipeline {
             depth_stencil,
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         Self {

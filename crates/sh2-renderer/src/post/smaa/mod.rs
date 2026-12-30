@@ -175,7 +175,11 @@ impl SmaaPipeline {
     pub const BLEND_WGSL: &'static str = include_str!("blend.wgsl");
 
     /// Creates all three SMAA compute pipelines and the uniform buffer.
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cache: Option<&wgpu::PipelineCache>,
+    ) -> Self {
         let uniform_entry = wgpu::BindGroupLayoutEntry {
             binding: 0,
             visibility: wgpu::ShaderStages::COMPUTE,
@@ -251,7 +255,7 @@ impl SmaaPipeline {
                 module: &shader,
                 entry_point: Some("main"),
                 compilation_options: Default::default(),
-                cache: None,
+                cache,
             })
         };
 

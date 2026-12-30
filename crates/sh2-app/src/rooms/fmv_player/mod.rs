@@ -77,9 +77,7 @@ pub(crate) struct FmvPlaybackState {
     pub audio_track: Option<usize>,
     pub enable_restored_cut_audio: bool,
     pub is_paused: bool,
-    #[cfg_attr(feature = "dev-tools", allow(dead_code))]
     pub film_grain_enabled: bool,
-    #[cfg_attr(feature = "dev-tools", allow(dead_code))]
     pub sharpen_level: u8,
     #[cfg_attr(feature = "dev-tools", allow(dead_code))]
     pub subtitles_enabled: bool,
@@ -94,8 +92,9 @@ impl Default for FmvPlaybackState {
             audio_track: None,
             enable_restored_cut_audio: true,
             is_paused: false,
-            film_grain_enabled: true,
-            sharpen_level: 1,
+            // Match `EnhancedPreset::Ps2Authentic` / `VideoOptions::default()` (1:1 PS2/PC parity).
+            film_grain_enabled: false,
+            sharpen_level: 0,
             subtitles_enabled: true,
             video_width: 1920,
             video_height: 1080,
@@ -104,6 +103,19 @@ impl Default for FmvPlaybackState {
 }
 
 impl FmvPlaybackState {
+    /// Synchronizes runtime FMV settings from committed [`sh2_core::config::AppConfig`].
+    pub(crate) fn sync_from_config(
+        &mut self,
+        cfg: &sh2_core::config::AppConfig,
+        video_source: FmvPlaybackSource,
+    ) {
+        self.video_source = video_source;
+        self.subtitles_enabled = cfg.game.subtitles;
+        self.enable_restored_cut_audio = cfg.audio.enable_restored_cut_audio;
+        self.film_grain_enabled = cfg.video.fmv_film_grain_enabled;
+        self.sharpen_level = cfg.video.fmv_sharpen_level.tier();
+    }
+
     /// Returns the default Bink audio track index for `filename`, honoring restored cut audio for `murder.bik`.
     #[must_use]
     pub(crate) fn default_audio_track_for(&self, filename: &str) -> usize {
@@ -117,7 +129,6 @@ impl FmvPlaybackState {
     }
 
     /// Computes `(uv_y_offset, uv_y_scale, target_video_aspect)` for default 16:9 widescreen framing.
-    #[cfg_attr(feature = "dev-tools", allow(dead_code))]
     #[must_use]
     pub(crate) fn compute_uv_crop_and_aspect(&self) -> (f32, f32, f32) {
         if self.video_width == 1920 && self.video_height == 1230 {

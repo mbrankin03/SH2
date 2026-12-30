@@ -60,25 +60,41 @@ fn test_config_defaults_and_cycling() {
         OutdoorStreamingMode::ClassicPs2LoadBg2x2
     );
     assert_eq!(cfg.video.fmv_source, FmvCutsceneSource::Enhanced1080p60);
+    assert!(!cfg.video.fmv_film_grain_enabled);
+    assert_eq!(cfg.video.fmv_sharpen_level, FmvSharpenLevel::Off);
+    assert_eq!(FmvSharpenLevel::Off.strength(), 0.0);
+    assert_eq!(FmvSharpenLevel::Soft.strength(), 0.35);
+    assert_eq!(FmvSharpenLevel::Medium.strength(), 0.7);
+    assert_eq!(FmvSharpenLevel::Strong.strength(), 1.0);
     assert!(!cfg.video.enable_water_reflections);
     assert!(!cfg.video.enable_oar_ripples);
     assert!(!cfg.video.enable_spark_flash_lights);
     assert!(!cfg.video.contact_gtao);
 
-    // Legacy config JSON containing removed `enable_fire_heat_haze` must deserialize cleanly.
+    // Legacy config JSON containing removed `enable_fire_heat_haze` and omitting `SH2-492` FMV
+    // post-filter fields must deserialize cleanly to strict 1:1 Off/false defaults.
     let mut legacy_json = serde_json::to_value(&cfg).expect("serialize config");
     legacy_json["video"]["enable_fire_heat_haze"] = serde_json::json!(true);
+    let legacy_video = legacy_json["video"]
+        .as_object_mut()
+        .expect("video JSON object");
+    legacy_video.remove("fmv_film_grain_enabled");
+    legacy_video.remove("fmv_sharpen_level");
     let parsed_legacy: AppConfig =
         serde_json::from_value(legacy_json).expect("deserialize legacy config");
     assert_eq!(
         parsed_legacy.video.enable_oar_ripples,
         cfg.video.enable_oar_ripples
     );
+    assert!(!parsed_legacy.video.fmv_film_grain_enabled);
+    assert_eq!(parsed_legacy.video.fmv_sharpen_level, FmvSharpenLevel::Off);
 
     // Verify SH2-102 Contact GTAO, SH2-86 SMAA/Grain, & SH2-76 LoadingScreenStyle preset gating.
     let mut preset_cfg = AppConfig::default();
     preset_cfg.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
     assert!(!preset_cfg.video.contact_gtao);
+    assert!(!preset_cfg.video.fmv_film_grain_enabled);
+    assert_eq!(preset_cfg.video.fmv_sharpen_level, FmvSharpenLevel::Off);
     assert_eq!(preset_cfg.video.anti_aliasing, AntiAliasingMode::Off);
     assert_eq!(
         preset_cfg.video.film_grain_style,
@@ -95,6 +111,8 @@ fn test_config_defaults_and_cycling() {
 
     preset_cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
     assert!(!preset_cfg.video.contact_gtao);
+    assert!(!preset_cfg.video.fmv_film_grain_enabled);
+    assert_eq!(preset_cfg.video.fmv_sharpen_level, FmvSharpenLevel::Off);
     assert_eq!(preset_cfg.video.anti_aliasing, AntiAliasingMode::Off);
     assert_eq!(
         preset_cfg.video.film_grain_style,
@@ -109,6 +127,8 @@ fn test_config_defaults_and_cycling() {
     preset_cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
     assert!(!preset_cfg.video.aces_tonemapping);
     assert!(!preset_cfg.video.contact_gtao);
+    assert!(preset_cfg.video.fmv_film_grain_enabled);
+    assert_eq!(preset_cfg.video.fmv_sharpen_level, FmvSharpenLevel::Soft);
     assert_eq!(preset_cfg.video.anti_aliasing, AntiAliasingMode::Msaa4x);
     assert_eq!(
         preset_cfg.video.film_grain_style,
@@ -306,6 +326,8 @@ fn test_config_serialization_roundtrip_and_legacy_instant_compat() {
     );
     assert_eq!(legacy.video.custom_vulkan_driver_path, None);
     assert!(!legacy.video.handheld_low_ram_mode);
+    assert!(!legacy.video.fmv_film_grain_enabled);
+    assert_eq!(legacy.video.fmv_sharpen_level, FmvSharpenLevel::Off);
 }
 
 #[test]

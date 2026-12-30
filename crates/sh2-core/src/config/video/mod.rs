@@ -2,6 +2,7 @@
 
 mod display;
 mod effects;
+mod fmv;
 
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +14,7 @@ pub use effects::{
     AntiAliasingMode, CutawayQuality, FilmGrainStyle, FmvCutsceneSource, LightingProfile,
     OutdoorStreamingMode, ShadowQualityMode, WaterQualityMode,
 };
+pub use fmv::FmvSharpenLevel;
 
 /// Minimum configurable HDR peak brightness in nits (`SH2-97`).
 pub const HDR_PEAK_NITS_MIN: u32 = 400;
@@ -153,6 +155,22 @@ pub struct VideoOptions {
     /// FMV cutscene video source preference (`SH2-90`).
     #[serde(default)]
     pub fmv_source: FmvCutsceneSource,
+    /// Procedural film grain overlay over non-vanilla FMVs (`native-upgrade`).
+    ///
+    /// Strictly `false` in `Default`, `Ps2Authentic`, and `Sh2ee` (matching `SLUS_202.28`
+    /// `MovieMain` `0x002877b0` and `sh2pc.exe` `FUN_0043dd10` `0x0043dd10` / `_BinkDoFrame@4`
+    /// `0x0056fc70`, IAT `0x024a6bcc`, which apply zero synthetic film grain). Scaled by
+    /// `grain_intensity` when enabled on non-vanilla sources; always forced to `0.0` on
+    /// `FmvCutsceneSource::VanillaPc`.
+    #[serde(default)]
+    pub fmv_film_grain_enabled: bool,
+    /// Contrast-adaptive sharpening (CAS) tier over non-vanilla FMVs (`native-upgrade`).
+    ///
+    /// Strictly [`FmvSharpenLevel::Off`] in `Default`, `Ps2Authentic`, and `Sh2ee`;
+    /// [`FmvSharpenLevel::Soft`] in `NativeEnhanced`. Always forced to `0.0` on
+    /// `FmvCutsceneSource::VanillaPc`.
+    #[serde(default)]
+    pub fmv_sharpen_level: FmvSharpenLevel,
     /// UI text font rendering backend (`AuthenticBitmap` vs `HdVectorPalatino`, `SH2-124`).
     #[serde(default)]
     pub font_renderer: UiFontRenderer,
@@ -235,6 +253,8 @@ impl Default for VideoOptions {
             oled_pillarbar_guard: false,
             enable_enhanced_title_screen: true,
             fmv_source: FmvCutsceneSource::default(),
+            fmv_film_grain_enabled: false,
+            fmv_sharpen_level: FmvSharpenLevel::default(),
             font_renderer: UiFontRenderer::default(),
             cutscene_widescreen_mode: crate::cutscene::CutsceneWidescreenMode::default(),
             cutscene_border_mode: crate::cutscene::CutsceneBorderMode::default(),

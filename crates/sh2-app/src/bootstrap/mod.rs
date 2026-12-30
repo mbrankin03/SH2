@@ -130,16 +130,8 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         resolver.has_4k_vsr_fmv_pack(),
     );
     #[allow(unused_mut)]
-    let mut fmv_playback = rooms::fmv_player::FmvPlaybackState {
-        video_source: resolved_fmv_source,
-        subtitles_enabled: menu_ctrl.options_menu.original_config.game.subtitles,
-        enable_restored_cut_audio: menu_ctrl
-            .options_menu
-            .original_config
-            .audio
-            .enable_restored_cut_audio,
-        ..Default::default()
-    };
+    let mut fmv_playback = rooms::fmv_player::FmvPlaybackState::default();
+    fmv_playback.sync_from_config(&menu_ctrl.options_menu.original_config, resolved_fmv_source);
 
     #[cfg(feature = "dev-tools")]
     let viewers = init_dev_viewers(

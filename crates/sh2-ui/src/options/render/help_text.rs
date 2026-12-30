@@ -95,6 +95,12 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Video, "Bullet Spark Flash Lights") => {
             "Bullet spark micro-light flash (needs Clustered Multi-Light) vs PS2 1:1"
         }
+        (OptionsTab::Video, "FMV Film Grain") => {
+            "Procedural FMV grain scaled by Film Grain % (OFF on 2001 PC / PS2 1:1)"
+        }
+        (OptionsTab::Video, "FMV Sharpening") => {
+            "CAS sharpening over enhanced FMVs (OFF on 2001 PC / PS2 1:1)"
+        }
 
         (OptionsTab::Audio, "Master Volume") => "Overall master sound and music volume level",
         (OptionsTab::Audio, "BGM Volume") => "Background music volume level",

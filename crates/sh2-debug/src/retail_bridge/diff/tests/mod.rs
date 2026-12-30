@@ -9,6 +9,7 @@ use crate::retail_bridge::packet::{
 };
 
 mod frame0_deadband;
+mod tick_order;
 
 use super::{
     compare_frame, parse_golden_trace_jsonl, retail_input_to_gamepad_snapshot,

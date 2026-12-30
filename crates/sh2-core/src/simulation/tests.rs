@@ -1,5 +1,6 @@
 use super::*;
 use crate::events::StageTransitionCommand;
+use std::time::Duration;
 
 #[test]
 fn test_simulation_core_dual_scenarios() {
@@ -285,4 +286,100 @@ fn test_sh2_310_clear_event_anim_preserves_demo_event_active() {
         "clear_event_anim() must not clear SCNowDemoEventSwitch (0x2000) demo_event_active"
     );
     assert!(!sim.animation_locked);
+}
+
+#[test]
+fn test_sh2_491_ps2_camera_ticks_before_player_movement() {
+    use sh2_assets::formats::cam::{
+        AreaSizeType, CamFile, CamMovementParams, CamMovementType, FixAngCamParam, RoadArea,
+        RoadRecord,
+    };
+
+    // Synthetic `ob01` FixedAngle road matching `SLUS_202.28` `draw_main` (`0x0019feb0`) ->
+    // `sh2gfw_test_shcamera_main` (`0x00174290`) BEFORE `PlayerFunction` (`0x0010ede0`), and
+    // retail `sh2pc.exe` `FUN_00476b40` -> `FUN_0047cba0` (`FUN_005193a0`) BEFORE `FUN_0050b590`
+    // (`FUN_00538c40`).
+    let rec = RoadRecord {
+        lim_sw: RoadArea {
+            x0: 3_500.0,
+            z0: -15_500.0,
+            x1: 3_500.0,
+            z1: 0.0,
+            x2: 28_500.0,
+            z2: 0.0,
+            min_hy: 0.0,
+            max_hy: -4_000.0,
+        },
+        lim_rd: RoadArea {
+            x0: 3_500.0,
+            z0: -16_856.0,
+            x1: 3_500.0,
+            z1: -16_248.0,
+            x2: 28_500.0,
+            z2: -16_248.0,
+            min_hy: -804.0,
+            max_hy: -4_570.0,
+        },
+        flags: 0,
+        mv_y_type: 2,
+        area_size_type: AreaSizeType::Outdoor,
+        rd_dir_type: 1,
+        cam_mv_type: CamMovementType::FixedAngle,
+        params: CamMovementParams::FixedAngle(FixAngCamParam {
+            ang_x: -0.168,
+            ang_y: 0.0,
+            ofs_hy: 0.0,
+            cam2wth_dist: 2_000.0,
+        }),
+        ..RoadRecord::default()
+    };
+
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim.input.config.stick_deadzone = 0.0;
+    sim.camera.set_cam_file_with_metadata(
+        Some(CamFile { records: vec![rec] }),
+        Some("ob01".into()),
+        None,
+    );
+    let start_pos = Vec3::new(19_349.363, -69.840_96, -564.963_6);
+    let start_yaw = -2.459_293_4_f32;
+    sim.snap_player_transform(start_pos, start_yaw);
+    sim.camera.reset_to_player(start_pos, start_yaw);
+    sim.camera
+        .seed_trace_initial_eye(Vec3::new(19_399.375, -4_570.0, -16_552.0));
+
+    // Digital forward press (mirrors `retail_trace.jsonl` frame `#6602`).
+    sim.input
+        .set_host_gamepad_state(crate::input::GamepadSnapshot {
+            connected: true,
+            raw_left_stick_y: 1.0,
+            dpad_held_mask: crate::events::PROG_KEY_UP,
+            ..Default::default()
+        });
+
+    // Tick 1: camera evaluates against `start_pos` (`dx = -50.012 mm`, within `f32` stall
+    // radius) so `eye.x` stays at `19399.375` while James moves forward to `~19345.99`.
+    sim.tick();
+    assert!(
+        sim.scenario.player_position.x < 19_347.0,
+        "player must move on tick 1, got x={}",
+        sim.scenario.player_position.x
+    );
+    assert_eq!(
+        sim.camera.curr_snapshot.eye.x, 19_399.375,
+        "tick-1 camera must read start-of-tick player_pos before PlayerFunction moves James"
+    );
+
+    // Tick 2: camera now sees tick 1's end position (`~19345.99`, `dx ~ -53.38 mm`) and begins moving.
+    sim.tick();
+    assert!(
+        sim.camera.curr_snapshot.eye.x < 19_399.375,
+        "tick-2 camera must begin tracking tick-1 end position, got eye.x={}",
+        sim.camera.curr_snapshot.eye.x
+    );
+    assert!(
+        (sim.camera.curr_snapshot.eye.x - 19_399.121).abs() < 0.05,
+        "tick-2 single-step eye.x should move ~-0.254 mm (lim ~15.22 mm/s), got {}",
+        sim.camera.curr_snapshot.eye.x
+    );
 }

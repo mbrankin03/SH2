@@ -31,6 +31,8 @@ struct ContactGtaoUniforms {
 @group(0) @binding(4) var color_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(5) var screen_shadow_tex: texture_2d<f32>;
 
+// Mathematical constants (`math-derived`) and Jimenez et al. (2016) Contact GTAO horizon
+// integration sampling budget (`native-upgrade`, `SH2-102`; no PS2/PC binary counterpart).
 const PI: f32 = 3.14159265;
 const HALF_PI: f32 = 1.57079633;
 const SLICE_COUNT: i32 = 4;

@@ -12,6 +12,10 @@
 // `sigma = 0.4 * radius_px`) so soft shadow penumbras remain smooth at 1440p/4K without
 // bleeding across foreground character silhouettes or sky pixels.
 
+// Separable bilateral Gaussian blur parameters (mirror `shadow/blur/gs_math.rs`
+// `ENHANCED_BILATERAL_*`): `4.0 / 256.0` is derived from the 4-pass `256x256` half-texel
+// support of `SLUS_202.28` `shdw_shadow_filter_main` (`0x001767e0`); minimum radius, sigma
+// ratio, and half-tap budget are `native-upgrade` / `math-derived` (`SH2-445`).
 const BILATERAL_RADIUS_HEIGHT_RATIO: f32 = 4.0 / 256.0;
 const BILATERAL_MIN_RADIUS_PX: f32 = 2.0;
 const BILATERAL_SIGMA_RATIO: f32 = 0.4;

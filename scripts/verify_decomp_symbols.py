@@ -2,7 +2,7 @@
 """Decomp Symbol-Address & Binary-Table Verifier for Silent Hill 2 Open Port.
 
 Cross-checks `0x00XXXXXX` code addresses cited in Rust doc comments (`///`, `//!`)
-across `crates/` against either:
+and WGSL comments (`//`) across `crates/` against either:
   - The committed address-only binary range map (`scripts/data/code_ranges.bin`,
     containing sorted `(u32 addr, u32 size)` pairs for `SLUS_202.28`, `SLPM_123.45`,
     `sh2pc.exe` function entries, and validated `sh2pc.exe` non-padding `.text` code runs
@@ -188,6 +188,13 @@ def classify_address(
     return "pc_unmapped"
 
 
+def _is_auditable_comment(rel: str, stripped: str) -> bool:
+    """Return True if a lstripped source line is an auditable comment (`///`/`//!` for `.rs`, `//` for `.wgsl`)."""
+    if rel.endswith(".wgsl"):
+        return stripped.startswith("//")
+    return stripped.startswith("///") or stripped.startswith("//!")
+
+
 def audit_doc_lines(
     rel: str,
     lines: list[str],
@@ -199,13 +206,13 @@ def audit_doc_lines(
     allowed_lines: set[int] | None = None,
     stats: AuditStats | None = None,
 ) -> AuditStats:
-    """Scan doc-comment lines in a single Rust source file and accumulate audit counts."""
+    """Scan doc-comment lines in a Rust file or `//` comments in a WGSL file and accumulate audit counts."""
     out = stats if stats is not None else AuditStats()
     for line_no, line in enumerate(lines, start=1):
         if allowed_lines is not None and line_no not in allowed_lines:
             continue
         stripped = line.lstrip()
-        if not (stripped.startswith("///") or stripped.startswith("//!")):
+        if not _is_auditable_comment(rel, stripped):
             continue
         for m in DOC_ADDR_RE.finditer(stripped):
             addr = int(m.group(1), 16)
@@ -414,18 +421,21 @@ def main() -> int:
         files_to_scan = [
             repo_root / rel
             for rel in sorted(added_by_file)
-            if rel.endswith(".rs") and (repo_root / rel).is_file()
+            if rel.endswith((".rs", ".wgsl")) and (repo_root / rel).is_file()
         ]
     else:
-        files_to_scan = sorted((repo_root / "crates").rglob("*.rs"))
+        crates_dir = repo_root / "crates"
+        files_to_scan = sorted(
+            list(crates_dir.rglob("*.rs")) + list(crates_dir.rglob("*.wgsl"))
+        )
 
     stats = AuditStats()
     github_actions = os.environ.get("GITHUB_ACTIONS") == "true"
-    for rs_file in files_to_scan:
-        rel = str(rs_file.relative_to(repo_root))
+    for src_file in files_to_scan:
+        rel = str(src_file.relative_to(repo_root))
         audit_doc_lines(
             rel,
-            rs_file.read_text(encoding="utf-8", errors="ignore").splitlines(),
+            src_file.read_text(encoding="utf-8", errors="ignore").splitlines(),
             slus=slus,
             slpm=slpm,
             sh2pc=sh2pc,

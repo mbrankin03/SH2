@@ -45,14 +45,26 @@ struct CameraUniforms {
     inv_view_proj: mat4x4<f32>,
 };
 
+// scRGB linear reference white (`1.0 == 80.0 nits`, IEC 61966-2-2 / `native-upgrade`, `SH2-97`)
+// and `HdrOutputUniforms::flags.x` bit 0 (`native-upgrade` dispatch-time guard, `SH2-469`).
 const SCRGB_REFERENCE_WHITE_NITS: f32 = 80.0;
 const HDR_FLAG_PREV_FRAME_VALID: u32 = 1u;
+// `PostUniforms::flags` bitmasks (mirror `post/mod.rs`):
+// - `2u`: PS2 128x128 LCG noise (`SLUS_202.28` `sh2gfw_test_MakeNoise` `0x00177c50`, `sh2gfw_SendDraw_Noise` `0x00177f30`).
+// - `8u`: PC + SH2:EE 128px noise (`sh2pc.exe` `0x00477d30` / `0x0047c680` / `0x00478070`).
+// - `16u`: PS2 pause-freeze retain (`SLUS_202.28` `sh2gfw_Filter_Retain` `0x00179b10`).
+// - `32u`: virtual PS2 448p grain (`native-upgrade`, `SH2-86`).
+// - `64u`: PS2 dark motion blur (`SLUS_202.28` `sh2gfw_Filter_Dark_Blur` `0x00177680`).
 const POST_FLAG_PS2_LCG_NOISE: u32 = 2u;
 const POST_FLAG_SH2EE_NOISE: u32 = 8u;
 const POST_FLAG_FILTER_RETAIN: u32 = 16u;
 const POST_FLAG_VIRTUAL_PS2_GRAIN: u32 = 32u;
 const POST_FLAG_DARK_BLUR: u32 = 64u;
 
+// PS2 `sh2gfw_SendDraw_Noise` (`0x00177f30`) GS noise constants (`noise_clut` `0x002ab5c0`
+// RGB `0x18` = `24/255`, `448/128 = 3.5` vertical tiles on `512x448`, `DAT_002adb52 = 0x60`
+// -> `(128 - 96) / 128`) and retail PC `sh2pc.exe` (`0x00477d30` / `0x0047c680` / `0x00478070`)
+// + SH2:EE `PS2NoiseFilter.cpp` (`128px` tile, `FilterByteEDX = 0x1d7` -> `69/255` alpha weight).
 const PS2_NOISE_CLUT_HIGH: f32 = 24.0 / 255.0;
 const PS2_NOISE_TILES_Y: f32 = 448.0 / 128.0;
 const SH2EE_NOISE_TILE_PX: f32 = 128.0;

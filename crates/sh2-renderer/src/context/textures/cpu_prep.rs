@@ -20,18 +20,25 @@ pub enum MapCutoutMipPolicy {
     /// 1 mip, 4K packed atlases cap at `512`, and all use 1x bilinear filtering.
     #[default]
     VanillaPs2,
-    /// `native-upgrade` Enhanced mode: **wrapping** cutout textures (`has_cutout && !is_packed_atlas`)
-    /// generate a full Castano alpha-coverage-preserving mip chain down to `4x4` with 16x anisotropic
-    /// filtering, while **packed zero-gutter atlases** (`is_packed_atlas == true`) remain capped at
-    /// `MAP_CUTOUT_NATIVE_MIP_FLOOR` (`512`) with 1x bilinear filtering.
+    /// `native-upgrade` Enhanced mode (`SH2-470`, `SH2-486`):
+    /// - **Wrapping cutouts** (`has_cutout && !is_packed_atlas`): full Castano coverage-preserving
+    ///   mip chain down to `4x4` with 16x anisotropic filtering (`use_bilinear_1x = false`).
+    /// - **Opaque packed atlases** (`!has_cutout && is_packed_atlas`): full **albedo-only** mip
+    ///   chain with 16x anisotropic filtering (`use_bilinear_1x = false`), while 4K PBR normal
+    ///   maps remain strictly suppressed (`prepare_4k_map_normal_cpu`, `SH2-361`).
+    /// - **Cutout packed atlases** (`has_cutout && is_packed_atlas`, e.g. `ca11` `tid=4656` pine
+    ///   boughs, `ob01` `tid=4660` power lines): keep the `MAP_CUTOUT_NATIVE_MIP_FLOOR` (`512`)
+    ///   mip cap to prevent zero-gutter foliage cross-tile seam bleed, while enabling 16x
+    ///   anisotropic filtering (`use_bilinear_1x = false`).
+    /// - Strict [`Self::VanillaPs2`] remains 100% untouched (`Levels = 1` / `512` cap, 1x bilinear).
     ///
     /// Note on alpha thresholds: `generate_mipmap_chain_rgba` preserves coverage at
     /// `ALPHA_CUTOUT_MIP_REF_THRESHOLD = 128` (`0.50`, `SH2-92`), whereas `fs_opaque` tests
     /// `AREF = 0` (`< 0.5/255.0`) and `fs_opaque_a2c` sharpens around `0.10`; when `mip0_coverage == 0.0`
-    /// (all-transparent), Castano scaling is skipped cleanly. Uncompressed (`!supports_bc`) wrapping
-    /// cutouts stop at `4x4` (always retaining level 0 even if `< 4px` on an axis) so fine grates
-    /// do not collapse into a single solid `1x1` texel, unlike opaque `prepare_mipmapped_texture_cpu_owned`
-    /// which continues to `1x1`.
+    /// (all-transparent), Castano scaling is skipped cleanly. Uncompressed (`!supports_bc`)
+    /// wrapping cutouts stop at `4x4` (always retaining level 0 even if `< 4px` on an axis) so
+    /// fine grates do not collapse into a single solid `1x1` texel, unlike opaque
+    /// `prepare_mipmapped_texture_cpu_owned` which continues to `1x1`.
     EnhancedCoveragePreserving,
 }
 
@@ -138,14 +145,13 @@ pub fn prepare_map_texture_cpu_with_policy(
                 .iter()
                 .any(|px| px[3] < 255));
 
-    if !has_cutout && !is_packed_atlas {
+    let enhanced_mode = cutout_policy == MapCutoutMipPolicy::EnhancedCoveragePreserving;
+    if !has_cutout && (!is_packed_atlas || enhanced_mode) {
         return prepare_mipmapped_texture_cpu_owned(width, height, rgba, supports_bc);
     }
 
-    let enhanced_wrapping_cutout = has_cutout
-        && !is_packed_atlas
-        && cutout_policy == MapCutoutMipPolicy::EnhancedCoveragePreserving;
-    let use_bilinear_1x = !enhanced_wrapping_cutout;
+    let enhanced_wrapping_cutout = has_cutout && !is_packed_atlas && enhanced_mode;
+    let use_bilinear_1x = !enhanced_mode;
 
     rgba.truncate(expected0);
     let raw_mips: Vec<(u32, u32, Vec<u8>)> = if enhanced_wrapping_cutout {

@@ -171,9 +171,19 @@ fn sh2_470_dxt5_wrapping_cutout_respects_policy_and_isolates_packed_atlas() {
         true,
         MapCutoutMipPolicy::EnhancedCoveragePreserving,
     )
-    .expect("packed atlas stays single mip");
-    assert!(enh_atlas.use_bilinear_1x);
+    .expect("cutout packed atlas keeps 512 floor + 16x aniso");
+    assert!(!enh_atlas.use_bilinear_1x);
     assert_eq!(enh_atlas.mip_levels.len(), 1);
+
+    let vanilla_atlas = prepare_map_texture_from_map_tex_with_policy(
+        make_tex(),
+        true,
+        true,
+        MapCutoutMipPolicy::VanillaPs2,
+    )
+    .expect("vanilla packed atlas stays single mip + 1x bilinear");
+    assert!(vanilla_atlas.use_bilinear_1x);
+    assert_eq!(vanilla_atlas.mip_levels.len(), 1);
 
     let vanilla_wrap = prepare_map_texture_from_map_tex_with_policy(
         make_tex(),
@@ -184,6 +194,36 @@ fn sh2_470_dxt5_wrapping_cutout_respects_policy_and_isolates_packed_atlas() {
     .expect("vanilla wrapping cutout stays single mip");
     assert!(vanilla_wrap.use_bilinear_1x);
     assert_eq!(vanilla_wrap.mip_levels.len(), 1);
+
+    // Opaque BC1 packed atlas: Enhanced gets full albedo mips + 16x aniso; VanillaPs2 keeps 1 mip + 1x bilinear.
+    let opaque_rgba = [180u8, 170, 160, 255].repeat(64 * 64);
+    let bc1 = encode_dxt_rgba(&opaque_rgba, 64, 64, 1);
+    let make_bc1 = || MapTexture {
+        id: 4702,
+        width: 64,
+        height: 64,
+        kind: MapTexture::KIND_DXT1,
+        data: bc1.clone(),
+    };
+    let enh_bc1_atlas = prepare_map_texture_from_map_tex_with_policy(
+        make_bc1(),
+        true,
+        true,
+        MapCutoutMipPolicy::EnhancedCoveragePreserving,
+    )
+    .expect("enhanced opaque BC1 packed atlas gets full albedo mips");
+    assert!(!enh_bc1_atlas.use_bilinear_1x);
+    assert_eq!(enh_bc1_atlas.mip_levels.len(), 5); // 64 -> 32 -> 16 -> 8 -> 4
+
+    let van_bc1_atlas = prepare_map_texture_from_map_tex_with_policy(
+        make_bc1(),
+        true,
+        true,
+        MapCutoutMipPolicy::VanillaPs2,
+    )
+    .expect("vanilla opaque BC1 packed atlas stays 1 mip + 1x bilinear");
+    assert!(van_bc1_atlas.use_bilinear_1x);
+    assert_eq!(van_bc1_atlas.mip_levels.len(), 1);
 
     // SH2:EE DXT4 grimy-glass alpha stores roughness (not cutout opacity) and must never be
     // forced into the single-mip cutout cap when wrapping in VanillaPs2 mode.

@@ -418,9 +418,10 @@ fn prepare_single_tile_texture_cpu_propagates_packed_atlas_mode_for_diffuse_and_
     assert!(!diff_wrap.use_bilinear_1x);
     assert!(diff_wrap.mip_levels.len() > 2);
 
-    // 2. Retail `cb52.map` `tid=2497`: verify `!wrap_u && !wrap_v` caps diffuse mips at 512 with
-    //    1x bilinear filtering (`SH2-315`) and suppresses whole-atlas 4K PBR normal map binding
-    //    to prevent lit bevel seams across zero-gutter sub-tile borders (`SH2-361`).
+    // 2. Retail `cb52.map` `tid=2497` (cutout packed atlas): verify `!wrap_u && !wrap_v` keeps
+    //    the 512 mip floor to prevent zero-gutter cross-tile bleed while enabling 16x aniso in
+    //    `Ai4kMaster` (`SH2-486`), keeps whole-atlas 4K PBR normal map binding strictly suppressed
+    //    (`SH2-361`), and keeps `OriginalPs2` capped at 512 + 1x bilinear.
     if resolver.data_dir.join("bg/cb/cb52.map").is_file()
         && loader.load_4k_normal_dds_for_mode(2497, false).is_some()
     {
@@ -432,18 +433,37 @@ fn prepare_single_tile_texture_cpu_propagates_packed_atlas_mode_for_diffuse_and_
         let tex_2497 = cb52.textures.get(&2497).expect("cb52 tid=2497").clone();
         let (diff, norm) = super::loader::prepare_single_tile_texture_cpu(
             &loader,
-            tex_2497,
+            tex_2497.clone(),
             2497,
             WorldTextureQuality::Ai4kMaster,
             true,
             !wu && !wv,
         )
         .expect("prepare cb52 tid=2497");
-        assert!(diff.use_bilinear_1x);
-        assert!(diff.mip_levels.iter().all(|m| m.0 >= 512 || m.1 >= 512));
+        assert!(
+            !diff.use_bilinear_1x,
+            "cb52 Ai4kMaster cutout packed atlas enables 16x aniso (SH2-486)"
+        );
+        assert!(
+            diff.mip_levels.iter().all(|m| m.0 >= 512 || m.1 >= 512),
+            "cb52 Ai4kMaster cutout packed atlas preserves 512 mip floor against seam bleed (SH2-486)"
+        );
         assert!(
             norm.is_none(),
             "cb52 packed atlas tid=2497 must suppress whole-atlas 4K PBR normal map (SH2-361)"
         );
+
+        let (diff_ps2, norm_ps2) = super::loader::prepare_single_tile_texture_cpu(
+            &loader,
+            tex_2497,
+            2497,
+            WorldTextureQuality::OriginalPs2,
+            true,
+            !wu && !wv,
+        )
+        .expect("prepare cb52 tid=2497 OriginalPs2");
+        assert!(diff_ps2.use_bilinear_1x);
+        assert!(diff_ps2.mip_levels.iter().all(|m| m.0 >= 512 || m.1 >= 512));
+        assert!(norm_ps2.is_none());
     }
 }

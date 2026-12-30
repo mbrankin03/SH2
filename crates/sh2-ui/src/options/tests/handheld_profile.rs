@@ -40,6 +40,10 @@ fn video_tab_handheld_low_ram_toggle_applies_low_vram_profile() {
         menu.draft_config.video.shadow_quality,
         ShadowQualityMode::EnhancedEditionSoft
     );
+    assert_eq!(
+        menu.draft_config.video.anti_aliasing,
+        sh2_core::config::AntiAliasingMode::SmaaHigh
+    );
     assert!(!menu.draft_config.video.clustered_lighting);
     assert!(!menu.draft_config.video.contact_gtao);
     assert!(!menu.draft_config.video.volumetric_light);

@@ -68,6 +68,7 @@ impl AppConfig {
     /// - `outdoor_streaming_mode = OutdoorStreamingMode::ClassicPs2LoadBg2x2`
     /// - `texture_quality = WorldTextureQuality::Sh2eeHd`
     /// - `shadow_quality = ShadowQualityMode::EnhancedEditionSoft`
+    /// - `anti_aliasing = AntiAliasingMode::SmaaHigh` (lightweight post-AA instead of 4x MSAA)
     /// - `clustered_lighting = false`, `enable_spark_flash_lights = false`,
     ///   `contact_gtao = false`, `volumetric_light = false`, `enable_water_reflections = false`
     ///
@@ -79,6 +80,7 @@ impl AppConfig {
         self.video.outdoor_streaming_mode = OutdoorStreamingMode::ClassicPs2LoadBg2x2;
         self.video.texture_quality = WorldTextureQuality::Sh2eeHd;
         self.video.shadow_quality = ShadowQualityMode::EnhancedEditionSoft;
+        self.video.anti_aliasing = AntiAliasingMode::SmaaHigh;
         self.video.clustered_lighting = false;
         self.video.enable_spark_flash_lights = false;
         self.video.contact_gtao = false;
@@ -239,7 +241,7 @@ impl AppConfig {
                 self.video.modern_camera_fog_compensation = true;
                 self.video.contact_gtao = false;
                 self.video.clustered_lighting = true;
-                self.video.anti_aliasing = AntiAliasingMode::SmaaHigh;
+                self.video.anti_aliasing = AntiAliasingMode::Msaa4x;
                 self.video.film_grain_style = FilmGrainStyle::Sh2EeVirtualScaled;
                 self.video.fmv_source = FmvCutsceneSource::Auto;
                 self.video.font_renderer = UiFontRenderer::HdVectorPalatino;
@@ -408,7 +410,7 @@ impl AppConfig {
             && self.video.modern_camera_fog_compensation
             && !self.video.contact_gtao
             && self.video.clustered_lighting
-            && self.video.anti_aliasing == AntiAliasingMode::SmaaHigh
+            && self.video.anti_aliasing == AntiAliasingMode::Msaa4x
             && self.video.film_grain_style == FilmGrainStyle::Sh2EeVirtualScaled
             && self.video.fmv_source == FmvCutsceneSource::Auto
             && self.video.font_renderer == UiFontRenderer::HdVectorPalatino

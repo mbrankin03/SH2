@@ -18,7 +18,7 @@ use sh2_core::camera::CHARA_FALLBACK_HEAD_HEIGHT_MM;
 use sh2_core::campaign::indoor_rooms::indoor_area_dir_from_glb_crd;
 use sh2_core::campaign::room_name::{room_name, stage_glb_crd};
 use sh2_core::campaign::{resolve_canonical_stage_entry_pose, resolve_stage_manifest};
-use sh2_core::collision::raycast::{clamp_camera_ray, RaycastFilter};
+use sh2_core::collision::raycast::{clamp_camera_ray, intersect_segment_xz_t, RaycastFilter};
 use sh2_core::room_loader::stage_room_descriptor;
 use sh2_core::world::outdoor_grid::OutdoorArea;
 
@@ -151,6 +151,7 @@ struct SpawnCandidate {
     has_clearance: bool,
     is_enclosed: bool,
     in_cam_area: bool,
+    has_side_clearance: bool,
     score: f32,
     pos: [f32; 3],
     yaw: f32,
@@ -179,10 +180,13 @@ fn evaluate_spawn_candidate(
     let mut max_any_clear = 0.0f32;
     let mut best_wall_yaw = 0.0f32;
     let mut max_wall_clear = 0.0f32;
+    let mut best_any_idx = 0usize;
+    let mut best_wall_idx = 0usize;
     let mut min_clear = SIGHTLINE_PROBE_MM;
     let mut wall_hits = 0u32;
+    let mut all_wall_clear = [SIGHTLINE_PROBE_MM; 8];
 
-    for dir_idx in 0..8u32 {
+    for (dir_idx, all_slot) in all_wall_clear.iter_mut().enumerate() {
         let yaw = (dir_idx as f32) * std::f32::consts::FRAC_PI_4;
         let probe = Vec3::new(
             eye.x + yaw.sin() * SIGHTLINE_PROBE_MM,
@@ -196,19 +200,37 @@ fn evaluate_spawn_candidate(
             if dist > max_wall_clear {
                 max_wall_clear = dist;
                 best_wall_yaw = yaw;
+                best_wall_idx = dir_idx;
             }
         }
         if dist > max_any_clear {
             max_any_clear = dist;
             best_any_yaw = yaw;
+            best_any_idx = dir_idx;
         }
         min_clear = min_clear.min(dist);
+
+        // Track all-wall clearance including `.cld` `Thru` barriers (chain-link cages /
+        // grates such as `ps109`) so the synthetic sweep camera does not spawn < 250 mm behind
+        // foreground bars or grazing walls inside its forward ±45° FOV (`SH2-486`).
+        let mut all_dist = dist;
+        for w in &cld.walls {
+            if !(w.y_top <= eye.y && w.y_bottom >= eye.y) {
+                continue;
+            }
+            if let Some(t) = intersect_segment_xz_t(eye.x, eye.z, probe.x, probe.z, w) {
+                if t >= 0.0 {
+                    all_dist = all_dist.min(t * SIGHTLINE_PROBE_MM);
+                }
+            }
+        }
+        *all_slot = all_dist;
     }
 
-    let (best_yaw, sightline_clear) = if wall_hits > 0 {
-        (best_wall_yaw, max_wall_clear)
+    let (best_yaw, sightline_clear, best_idx) = if wall_hits > 0 {
+        (best_wall_yaw, max_wall_clear, best_wall_idx)
     } else {
-        (best_any_yaw, max_any_clear)
+        (best_any_yaw, max_any_clear, best_any_idx)
     };
     let is_enclosed = wall_hits >= 4;
     let base_fwd = Vec3::new(best_yaw.sin(), 0.0, best_yaw.cos());
@@ -226,11 +248,16 @@ fn evaluate_spawn_candidate(
             );
             (hit - feye).length() >= SWEEP_MIN_WALL_CLEARANCE_MM
         });
+    let fwd_cone_clear = all_wall_clear[best_idx]
+        .min(all_wall_clear[(best_idx + 7) % 8])
+        .min(all_wall_clear[(best_idx + 1) % 8]);
+    let has_side_clearance = fwd_cone_clear >= SWEEP_NEAR_WALL_PROBE_MM;
     let score = sightline_clear + 0.5 * min_clear;
     Some(SpawnCandidate {
         has_clearance,
         is_enclosed,
         in_cam_area,
+        has_side_clearance,
         score,
         pos: [cx, floor_y, cz],
         yaw: best_yaw,
@@ -238,9 +265,19 @@ fn evaluate_spawn_candidate(
 }
 
 fn consider_spawn_candidate(best: &mut Option<SpawnCandidate>, cand: SpawnCandidate) {
-    let rank = (cand.has_clearance, cand.is_enclosed, cand.in_cam_area);
+    let rank = (
+        cand.has_clearance,
+        cand.is_enclosed,
+        cand.in_cam_area,
+        cand.has_side_clearance,
+    );
     let is_better = best.as_ref().is_none_or(|b| {
-        let b_rank = (b.has_clearance, b.is_enclosed, b.in_cam_area);
+        let b_rank = (
+            b.has_clearance,
+            b.is_enclosed,
+            b.in_cam_area,
+            b.has_side_clearance,
+        );
         rank > b_rank || (rank == b_rank && cand.score > b.score)
     });
     if is_better {
@@ -254,10 +291,11 @@ fn consider_spawn_candidate(best: &mut Option<SpawnCandidate>, cand: SpawnCandid
 /// `vcGetXZSumDistFromLimArea` `0x0019d980`).
 ///
 /// Evaluates `.cld` floor triangle centroids (up to 64 evenly sampled triangles), ranking
-/// candidates by `(has_clearance, is_enclosed, in_cam_area)` so a `< 250 mm` near-wall centroid
-/// can never outrank an enclosed room interior. When no floor centroid satisfies all three criteria
-/// (e.g. `bg2/ma/ma85`, which has only 1 giant bounding floor quad), falls back to evaluating every
-/// `.cam` record's `lim_sw.center()` projected onto `cld.floors`.
+/// candidates by `(has_clearance, is_enclosed, in_cam_area, has_side_clearance)` so a `< 250 mm`
+/// near-wall centroid or foreground `Thru` bar grazing spawn (`ma13`, `ps109`) can never outrank
+/// an enclosed room interior. When no floor centroid satisfies all criteria (e.g. `bg2/ma/ma85`,
+/// which has only 1 giant bounding floor quad), falls back to evaluating every `.cam` record's
+/// `lim_sw.center()` projected onto `cld.floors`.
 #[must_use]
 pub fn derive_safe_spawn_from_cld_with_cam(
     cld: &CldFile,
@@ -282,9 +320,9 @@ pub fn derive_safe_spawn_from_cld_with_cam(
         }
     }
 
-    let has_ideal_floor_centroid = best
-        .as_ref()
-        .is_some_and(|b| b.has_clearance && b.is_enclosed && b.in_cam_area);
+    let has_ideal_floor_centroid = best.as_ref().is_some_and(|b| {
+        b.has_clearance && b.is_enclosed && b.in_cam_area && b.has_side_clearance
+    });
     if !has_ideal_floor_centroid {
         if let Some(c) = cam {
             for rec in &c.records {

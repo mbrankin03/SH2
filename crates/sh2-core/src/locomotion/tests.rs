@@ -419,16 +419,18 @@ fn test_sh2_132_water_slope_great_knife_and_wall_f_recoil() {
     assert_eq!(out_nata.state, LocomotionState::Walk);
     assert!((ctrl.speed_mps - 0.045).abs() < 1e-5);
 
-    // 4. WallF recoil triggers when sprinting (>= 3.0 m/s) head-on (dot <= -0.85) into a wall
+    // 4. WallF recoil triggers on Hard difficulty (`DAT_01dbbff4 >= 3`) after >= 3.0 s continuous
+    //    run (`DAT_01fb80d8`) when hitting a wall head-on (dot <= -0.85)
     ctrl.reset();
-    ctrl.state = LocomotionState::Run2;
-    ctrl.speed_mps = 3.8;
+    ctrl.enter_state(LocomotionState::Run2);
+    ctrl.continuous_run_duration = WALL_F_MIN_RUN_DURATION_SECS;
     let out_wf = ctrl.update(
         &LocomotionInput {
             stick_y: 1.0,
             run_held: true,
             wall_head_hit: true,
             wall_normal_dot: -0.95,
+            action_difficulty: crate::config::ActionDifficulty::Hard,
             ..Default::default()
         },
         &mut yaw,

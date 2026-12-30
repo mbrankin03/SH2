@@ -319,6 +319,12 @@ impl PlayerLocomotionController {
                             | state_bit(LocomotionState::Run3))
                             & !state_bit(LocomotionState::Run2);
                     }
+                    // `lower_run2_3d`/`lower_run2_2d` (`0x001183a0`/`0x00112450`): `0x20000` iff `!wall_ahead`.
+                    if input.wall_ahead {
+                        self.allowed_states &= !state_bit(LocomotionState::WallF);
+                    } else {
+                        self.allowed_states |= state_bit(LocomotionState::WallF);
+                    }
                 } else {
                     if !input.ampoule_active {
                         self.stamina_frames += dt * 30.0;
@@ -330,6 +336,12 @@ impl PlayerLocomotionController {
                         self.allowed_states = (self.allowed_states
                             | state_bit(LocomotionState::Run2))
                             & !state_bit(LocomotionState::Run3);
+                    }
+                    // `lower_run3_3d`/`lower_run3_2d` (`0x001189d0`/`0x00112930`): `0x20000` iff `!wall_ahead`.
+                    if input.wall_ahead {
+                        self.allowed_states &= !state_bit(LocomotionState::WallF);
+                    } else {
+                        self.allowed_states |= state_bit(LocomotionState::WallF);
                     }
                 }
 
@@ -367,6 +379,13 @@ impl PlayerLocomotionController {
                     } else {
                         1.7 * tx
                     };
+                }
+                // `lower_lsrun_3d` (`0x00118f20`) / `lower_rsrun_3d` (`0x001192f0`) and 2D
+                // equivalents (`0x00112be0`, `0x00112d80`): enable `0x20000` iff `!wall_ahead`.
+                if input.wall_ahead {
+                    self.allowed_states &= !state_bit(LocomotionState::WallF);
+                } else {
+                    self.allowed_states |= state_bit(LocomotionState::WallF);
                 }
                 target_offset = if self.state == LocomotionState::StrafeLeftRun {
                     -PI * 0.5

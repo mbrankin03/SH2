@@ -54,15 +54,34 @@ pub const DIRECTION_OFFSET_EASE_WALK_RAD_PER_SEC: f32 = 2.0;
 /// `lower_run3_3d` (`0x001189d0`).
 pub const DIRECTION_OFFSET_EASE_RUN_RAD_PER_SEC: f32 = 4.0;
 
-/// `WallF` recoil trigger dot-product threshold (`<= -0.85`).
+/// `WallF` recoil trigger dot-product threshold (`<= -0.85`, excluding `NaN`).
 ///
-/// Ground truth: `SLUS_202.28` `PlayerUpdateStatusLower3D` (`0x0011a430` at line 2416).
+/// Ground truth: `SLUS_202.28` `PlayerUpdateStatusLower3D` (`0x0011a430`, `m3_play_3d.c:2416`) /
+/// `PlayerUpdateStatusLower2D` (`0x00113470`, `m3_play_2d.c:1419`) and `sh2pc.exe`
+/// `FUN_00547fa0` (`0x00547fa0`, x86 `0x005484da..0x005484eb`, `.rdata` `0x006cddb0 = -0.85f`) /
+/// `FUN_0054e4a0` (`0x0054e4a0`, `sh2pc_00540000.c:7797`).
 pub const WALL_F_NORMAL_DOT_THRESHOLD: f32 = -0.85;
 
-/// `WallF` recoil trigger minimum running speed (`>= 3.0 m/s`).
+/// `WallF` recoil trigger minimum continuous running duration in seconds (`>= 3.0 s`).
 ///
-/// Ground truth: `SLUS_202.28` `PlayerUpdateStatusLower3D` (`0x0011a430` at line 2417).
-pub const WALL_F_MIN_SPEED_MPS: f32 = 3.0;
+/// Ground truth: `SLUS_202.28` `PlayerUpdateStatusLower2D` (`0x00113470`, `m3_play_2d.c:1419`) /
+/// `PlayerUpdateStatusLower3D` (`0x0011a430`, `m3_play_3d.c:2417`) (`3.0 <= _DAT_003c83d4`,
+/// accumulated in `PlayerUpdateStatus` `0x0021c050`, `m3_play_common.c:154-159`) and `sh2pc.exe`
+/// `FUN_00547fa0` (`0x00547fa0`, `sh2pc_00540000.c:5053`) / `FUN_0054e4a0` (`0x0054e4a0`,
+/// `sh2pc_00540000.c:7798`) (`3.0 <= DAT_01fb80d8`, `.rdata` `0x0062ede0 = 3.0f`, accumulated in
+/// `FUN_00556840` `0x00556840`, `sh2pc_00550000.c:3557-3562`).
+pub const WALL_F_MIN_RUN_DURATION_SECS: f32 = 3.0;
+
+/// Minimum retail PC action difficulty code required to trigger `WallF` wall-stumble recoil (`>= 3`,
+/// i.e. [`crate::config::ActionDifficulty::Hard`]).
+///
+/// Ground truth: `sh2pc.exe` `FUN_00547fa0` (`0x00547fa0`, `sh2pc_00540000.c:5051`, x86
+/// `0x005484c8`: `cmp byte ptr [0x01dbbff4], 3; jb`) and `FUN_0054e4a0` (`0x0054e4a0`,
+/// `sh2pc_00540000.c:7796`, x86 `0x0054e6d8`).
+///
+/// Drift note: `SLUS_202.28` (`0x00113470` / `0x0011a430`) omits the `DAT_01dbbff4 >= 3` check;
+/// retail PC restricts `WallF` stumbles to Hard action difficulty.
+pub const WALL_F_MIN_ACTION_DIFFICULTY_CODE: u8 = 3;
 
 /// Great Knife (`weapon == 8`) 24-frame forward walk speed table (`m/s`).
 ///
@@ -273,6 +292,10 @@ pub(crate) const fn get_allowed_transitions(state: LocomotionState) -> u32 {
                 | state_bit(LocomotionState::StrafeLeftRun)
                 | state_bit(LocomotionState::StrafeRightRun)
         }
+        // `lower_run2_3d` (`0x001183a0`) / `lower_run3_3d` (`0x001189d0`) / `lower_lsrun_3d`
+        // (`0x00118f20`) / `lower_rsrun_3d` (`0x001192f0`) and 2D equivalents (`0x00112450`,
+        // `0x00112930`, `0x00112be0`, `0x00112d80`) enable `0x20000` (`WallF`) when
+        // `DAT_003c8405 == 0` (`!wall_ahead`); `Run1` never sets `0x20000`.
         LocomotionState::Run2 => {
             state_bit(LocomotionState::Stand)
                 | state_bit(LocomotionState::Walk)
@@ -281,6 +304,7 @@ pub(crate) const fn get_allowed_transitions(state: LocomotionState) -> u32 {
                 | state_bit(LocomotionState::Run2)
                 | state_bit(LocomotionState::StrafeLeftRun)
                 | state_bit(LocomotionState::StrafeRightRun)
+                | state_bit(LocomotionState::WallF)
         }
         LocomotionState::Run3 => {
             state_bit(LocomotionState::Stand)
@@ -290,6 +314,7 @@ pub(crate) const fn get_allowed_transitions(state: LocomotionState) -> u32 {
                 | state_bit(LocomotionState::Run3)
                 | state_bit(LocomotionState::StrafeLeftRun)
                 | state_bit(LocomotionState::StrafeRightRun)
+                | state_bit(LocomotionState::WallF)
         }
         LocomotionState::StrafeLeftRun => {
             state_bit(LocomotionState::Stand)
@@ -297,6 +322,7 @@ pub(crate) const fn get_allowed_transitions(state: LocomotionState) -> u32 {
                 | state_bit(LocomotionState::StrafeLeftWalk)
                 | state_bit(LocomotionState::Run1)
                 | state_bit(LocomotionState::StrafeLeftRun)
+                | state_bit(LocomotionState::WallF)
         }
         LocomotionState::StrafeRightRun => {
             state_bit(LocomotionState::Stand)
@@ -304,6 +330,7 @@ pub(crate) const fn get_allowed_transitions(state: LocomotionState) -> u32 {
                 | state_bit(LocomotionState::StrafeRightWalk)
                 | state_bit(LocomotionState::Run1)
                 | state_bit(LocomotionState::StrafeRightRun)
+                | state_bit(LocomotionState::WallF)
         }
         LocomotionState::QuickTurnLeft | LocomotionState::QuickTurnRight => 0, // Quick turn locks out interruptions until finished
         LocomotionState::WallF | LocomotionState::Fall => state_bit(LocomotionState::Stand),

@@ -21,6 +21,8 @@ mod sh2_338_tests;
 mod sh2_462_maria_tests;
 #[cfg(test)]
 mod sh2_482_tests;
+#[cfg(test)]
+mod sh2_495_tests;
 mod states;
 mod tables;
 #[cfg(test)]
@@ -62,8 +64,8 @@ pub use tables::{
     GREAT_KNIFE_QUICK_TURN_SPEED_RAD_PER_SEC, GREAT_KNIFE_STRAFE_SPEEDS, GREAT_KNIFE_WALK_SPEEDS,
     HEEL_STRIKE_FRAMES_GREAT_KNIFE, HEEL_STRIKE_FRAMES_STANDARD, HEEL_STRIKE_FRAMES_TURN,
     MARIA_PLAYABLE_SPEED_MULTIPLIER, MIN_FOOTSTEP_INTERVAL_SECS, QUICK_TURN_SPEED_RAD_PER_SEC,
-    SH2_WORLD_UNIT_SCALE, WALL_F_MIN_SPEED_MPS, WALL_F_NORMAL_DOT_THRESHOLD,
-    WATER_SPEED_MULTIPLIER, WATER_TURN_MULTIPLIER,
+    SH2_WORLD_UNIT_SCALE, WALL_F_MIN_ACTION_DIFFICULTY_CODE, WALL_F_MIN_RUN_DURATION_SECS,
+    WALL_F_NORMAL_DOT_THRESHOLD, WATER_SPEED_MULTIPLIER, WATER_TURN_MULTIPLIER,
 };
 use tables::{get_allowed_transitions, state_bit};
 use transitions::WallFStopPhase;
@@ -89,6 +91,13 @@ pub struct PlayerLocomotionController {
     pub stamina_frames: f32,
     /// Duration in seconds standing completely still (triggers relax after 10.0s).
     pub still_duration: f32,
+    /// Continuous running duration in seconds (`SLUS_202.28` `PlayerUpdateStatus` `0x0021c050`
+    /// `_DAT_003c83d4` / `sh2pc.exe` `FUN_00556840` `0x00556840` `DAT_01fb80d8`).
+    ///
+    /// Incremented by `dt` while in `Run1 | Run2 | Run3 | StrafeLeftRun | StrafeRightRun`
+    /// (`0x0c..=0x10`) and reset to `0.0` in all other states or during demo/cutscene events
+    /// (`m3_play.c:4304`). Must reach `>= 3.0 s` (`WALL_F_MIN_RUN_DURATION_SECS`) to trigger `WallF`.
+    pub continuous_run_duration: f32,
     /// Quick 180° turn progress angle in radians.
     pub quick_turn_progress: f32,
     /// Target yaw for quick turn completion.
@@ -140,6 +149,7 @@ impl PlayerLocomotionController {
             direction_offset: 0.0,
             stamina_frames: 0.0,
             still_duration: 0.0,
+            continuous_run_duration: 0.0,
             quick_turn_progress: 0.0,
             quick_turn_target_yaw: 0.0,
             cam_lock_yaw: 0.0,
@@ -170,6 +180,7 @@ impl PlayerLocomotionController {
         self.state = LocomotionState::Stand;
         self.speed_mps = 0.0;
         self.direction_offset = 0.0;
+        self.continuous_run_duration = 0.0;
         self.decelerating_from_run = false;
         self.allowed_states = get_allowed_transitions(LocomotionState::Stand);
     }
@@ -183,6 +194,9 @@ impl PlayerLocomotionController {
         }
         self.allowed_states = get_allowed_transitions(state);
         self.speed_mps = speed_mps;
+        if !state.is_running() {
+            self.continuous_run_duration = 0.0;
+        }
         if state == LocomotionState::Stand {
             self.decelerating_from_run = false;
         }
@@ -257,6 +271,15 @@ impl PlayerLocomotionController {
             )
         };
         let quick_turn = input.quick_turn_pressed || (sl && sr);
+
+        // 1b. Update continuous-run timer (`SLUS_202.28` `PlayerUpdateStatus` `0x0021c050`,
+        //     `m3_play_common.c:154-159` `_DAT_003c83d4` / `sh2pc.exe` `FUN_00556840`
+        //     `0x00556840`, `sh2pc_00550000.c:3557-3562` `DAT_01fb80d8`) BEFORE state resolution.
+        if self.state.is_running() {
+            self.continuous_run_duration += dt;
+        } else {
+            self.continuous_run_duration = 0.0;
+        }
 
         // 2. State Resolution & Permissions (`PlayerUpdateStatusLower3D` 0x0011a430 / `Lower2D` 0x00113470)
         let chosen_state = self.resolve_desired_state(

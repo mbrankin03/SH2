@@ -15,10 +15,16 @@ use super::prefetch::configure_room_environment;
 use super::report::VisualSweepMode;
 
 /// Micro-walk forward step per frame in PS2 world millimeters (`SH2-290`).
-const MICRO_WALK_MM_PER_TICK: f32 = 2.0;
+pub const MICRO_WALK_MM_PER_TICK: f32 = 2.0;
 
 /// Deterministic yaw pan per frame in degrees (`SH2-290`).
-const MICRO_PAN_DEG_PER_TICK: f32 = 0.5;
+pub const MICRO_PAN_DEG_PER_TICK: f32 = 0.5;
+
+/// Forward eye-ray probe distance in PS2 world millimeters for `CameraInsideWall` detection (`SH2-290`).
+pub const SWEEP_NEAR_WALL_PROBE_MM: f32 = 250.0;
+
+/// Minimum allowed forward eye-ray clearance in PS2 world millimeters before flagging `CameraInsideWall`.
+pub const SWEEP_MIN_WALL_CLEARANCE_MM: f32 = 150.0;
 
 /// Look-ahead distance for computing the camera target point along the current yaw.
 const LOOK_AHEAD_MM: f32 = 2_000.0;
@@ -118,9 +124,9 @@ impl ReadbackRing {
             let look_target = eye + fwd * LOOK_AHEAD_MM + Vec3::new(0.0, LOOK_DOWN_OFFSET_MM, 0.0);
 
             if let Some(c) = cld {
-                let near_probe = eye + fwd * 250.0;
+                let near_probe = eye + fwd * SWEEP_NEAR_WALL_PROBE_MM;
                 let clamped = clamp_camera_ray(eye, near_probe, c.walls.iter(), &ray_filter);
-                if (clamped - eye).length() < 150.0 {
+                if (clamped - eye).length() < SWEEP_MIN_WALL_CLEARANCE_MM {
                     camera_wall_occluded = true;
                 }
             }

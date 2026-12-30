@@ -46,6 +46,10 @@ pub use metrics::{
 pub use oscillation::{
     compute_tile_oscillation, compute_tile_oscillation_with_reprojection, RotationReprojection,
 };
+pub use pipelined::{
+    MICRO_PAN_DEG_PER_TICK, MICRO_WALK_MM_PER_TICK, SWEEP_MIN_WALL_CLEARANCE_MM,
+    SWEEP_NEAR_WALL_PROBE_MM,
+};
 pub use puzzle_sweep::{run_puzzle_sweep, PuzzleAuditEntry, PuzzleSweepConfig, PuzzleSweepSummary};
 pub use report::{
     build_four_frame_contact_strip, render_amplified_magenta_heatmap, save_rgba_png,

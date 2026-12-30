@@ -6,6 +6,7 @@
 //!   - `0x54e0f0`: Lower-body movement state selection & transition permissions (`STATE_NEXT`).
 //!   - `0x8bf6d8`: State movers (turn on spot, walk, back, strafe, run 1/2/3, strafe run, quick 180° turn).
 //!   - `FUN_00548fa0` (`0x00548fa0`) / `FUN_0054f2c0` (`0x0054f2c0`): World velocity scaling: $500\text{ units/s}$ base scalar, water wading $0.65\times$ (`FUN_005348e0`), playable Maria (`0x10e`) at $0.8\times$.
+//!   - `FUN_0054b590` (`0x0054b590`): Playable Maria (`0x10e`) vs James footstep & upper-body SFX dispatch.
 //!   - `0x531a00`: Locomotion animation clip mapping and crossfading.
 //!   - `0x533ad0`: Stamina counter: 600 frames at full HP, run 3 stamina limit, stamina recovery when standing/walking.
 //!   - `0x5567b0`: Halting deceleration ($10\text{ m/s}^2$ normal, $20\text{ m/s}^2$ post-run).
@@ -18,11 +19,15 @@ pub mod event_move;
 mod sh2_338_tests;
 #[cfg(test)]
 mod sh2_462_maria_tests;
+#[cfg(test)]
+mod sh2_482_tests;
 mod states;
 mod tables;
 #[cfg(test)]
 mod tests;
+mod transitions;
 mod types;
+pub mod wall_probe;
 
 use glam::Vec3;
 use std::f32::consts::PI;
@@ -45,6 +50,14 @@ pub use event_move::{
     EVENT_WALK_TURN_GAIN,
 };
 
+pub use states::{
+    dispatch_player_footstep_sfx, maria_footstep_se_id_for_cld_material,
+    maria_lower_footstep_schedule, maria_upper_sfx_events, maria_wall_f_foot_slots,
+    MariaLowerFootstepSlot, MariaUpperSfxEvent, MariaUpperSfxQuery, MariaUpperSfxState,
+    PlayerFootstepDispatch, MARIA_FOOTSTEP_DUST_VOLUME_THRESHOLD, MARIA_WALL_F_FOOTSTEP_FRAMES,
+    MARIA_WALL_F_FOOTSTEP_VOLUMES,
+};
+
 pub use tables::{
     filter_tank_stick_3d, LocomotionState, DIRECTION_OFFSET_EASE_RUN_RAD_PER_SEC,
     DIRECTION_OFFSET_EASE_WALK_RAD_PER_SEC, GREAT_KNIFE_BACK_SPEEDS,
@@ -55,8 +68,13 @@ pub use tables::{
     WATER_SPEED_MULTIPLIER, WATER_TURN_MULTIPLIER,
 };
 use tables::{get_allowed_transitions, state_bit};
+use transitions::WallFStopPhase;
 
 pub use types::{LocomotionInput, LocomotionOutput};
+pub use wall_probe::{
+    probe_locomotion_wall, LocomotionWallProbe, WallProbeQuery,
+    PLAYER_STRAIGHT_LINE_HEAD_Y_OFFSET_MM,
+};
 
 /// Full PS2/PC 1:1 authentic player locomotion and turning controller.
 #[derive(Debug, Clone)]
@@ -96,16 +114,15 @@ pub struct PlayerLocomotionController {
     pub enable_double_footstep_fix: bool,
     /// Elapsed 30 fps frame counter while in `LocomotionState::WallF` (`lower_wall_f_3d` `0x0011a170`).
     pub(crate) wall_f_frame: f32,
+    /// Previous tick's `WallF` frame (starts at `-1.0` so frame `1` fires cleanly on crossing).
+    pub(crate) wall_f_prev_frame: f32,
+    /// Tracks whether `WallF`'s frame-4 stop already zeroed `speed_mps`.
+    pub(crate) wall_f_stop_phase: WallFStopPhase,
     /// Elapsed 30 fps frame counter while in `LocomotionState::Fall` (`lower_fall` `0x0021f5c0`).
     pub(crate) fall_frame: f32,
     /// Latches `20.0 m/s^2` post-run deceleration (`PlayerSpeedDownToStand` `0x0021c560`) across
     /// brief `Run -> Stand -> TurnLeft/TurnRight`, `Run -> Walk -> Stand`, or `Run -> Fall` chains
     /// until stopped (`speed_mps == 0.0`) or genuine walk speed (`<= 1.5 m/s`).
-    ///
-    /// Parity note: raw `SLUS_202.28` (`0x0021c560`) / `sh2pc.exe` (`0x00556b60`) only inspect
-    /// `prev_state` (`DAT_003c7f59` / `DAT_01fb7cf4`); latching across halting/walk-decel transitions
-    /// is an intentional fix for `SH2-338` preventing 1-tick transitions from halving decel to `10 m/s^2`
-    /// while preserving `10.0 m/s^2` on `Run -> Back`/`StrafeWalk`/`QuickTurn`/`WallF`.
     pub(crate) decelerating_from_run: bool,
 }
 
@@ -136,6 +153,8 @@ impl PlayerLocomotionController {
             footstep_cooldown: 0.0,
             enable_double_footstep_fix: false,
             wall_f_frame: 0.0,
+            wall_f_prev_frame: -1.0,
+            wall_f_stop_phase: WallFStopPhase::Pending,
             fall_frame: 0.0,
             decelerating_from_run: false,
         }
@@ -147,8 +166,7 @@ impl PlayerLocomotionController {
     }
 
     /// Resets locomotion state and velocity to `Stand` while refreshing `allowed_states`
-    /// (`lower_flg_on` `SLUS_202.28` `0x00106400` / `sh2pc.exe` `0x005395a0`) so turning and
-    /// backing transitions are immediately available after cutscenes or event locks (`SH2-356`, `SH2-363`).
+    /// (`lower_flg_on` `SLUS_202.28` `0x00106400` / `sh2pc.exe` `0x005395a0`).
     pub fn reset_to_stand(&mut self) {
         self.prev_state = self.state;
         self.state = LocomotionState::Stand;
@@ -185,89 +203,6 @@ impl PlayerLocomotionController {
         (self.allowed_states & state_bit(target)) != 0
     }
 
-    /// Enter a new locomotion state and initialize starting entry velocity (`0x54e0f0`).
-    pub(crate) fn enter_state(&mut self, new_state: LocomotionState) {
-        if new_state == self.state {
-            return;
-        }
-
-        let keeps_run_decel = matches!(
-            new_state,
-            LocomotionState::Stand
-                | LocomotionState::Relax
-                | LocomotionState::Tired
-                | LocomotionState::Alert
-                | LocomotionState::TurnLeft
-                | LocomotionState::TurnRight
-                | LocomotionState::Walk
-                | LocomotionState::Fall
-        );
-        if self.state.is_running() && keeps_run_decel {
-            self.decelerating_from_run = true;
-        } else if !keeps_run_decel {
-            self.decelerating_from_run = false;
-        }
-
-        self.prev_state = self.state;
-        self.state = new_state;
-        self.still_duration = 0.0;
-        self.allowed_states = get_allowed_transitions(new_state);
-
-        // PS2 authentic entry velocities (m/s)
-        match new_state {
-            LocomotionState::Back => {
-                self.speed_mps = 0.6;
-            }
-            LocomotionState::Walk
-            | LocomotionState::StrafeLeftWalk
-            | LocomotionState::StrafeRightWalk => {
-                if self.speed_mps < 0.6 {
-                    self.speed_mps = 0.6;
-                }
-            }
-            LocomotionState::Run1 => {
-                if self.speed_mps < 1.5 {
-                    self.speed_mps = 1.5;
-                }
-            }
-            LocomotionState::Run2 => {
-                if self.speed_mps < 2.5 {
-                    self.speed_mps = 2.5;
-                }
-            }
-            LocomotionState::Run3 => {
-                if self.speed_mps < 3.0 {
-                    self.speed_mps = 3.0;
-                }
-            }
-            LocomotionState::StrafeLeftRun | LocomotionState::StrafeRightRun => {
-                self.speed_mps = 2.0;
-            }
-            LocomotionState::WallF => {
-                self.wall_f_frame = 0.0;
-            }
-            LocomotionState::Fall => {
-                self.fall_frame = 0.0;
-            }
-            _ => {}
-        }
-    }
-
-    /// Accelerate or decelerate `speed_mps` toward target at specified rates.
-    pub(crate) fn ramp_speed(&mut self, target: f32, accel: f32, decel: f32, dt: f32) {
-        if self.speed_mps < target {
-            self.speed_mps += accel * dt;
-            if self.speed_mps > target {
-                self.speed_mps = target;
-            }
-        } else if self.speed_mps > target {
-            self.speed_mps -= decel * dt;
-            if self.speed_mps < target {
-                self.speed_mps = target;
-            }
-        }
-    }
-
     /// Step player locomotion and turning dynamics by delta time `dt` (seconds).
     ///
     /// Modifies `current_yaw` in place and returns position displacement and metadata.
@@ -282,8 +217,7 @@ impl PlayerLocomotionController {
         let hp_clamped = input.health_fraction.clamp(0.0, 1.0);
         let stamina_limit = 600.0 * hp_clamped;
 
-        // 1. Analog Stick Filtering: 3D/Tank (`sh2pc.exe` `FUN_0052e4c0` `0x0052e4c0`, `DAT_01dbc008 == 0`)
-        //    vs. 2D/Directional (`m3_play_2d.c` / `sh2pc.exe` `0x00547fa0`, `DAT_01dbc008 == 1`).
+        // 1. Analog Stick Filtering: 3D/Tank (`sh2pc.exe` `FUN_0052e4c0` `0x0052e4c0`) vs 2D (`0x00547fa0`).
         let run_held = input.run_held;
         let (tx, ty, turn_dir, fwd, back, sl, sr, resolved_2d) = if is_tank {
             let (signed_tx, signed_ty) = filter_tank_stick_3d(input.stick_x, input.stick_y);
@@ -296,14 +230,12 @@ impl PlayerLocomotionController {
             } else {
                 0.0
             };
-            let fwd = signed_ty > 0.0;
-            let back = signed_ty < 0.0;
             (
                 tx,
                 ty,
                 turn_dir,
-                fwd,
-                back,
+                signed_ty > 0.0,
+                signed_ty < 0.0,
                 input.strafe_left,
                 input.strafe_right,
                 None,
@@ -329,119 +261,18 @@ impl PlayerLocomotionController {
         let quick_turn = input.quick_turn_pressed || (sl && sr);
 
         // 2. State Resolution & Permissions (`PlayerUpdateStatusLower3D` 0x0011a430 / `Lower2D` 0x00113470)
-        // `SLUS_202.28` `lower_stand` (`0x0021d220`, `Chacter/m3_play_common.c:632`) /
-        // `lower_flg_on` (`0x00106400`): every tick in `Stand` keeps all standing transitions
-        // (`TurnLeft`, `TurnRight`, `Back`, `Walk`, `Run1`, `QuickTurn*`, `Strafe*`) enabled
-        // (`SH2-363`).
-        if self.state == LocomotionState::Stand {
-            self.allowed_states = get_allowed_transitions(LocomotionState::Stand);
-        }
-        let can_run = run_held && !input.wall_ahead && !input.is_great_knife && !input.is_aiming;
-
-        let mut desired_state = None;
-
-        // `PlayerSetHeight` (`0x00107aa0`) Fall trigger (> 250 mm drop)
-        if input.trigger_fall && self.state != LocomotionState::Fall {
-            desired_state = Some(LocomotionState::Fall);
-        } else if self.state == LocomotionState::Fall {
-            // `lower_fall` (`0x0021f5c0`): exits to Stand when `(_DAT_003c7f70 & 1) != 0` (`lower_anim_finished`)
-            if input.lower_anim_finished {
-                desired_state = Some(LocomotionState::Stand);
-            } else {
-                desired_state = Some(LocomotionState::Fall);
-            }
-        } else if self.state == LocomotionState::WallF {
-            // `lower_wall_f_3d` (`0x0011a170`): exits to Stand when `(_DAT_003c7f70 & 1) != 0` (`lower_anim_finished`)
-            if input.lower_anim_finished {
-                desired_state = Some(LocomotionState::Stand);
-            } else {
-                desired_state = Some(LocomotionState::WallF);
-            }
-        } else if matches!(
-            self.state,
-            LocomotionState::Run2
-                | LocomotionState::Run3
-                | LocomotionState::StrafeLeftRun
-                | LocomotionState::StrafeRightRun
-        ) && input.wall_head_hit
-            && input.wall_normal_dot <= WALL_F_NORMAL_DOT_THRESHOLD
-            && self.speed_mps >= WALL_F_MIN_SPEED_MPS
-        {
-            // Head-on sprint collision -> WallF recoil (`0x0011a430` line 2416)
-            desired_state = Some(LocomotionState::WallF);
-        } else if self.state.is_quick_turn() {
-            desired_state = Some(self.state);
-        } else if quick_turn && self.can_transition_to(LocomotionState::QuickTurnLeft) {
-            desired_state = Some(if turn_dir > 0.0 {
-                LocomotionState::QuickTurnRight
-            } else {
-                LocomotionState::QuickTurnLeft
-            });
-            self.quick_turn_progress = 0.0;
-            self.quick_turn_target_yaw = wrap_angle(*current_yaw + PI);
-        } else if fwd {
-            if can_run {
-                if self.can_transition_to(LocomotionState::Run3) {
-                    desired_state = Some(LocomotionState::Run3);
-                } else if self.can_transition_to(LocomotionState::Run2) {
-                    desired_state = Some(LocomotionState::Run2);
-                } else if self.can_transition_to(LocomotionState::Run1) {
-                    desired_state = Some(LocomotionState::Run1);
-                }
-            }
-            if desired_state.is_none() && self.can_transition_to(LocomotionState::Walk) {
-                desired_state = Some(LocomotionState::Walk);
-            }
-        } else if back && self.can_transition_to(LocomotionState::Back) {
-            desired_state = Some(LocomotionState::Back);
-        } else if sl != sr {
-            let walk_s = if sl {
-                LocomotionState::StrafeLeftWalk
-            } else {
-                LocomotionState::StrafeRightWalk
-            };
-            let run_s = if sl {
-                LocomotionState::StrafeLeftRun
-            } else {
-                LocomotionState::StrafeRightRun
-            };
-            if can_run && self.can_transition_to(run_s) {
-                desired_state = Some(run_s);
-            } else if self.can_transition_to(walk_s) {
-                desired_state = Some(walk_s);
-            }
-        }
-
-        if desired_state.is_none() && turn_dir != 0.0 && !back {
-            let turn_state = if turn_dir < 0.0 {
-                LocomotionState::TurnLeft
-            } else {
-                LocomotionState::TurnRight
-            };
-            if self.can_transition_to(turn_state) {
-                desired_state = Some(turn_state);
-            }
-        }
-
-        if desired_state.is_none() {
-            if (self.state == LocomotionState::Relax || self.state == LocomotionState::Alert)
-                && self.still_duration < 3.0
-            {
-                desired_state = Some(self.state);
-            } else if self.stamina_frames > stamina_limit / 3.0 {
-                desired_state = Some(LocomotionState::Tired);
-            } else if self.state == LocomotionState::Stand && self.still_duration >= 10.0 {
-                desired_state = Some(if input.enemy_near {
-                    LocomotionState::Alert
-                } else {
-                    LocomotionState::Relax
-                });
-            } else {
-                desired_state = Some(LocomotionState::Stand);
-            }
-        }
-
-        let chosen_state = desired_state.unwrap_or(LocomotionState::Stand);
+        let chosen_state = self.resolve_desired_state(
+            input,
+            *current_yaw,
+            stamina_limit,
+            run_held,
+            turn_dir,
+            fwd,
+            back,
+            sl,
+            sr,
+            quick_turn,
+        );
         self.enter_state(chosen_state);
 
         // 3. Execute State Dynamics & Speeds (`m3_play_3d.c` / `m3_play_2d.c` / `m3_play_common.c`)
@@ -455,14 +286,9 @@ impl PlayerLocomotionController {
             stamina_limit,
             is_tank,
         );
-        let target_offset = dyn_out.target_offset;
-        let offset_ease_rate = dyn_out.offset_ease_rate;
-        let snap_offset_directly = dyn_out.snap_offset_directly;
-        let yaw_rate = dyn_out.yaw_rate;
         let mut effective_speed_mps = dyn_out.effective_speed_mps;
 
-        // Apply turning rate in Tank controls (`lower_back_3d` `0x00116c70`, `DAT_0122b391`:
-        // when `RetreatTurnMode::Reverse` is active and walking backward, negate turn direction).
+        // Apply turning rate in Tank controls (`lower_back_3d` `0x00116c70`, `DAT_0122b391`).
         if is_tank && turn_dir != 0.0 && !self.state.is_quick_turn() {
             let effective_turn_dir =
                 if self.state == LocomotionState::Back && input.retreat_turn_reverse {
@@ -470,18 +296,18 @@ impl PlayerLocomotionController {
                 } else {
                     turn_dir
                 };
-            *current_yaw += effective_turn_dir * yaw_rate * dt;
+            *current_yaw += effective_turn_dir * dyn_out.yaw_rate * dt;
         }
 
         // Direction-offset easing: 2.0 rad/s for walk/strafe, 4.0 rad/s for Run1/2/3 (`m3_play_3d.c`)
-        if snap_offset_directly {
-            self.direction_offset = target_offset;
+        if dyn_out.snap_offset_directly {
+            self.direction_offset = dyn_out.target_offset;
         } else if self.state.is_moving() && self.prev_state.is_moving() {
-            let diff = wrap_angle(target_offset - self.direction_offset);
-            let max_ease = offset_ease_rate * dt;
+            let diff = wrap_angle(dyn_out.target_offset - self.direction_offset);
+            let max_ease = dyn_out.offset_ease_rate * dt;
             self.direction_offset += diff.clamp(-max_ease, max_ease);
         } else if self.state.is_moving() {
-            self.direction_offset = target_offset;
+            self.direction_offset = dyn_out.target_offset;
         }
 
         *current_yaw = wrap_angle(*current_yaw);
@@ -491,9 +317,7 @@ impl PlayerLocomotionController {
             effective_speed_mps *= WATER_SPEED_MULTIPLIER;
         }
 
-        // Playable Maria (`0x10e`, *Born From a Wish*) `0.8x` scalar, applied after water `0.65x`
-        // (`sh2pc.exe` `FUN_00548fa0` `0x00548fa0` & `FUN_0054f2c0` `0x0054f2c0`): keep `speed_mps`
-        // unscaled (`+0xa8`), scale `effective_speed_mps` (`+0xac`) before multiplying by `500.0`.
+        // Playable Maria (`0x10e`) 0.8x scalar applied after water 0.65x (`FUN_00548fa0` / `FUN_0054f2c0`).
         let speed_multiplier = if input.is_playable_maria {
             MARIA_PLAYABLE_SPEED_MULTIPLIER
         } else {
@@ -501,12 +325,16 @@ impl PlayerLocomotionController {
         };
         let final_speed_units_per_sec =
             (effective_speed_mps * speed_multiplier) * SH2_WORLD_UNIT_SCALE;
-        // `PlayerUpdatePosition2D` (`SLUS_202.28` `0x001153d0` / `sh2pc.exe` `0x00548fa0`):
-        // - Locked states (`WallF`, `Fall`, `QuickTurn`): skip `PlayerChangeAngleToCameraY`, move along `yaw + offset`.
-        // - Aiming (`is_aiming`): skip `PlayerChangeAngleToCameraY`, translate directly along `move_world_angle` (`+0xb8`).
-        // - Normal 2D: converge `current_yaw` via `PlayerChangeAngleToCameraY`, then translate along `current_yaw` (`+0x34`).
+
+        // `PlayerUpdatePosition2D` (`0x001153d0`) / `FUN_00548fa0` (`0x00548fa0`):
+        // - `WallF` (`0x11`): translates along `current_yaw` (`move_world_angle = current_yaw`).
+        // - `Fall` / `QuickTurn`: translates along `current_yaw + direction_offset`.
+        // - Aiming (`is_aiming`): translates along `move_world_angle` without rotating yaw.
+        // - Normal 2D: converges `current_yaw` via `PlayerChangeAngleToCameraY`, translates along `current_yaw`.
         let move_angle = if let Some(res_2d) = resolved_2d {
-            if is_2d_yaw_locked_state(self.state) {
+            if self.state == LocomotionState::WallF {
+                *current_yaw
+            } else if is_2d_yaw_locked_state(self.state) {
                 *current_yaw + self.direction_offset
             } else if input.is_aiming {
                 res_2d.move_world_angle
@@ -525,14 +353,13 @@ impl PlayerLocomotionController {
         let cos_nz = input.floor_normal.z.cos();
         let delta_x = move_angle.sin() * final_speed_units_per_sec * dt * cos_nx * cos_nx;
         let delta_z = move_angle.cos() * final_speed_units_per_sec * dt * cos_nz * cos_nz;
-        // Freefall vertical displacement (`PlayerUpdatePosition3D` 0x0011c340 lines 3038, 3044):
-        // `chara+0x44 = chara+0xb4` (`fall_velocity`), `_DAT_003c7f14 = (chara+0x44) * 500.0`.
         let delta_y = input.fall_velocity * SH2_WORLD_UNIT_SCALE;
         let delta_position = Vec3::new(delta_x, delta_y, delta_z);
 
         let (footstep_triggered, footstep_volume) = self.step_footsteps(
             dt,
             input.is_great_knife,
+            input.is_playable_maria,
             self.enable_double_footstep_fix || input.enable_double_footstep_fix,
         );
 

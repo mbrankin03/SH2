@@ -134,6 +134,39 @@ fn test_sh2_61_se_id_lookup_and_dual_source_sfx_bank() {
         footstep_sddata_indices(false, sh2_core::SurfaceMaterial::Blood, false),
         (148, 148)
     );
+    // Exact playable Maria (`FUN_00549500` `0x00549500`, jump table `0x549828`) `.cld -> sddata` mapping
+    assert_eq!(
+        footstep_sddata_indices(true, sh2_core::SurfaceMaterial::Concrete, false),
+        (177, 177)
+    );
+    assert_eq!(
+        footstep_sddata_indices(true, sh2_core::SurfaceMaterial::Gravel, false),
+        (182, 182)
+    );
+    assert_eq!(
+        footstep_sddata_indices(true, sh2_core::SurfaceMaterial::Grass, false),
+        (179, 179)
+    );
+    assert_eq!(
+        footstep_sddata_indices(true, sh2_core::SurfaceMaterial::Metal, false),
+        (180, 180)
+    );
+    assert_eq!(
+        footstep_sddata_indices(true, sh2_core::SurfaceMaterial::Water, false),
+        (183, 183)
+    );
+    assert_eq!(
+        footstep_sddata_indices(true, sh2_core::SurfaceMaterial::Wood, false),
+        (184, 184)
+    );
+    assert_eq!(
+        footstep_sddata_indices(true, sh2_core::SurfaceMaterial::Carpet, false),
+        (181, 181)
+    );
+    assert_eq!(
+        footstep_sddata_indices(true, sh2_core::SurfaceMaterial::Blood, false),
+        (178, 178)
+    );
 
     // 3. Verify dual-source loading of `MenuAudioBank` (`Sh2eeLossless` 48 kHz vs `Ps2Original`) when retail assets exist
     let resolver = sh2_assets::AssetPathResolver::resolve();

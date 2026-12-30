@@ -21,8 +21,15 @@ use super::SE_ID_TO_SDDATA_INDEX;
 ///   - `Grass` (`.cld` `2`): `se_id = 11002` (`0x2AFA`) -> `sddata[142]` (`James footstep (grass)`)
 ///   - `Gravel` (`.cld` `1, 4`): `se_id = 11004` (`0x2AFC`) -> `sddata[150]` (dirt/gravel crunch)
 ///   - `Blood` / Wet / Glass (`.cld` `10`): `se_id = 11003` (`0x2AFB`) -> `sddata[148]`
-/// - **Maria (`0x5495C0` / `0x549618` switch table at `0x549680`)**:
-///   - `se_id = 19031..=19038` (`0x4A57..=0x4A5E`) -> `sddata[177..=184]`
+/// - **Maria (`FUN_00549500` `0x00549500`, switch at `0x549618`, jump table `0x549828`)**:
+///   - `Concrete` (`.cld` `0, 12`, plus `3, 4, 9, 11, default`): `0x4A57` -> `sddata[177]`
+///   - `Gravel` (`.cld` `1`): `0x4A5B` -> `sddata[182]` (`.cld` `3, 4` fall through to default `0x4A57`)
+///   - `Grass` (`.cld` `2`): `0x4A58` -> `sddata[179]`
+///   - `Metal` (`.cld` `5`): `0x4A5E` -> `sddata[180]` (`.cld` `9, 11` fall through to default `0x4A57`)
+///   - `Water` (`.cld` `6`): `0x4A5D` -> `sddata[183]`
+///   - `Wood` (`.cld` `7`): `0x4A5C` -> `sddata[184]`
+///   - `Carpet` (`.cld` `8`): `0x4A59` -> `sddata[181]`
+///   - `Blood` (`.cld` `10`): `0x4A5A` -> `sddata[178]`
 #[inline]
 pub const fn footstep_sddata_indices(
     is_maria: bool,
@@ -31,14 +38,14 @@ pub const fn footstep_sddata_indices(
 ) -> (usize, usize) {
     if is_maria {
         match material {
-            SurfaceMaterial::Concrete => (177, 177), // 0x4A57 (Maria default concrete heel)
-            SurfaceMaterial::Wood => (183, 183),     // 0x4A5D (Maria wood floorboard heel, .cld 7)
-            SurfaceMaterial::Metal => (182, 182),    // 0x4A5B (Maria metal heel, .cld 5/11)
-            SurfaceMaterial::Carpet => (180, 180),   // 0x4A5E (Maria carpet / soft step, .cld 8)
-            SurfaceMaterial::Water => (181, 181),    // 0x4A59 (Maria water step, .cld 6)
+            SurfaceMaterial::Concrete => (177, 177), // 0x4A57 (Maria default / .cld 0, 3, 4, 9, 11, 12)
+            SurfaceMaterial::Wood => (184, 184),     // 0x4A5C (Maria wood heel, .cld 7)
+            SurfaceMaterial::Metal => (180, 180),    // 0x4A5E (Maria metal heel, .cld 5)
+            SurfaceMaterial::Carpet => (181, 181),   // 0x4A59 (Maria carpet step, .cld 8)
+            SurfaceMaterial::Water => (183, 183),    // 0x4A5D (Maria water step, .cld 6)
             SurfaceMaterial::Grass => (179, 179),    // 0x4A58 (Maria grass step, .cld 2)
-            SurfaceMaterial::Gravel => (178, 178),   // 0x4A5A (Maria dirt/gravel step, .cld 1/4)
-            SurfaceMaterial::Blood => (181, 181),    // 0x4A59 (Maria wet / blood step)
+            SurfaceMaterial::Gravel => (182, 182),   // 0x4A5B (Maria dirt/gravel step, .cld 1)
+            SurfaceMaterial::Blood => (178, 178),    // 0x4A5A (Maria wet / glass / blood, .cld 10)
         }
     } else {
         match material {

@@ -122,6 +122,16 @@ impl SimulationCore {
                 && self.input.state.is_running
                 && ly > 0.21
                 && lx.abs() <= 0.21;
+            let camera_yaw = self.modern_camera.first_person.look_yaw;
+            let wall_probe = self.probe_locomotion_wall_for_tick(
+                camera_yaw,
+                lx,
+                ly,
+                false,
+                false,
+                false,
+                is_playable_maria,
+            );
             let input = LocomotionInput {
                 stick_x: lx,
                 stick_y: ly,
@@ -129,12 +139,15 @@ impl SimulationCore {
                 strafe_left: false,
                 strafe_right: false,
                 quick_turn_pressed: self.input.state.quick_turn_pressed,
-                wall_ahead: false,
+                wall_ahead: wall_probe.wall_ahead,
+                wall_head_hit: wall_probe.wall_head_hit,
+                wall_normal_dot: wall_probe.wall_normal_dot,
+                lower_anim_finished: self.is_lower_state_anim_finished(),
                 enemy_near: false,
                 health_fraction: self.scenario.health / 100.0,
                 is_playable_maria,
                 floor_normal: self.active_floor_normal,
-                camera_yaw: self.modern_camera.first_person.look_yaw,
+                camera_yaw,
                 camera_move_smooth: true,
                 search_view_active: false,
                 is_aiming: !forward_only_sprint,
@@ -157,6 +170,15 @@ impl SimulationCore {
             } else {
                 self.input.state.strafe_right
             };
+            let wall_probe = self.probe_locomotion_wall_for_tick(
+                self.scenario.player_yaw,
+                0.0,
+                stick_y,
+                strafe_left,
+                strafe_right,
+                true,
+                is_playable_maria,
+            );
 
             let input = LocomotionInput {
                 stick_x: 0.0,
@@ -165,7 +187,10 @@ impl SimulationCore {
                 strafe_left,
                 strafe_right,
                 quick_turn_pressed: self.input.state.quick_turn_pressed,
-                wall_ahead: false,
+                wall_ahead: wall_probe.wall_ahead,
+                wall_head_hit: wall_probe.wall_head_hit,
+                wall_normal_dot: wall_probe.wall_normal_dot,
+                lower_anim_finished: self.is_lower_state_anim_finished(),
                 enemy_near: false,
                 health_fraction: self.scenario.health / 100.0,
                 is_playable_maria,
@@ -214,6 +239,15 @@ impl SimulationCore {
                 GameplayCameraMode::OverTheShoulder => self.modern_camera.ots.orbit_yaw,
                 GameplayCameraMode::FirstPerson => self.modern_camera.first_person.look_yaw,
             };
+            let wall_probe = self.probe_locomotion_wall_for_tick(
+                camera_yaw,
+                lx,
+                ly,
+                self.input.state.strafe_left,
+                self.input.state.strafe_right,
+                is_tank,
+                is_playable_maria,
+            );
             let input = LocomotionInput {
                 stick_x: lx,
                 stick_y: ly,
@@ -221,7 +255,10 @@ impl SimulationCore {
                 strafe_left: self.input.state.strafe_left,
                 strafe_right: self.input.state.strafe_right,
                 quick_turn_pressed: self.input.state.quick_turn_pressed,
-                wall_ahead: false,
+                wall_ahead: wall_probe.wall_ahead,
+                wall_head_hit: wall_probe.wall_head_hit,
+                wall_normal_dot: wall_probe.wall_normal_dot,
+                lower_anim_finished: self.is_lower_state_anim_finished(),
                 enemy_near: false,
                 health_fraction: self.scenario.health / 100.0,
                 is_playable_maria,

@@ -46,14 +46,15 @@ pub use grid::{
 };
 pub use probes::{
     cl_collect_chara_position_y_smooth, player_check_foot_line, player_check_side_line,
-    player_check_straight_line, player_set_height, FootLineProbeResult, PlayerHeightResult,
-    PlayerHeightState, SideLineProbeResult, StraightLineProbeResult,
-    CL_POSITION_Y_SMOOTH_SPEED_MM_PER_SEC, PLAYER_FALL_STATE_THRESHOLD_MM,
+    player_check_straight_line, player_check_straight_line_with_len, player_set_height,
+    FootLineProbeResult, PlayerHeightResult, PlayerHeightState, SideLineProbeResult,
+    StraightLineProbeResult, CL_POSITION_Y_SMOOTH_SPEED_MM_PER_SEC, PLAYER_FALL_STATE_THRESHOLD_MM,
     PLAYER_FOOT_LINE_DOWN_MM, PLAYER_FOOT_LINE_UP_MM, PLAYER_FREEFALL_GRAVITY_ACCEL,
     PLAYER_HEIGHT_RAY_DOWN_NORMAL, PLAYER_HEIGHT_RAY_STAGE_0E, PLAYER_HEIGHT_RAY_UP_NORMAL,
     PLAYER_SIDE_LINE_LEN_MM, PLAYER_SIDE_LINE_Y_OFFSET_MM, PLAYER_STEP_SNAP_THRESHOLD_MM,
-    PLAYER_STRAIGHT_LINE_LEN_MM, PLAYER_STRAIGHT_LINE_LOW_Y_OFFSET_MM,
-    PLAYER_STRAIGHT_LINE_SLOPE_RAD, PLAYER_WALL_AHEAD_DIST_MM, STAGE_ID_EXTENDED_HEIGHT_RAY,
+    PLAYER_STRAIGHT_LINE_LEN_MARIA_MM, PLAYER_STRAIGHT_LINE_LEN_MM,
+    PLAYER_STRAIGHT_LINE_LOW_Y_OFFSET_MM, PLAYER_STRAIGHT_LINE_SLOPE_RAD,
+    PLAYER_WALL_AHEAD_DIST_MM, STAGE_ID_EXTENDED_HEIGHT_RAY,
 };
 pub use raycast::{
     cl_check_sub_line_to_column_plus, cl_check_sub_line_to_plane, cld_material_barrier_weight,

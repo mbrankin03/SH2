@@ -242,7 +242,8 @@ impl CombatArena {
                         self.dispatch_firearm_hit_to_enemy(hit_idx, atk, dir_xz);
                     }
                 }
-                // Player firearm friendly fire against companion Maria (`MariaCheckDamage` `0x002270d0`: `0.1x`).
+                // Player firearm friendly fire against companion Maria (`FUN_0052d630` `0x0052d630` /
+                // `MariaCheckDamage` `0x002270d0`: full `1.0x` damage; IDs `1, 2, 4, 6` latch fatal).
                 if isolated_idx.is_none()
                     && self.ai.maria.is_present
                     && !self.ai.maria.is_dead()
@@ -254,7 +255,9 @@ impl CombatArena {
                         .is_some()
                 {
                     hit_any = true;
-                    self.ai.maria.receive_damage(atk.ap, true);
+                    self.ai
+                        .maria
+                        .receive_damage_with_attack_id(atk.ap, atk.id as u16);
                 }
                 push_debug_segment(
                     &mut self.debug_hit_segments,
@@ -332,7 +335,9 @@ impl CombatArena {
                             .intersects_ray(muzzle, pellet_dir, atk.min_range, eff_max)
                             .is_some()
                     {
-                        self.ai.maria.receive_damage(atk.ap, true);
+                        self.ai
+                            .maria
+                            .receive_damage_with_attack_id(atk.ap, atk.id as u16);
                         true
                     } else {
                         false

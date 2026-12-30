@@ -111,15 +111,95 @@ fn test_maria_panic_boredom_fatigue_and_damage() {
     maria.receive_damage(100.0, false);
     assert_eq!(maria.health, hp_before_invuln_hit);
 
-    // Once invulnerability expires, fatal enemy damage kills Maria and stays Dead.
+    // Once invulnerability expires, fatal enemy damage latches `fatal_damage_latched`
+    // (`DAT_011b6e36` / `DAT_01fb0f4c`), plays `Downed` until clip finish, and then sets
+    // `death_anim_finished` + `MariaState::Dead` without arming `invuln_timer`.
     maria.invuln_timer = 0.0;
     maria.receive_damage(100.0, false);
     assert_eq!(maria.health, 0.0);
-    assert_eq!(maria.state, MariaState::Dead);
+    assert!(maria.is_fatal_latched());
+    assert!(!maria.is_death_anim_finished());
+    assert_eq!(maria.state, MariaState::Downed);
     assert!(maria.is_dead());
-    maria.update(james_pos, 0.0, &[], 1.0 / 60.0);
+    for _ in 0..180 {
+        maria.update(james_pos, 0.0, &[], 1.0 / 60.0);
+        if maria.is_death_anim_finished() {
+            break;
+        }
+    }
+    assert!(maria.is_death_anim_finished());
     assert_eq!(maria.state, MariaState::Dead);
     assert_eq!(maria.main_state, MariaMainState::Damaged);
+    assert_eq!(maria.invuln_timer, 0.0);
+}
+
+#[test]
+fn sh2_501_fatal_latch_survives_passive_regen_and_completes_without_invuln() {
+    let mut maria = MariaCompanionController::default();
+    maria.spawn(Vec3::ZERO, 0.0);
+    maria.health = 20.0;
+    let james_pos = Vec3::new(0.0, 0.0, 800.0);
+
+    // Lethal enemy hit drops HP to 0.0 and latches `DAT_011b6e36` / `DAT_01fb0f4c`.
+    maria.receive_damage_with_attack_id(25.0, 0x2a);
+    assert!(maria.is_fatal_latched());
+    assert!(!maria.is_death_anim_finished());
+    assert!(maria.is_dead());
+    assert_eq!(maria.state, MariaState::Downed);
+    assert_eq!(maria.main_state, MariaMainState::Damaged);
+
+    // First update tick applies `+1.0 HP/s` passive regen (`MariaCheckDamage` `0x002270d0:2051`),
+    // pushing `health > 0.0`, yet `fatal_damage_latched` stays latched and Maria remains `Downed`.
+    maria.update(james_pos, 0.0, &[], 1.0 / 60.0);
+    assert!(maria.health > 0.0);
+    assert!(maria.is_fatal_latched());
+    assert!(!maria.is_death_anim_finished());
+    assert_eq!(maria.state, MariaState::Downed);
+
+    // Step until the fatal damage clip finishes (`mar_sub_damage` `0x00225690:1132`).
+    for _ in 0..180 {
+        maria.update(james_pos, 0.0, &[], 1.0 / 60.0);
+        if maria.is_death_anim_finished() {
+            break;
+        }
+    }
+    assert!(maria.is_death_anim_finished());
+    assert_eq!(maria.state, MariaState::Dead);
+    assert_eq!(maria.main_state, MariaMainState::Damaged);
+    assert_eq!(
+        maria.invuln_timer, 0.0,
+        "fatal completion must not arm mar_muteki_set 2.0s invuln_timer"
+    );
+}
+
+#[test]
+fn sh2_501_instant_fatal_attack_ids_latch_at_full_hp_and_stomp_is_ignored() {
+    // Stomp ID `0x20` (`0x1f..=0x29` in `FUN_0052d630:7286`) is ignored completely.
+    let mut maria = MariaCompanionController::default();
+    maria.spawn(Vec3::ZERO, 0.0);
+    let initial_hp = maria.health;
+    maria.receive_damage_with_attack_id(50.0, 0x20);
+    assert_eq!(maria.health, initial_hp);
+    assert!(!maria.is_fatal_latched());
+    assert_eq!(maria.main_state, MariaMainState::Stand);
+
+    // Every instant-fatal retail PC attack ID (`FUN_0052d630:7300-7315`) latches at full HP.
+    for attack_id in [1u16, 2, 4, 6, 0x13, 0x14, 0x15, 0x16, 0x32, 0x33] {
+        let mut m = MariaCompanionController::default();
+        m.spawn(Vec3::ZERO, 0.0);
+        m.receive_damage_with_attack_id(1.0, attack_id);
+        assert!(
+            m.health > 0.0,
+            "attack_id 0x{attack_id:x} should leave HP > 0.0"
+        );
+        assert!(
+            m.is_fatal_latched(),
+            "attack_id 0x{attack_id:x} must latch fatal_damage_latched at full HP"
+        );
+        assert!(!m.is_death_anim_finished());
+        assert_eq!(m.state, MariaState::Downed);
+        assert_eq!(m.main_state, MariaMainState::Damaged);
+    }
 }
 
 #[test]
@@ -241,4 +321,53 @@ fn test_maria_cld_wall_slide_and_floor_probe() {
         "MariaSetHeight should snap Y to floor -120.0, got y={}",
         maria.position.y
     );
+}
+
+#[test]
+fn sh2_501_live_combat_arena_handgun_shot_latches_instant_fatal_and_finishes_clip() {
+    use crate::combat::{CombatArena, CombatMode, WeaponGrip};
+
+    let mut arena = CombatArena::new();
+    arena.player_position = Vec3::ZERO;
+    arena.player_yaw = 0.0;
+    arena.player.equip_weapon(WeaponGrip::Handgun);
+    arena.player.mode = CombatMode::Ready;
+    // Place Maria directly ahead (+Z) with high HP so we prove Handgun (`atk.id = 1`/`2`)
+    // flows through `hit_dispatch.rs` -> `receive_damage_with_attack_id` and latches fatal
+    // even while `health > 0.0` (`FUN_0052d630:7300-7315`).
+    arena
+        .ai
+        .maria
+        .spawn(Vec3::new(0.0, 0.0, 900.0), std::f32::consts::PI);
+    arena.ai.maria.max_health = 500.0;
+    arena.ai.maria.health = 500.0;
+
+    let dt = 1.0 / 60.0;
+    for tick in 0..60 {
+        arena.tick(true, tick == 0, false, dt);
+        if arena.ai.maria.is_fatal_latched() {
+            break;
+        }
+    }
+    assert!(
+        arena.ai.maria.is_fatal_latched(),
+        "live Handgun shot in CombatArena must latch fatal_damage_latched via atk.id"
+    );
+    assert!(
+        arena.ai.maria.health > 0.0,
+        "instant-fatal Handgun latch must trigger even with HP > 0.0"
+    );
+    assert!(!arena.ai.maria.is_death_anim_finished());
+    assert_eq!(arena.ai.maria.state, MariaState::Downed);
+
+    // Step live `CombatArena::tick` until Maria's fatal damage clip completes (`DAT_003c8410 = 2`).
+    for _ in 0..180 {
+        arena.tick(false, false, false, dt);
+        if arena.ai.maria.is_death_anim_finished() {
+            break;
+        }
+    }
+    assert!(arena.ai.maria.is_death_anim_finished());
+    assert_eq!(arena.ai.maria.state, MariaState::Dead);
+    assert_eq!(arena.ai.maria.invuln_timer, 0.0);
 }

@@ -393,7 +393,9 @@ impl CombatArena {
                     maria_outcome.damage_ap.max(atk.ap)
                 };
                 if dmg > 0.0 {
-                    self.ai.maria.receive_damage(dmg, false);
+                    self.ai
+                        .maria
+                        .receive_damage_with_attack_id(dmg, atk.id as u16);
                 }
             }
         }

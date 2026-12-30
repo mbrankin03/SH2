@@ -1,5 +1,5 @@
 use super::*;
-use crate::campaign::state::CutawayFadeState;
+use crate::campaign::state::{CutawayFadeState, SE_GAME_OVER};
 use crate::campaign::{CampaignOrchestrator, CampaignPhase};
 use crate::config::OutdoorStreamingMode;
 use glam::Vec3;
@@ -322,4 +322,48 @@ fn sh2_183_outdoor_tile_crossing_emits_plan_without_destructive_load_room() {
         .outdoor_plan
         .expect("crossing into ca12 must emit an updated outdoor_plan");
     assert!(plan2.desired_blocks.contains(&12));
+}
+
+#[test]
+fn sh2_501_maria_fatal_clip_locks_player_until_completion_then_enters_game_over() {
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim.scenario.current_stage = 14;
+    sim.scenario.flags.set(15, true);
+    let mut orch = CampaignOrchestrator::from_saved_stage(
+        14,
+        None,
+        [0.0, 0.0, 0.0],
+        0.0,
+        OutdoorStreamingMode::default(),
+        false,
+    );
+    orch.phase = CampaignPhase::ActiveGameplay;
+    orch.fade = ScreenFadeState::default();
+    orch.player_locked = false;
+
+    // While Maria's fatal `mar_sub_damage` clip is in progress (`DAT_011b6e36 != 0`,
+    // `DAT_003c8410 != 2`): stay in `ActiveGameplay`, lock player input, keep 3D sim stepping,
+    // and do not play `SE_GAME_OVER` yet (`EventMain` `0x001a7810`).
+    let during_clip = CampaignTickInput {
+        maria_dead: true,
+        player_death_anim_in_progress: true,
+        ..CampaignTickInput::default()
+    };
+    let eff_during = orch.step(&mut sim, &during_clip, 1.0 / 60.0);
+    assert!(matches!(orch.phase, CampaignPhase::ActiveGameplay));
+    assert!(orch.player_locked);
+    assert!(eff_during.allow_gameplay_sim);
+    assert!(!eff_during.sound_effects.contains(&SE_GAME_OVER));
+
+    // Once Maria's fatal clip finishes (`DAT_003c8410 == 2` -> `player_death_anim_in_progress = false`):
+    // enter `GameOverFadeOut` and emit `SE_GAME_OVER` (`0x3f4`) + `clear_message`.
+    let clip_done = CampaignTickInput {
+        maria_dead: true,
+        player_death_anim_in_progress: false,
+        ..CampaignTickInput::default()
+    };
+    let eff_done = orch.step(&mut sim, &clip_done, 1.0 / 60.0);
+    assert!(matches!(orch.phase, CampaignPhase::GameOverFadeOut));
+    assert!(eff_done.sound_effects.contains(&SE_GAME_OVER));
+    assert!(eff_done.clear_message);
 }

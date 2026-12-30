@@ -7,6 +7,7 @@ mod gun_fx;
 
 pub(crate) use audio::step_audio_managers;
 pub(super) use audio::sync_continuous_weapon_sfx;
+pub(crate) use combat_step::CombatSimScratch;
 
 use std::time::Duration;
 
@@ -85,17 +86,19 @@ pub(super) fn step_simulation_and_audio(
         ticks_processed,
         state.sim_core.demo_event_active,
     ) {
-        let tick_out = step_combat_arena_ticks(state, ticks_processed, combat_pad_edges);
+        let mut scratch = std::mem::take(&mut state.combat_sim_scratch);
+        scratch.clear_for_step();
+        let tick_flags =
+            step_combat_arena_ticks(state, ticks_processed, combat_pad_edges, &mut scratch);
         let combat_dt_secs = ticks_processed as f32 / 60.0;
         sync_combat_player_animation_and_sfx(
             state,
-            &tick_out.triggered_sfx,
-            &tick_out.triggered_vol_sfx,
-            &tick_out.triggered_enemy_sfx,
+            &mut scratch,
             combat_dt_secs,
-            tick_out.chainsaw_attack_started,
-            tick_out.chainsaw_hit,
+            tick_flags.chainsaw_attack_started,
+            tick_flags.chainsaw_hit,
         );
+        state.combat_sim_scratch = scratch;
         if state.upper_body_split_active {
             for _ in 0..ticks_processed {
                 state
@@ -121,9 +124,7 @@ pub(super) fn step_simulation_and_audio(
 
 fn sync_combat_player_animation_and_sfx(
     state: &mut AppState,
-    triggered_sfx: &[u32],
-    triggered_vol_sfx: &[(u32, f32)],
-    triggered_enemy_sfx: &[sh2_core::ai::EnemySfxEvent],
+    scratch: &mut CombatSimScratch,
     combat_dt_secs: f32,
     chainsaw_attack_started: bool,
     chainsaw_hit: bool,
@@ -309,16 +310,17 @@ fn sync_combat_player_animation_and_sfx(
         }
     }
 
-    let mut residual = Vec::new();
-    let mut residual_vol = Vec::new();
-    let mut residual_enemy = Vec::new();
     drain_tick_combat_sfx(
         &mut state.combat_arena,
-        &mut residual,
-        &mut residual_vol,
-        &mut residual_enemy,
+        &mut scratch.residual_sfx,
+        &mut scratch.residual_vol_sfx,
+        &mut scratch.residual_enemy_sfx,
     );
-    for &sfx_id in triggered_sfx.iter().chain(residual.iter()) {
+    for &sfx_id in scratch
+        .triggered_sfx
+        .iter()
+        .chain(scratch.residual_sfx.iter())
+    {
         // Continuous `voice.afs` weapon loops (`0x2b24` Chainsaw start/idle, `0x2b25` Chainsaw rev,
         // `0x2b27` Hyper Spray hiss) are managed with tracked stop handles below (`m3_play_efect.c:976-1009`).
         if sh2_core::combat::is_continuous_weapon_sfx(sfx_id) {
@@ -329,7 +331,11 @@ fn sync_combat_player_animation_and_sfx(
         }
         tracing::info!("[Combat SFX] Triggered sound effect ID: {}", sfx_id);
     }
-    for &(sfx_id, vol) in triggered_vol_sfx.iter().chain(residual_vol.iter()) {
+    for &(sfx_id, vol) in scratch
+        .triggered_vol_sfx
+        .iter()
+        .chain(scratch.residual_vol_sfx.iter())
+    {
         if sh2_core::combat::is_continuous_weapon_sfx(sfx_id) {
             continue;
         }
@@ -342,15 +348,19 @@ fn sync_combat_player_animation_and_sfx(
             vol
         );
     }
-    if !triggered_enemy_sfx.is_empty() {
+    if !scratch.triggered_enemy_sfx.is_empty() {
         crate::audio_dispatch::dispatch_enemy_sfx_events(
             state,
-            triggered_enemy_sfx,
+            &scratch.triggered_enemy_sfx,
             combat_dt_secs,
         );
     }
-    if !residual_enemy.is_empty() {
-        crate::audio_dispatch::dispatch_enemy_sfx_events(state, &residual_enemy, combat_dt_secs);
+    if !scratch.residual_enemy_sfx.is_empty() {
+        crate::audio_dispatch::dispatch_enemy_sfx_events(
+            state,
+            &scratch.residual_enemy_sfx,
+            combat_dt_secs,
+        );
     }
     sync_continuous_weapon_sfx(
         state,

@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use sh2_assets::formats::kg::{parse_kg2, KgFile};
 use sh2_renderer::shadow::MAX_BG_KG2_MAPS;
 
+use super::super::super::super::room_code::StackRoomCode;
+
 /// Maximum cached `.kg2` entries (present or missing probes) before evicting stale rooms
 /// (`math-derived` `native-upgrade` host CPU cache budget: `8 * MAX_BG_KG2_MAPS` = 32 entries,
 /// derived from `MAX_BG_KG2_MAPS = 4` in `SLUS_202.28` `sh2shd_add_map` `0x001a2990`).
@@ -87,16 +89,16 @@ impl Kg2RoomCache {
 
     /// Ensures every room/tile code in `codes` (up to [`MAX_BG_KG2_MAPS`] = 4) is probed/loaded
     /// in the cache, evicting stale entries if the cache exceeds [`MAX_CACHED_KG2_ENTRIES`].
-    pub(super) fn ensure_loaded(&mut self, codes: &[String]) {
+    pub(super) fn ensure_loaded<S: AsRef<str>>(&mut self, codes: &[S]) {
         if self.entries.len() > MAX_CACHED_KG2_ENTRIES {
             self.entries
-                .retain(|k, _| codes.iter().any(|c| c.eq_ignore_ascii_case(k)));
+                .retain(|k, _| codes.iter().any(|c| c.as_ref().eq_ignore_ascii_case(k)));
         }
         for code in codes.iter().take(MAX_BG_KG2_MAPS) {
-            let key = code.to_ascii_lowercase();
-            if !self.entries.contains_key(&key) {
-                let parsed = load_kg2_from_roots(&key, &self.base_roots);
-                self.entries.insert(key, parsed);
+            let key = StackRoomCode::from_str_ascii_lowercase(code.as_ref());
+            if !self.entries.contains_key(key.as_str()) {
+                let parsed = load_kg2_from_roots(key.as_str(), &self.base_roots);
+                self.entries.insert(key.as_str().to_owned(), parsed);
             }
         }
     }
@@ -104,8 +106,8 @@ impl Kg2RoomCache {
     /// Returns the cached [`KgFile`] for `code` if present and non-empty.
     #[must_use]
     pub(super) fn get(&self, code: &str) -> Option<&KgFile> {
-        let key = code.to_ascii_lowercase();
-        self.entries.get(&key).and_then(|opt| opt.as_ref())
+        let key = StackRoomCode::from_str_ascii_lowercase(code);
+        self.entries.get(key.as_str()).and_then(|opt| opt.as_ref())
     }
 
     #[cfg(test)]

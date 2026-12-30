@@ -215,7 +215,7 @@ fn sh2_238_indoor_rooms_never_inherit_observation_deck_grey_fog_or_fcl() {
         R_OBSV_DECK_ID
     );
     // Non-fcl indoor room must NOT load `obGB.fcl`.
-    let mut cache = None;
+    let mut cache = super::StageFclCache::default();
     assert!(
         load_or_get_stage_fcl(&mut cache, "ap50", [0.0; 3], TestRoomKind::ObservationDeck)
             .is_none()
@@ -275,4 +275,67 @@ fn sh2_407_active_cutscene_stage_name_overrides_current_room_for_fog_and_postfx(
     assert_eq!(ap92_fog.fog_near, 3000.0);
     assert_eq!(ap92_fog.fog_far, 7500.0);
     assert_eq!(ap92_fog.fog_color, [0.0, 0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn sh2_506_stage_fcl_cache_hits_avoid_repeated_disk_reads_across_stage_boundaries() {
+    use std::sync::Arc;
+
+    // Minimal valid retail `.fcl` binary (`parse_fcl`: 12-byte `FclHeader` with zero records).
+    let minimal_fcl = [0u8; 12];
+
+    let tmp_dir =
+        std::env::temp_dir().join(format!("sh2_506_fcl_cache_test_{}", std::process::id()));
+    let ob_path = tmp_dir.join("data/bg/ob/obGB.fcl");
+    let cb_path = tmp_dir.join("data/bg/cb/cbGB.fcl");
+    std::fs::create_dir_all(ob_path.parent().expect("ob parent")).expect("create ob dir");
+    std::fs::create_dir_all(cb_path.parent().expect("cb parent")).expect("create cb dir");
+    std::fs::write(&ob_path, minimal_fcl).expect("write obGB.fcl");
+    std::fs::write(&cb_path, minimal_fcl).expect("write cbGB.fcl");
+
+    let mut cache = super::StageFclCache::with_game_root(tmp_dir.clone());
+    assert_eq!(cache.disk_read_count(), 0);
+
+    // 1. First lookup for `ob01` misses cache and reads disk once.
+    let first_ob = cache
+        .get_or_load_arc("ob01", [0.0; 3], TestRoomKind::ObservationDeck)
+        .expect("obGB.fcl should parse");
+    assert_eq!(cache.disk_read_count(), 1);
+
+    // Remove the file on disk to guarantee subsequent lookups cannot touch the filesystem.
+    std::fs::remove_file(&ob_path).expect("remove obGB.fcl");
+
+    // 2. Second lookup for `ob01` hits cache with zero disk reads and identical Arc pointer.
+    let second_ob = cache
+        .get_or_load_arc("ob01", [0.0; 3], TestRoomKind::ObservationDeck)
+        .expect("obGB.fcl should stay cached");
+    assert_eq!(cache.disk_read_count(), 1);
+    assert!(Arc::ptr_eq(&first_ob, &second_ob));
+
+    // 3. Crossing to `cb54` loads `cbGB.fcl` once (`disk_read_count == 2`).
+    let first_cb = cache
+        .get_or_load_arc("cb54", [0.0; 3], TestRoomKind::ObservationDeck)
+        .expect("cbGB.fcl should parse");
+    assert_eq!(cache.disk_read_count(), 2);
+
+    // 4. Crossing back to `ob01` hits the retained cache without re-reading disk.
+    let third_ob = cache
+        .get_or_load_arc("ob01", [0.0; 3], TestRoomKind::ObservationDeck)
+        .expect("obGB.fcl should remain cached across stage transition");
+    assert_eq!(cache.disk_read_count(), 2);
+    assert!(Arc::ptr_eq(&first_ob, &third_ob));
+    assert!(!Arc::ptr_eq(&first_ob, &first_cb));
+
+    // 5. Missing `.fcl` probe (`ps189` -> `data/bg/ps/psGB.fcl`, absent in tmp_dir) is negatively
+    // cached so repeated frames do not re-probe the filesystem.
+    assert!(cache
+        .get_or_load_arc("ps189", [0.0; 3], TestRoomKind::ObservationDeck)
+        .is_none());
+    assert_eq!(cache.disk_read_count(), 3);
+    assert!(cache
+        .get_or_load_arc("ps189", [0.0; 3], TestRoomKind::ObservationDeck)
+        .is_none());
+    assert_eq!(cache.disk_read_count(), 3);
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
 }

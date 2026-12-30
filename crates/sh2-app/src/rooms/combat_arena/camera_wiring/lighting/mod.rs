@@ -11,6 +11,7 @@ pub(crate) use shadow_volumes::RuntimeShadowPassState;
 
 use crate::state::AppState;
 
+use super::super::room_code::StackRoomCode;
 use super::parse_ps2_stage_and_room;
 
 /// Uploads the active look-coupled pocket/eye flashlight ray (or `.dds` cutscene spotlight override)
@@ -92,17 +93,18 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
         .unwrap_or([1.0, 1.0, 1.0, 1.0]);
 
     let video = &state.menu_ctrl.options_menu.original_config.video;
-    let effective_room_code = active_demo_snapshot
-        .as_ref()
-        .map(|s| s.stage_name)
-        .unwrap_or(state.sim_core.scenario.current_room.as_str());
-    let effective_room_owned = effective_room_code.to_string();
-    let (stage_code, room_num) = parse_ps2_stage_and_room(effective_room_code);
+    let effective_room_owned = StackRoomCode::from_str_lossy(
+        active_demo_snapshot
+            .as_ref()
+            .map(|s| s.stage_name)
+            .unwrap_or(state.sim_core.scenario.current_room.as_str()),
+    );
+    let (stage_code, room_num) = parse_ps2_stage_and_room(&effective_room_owned);
     let stage_is_night = state.sim_core.scenario.has_flag(251);
     let (mut draw_env, is_dark_room) = sh2_core::lighting::resolve_room_draw_env_and_night_mode(
         stage_code,
         room_num,
-        effective_room_code,
+        &effective_room_owned,
         stage_is_night,
         state.sim_core.scenario.scenario,
         video.lighting_profile,

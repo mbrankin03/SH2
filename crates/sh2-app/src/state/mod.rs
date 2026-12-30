@@ -213,8 +213,9 @@ pub(crate) struct AppState {
     pub campaign_pickups: crate::rooms::campaign_room::pickups::CampaignPickupCache,
     pub fog_uniforms: sh2_renderer::fog::FogUniforms,
     pub fog_particles: sh2_core::fog::FogParticleVolume,
-    /// Cached active stage `.fcl` fog collision & area environment file (`fogSetAreaEnvironment` `0x0016e4a0`).
-    pub cached_stage_fcl: Option<(String, Option<sh2_assets::FclFile>)>,
+    /// Cached parsed retail `.fcl` stage fog collision & area environment files (`fogSetCollision`
+    /// `0x0016c8a0`, `SH2-506`).
+    pub cached_stage_fcl: crate::rooms::combat_arena::render::StageFclCache,
     pub fog_particle_scratch: Vec<sh2_renderer::fog::GpuFogParticle>,
     pub screen_fog_state: sh2_renderer::fog::ScreenFogState,
     pub last_screen_fog_cam: glam::Vec3,
@@ -270,6 +271,8 @@ pub(crate) struct AppState {
     /// Active campaign ending credits sequence (`EndingCreditsSequence`).
     pub campaign_credits_seq: Option<sh2_ui::credits::EndingCreditsSequence>,
     pub combat_arena: sh2_core::combat::CombatArena,
+    /// Reusable per-step scratch `Vec` buffers for 60 Hz combat SFX/VFX draining (`SH2-506`).
+    pub combat_sim_scratch: crate::rooms::combat_arena::render::CombatSimScratch,
     /// Lazy-loaded enemy/boss models & animations evicted on stage transitions (`SH2-181`).
     pub enemy_assets: EnemyAssetCache,
     pub key_ready_held: bool,

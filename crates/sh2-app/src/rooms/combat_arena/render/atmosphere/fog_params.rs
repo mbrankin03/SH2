@@ -1,5 +1,10 @@
 //! Stage room ID resolution, `.fcl` file caching, and per-frame room fog evaluation helpers
-//! extracted from `atmosphere.rs` for modularity and file-size headroom (`SH2-238`, `SH2-288`).
+//! extracted from `atmosphere.rs` for modularity and file-size headroom (`SH2-238`, `SH2-288`,
+//! `SH2-506`).
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use sh2_core::config::VideoOptions;
 use sh2_core::fog::{
@@ -80,47 +85,112 @@ pub(crate) fn evaluate_effective_room_fog(
     (effective_fog, room_eval)
 }
 
+/// Per-session cache of parsed retail `.fcl` stage fog-collision files (`fogSetCollision`
+/// `0x0016c8a0`) keyed by their static relative path under `data/bg/` (`SH2-506`).
+///
+/// Retains every loaded `.fcl` file (`Arc<FclFile>`) and negative missing-file probe (`None`)
+/// across stage/outdoor transitions so crossing boundaries never stalls the main render thread
+/// with repeated synchronous `std::fs::read` + `parse_fcl` calls, while preserving `last_rel`
+/// hysteresis for `sh2_assets::fcl_rel_path_for_stage_pos`.
+#[derive(Default)]
+pub(crate) struct StageFclCache {
+    game_root: Option<PathBuf>,
+    last_rel: Option<&'static str>,
+    entries: HashMap<&'static str, Option<Arc<sh2_assets::FclFile>>>,
+    #[cfg(test)]
+    disk_read_count: usize,
+}
+
+impl StageFclCache {
+    /// Creates an empty [`StageFclCache`] with a custom `game_root` directory for deterministic
+    /// unit tests.
+    #[cfg(test)]
+    pub(crate) fn with_game_root(game_root: PathBuf) -> Self {
+        Self {
+            game_root: Some(game_root),
+            last_rel: None,
+            entries: HashMap::new(),
+            disk_read_count: 0,
+        }
+    }
+
+    /// Number of synchronous `std::fs::read` calls executed by this cache (test instrumentation).
+    #[cfg(test)]
+    pub(crate) fn disk_read_count(&self) -> usize {
+        self.disk_read_count
+    }
+
+    /// Resolves and caches the parsed `.fcl` file for `(current_room, player_pos_mm)`, returning
+    /// a cloned [`Arc`] handle on hit.
+    #[cfg(test)]
+    pub(crate) fn get_or_load_arc(
+        &mut self,
+        current_room: &str,
+        player_pos_mm: [f32; 3],
+        active_test_room: TestRoomKind,
+    ) -> Option<Arc<sh2_assets::FclFile>> {
+        let fcl_rel = self.resolve_rel_path(current_room, player_pos_mm, active_test_room)?;
+        self.ensure_cached(fcl_rel);
+        self.entries.get(fcl_rel).and_then(|opt| opt.clone())
+    }
+
+    fn resolve_rel_path(
+        &self,
+        current_room: &str,
+        player_pos_mm: [f32; 3],
+        active_test_room: TestRoomKind,
+    ) -> Option<&'static str> {
+        let trimmed = current_room.trim();
+        if trimmed.is_empty() {
+            if matches!(
+                active_test_room,
+                TestRoomKind::ObservationDeck | TestRoomKind::SyntheticFogRunway
+            ) {
+                Some("data/bg/ob/obGB.fcl")
+            } else {
+                None
+            }
+        } else {
+            sh2_assets::fcl_rel_path_for_stage_pos(trimmed, player_pos_mm, self.last_rel)
+        }
+    }
+
+    fn ensure_cached(&mut self, fcl_rel: &'static str) {
+        self.last_rel = Some(fcl_rel);
+        if self.entries.contains_key(fcl_rel) {
+            return;
+        }
+        let game_root = self
+            .game_root
+            .get_or_insert_with(|| sh2_assets::AssetPathResolver::resolve().game_root);
+        let full_path = game_root.join(fcl_rel);
+        #[cfg(test)]
+        {
+            self.disk_read_count += 1;
+        }
+        let parsed = std::fs::read(&full_path)
+            .ok()
+            .and_then(|bytes| sh2_assets::parse_fcl(&bytes).ok())
+            .map(Arc::new);
+        self.entries.insert(fcl_rel, parsed);
+    }
+}
+
 /// Loads and caches the active stage's `.fcl` file (`fogSetCollision` `0x0016c8a0`) keyed by its
-/// relative path under `data/bg/`.
+/// relative path under `data/bg/` (`SH2-506`).
 ///
 /// Falls back to `data/bg/ob/obGB.fcl` **only** when `current_room` is empty (standalone
 /// `ObservationDeck` / `SyntheticFogRunway` test room), never for live campaign indoor stages
 /// like `ap22` or `ap50` (`SH2-238`).
 pub(super) fn load_or_get_stage_fcl<'a>(
-    cache: &'a mut Option<(String, Option<sh2_assets::FclFile>)>,
+    cache: &'a mut StageFclCache,
     current_room: &str,
     player_pos_mm: [f32; 3],
     active_test_room: TestRoomKind,
 ) -> Option<&'a sh2_assets::FclFile> {
-    let trimmed = current_room.trim();
-    let prev_rel = cache.as_ref().map(|(rel, _)| rel.as_str());
-    let fcl_rel = if trimmed.is_empty() {
-        if matches!(
-            active_test_room,
-            TestRoomKind::ObservationDeck | TestRoomKind::SyntheticFogRunway
-        ) {
-            Some("data/bg/ob/obGB.fcl")
-        } else {
-            None
-        }
-    } else {
-        sh2_assets::fcl_rel_path_for_stage_pos(trimmed, player_pos_mm, prev_rel)
-    }?;
-
-    let needs_load = match cache.as_ref() {
-        Some((cached_rel, _)) => cached_rel != fcl_rel,
-        None => true,
-    };
-    if needs_load {
-        let resolver = sh2_assets::AssetPathResolver::resolve();
-        let full_path = resolver.game_root.join(fcl_rel);
-        let parsed = std::fs::read(&full_path)
-            .ok()
-            .and_then(|bytes| sh2_assets::parse_fcl(&bytes).ok());
-        *cache = Some((fcl_rel.to_string(), parsed));
-    }
-
-    cache.as_ref().and_then(|(_, fcl)| fcl.as_ref())
+    let fcl_rel = cache.resolve_rel_path(current_room, player_pos_mm, active_test_room)?;
+    cache.ensure_cached(fcl_rel);
+    cache.entries.get(fcl_rel).and_then(|opt| opt.as_deref())
 }
 
 /// Converts a parsed retail `.fcl` `FclFogEnv` into runtime [`sh2_core::fog::FogEnvParams`],

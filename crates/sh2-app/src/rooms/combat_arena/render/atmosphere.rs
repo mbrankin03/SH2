@@ -13,9 +13,11 @@ mod water;
 pub(crate) use effects::update_post_process_uniforms;
 pub(crate) use fog_params::{
     evaluate_effective_room_fog, resolve_active_atmosphere_room_code, resolve_ps2_room_id,
+    StageFclCache,
 };
 use fog_params::{fcl_env_to_runtime_params, load_or_get_stage_fcl};
 
+use super::super::room_code::StackRoomCode;
 use crate::state::AppState;
 use sh2_core::fog::R_OBSV_DECK_ID;
 use sh2_renderer::fog::{
@@ -73,11 +75,10 @@ pub(crate) fn update_atmosphere_fog_uniforms(
         .as_ref()
         .filter(|s| s.player.locks_gameplay_input())
         .map(|s| s.player.info.stage_name);
-    let active_room_owned = resolve_active_atmosphere_room_code(
+    let active_room_owned = StackRoomCode::from_str_lossy(resolve_active_atmosphere_room_code(
         state.sim_core.scenario.current_room.as_str(),
         active_cutscene_stage_name,
-    )
-    .to_string();
+    ));
     let (cam_eye, view_mat) = state
         .drama_demo_session
         .as_ref()

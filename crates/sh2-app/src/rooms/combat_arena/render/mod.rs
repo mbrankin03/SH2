@@ -18,8 +18,10 @@ use std::time::Duration;
 
 use crate::state::AppState;
 
-pub(crate) use atmosphere::{update_atmosphere_fog_uniforms, update_post_process_uniforms};
-pub(crate) use simulation::step_audio_managers;
+pub(crate) use atmosphere::{
+    update_atmosphere_fog_uniforms, update_post_process_uniforms, StageFclCache,
+};
+pub(crate) use simulation::{step_audio_managers, CombatSimScratch};
 pub(crate) use vfx::RuntimeVfxState;
 
 /// Returns `true` only when `CombatArenaRoomController` should poll host input, step 60 Hz

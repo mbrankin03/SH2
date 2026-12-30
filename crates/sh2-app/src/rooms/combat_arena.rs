@@ -9,6 +9,7 @@ pub(crate) mod camera_wiring;
 mod hud;
 pub(crate) mod input;
 pub(crate) mod render;
+pub(crate) mod room_code;
 #[cfg(feature = "dev-tools")]
 pub(crate) mod story_input;
 #[cfg(feature = "dev-tools")]

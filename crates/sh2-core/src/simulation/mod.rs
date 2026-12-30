@@ -339,10 +339,11 @@ impl SimulationCore {
 
             // Apply locomotion delta with collision wall pushback and floor sampling
             let desired_pos = self.scenario.player_position + out.delta_position;
-            self.scenario.player_position = self.collision.resolve_character_movement(
+            self.scenario.player_position = self.collision.resolve_character_movement_with_timer(
                 self.scenario.player_position,
                 desired_pos,
                 &self.collision_config,
+                &mut self.player_column.post_flag_timer,
             );
             if let Some(sample) = self.collision.sample_floor_surface(
                 self.scenario.player_position.x,

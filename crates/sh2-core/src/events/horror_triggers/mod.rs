@@ -19,43 +19,56 @@ use super::{EventFlags, Sh2Rng};
 // Sound Effect Constants (Verified against SLUS_202.28 / sh2pc.exe)
 // ============================================================================
 
-/// Toluca Prison North Room `0x73` (women's bathroom): loud stall door bang/scream jumpscare (`0x427d` = `17021`).
+/// Toluca Prison North Room `0x73` (women's bathroom): loud stall door bang/scream jumpscare
+/// (`0x427d` = `17021`; `sh2pc.exe` imm32 at `0x00585ae1`).
 pub const SE_PRISON_BATHROOM_STALL_BANG: u32 = 0x427d;
 
-/// Toluca Prison South Room `0x72` (southern cellblock): invisible prisoner chanting `"Ritual..."` (`0x4682` = `18050`).
+/// Toluca Prison South Room `0x72` (southern cellblock): invisible prisoner chanting `"Ritual..."`
+/// (`0x4682` = `18050`; `sh2pc.exe` imm32 at `0x005846e2`, `0x0058478a`).
 pub const SE_PRISON_INVISIBLE_PRISONER: u32 = 0x4682;
 
-/// Toluca Prison South Room `0x68`: gallows / mechanism sound checked for model `0x1d` (`0x070d` = `1805`).
+/// Toluca Prison South Room `0x68`: gallows / mechanism sound checked for model `0x1d`
+/// (`0x070d` = `1805`; `sh2pc.exe` imm32 at `0x0058468c`).
 pub const SE_PRISON_ROOM68_MECHANISM: u32 = 0x070d;
 
-/// Historical Society Room `0x5d` (long descending staircase): depth-attenuated ambient horn/groan (`0x9c73` = `40051`).
+/// Historical Society Room `0x5d` (long descending staircase): depth-attenuated ambient horn/groan
+/// (`0x9c73` = `40051`; `sh2pc.exe` imm32 at `0x00587b55`).
 pub const SE_SOCIETY_STAIRCASE_AMBIENT: u32 = 0x9c73;
 
-/// Historical Society Room `0x5c`: one-shot environmental horror cue (`0x4982` = `18818`).
+/// Historical Society Room `0x5c`: one-shot environmental horror cue
+/// (`0x4982` = `18818`; `sh2pc.exe` imm32 at `0x00587bbf`).
 pub const SE_SOCIETY_ROOM_5C_HORROR: u32 = 0x4982;
 
-/// Blue Creek Apartments W 2F Room `0x28` (Room 209): orbiting whisper `"See?"` (`0x9c70` = `40048`).
+/// Blue Creek Apartments W 2F Room `0x28` (Room 209): orbiting whisper `"See?"`
+/// (`0x9c70` = `40048`; `sh2pc.exe` imm32 at `0x005973bc`, `0x005973fc`, `0x0059748e`).
 pub const SE_APART_ROOM209_WHISPER: u32 = 0x9c70;
 
-/// Blue Creek Apartments W 2F Room `0x26` (corridor): one-shot horror sound (`0x9c6c` = `40044`).
+/// Blue Creek Apartments W 2F Room `0x26` (corridor): one-shot horror sound
+/// (`0x9c6c` = `40044`; `sh2pc.exe` imm32 at `0x005974fb`).
 pub const SE_APART_W2F_CORRIDOR: u32 = 0x9c6c;
 
-/// Wood Side Apartments E 3F East Room `0x1f` (corridor): walking footsteps moving along `-X` (`0x9c51` = `40017`).
+/// Wood Side Apartments E 3F East Room `0x1f` (corridor): walking footsteps moving along `-X`
+/// (`0x9c51` = `40017`; `sh2pc.exe` imm32 at `0x0059936e`, `0x005993ab`, `0x005993e1`).
 pub const SE_APART_E3FE_FOOTSTEPS: u32 = 0x9c51;
 
-/// Wood Side Apartments E 2F `EvProgAnyoneCry`: distant scream (`0x9c49` = `40009`).
+/// Wood Side Apartments E 2F `EvProgAnyoneCry`: distant scream
+/// (`0x9c49` = `40009`; `sh2pc.exe` imm32 at `0x0059b241`, `0x0059b277`).
 pub const SE_APART_ANYONE_CRY: u32 = 0x9c49;
 
-/// Wood Side Apartments E 2F `EvProgMonkeyKick206`: thud inside Room 206 (`0x9c47` = `40007`).
+/// Wood Side Apartments E 2F `EvProgMonkeyKick206`: thud inside Room 206
+/// (`0x9c47` = `40007`; `sh2pc.exe` imm32 at `0x0059b996`).
 pub const SE_APART_MONKEY_KICK_206: u32 = 0x9c47;
 
-/// Wood Side Apartments E 2F Room `0x18` (Room 205/208): TV static loop (`0x3e80` = `16000`).
+/// Wood Side Apartments E 2F Room `0x18` (Room 205/208): TV static loop
+/// (`0x3e80` = `16000`; `sh2pc.exe` imm32 at `0x0059baa0`, `0x0059be80`).
 pub const SE_APART_ROOM205_TV_STATIC: u32 = 0x3e80;
 
-/// Wood Side Apartments E 1F Room `0x1d`: ambient loop before `flag(85)` (`0x3e90` = `16016`).
+/// Wood Side Apartments E 1F Room `0x1d`: ambient loop before `flag(85)`
+/// (`0x3e90` = `16016`; `sh2pc.exe` imm32 at `0x0059d003`).
 pub const SE_APART_E1F_AMBIENT: u32 = 0x3e90;
 
-/// Wood Side Apartments Staircase Room `0x21`: water draining sound (`0x2716` = `10006`).
+/// Wood Side Apartments Staircase Room `0x21`: water draining sound
+/// (`0x2716` = `10006`; `sh2pc.exe` imm32 at `0x005962f7`, `0x00596352`, `0x005964eb`).
 pub const SE_APART_STAIR_WATER_DRAIN: u32 = 0x2716;
 
 // ============================================================================

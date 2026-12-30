@@ -135,10 +135,9 @@ fn fs_darken_mrt() -> DarkenOut {
             source: wgpu::ShaderSource::Wgsl(Self::WGSL_DARKEN_QUAD_SHADER.into()),
         });
 
-        let darken_bind_group_layout_ref = &darken_bind_group_layout;
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Stencil Shadow Pipeline Layout"),
-            bind_group_layouts: &[camera_bind_group_layout, darken_bind_group_layout_ref],
+            bind_group_layouts: &[camera_bind_group_layout],
             push_constant_ranges: &[],
         });
 
@@ -416,5 +415,50 @@ mod tests {
     fn shadow_darken_uniforms_alignment() {
         assert_eq!(std::mem::size_of::<ShadowDarkenUniforms>(), 32);
         assert_eq!(std::mem::align_of::<ShadowDarkenUniforms>(), 4);
+    }
+
+    #[test]
+    fn volume_wgsl_matches_camera_uniforms_and_prunes_dead_entries() {
+        assert_eq!(std::mem::size_of::<crate::pipeline::CameraUniforms>(), 224);
+        let module = naga::front::wgsl::parse_str(StencilShadowPipeline::WGSL_VOLUME_SHADER)
+            .expect("volume.wgsl must parse cleanly with naga");
+        let mut validator = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        );
+        validator
+            .validate(&module)
+            .expect("volume.wgsl must pass naga validation");
+
+        let entry_names: Vec<&str> = module
+            .entry_points
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect();
+        for required in [
+            "vs_volume",
+            "vs_volume_far_clamped",
+            "vs_drop",
+            "fs_drop_mask",
+        ] {
+            assert!(
+                entry_names.contains(&required),
+                "missing required entry point {required}: {entry_names:?}"
+            );
+        }
+        for pruned in ["fs_drop", "vs_fullscreen", "fs_darken"] {
+            assert!(
+                !entry_names.contains(&pruned),
+                "dead entry point {pruned} must be pruned: {entry_names:?}"
+            );
+        }
+        assert!(
+            StencilShadowPipeline::WGSL_VOLUME_SHADER.contains("clip_plane: vec4<f32>"),
+            "CameraUniforms in volume.wgsl must include clip_plane matching 224-byte Rust struct"
+        );
+        assert!(
+            !StencilShadowPipeline::WGSL_VOLUME_SHADER.contains("ShadowDarkenUniforms"),
+            "dead ShadowDarkenUniforms must be pruned from volume.wgsl"
+        );
     }
 }

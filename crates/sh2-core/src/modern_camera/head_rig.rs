@@ -18,7 +18,9 @@ use glam::Vec3;
 use crate::scenario::PlayableCharacter;
 
 /// Fraction of downward look pitch applied as forward head nod about the head joint (`0.45`),
-/// so looking at your chest/feet tilts the chin forward over the jacket like a real neck.
+/// so looking at your chest/feet tilts the chin forward over the jacket like a real neck
+/// (`native-upgrade`: opt-in First-Person camera ergonomic parameter, no PS2/PC binary counterpart;
+/// inactive in `ClassicPs2Rail`).
 pub const NECK_TILT_SHARE: f32 = 0.45;
 
 /// Extra forward clearance in SH2 units (`12.0` = `2.4 cm`) kept between the steepest frustum ray

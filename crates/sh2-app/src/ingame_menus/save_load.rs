@@ -151,6 +151,7 @@ fn apply_loaded_snapshot(
     state.sim_core.scenario.current_room = snapshot.room_id.clone();
     state.sim_core.scenario.player_position = glam::Vec3::from_array(snapshot.player_position);
     state.sim_core.scenario.player_yaw = snapshot.player_yaw;
+    state.sim_core.player_column.post_flag_timer = 0;
     state.sim_core.scenario.health = snapshot.player_hp;
     state.sim_core.scenario.max_health = snapshot.player_max_hp;
     if !snapshot.event_flags_words.is_empty() {

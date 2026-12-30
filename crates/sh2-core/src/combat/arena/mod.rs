@@ -77,6 +77,10 @@ pub struct CombatArena {
     pub ai: AiSubsystem,
     pub player_position: Vec3,
     pub player_yaw: f32,
+    /// Persistent post-freefall pushback clamp counter (`chara + 0x104` / `sh2pc +0xf0`)
+    /// threaded through `clCollectCharaALL` (`0x00132e20`) -> `clMakeWallHitCollectVector`
+    /// (`0x001341a0` / `0x005254f0`).
+    pub player_post_flag_timer: i32,
     pub attack_hit_registered: bool,
     /// Last `CombatController::attack_sequence` observed by [`Self::step_active_attack_hits`]
     /// so chained `Shot -> Shot` and `Swing -> Swing` attacks reset hit registration cleanly
@@ -215,6 +219,7 @@ impl CombatArena {
             ai,
             player_position: Vec3::ZERO,
             player_yaw: 0.0,
+            player_post_flag_timer: 0,
             attack_hit_registered: false,
             last_attack_sequence: 0,
             last_multi_hit_frame: None,
@@ -291,6 +296,7 @@ impl CombatArena {
         self.player.rebound_clip = None;
         self.player.rebound_source_attack_id = None;
         self.prev_blade_tip = None;
+        self.player_post_flag_timer = 0;
         self.attack_hit_registered = false;
         self.last_multi_hit_frame = None;
         self.aim_dir_override = None;

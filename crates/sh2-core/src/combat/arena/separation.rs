@@ -128,7 +128,7 @@ impl CombatArena {
             push_vec: Vec3::ZERO,
             prev_pos: p,
             chara_type: 1,
-            post_flag_timer: 0,
+            post_flag_timer: self.player_post_flag_timer,
         };
         let ep = enemy.position();
         let sz = enemy.size();
@@ -145,7 +145,7 @@ impl CombatArena {
             push_vec: Vec3::ZERO,
             prev_pos: ep,
             chara_type: 2,
-            post_flag_timer: 0,
+            post_flag_timer: enemy.post_flag_timer,
         };
         run_coupled_solver(
             &mut entries,
@@ -154,11 +154,13 @@ impl CombatArena {
         );
         self.player_position.x = entries[0].col.center_x;
         self.player_position.z = entries[0].col.center_z;
+        self.player_post_flag_timer = entries[0].post_flag_timer;
         self.ai.enemies[idx].set_position(Vec3::new(
             entries[1].col.center_x,
             ep.y,
             entries[1].col.center_z,
         ));
+        self.ai.enemies[idx].post_flag_timer = entries[1].post_flag_timer;
     }
 
     /// Resolve mutual character-to-character and `ps193` hanging-meat cylinder separations via the
@@ -191,7 +193,7 @@ impl CombatArena {
                 push_vec: Vec3::ZERO,
                 prev_pos: p,
                 chara_type: 1,
-                post_flag_timer: 0,
+                post_flag_timer: self.player_post_flag_timer,
             };
             targets[count] = EntryTarget::Player;
             count += 1;
@@ -224,7 +226,7 @@ impl CombatArena {
                 push_vec: Vec3::ZERO,
                 prev_pos: mp,
                 chara_type: 2,
-                post_flag_timer: 0,
+                post_flag_timer: self.ai.maria.post_flag_timer,
             };
             targets[count] = EntryTarget::Maria;
             count += 1;
@@ -252,7 +254,7 @@ impl CombatArena {
                 push_vec: Vec3::ZERO,
                 prev_pos: ep,
                 chara_type: 2,
-                post_flag_timer: 0,
+                post_flag_timer: enemy.post_flag_timer,
             };
             targets[count] = EntryTarget::Enemy(idx);
             count += 1;
@@ -291,10 +293,12 @@ impl CombatArena {
                 EntryTarget::Player => {
                     self.player_position.x = slot.col.center_x;
                     self.player_position.z = slot.col.center_z;
+                    self.player_post_flag_timer = slot.post_flag_timer;
                 }
                 EntryTarget::Maria => {
                     self.ai.maria.position.x = slot.col.center_x;
                     self.ai.maria.position.z = slot.col.center_z;
+                    self.ai.maria.post_flag_timer = slot.post_flag_timer;
                 }
                 EntryTarget::Enemy(idx) => {
                     let cur_y = self.ai.enemies[idx].position().y;
@@ -303,6 +307,7 @@ impl CombatArena {
                         cur_y,
                         slot.col.center_z,
                     ));
+                    self.ai.enemies[idx].post_flag_timer = slot.post_flag_timer;
                 }
                 EntryTarget::StaticMeat => {}
             }
@@ -342,7 +347,7 @@ impl CombatArena {
                 push_vec: Vec3::ZERO,
                 prev_pos: ep,
                 chara_type: 2,
-                post_flag_timer: 0,
+                post_flag_timer: enemy.post_flag_timer,
             };
             targets[count] = EntryTarget::Enemy(idx);
             count += 1;
@@ -362,6 +367,7 @@ impl CombatArena {
                     cur_y,
                     slot.col.center_z,
                 ));
+                self.ai.enemies[idx].post_flag_timer = slot.post_flag_timer;
             }
         }
     }

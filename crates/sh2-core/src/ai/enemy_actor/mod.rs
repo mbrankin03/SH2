@@ -82,6 +82,10 @@ pub struct EnemyActor {
     /// Ensures non-boss roaming Pyramid Head (`stats.health = 1_000_000.0`, endurance-only drain
     /// in `enREDSetDamage` `0x0015f480`) still emits `0x3eee`/`0x3eef`/`0x3ef0` and hit splashes.
     pub pending_player_hit_applied: bool,
+    /// Persistent post-freefall pushback clamp counter (`chara + 0x104` / `sh2pc +0xf0`)
+    /// threaded through `clMakeWallHitCollectVector` (`SLUS_202.28` `0x001341a0` /
+    /// `sh2pc.exe` `0x005254f0`).
+    pub post_flag_timer: i32,
     /// Animation controller for species that do not store one directly on their inner controller.
     fallback_anim: CreatureAnimationController,
 }
@@ -120,6 +124,7 @@ impl EnemyActor {
             is_3d_sound_priority: false,
             sound: EnemySoundState::default(),
             pending_player_hit_applied: false,
+            post_flag_timer: 0,
             fallback_anim,
         }
     }

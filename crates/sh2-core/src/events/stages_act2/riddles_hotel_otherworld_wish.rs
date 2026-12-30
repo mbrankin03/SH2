@@ -21,28 +21,28 @@ pub const FLAG_EGG_SCARLET_PLACED_LEFT: usize = 492;
 pub const FLAG_EGG_RUST_PLACED_RIGHT: usize = 493;
 /// Flag `494` (`0x01f7aa1c` bit `14` = `0x4000`): Scarlet Egg (`item 73`, model `0x0741`) mounted on right door (`0x00576ca9`).
 pub const FLAG_EGG_SCARLET_PLACED_RIGHT: usize = 494;
-/// Flag `497` (`0x1f1`): Rust-Colored Egg (`item 72`) inserted (`Stage 44 ev[21,27]`).
+/// Flag `497` (`0x1f1`): Rust-Colored Egg (`item 72`) inserted (`sh2pc.exe` `0x01f7aa1c` bit `0x20000`, `Stage 44 ev[21,27]`).
 pub const FLAG_RUST_EGG_INSERTED: usize = 497;
-/// Flag `498` (`0x1f2`): Scarlet Egg (`item 73`) inserted (`Stage 44 ev[22,28]`).
+/// Flag `498` (`0x1f2`): Scarlet Egg (`item 73`) inserted (`sh2pc.exe` `0x01f7aa1c` bit `0x40000`, `Stage 44 ev[22,28]`).
 pub const FLAG_SCARLET_EGG_INSERTED: usize = 498;
 /// Flag `500` (`0x01f7aa1c` bit `20`): 2F Reading Room (`room 0xb0`) headphone tape recorder heard (`EvProgNotifyDeath` `0x005759b0`).
 pub const FLAG_READING_ROOM_HEADPHONES_HEARD: usize = 500;
-/// Flag `516`: Dog Key (`item 25`) unlocked 3F Observation Room door (`Stage 46 ev[8]`, `EvProgUseDogKey` `0x00575910`).
+/// Flag `516`: Dog Key (`item 25`) unlocked 3F Observation Room door (`sh2pc.exe` `0x01f7aa20` bit `0x10`, `Stage 46 ev[8]`, `EvProgUseDogKey` `0x00575910`).
 pub const FLAG_DOG_KEY_DOOR_UNLOCKED: usize = 516;
-/// Flag `726`: Blue Gem (`item 78`) Toluca Lake dock UFO channeling (`Stage 38 ev[11]`).
+/// Flag `726`: Blue Gem (`item 78`) Toluca Lake dock UFO channeling (`sh2pc.exe` `0x01f7aa38` bit `0x400000`, `Stage 38 ev[11]`).
 pub const FLAG_TOLUCA_DOCK_BLUE_GEM_USED: usize = 726;
 
-/// Flag `669`: *Born from a Wish* Heaven's Night Chinese Cleaver (`item 17`) / Revolver event (`Stage 53`).
+/// Flag `669`: *Born from a Wish* Heaven's Night Chinese Cleaver (`item 17`) / Revolver event (`sh2pc.exe` `0x01f7aa30` bit `0x20000000`, `Stage 53`).
 pub const FLAG_WISH_HEAVENS_NIGHT_READY: usize = 669;
 /// Base flag `672` (`0x01f7aa34` bit `0`): Baldwin Mansion Gravestone 3-Board state word (`0x00572d40`).
 pub const FLAG_WISH_GRAVESTONE_WORD_BASE: usize = 672;
 /// Flag `704` (`0x01f7aa38` bit `0`): Baldwin Mansion Gravestone 3-Board puzzle solved (`0x00573717`).
 pub const FLAG_WISH_GRAVESTONE_SOLVED: usize = 704;
-/// Flag `705`: Acacia Key (`item 82`) unlocked Baldwin Mansion 2F Attic door (`Stage 56 ev[33]`).
+/// Flag `705`: Acacia Key (`item 82`) unlocked Baldwin Mansion 2F Attic door (`sh2pc.exe` `0x01f7aa38` bit `0x2`, `Stage 56 ev[33]`).
 pub const FLAG_WISH_ACACIA_DOOR_UNLOCKED: usize = 705;
-/// Flag `707`: Mansion 2F unlit candlestick inspected (`Stage 56 ev[50..51]`).
+/// Flag `707`: Mansion 2F unlit candlestick inspected (`sh2pc.exe` `0x01f7aa38` bit `0x8`, `Stage 56 ev[50..51]`).
 pub const FLAG_WISH_CANDLE_INSPECTED: usize = 707;
-/// Flag `709`: Matches (`item 83`) lit Mansion 2F attic candlestick (`Stage 56 ev[53]`).
+/// Flag `709`: Matches (`item 83`) lit Mansion 2F attic candlestick (`sh2pc.exe` `0x01f7aa38` bit `0x20` checked at `0x00571909`, `Stage 56 ev[53]`).
 pub const FLAG_WISH_CANDLE_LIT: usize = 709;
 /// Flag `710` (`0x01f7aa38` bit `6`): Birthday Card (`item 84`) picked up (`0x00571181`).
 pub const FLAG_WISH_BIRTHDAY_CARD_FOUND: usize = 710;

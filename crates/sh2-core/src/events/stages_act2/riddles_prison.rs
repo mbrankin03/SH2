@@ -23,25 +23,35 @@ pub const FLAG_PRISON_TRAPDOOR_MELTED_WAX_ONLY: usize = 282;
 /// Flag `283` (`0x01f7aa02` bit `11`): Prison N floor trapdoor opened via Wax Doll + Horseshoe + Lighter (`0x00585b30`).
 pub const FLAG_PRISON_TRAPDOOR_OPENED: usize = 283;
 
-/// Flag `294`: Pending placement of Tablet of "The Oppressor" (`item 59`, `Stage 32 ev[3]`).
+/// Flag `294`: Pending placement of Tablet of "The Oppressor" (`item 59`, `Stage 32 ev[3]`; `sh2pc.exe`
+/// `0x01f7aa04` bit `0x40` at `0x00584969`, table `0x008d2804` loaded at `0x00584834`).
 pub const FLAG_SCAFFOLD_PENDING_OPPRESSOR: usize = 294;
-/// Flag `295`: Pending placement of Tablet of "Gluttonous Pig" (`item 60`, `Stage 32 ev[4]`).
+/// Flag `295`: Pending placement of Tablet of "Gluttonous Pig" (`item 60`, `Stage 32 ev[4]`; `sh2pc.exe`
+/// `0x01f7aa04` bit `0x80`, table `0x008d2804` loaded at `0x00584834`).
 pub const FLAG_SCAFFOLD_PENDING_GLUTTONOUS_PIG: usize = 295;
-/// Flag `296`: Pending placement of Tablet of "The Seductress" (`item 61`, `Stage 32 ev[5]`).
+/// Flag `296`: Pending placement of Tablet of "The Seductress" (`item 61`, `Stage 32 ev[5]`; `sh2pc.exe`
+/// `0x01f7aa04` bit `0x100`, table `0x008d2804` loaded at `0x00584834`).
 pub const FLAG_SCAFFOLD_PENDING_SEDUCTRESS: usize = 296;
-/// Flag `297`: Combined tablets `59 + 60` (`item 89`) used (`Stage 32 ev[6]`).
+/// Flag `297`: Combined tablets `59 + 60` (`item 89`) used (`Stage 32 ev[6]`; `sh2pc.exe`
+/// `0x01f7aa04` bit `0x200`, `comb_use_flag[1]` at `0x008d280c`).
 pub const FLAG_SCAFFOLD_COMBO_89: usize = 297;
-/// Flag `298`: Combined tablets `59 + 61` (`item 90`) used (`Stage 32 ev[7]`).
+/// Flag `298`: Combined tablets `59 + 61` (`item 90`) used (`Stage 32 ev[7]`; `sh2pc.exe`
+/// `0x01f7aa04` bit `0x400`, `comb_use_flag[2]` at `0x008d2814`).
 pub const FLAG_SCAFFOLD_COMBO_90: usize = 298;
-/// Flag `299`: Combined tablets `60 + 61` (`item 91`) used (`Stage 32 ev[8]`).
+/// Flag `299`: Combined tablets `60 + 61` (`item 91`) used (`Stage 32 ev[8]`; `sh2pc.exe`
+/// `0x01f7aa04` bit `0x800`, `comb_use_flag[3]` at `0x008d281c`).
 pub const FLAG_SCAFFOLD_COMBO_91: usize = 299;
-/// Flag `300`: All three combined tablets `59 + 60 + 61` (`item 92`) used (`Stage 32 ev[9]`).
+/// Flag `300`: All three combined tablets `59 + 60 + 61` (`item 92`) used (`Stage 32 ev[9]`; `sh2pc.exe`
+/// `0x01f7aa04` bit `0x1000`, `comb_use_flag[0]` at `0x008d2804`).
 pub const FLAG_SCAFFOLD_COMBO_92: usize = 300;
-/// Flag `301`: Tablet of "The Oppressor" mounted in gallows scaffold (`alpha_set_flag[0]` at `0x008d27fc`).
+/// Flag `301`: Tablet of "The Oppressor" mounted in gallows scaffold (`sh2pc.exe` `alpha_set_flag[0]`
+/// at `0x008d27fc`, loaded at `0x005847fe`, `0x01f7aa04` bit `0x2000`).
 pub const FLAG_SCAFFOLD_SET_OPPRESSOR: usize = 301;
-/// Flag `302`: Tablet of "Gluttonous Pig" mounted in gallows scaffold (`alpha_set_flag[1]` at `0x008d27fe`).
+/// Flag `302`: Tablet of "Gluttonous Pig" mounted in gallows scaffold (`sh2pc.exe` `alpha_set_flag[1]`
+/// at `0x008d27fe`, loaded at `0x005847fe`, `0x01f7aa04` bit `0x4000`).
 pub const FLAG_SCAFFOLD_SET_GLUTTONOUS_PIG: usize = 302;
-/// Flag `303`: Tablet of "The Seductress" mounted in gallows scaffold (`alpha_set_flag[2]` at `0x008d2800`).
+/// Flag `303`: Tablet of "The Seductress" mounted in gallows scaffold (`sh2pc.exe` `alpha_set_flag[2]`
+/// at `0x008d2800`, loaded at `0x005847fe`, `0x01f7aa04` bit `0x8000`).
 pub const FLAG_SCAFFOLD_SET_SEDUCTRESS: usize = 303;
 /// Flag `304`: All three Prison Tablets mounted; scream echoes & Horseshoe spawns on door (`0x00584b10`).
 pub const FLAG_SCAFFOLD_ALL_SET: usize = 304;
@@ -65,17 +75,17 @@ pub const ITEM_WAX_DOLL: u8 = 64;
 /// Combined item ID: Wax doll + Horseshoe + Lighter (`96` at `sh2pc.exe` `0x00891858`).
 pub const ITEM_COMBO_TRAPDOOR_HANDLE: u8 = 96;
 
-/// Sound effect ID: Bug Room keypad button press (`0x2710` at `sh2pc.exe` `0x00586a20`).
+/// Sound effect ID: Bug Room keypad button press (`0x2710`; `sh2pc.exe` imm32 at `0x005866f4`).
 pub const SE_ROACH_KEYPAD_BEEP: u32 = 0x2710;
-/// Sound effect ID: Bug Room keypad correct 3-digit code unlock (`0x4650` at `sh2pc.exe` `0x00586b90`).
+/// Sound effect ID: Bug Room keypad correct 3-digit code unlock (`0x4650`; `sh2pc.exe` imm32 at `0x005869a7`).
 pub const SE_ROACH_KEYPAD_UNLOCK: u32 = 0x4650;
-/// Sound effect ID: Bug Room keypad wrong 3-digit code buzzer (`0x4651` at `sh2pc.exe` `0x00586be0`).
+/// Sound effect ID: Bug Room keypad wrong 3-digit code buzzer (`0x4651`; `sh2pc.exe` imm32 at `0x005869a0`).
 pub const SE_ROACH_KEYPAD_ERROR: u32 = 0x4651;
-/// Sound effect ID: Prison N floor trapdoor opened (`0x4658` at `sh2pc.exe` `0x00585b70`).
+/// Sound effect ID: Prison N floor trapdoor opened (`0x4658`; `sh2pc.exe` imm32 at `0x00585d7b`).
 pub const SE_PRISON_TRAPDOOR_OPEN: u32 = 0x4658;
-/// Sound effect ID: Prison tablet inserted into gallows slot (`0x4659` at `sh2pc.exe` `0x00584a10`).
+/// Sound effect ID: Prison tablet inserted into gallows slot (`0x4659`; `sh2pc.exe` imm32 at `0x00584a53`, `0x00584b12`).
 pub const SE_SCAFFOLD_INSERT_PLATE: u32 = 0x4659;
-/// Sound effect ID: Distant gallows scream upon inserting all 3 tablets (`0x426e` at `sh2pc.exe` `0x00584b40`).
+/// Sound effect ID: Distant gallows scream upon inserting all 3 tablets (`0x426e`; `sh2pc.exe` imm32 at `0x00584d02`).
 pub const SE_SCAFFOLD_GALLOWS_SCREAM: u32 = 0x426e;
 
 /// Exact 4-row `[trigger_flag, set0, set1, set2]` table `comb_use_flag` (`sh2pc.exe` `0x008d2804..0x008d2824`).

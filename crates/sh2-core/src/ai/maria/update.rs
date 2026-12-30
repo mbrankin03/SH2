@@ -297,7 +297,15 @@ impl MariaCompanionController {
                 radius: MARIA_COL_RADIUS_MM,
                 ..CollisionConfig::default()
             };
-            desired_pos = world.resolve_character_movement(self.position, desired_pos, &col_cfg);
+            // Note: original `MariaSetHeight` (`m3_maria_sub.c:1765` / `sh2pc_00520000.c:6150`)
+            // compared `maria.pos.y + 100.0` against James's floor global (`_DAT_003c7f04` /
+            // `DAT_01fb7c98`) rather than Maria's `_DAT_011b6b54`; here we use Maria's `floor_y`.
+            desired_pos = world.resolve_character_movement_with_timer(
+                self.position,
+                desired_pos,
+                &col_cfg,
+                &mut self.post_flag_timer,
+            );
             // `MariaSetHeight` (`SLUS_202.28` `0x00226760`) -> `clCheckHitEyesOnlyFloor`:
             // probe floor using the same `max_step_up` (`250.0`) & `PLAYER_HEIGHT_RAY_DOWN_NORMAL`
             // (`1000.0`) bounds as `SimulationCore::step_fixed` (`simulation/mod.rs:236-237`).

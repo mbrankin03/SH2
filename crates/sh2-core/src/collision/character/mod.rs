@@ -221,6 +221,11 @@ pub struct PlayerColumnState {
     pub move_fwd_offset: f32,
     /// Current interpolated forward offset for `hit_col` (`0x003c8204`).
     pub hit_fwd_offset: f32,
+    /// Persistent post-freefall pushback clamp counter (`chara + 0x104` / `sh2pc +0xf0`),
+    /// armed to `fps as i32` (`60`) when `SCFreefallSwitch(chara, 1)` (`0x0011e870` / `0x00538ab0`)
+    /// is active (`floor_y > pos.y + 100.0` mm) and decremented per multi-hit
+    /// `clMakeWallHitCollectVector` (`0x001341a0` / `0x005254f0`) call.
+    pub post_flag_timer: i32,
 }
 
 impl PlayerColumnState {
@@ -251,6 +256,7 @@ impl PlayerColumnState {
             ),
             move_fwd_offset: PLAYER_BASE_FORWARD_OFFSET,
             hit_fwd_offset: PLAYER_BASE_FORWARD_OFFSET,
+            post_flag_timer: 0,
         }
     }
 

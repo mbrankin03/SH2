@@ -3,14 +3,10 @@ struct CameraUniforms {
     inv_proj: mat4x4<f32>,
     cam_pos: vec4<f32>,
     inv_view_proj: mat4x4<f32>,
-};
-
-struct ShadowDarkenUniforms {
-    color_opacity: vec4<f32>,
+    clip_plane: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniforms;
-@group(1) @binding(0) var<uniform> darken: ShadowDarkenUniforms;
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
@@ -55,21 +51,4 @@ fn vs_drop(in: DropVertexInput) -> DropVertexOutput {
 fn fs_drop_mask(in: DropVertexOutput) -> @location(0) vec4<f32> {
     let a = clamp(in.alpha, 0.0, 1.0);
     return vec4<f32>(a, a, a, a);
-}
-
-@fragment
-fn fs_drop(in: DropVertexOutput) -> @location(0) vec4<f32> {
-    return vec4<f32>(darken.color_opacity.rgb, darken.color_opacity.a * in.alpha);
-}
-
-@vertex
-fn vs_fullscreen(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
-    let x = f32((vid << 1u) & 2u) * 2.0 - 1.0;
-    let y = f32(vid & 2u) * 2.0 - 1.0;
-    return vec4<f32>(x, y, 0.0, 1.0);
-}
-
-@fragment
-fn fs_darken() -> @location(0) vec4<f32> {
-    return darken.color_opacity;
 }

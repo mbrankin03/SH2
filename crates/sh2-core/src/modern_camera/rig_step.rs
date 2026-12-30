@@ -172,7 +172,11 @@ impl ModernCameraRig {
                 GameplayCameraMode::ClassicPs2Rail => {
                     let (sy, cy) = input.player_yaw.sin_cos();
                     let fwd = Vec3::new(sy, 0.0, cy);
-                    let chest = input.player_pos + Vec3::new(sy * 45.0, -700.0, cy * 45.0);
+                    // `45.0` mm forward estimate is shared with `ots.rs:383` (`native-upgrade`
+                    // camera rig anchor; `shGetJamesLightPos_Calc_Chest` `0x0010f0f0` bind-pose
+                    // pocket Z is `+46.44` mm per `timing.rs:133`).
+                    let chest = input.player_pos
+                        + Vec3::new(sy * 45.0, FALLBACK_MUZZLE_CHEST_Y_OFFSET_MM, cy * 45.0);
                     (
                         *rail_snapshot,
                         STANDARD_NEAR_CLIP_UNITS,

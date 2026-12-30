@@ -1,5 +1,5 @@
 //! Exact 1:1 `clPermitColumnExpansion` (`SLUS_202.28` `0x0013a750`, `Collision/cl_main.c:3668-3675`
-//! & `sh2pc.exe` `0x005252a0`, `sh2pc_00520000.c:2960-2966`) per-room collision column expansion gate.
+//! & `sh2pc.exe` `FUN_00525160` (`0x00525160`), `sh2pc_00520000.c:2959-2966`) per-room collision column expansion gate.
 //!
 //! Called from `PlayerUpdateStatus` (`SLUS_202.28` `0x0021c050`, `Chacter/m3_play_common.c:127-139`):
 //! when `clPermitColumnExpansion()` returns `0` for the current `RoomNameJms()` room index,
@@ -8,7 +8,7 @@
 //! (`override_to_base = true`) so narrow rooms and hallways do not snag James's expanded weapon column.
 
 /// Exact 213-byte retail PC `clPermColExpFlg` lookup table dumped verbatim from `sh2pc.exe`
-/// (`0x008ba0f0`, file offset `0x4ba0f0`, read by `FUN_005252a0` at `sh2pc_00520000.c:2965`).
+/// (`0x008ba0f0`, file offset `0x4ba0f0`, read by `FUN_00525160` at `sh2pc_00520000.c:2965`).
 ///
 /// Indexed by `RoomNameJms()` (`0..213`): `1` permits weapon column expansion, `0` clamps to base radius.
 ///
@@ -39,7 +39,7 @@ pub const CL_PERM_COL_EXP_FLG_PS2_PROTO: [u8; 210] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
-/// Exact 1:1 `clPermitColumnExpansion` (`sh2pc.exe` `0x005252a0` / `SLUS_202.28` `0x0013a750`):
+/// Exact 1:1 `clPermitColumnExpansion` (`sh2pc.exe` `FUN_00525160` `0x00525160` / `SLUS_202.28` `0x0013a750`):
 /// returns `true` if `room_id` (`RoomNameJms()`) permits weapon collision column expansion.
 ///
 /// Out-of-range room IDs (`>= 213`) conservatively return `false` (no expansion).

@@ -1,23 +1,41 @@
 //! Main-pass skeletal mesh draw helper for [`RenderContext`].
 
 mod actor_lights;
+mod bone_upload;
 mod helpers;
 mod matrix1;
+mod transparent_pool;
 
 pub(crate) use helpers::{
     apply_character_light_pool_for_actor, classify_character_light_actor,
-    is_reflected_skin_matrices, SkeletalTransparentSortPool,
+    is_reflected_skin_matrices,
 };
 #[cfg(test)]
 pub(crate) use helpers::{
     apply_character_light_pool_to_uniforms, apply_character_light_pool_to_uniforms_with_scratch,
     CharacterLightActorKind,
 };
+pub(crate) use transparent_pool::SkeletalTransparentSortPool;
 
 #[cfg(test)]
-use crate::skeletal::SortedTransparentRun;
-use crate::skeletal::{GpuSkeletalMesh, SkeletalPassStage, SkeletonBoneUniforms};
+use crate::skeletal::GpuSkeletalMesh;
+use crate::skeletal::SkeletalPassStage;
 use crate::{RenderContext, SkeletalDrawItem};
+
+/// Returns `true` when bind group 3 (`@group(3)` material uniform) must be rebound for
+/// `next_offset`, updating `last_offset` in place (`SH2-505`).
+#[inline]
+pub(super) fn should_rebind_material_offset(
+    last_offset: &mut Option<u32>,
+    next_offset: u32,
+) -> bool {
+    if *last_offset == Some(next_offset) {
+        false
+    } else {
+        *last_offset = Some(next_offset);
+        true
+    }
+}
 
 impl RenderContext {
     /// Evaluates `Model3UpdateLightEnv` (`SLUS_202.28` `0x00128e00`) per skeletal character using
@@ -91,139 +109,6 @@ impl RenderContext {
         }
         self.skeletal_light_active_slots
             .store(count, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// Uploads each skeletal draw item's skinning matrices into its dedicated per-slot bone
-    /// uniform buffer (`SH2-228`) so multiple concurrent enemies/props sharing one
-    /// `GpuSkeletalMesh` never overwrite each other's GPU matrices.
-    pub(super) fn upload_skeletal_bone_slots(&self, skeletal_meshes: &[SkeletalDrawItem<'_>]) {
-        for (i, (mesh, matrices, _)) in skeletal_meshes.iter().enumerate() {
-            if let Some(buf) = self.skeletal_bone_buffers.get(i) {
-                let uniforms = SkeletonBoneUniforms::from_matrices(matrices);
-                self.queue
-                    .write_buffer(buf, 0, bytemuck::bytes_of(&uniforms));
-            } else if is_reflected_skin_matrices(matrices) {
-                mesh.update_mirror_bone_matrices(&self.queue, matrices);
-            } else {
-                mesh.update_bone_matrices(&self.queue, matrices);
-            }
-        }
-    }
-
-    /// Selects the per-slot bone bind group for draw item `idx`, falling back to `mesh`'s
-    /// internal buffers when `idx >= MAX_SKELETAL_BONE_SLOTS`.
-    pub(super) fn skeletal_bone_bind_group<'a>(
-        &'a self,
-        idx: usize,
-        mesh: &'a GpuSkeletalMesh,
-        is_reflected: bool,
-    ) -> &'a wgpu::BindGroup {
-        if let Some(bg) = self.skeletal_bone_bind_groups.get(idx) {
-            bg
-        } else if is_reflected {
-            &mesh.mirror_bone_bind_group
-        } else {
-            &mesh.bone_bind_group
-        }
-    }
-
-    /// Runs the 1:1 PS2/PC 4096-bucket back-to-front Ordering Table sort (`SLUS_202.28`
-    /// `Model3DrawVu0Parts` `0x0012bd50` / `SortTriangleNormal` `0x0012a790`; `sh2pc.exe`
-    /// `FUN_005041c0` `0x005041c0` + `FUN_00504310` `0x00504310`) for every skeletal draw item's
-    /// transparent hair/eyelash triangles against `view_proj` into the per-draw-item GPU index
-    /// pool (`SH2-206`, `SH2-228`).
-    pub(super) fn prepare_skeletal_transparent_sort(
-        &self,
-        skeletal_meshes: &[SkeletalDrawItem<'_>],
-        view_proj: &glam::Mat4,
-    ) {
-        if let Ok(mut pool) = self.skeletal_transparent_sort_pool.lock() {
-            let SkeletalTransparentSortPool {
-                ref mut main_indices,
-                ref mut main_item_runs,
-                ref mut sort_scratch,
-                ref mut active_prims_scratch,
-                ..
-            } = *pool;
-            if SkeletalTransparentSortPool::prepare_pass(
-                main_indices,
-                main_item_runs,
-                sort_scratch,
-                active_prims_scratch,
-                skeletal_meshes,
-                view_proj,
-                false,
-                Self::MAX_SKELETAL_TRANSPARENT_INDICES,
-            ) {
-                self.queue.write_buffer(
-                    &self.skeletal_transparent_index_buffer,
-                    0,
-                    bytemuck::cast_slice(main_indices),
-                );
-            }
-        }
-    }
-
-    /// Runs the 1:1 4096-bucket back-to-front Ordering Table sort against a planar mirror or water
-    /// reflection camera `refl_vp` (`force_full_body = true`), uploading into the per-draw-item
-    /// reflection GPU index pool so neither main-camera nor sibling-instance sorted ranges are
-    /// clobbered within the same `CommandEncoder` (`SH2-206`, `SH2-228`).
-    pub(super) fn prepare_skeletal_reflection_transparent_sort(
-        &self,
-        skeletal_meshes: &[SkeletalDrawItem<'_>],
-        refl_vp: &glam::Mat4,
-    ) {
-        if let Ok(mut pool) = self.skeletal_transparent_sort_pool.lock() {
-            let SkeletalTransparentSortPool {
-                ref mut reflection_indices,
-                ref mut reflection_item_runs,
-                ref mut sort_scratch,
-                ref mut active_prims_scratch,
-                ..
-            } = *pool;
-            if SkeletalTransparentSortPool::prepare_pass(
-                reflection_indices,
-                reflection_item_runs,
-                sort_scratch,
-                active_prims_scratch,
-                skeletal_meshes,
-                refl_vp,
-                true,
-                Self::MAX_SKELETAL_TRANSPARENT_INDICES,
-            ) {
-                self.queue.write_buffer(
-                    &self.skeletal_reflection_transparent_index_buffer,
-                    0,
-                    bytemuck::cast_slice(reflection_indices),
-                );
-            }
-        }
-    }
-
-    /// Copies the latest back-to-front sorted runs for draw item `idx` from the per-frame pool.
-    #[cfg(test)]
-    pub(super) fn copy_pooled_transparent_runs(
-        &self,
-        idx: usize,
-        reflection: bool,
-        out_runs: &mut Vec<SortedTransparentRun>,
-    ) -> bool {
-        out_runs.clear();
-        let Ok(pool) = self.skeletal_transparent_sort_pool.lock() else {
-            return false;
-        };
-        let table = if reflection {
-            &pool.reflection_item_runs
-        } else {
-            &pool.main_item_runs
-        };
-        if let Some(runs) = table.get(idx) {
-            if !runs.is_empty() {
-                out_runs.extend_from_slice(runs);
-                return true;
-            }
-        }
-        false
     }
 
     pub(super) fn draw_skeletal_meshes<'a>(
@@ -420,6 +305,7 @@ impl RenderContext {
                 rpass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
 
                 let mut current_tex: Option<u16> = None;
+                let mut last_material_offset: Option<u32> = None;
                 let use_flipped_cull = is_reflected ^ invert_winding;
 
                 if want_transparent {
@@ -464,11 +350,16 @@ impl RenderContext {
                                 current_tex = Some(tex_idx);
                             }
 
-                            rpass.set_bind_group(
-                                3,
-                                &*mesh.material_bind_group,
-                                &[prim.material_dynamic_offset],
-                            );
+                            if should_rebind_material_offset(
+                                &mut last_material_offset,
+                                prim.material_dynamic_offset,
+                            ) {
+                                rpass.set_bind_group(
+                                    3,
+                                    &*mesh.material_bind_group,
+                                    &[prim.material_dynamic_offset],
+                                );
+                            }
                             rpass.draw_indexed(
                                 run.first_index..(run.first_index + run.index_count),
                                 0,
@@ -527,11 +418,16 @@ impl RenderContext {
                             current_tex = Some(tex_idx);
                         }
 
-                        rpass.set_bind_group(
-                            3,
-                            &*mesh.material_bind_group,
-                            &[prim.material_dynamic_offset],
-                        );
+                        if should_rebind_material_offset(
+                            &mut last_material_offset,
+                            prim.material_dynamic_offset,
+                        ) {
+                            rpass.set_bind_group(
+                                3,
+                                &*mesh.material_bind_group,
+                                &[prim.material_dynamic_offset],
+                            );
+                        }
                         rpass.draw_indexed(range, 0, 0..1);
                     }
                 }
@@ -542,5 +438,7 @@ impl RenderContext {
 
 #[cfg(test)]
 mod sh2_446_tests;
+#[cfg(test)]
+mod sh2_505_tests;
 #[cfg(test)]
 mod tests;

@@ -282,6 +282,66 @@ impl SimulationCore {
         self.prev_player_position = self.scenario.player_position;
         self.prev_player_yaw = self.scenario.player_yaw;
 
+        // `SLUS_202.28` `GameMain` (`0x0020a860`, `gamemain.c:41`) calls `shPadSet()` before
+        // `PlayableMain()` (`0x0020b3c0`, `gamemain.c:471-480`) -> `EventMain()` (`0x001a7810`)
+        // -> `draw_main()` (`0x0019feb0`).
+        //
+        // Tick order parity (`SH2-491`): both `SLUS_202.28` (`draw_main` `0x0019feb0`,
+        // `sh2gfw_drawloop_main.c:164-170`) and retail `sh2pc.exe` (`FUN_00476b40` `0x00476b40`,
+        // `sh2pc_00470000.c:5268-5277`) update the PS2 camera FIRST using the start-of-tick
+        // player pose (`vcPreSetCharaDataForCamera` `0x0026f780` / `FUN_00521d10` `0x00521d10`),
+        // THEN execute `PlayerFunction()` (`0x0010ede0`, `Chacter/m3_play.c:4250`) inside
+        // `sh2gfw_Exec_AnimeAndCollision()` (`0x0012e760`) -> `shCharacterExecFunctionAll()`
+        // (`0x0011ea50`) / `FUN_0050b590` (`0x0050b590`) -> `FUN_00538c40` (`0x00538c40`).
+        if !self.demo_event_active {
+            // 1. Poll and update gamepad state (`shPadSet` `0x0020a860`)
+            self.input.update();
+
+            // 2. Handle flashlight toggle (`LightSpotOnOffCheck` @ `SLUS_202.28` `0x001aad70`,
+            //    `EventMain` `0x001a7810:264-268` / `LightSpotOnOffSet` `0x001aadd0`).
+            if self.input.state.light_toggle_pressed
+                && self.scenario.has_flashlight()
+                && !self.scenario.flags.get(272)
+            {
+                let is_on = self.scenario.toggle_flashlight();
+                self.flashlight_toggled_since_last_poll = Some(is_on);
+            }
+
+            // 2b. Handle `R3`/`V` camera mode cycle (`SH2-93`, `SH2-451`) before
+            //     `sync_search_view_and_tick_ps2_camera` advances/exits `ThroughDoorSession` so
+            //     an active `ThroughDoor` lock always blocks cycling on the trigger tick.
+            if !self.hurt_movement_locked
+                && self.input.state.camera_mode_cycle_pressed
+                && !self.camera.is_through_door_active()
+            {
+                self.modern_camera.cycle_mode_r3(
+                    &self.camera.curr_snapshot,
+                    self.scenario.character,
+                    self.scenario.player_position,
+                    self.scenario.player_yaw,
+                );
+            }
+        }
+
+        // 3. Update authentic PS2 camera with Search View (`L2` + right stick) and stage context
+        //    BEFORE `PlayerFunction` mutates `player_position` / `player_yaw` (`sh2gfw_test_shcamera_main`
+        //    `0x00174290` / `FUN_0047cba0` `0x0047cba0` -> `FUN_005193a0` `0x005193a0`).
+        self.sync_search_view_and_tick_ps2_camera(1.0 / 60.0);
+
+        // `SLUS_202.28` `vcMoveAndSetCamera` (`0x0019df50`) and all `vc*` camera functions make
+        // zero `cl*` / `clCheckHitEyes` collision calls — authored `.cam` `lim_rd` rail volumes
+        // already guarantee valid camera placement (clamping an authored rail against `.cld`
+        // walls yanks alcove/doorway shots like `er01.cam` Record #1 onto James's body). Only
+        // apply `.cld` ray clamping to the synthetic fallback chase camera when no `.cam` file
+        // is loaded.
+        if self.camera.cam_file.is_none() {
+            let eye_target = self.scenario.player_position + Vec3::new(0.0, -1200.0, 0.0);
+            let filter = crate::collision::RaycastFilter::default();
+            self.camera.curr_snapshot.eye =
+                self.collision
+                    .clamp_camera(eye_target, self.camera.curr_snapshot.eye, &filter);
+        }
+
         // `SLUS_202.28` `PlayerFunction` (`0x0010ede0`, `Chacter/m3_play.c:4272-4305`):
         // When `sc->flag & 0x2000` (`SCNowDemoEventSwitch` `0x0011e730`) is set during a
         // cutscene/FMV, skip gameplay input, locomotion, animation, and `PlayerCheckSound`
@@ -295,20 +355,7 @@ impl SimulationCore {
             self.blood_footstep_triggered = false;
             self.last_locomotion
         } else {
-            // 1. Poll and update gamepad state
-            self.input.update();
-
-            // 2. Handle flashlight toggle (`LightSpotOnOffCheck` @ `SLUS_202.28` `0x001aad70`,
-            //    `EventMain` `0x001a7810:264-268` / `LightSpotOnOffSet` `0x001aadd0`).
-            if self.input.state.light_toggle_pressed
-                && self.scenario.has_flashlight()
-                && !self.scenario.flags.get(272)
-            {
-                let is_on = self.scenario.toggle_flashlight();
-                self.flashlight_toggled_since_last_poll = Some(is_on);
-            }
-
-            // 3. Update character position and turning via authentic PS2 locomotion controller + SH2-93 camera bridge.
+            // 4. Update character position and turning via authentic PS2 locomotion controller + SH2-93 camera bridge.
             // During `Hurt`/`Dying`/`Dead` (`lower_st == 0x19`, `m3_play_2d.c:1278,1949`), stick
             // locomotion is locked and motion comes strictly from `lower_damage` / `FUN_005594b0` recoil.
             let dt = 1.0 / 60.0;
@@ -378,7 +425,7 @@ impl SimulationCore {
             }
             self.last_locomotion = out;
 
-            // 3b. Synchronize character animation playback rate and gait phase with locomotion output (SH2-26 / 0x531a00)
+            // 4b. Synchronize character animation playback rate and gait phase with locomotion output (SH2-26 / 0x531a00)
             if !self.animation_locked {
                 let cmd = LocomotionAnimationSync::resolve(
                     self.animation.state(),
@@ -393,7 +440,7 @@ impl SimulationCore {
             // Fixed tick dt is 1/60s (approx 16.666 ms)
             self.animation.update(Duration::from_nanos(16_666_667));
 
-            // 3b-ii. James exhausted heavy breathing (`PlayerCheckSoundUpper` `0x00284fd0` /
+            // 4b-ii. James exhausted heavy breathing (`PlayerCheckSoundUpper` `0x00284fd0` /
             // `sh2pc.exe` `FUN_0054a1d0`: SE `0x2B09` at volume `0.3` once per `TIRED_1` loop wrap
             // when relative frame >= `1`).
             if self.animation.state() == AnimationStateKind::Tired {
@@ -410,7 +457,7 @@ impl SimulationCore {
             out
         };
 
-        // 3c. Step pocket flashlight sweep at 60 Hz
+        // 4c. Step pocket flashlight sweep at 60 Hz
         self.flashlight_sweep.tick(
             self.scenario.player_position,
             self.scenario.player_yaw,
@@ -418,24 +465,8 @@ impl SimulationCore {
             &self.timing,
         );
 
-        // 4. Update authentic PS2 camera with Search View (`L2` + right stick) and stage context
-        self.sync_search_view_and_tick_ps2_camera(1.0 / 60.0);
-
-        // `SLUS_202.28` `vcMoveAndSetCamera` (`0x0019df50`) and all `vc*` camera functions make
-        // zero `cl*` / `clCheckHitEyes` collision calls — authored `.cam` `lim_rd` rail volumes
-        // already guarantee valid camera placement (clamping an authored rail against `.cld`
-        // walls yanks alcove/doorway shots like `er01.cam` Record #1 onto James's body). Only
-        // apply `.cld` ray clamping to the synthetic fallback chase camera when no `.cam` file
-        // is loaded.
-        if self.camera.cam_file.is_none() {
-            let eye_target = self.scenario.player_position + Vec3::new(0.0, -1200.0, 0.0);
-            let filter = crate::collision::RaycastFilter::default();
-            self.camera.curr_snapshot.eye =
-                self.collision
-                    .clamp_camera(eye_target, self.camera.curr_snapshot.eye, &filter);
-        }
-
-        // 4b. Step Over-the-Shoulder 3D / First-Person rig, .cld spring-arm, and look-coupled aiming (`SH2-93`)
+        // 4d. Step Over-the-Shoulder 3D / First-Person rig, .cld spring-arm, and look-coupled aiming (`SH2-93`)
+        //     after `PlayerFunction` so modern cameras track the updated player pose with zero lag.
         self.step_modern_camera_after_ps2_rail(&out);
 
         // 5. DualSense health heartbeat haptics

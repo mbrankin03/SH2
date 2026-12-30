@@ -129,12 +129,14 @@ fn deterministic_60hz_replay_hash_parity() {
     // `20.0 m/s^2` decel + `direction_offset` reset, and 60 Hz Mode 4/10 crossfade durations;
     // updated after live SH2-403 retail trace diff wired `FUN_0052e4c0` `DAT_01fb806a == 0`
     // digital keyboard/D-pad `2.5 m/s^2` walk ramp and `FUN_0052de30` `DAT_006cf690[9] = 0x000dbe01`
-    // `Walk -> Run2` (`2.5 m/s`) direct transition into `SimulationCore`).
+    // `Walk -> Run2` (`2.5 m/s`) direct transition into `SimulationCore`;
+    // updated in SH2-491 so `Ps2CameraController` ticks before `PlayerFunction`, matching
+    // `SLUS_202.28` `draw_main` `0x0019feb0` / `sh2pc.exe` `FUN_00476b40` `0x00476b40`).
     // Purely in-memory (independent of retail assets on disk).
     const EXPECTED_CHECKPOINTS: [u64; 3] = [
-        0x58e3_0d6a_44ac_cb03,
-        0xa139_bf5b_18d9_9089,
-        0x6efc_ebee_0f89_4b9b,
+        0xd28f_5f82_ebf7_f720,
+        0x4c79_2576_6c6a_823b,
+        0x14e0_0dff_a7e4_83ff,
     ];
     assert_eq!(
         run_a, EXPECTED_CHECKPOINTS,

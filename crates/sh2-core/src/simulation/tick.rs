@@ -182,6 +182,7 @@ impl SimulationCore {
             crate::collision::PLAYER_HEIGHT_RAY_DOWN_NORMAL,
         ) {
             self.active_floor_material = sample.surface;
+            self.active_floor_cld_material = sample.raw_material;
             self.active_floor_normal = sample.normal;
         } else {
             self.active_floor_normal = Vec3::new(0.0, -1.0, 0.0);

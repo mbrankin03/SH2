@@ -138,6 +138,7 @@ impl SimulationCore {
             crate::collision::PLAYER_HEIGHT_RAY_DOWN_NORMAL,
         ) {
             self.active_floor_material = sample.surface;
+            self.active_floor_cld_material = sample.raw_material;
         }
 
         // Keep `prev_player_*` synced while `allow_gameplay_sim == false` (when the fixed-step

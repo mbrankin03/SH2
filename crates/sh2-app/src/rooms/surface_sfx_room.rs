@@ -5,7 +5,7 @@
 //!    - `0: Concrete / Stone`, `1: Wood / Planks`, `2: Metal Grating`, `3: Carpet / Rug`,
 //!      `4: Water / Puddle`, `5: Grass / Forest Dirt`, `6: Gravel / Rubble`, `7: Blood / Organic`.
 //!    - Walking or running across the pads with James or Maria (`[C]` to switch character) automatically
-//!      samples `CollisionWorld::sample_floor_surface`, resolves `footstep_sddata_indices(is_maria, material, is_running)`,
+//!      samples `CollisionWorld::sample_floor_surface`, resolves `footstep_sddata_indices_for_cld_material(is_maria, cld_material, is_running)`,
 //!      and enforces the `DoubleFootstepFix` (`MIN_FOOTSTEP_INTERVAL_SECS = 0.20`).
 //! 2. **Interactive 3D Sound Emitter & Attenuation Runway (`SeCallPosDistanceF` `0x5155E0`)**:
 //!    - Places a live 3D sound emitter beacon in the hall with wireframe inner ($d_{\min} = 1500.0$) and
@@ -215,14 +215,19 @@ impl RoomController for SurfaceSfxRoomController {
                 if state.sim_core.footstep_triggered_since_last_poll {
                     state.sim_core.footstep_triggered_since_last_poll = false;
                     let mat = state.sim_core.active_floor_material;
+                    let cld_mat = state.sim_core.active_floor_cld_material;
                     let is_running = state.sim_core.last_locomotion.state.is_running();
                     let vol = state.sim_core.last_locomotion.footstep_volume;
                     if let (Some(eng), Some(bank)) =
                         (state.audio_engine.as_mut(), state.audio_bank.as_mut())
                     {
-                        if let Ok((sd_idx, _)) =
-                            bank.play_footstep(eng, state.active_maria, mat, is_running, vol)
-                        {
+                        if let Ok((sd_idx, _)) = bank.play_footstep_for_cld_material(
+                            eng,
+                            state.active_maria,
+                            cld_mat,
+                            is_running,
+                            vol,
+                        ) {
                             state.surface_sfx_room.last_footstep_sddata_idx = sd_idx;
                             state.surface_sfx_room.footstep_counter += 1;
                             state.surface_sfx_room.last_triggered_desc = format!(

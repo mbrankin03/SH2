@@ -57,8 +57,15 @@ pub const PLAYER_FREEFALL_GRAVITY_ACCEL: f32 = 9.8;
 /// Ground truth: `SLUS_202.28` `clCollectCharaPosition` (`0x001321d0`, `if (600.0 / fps < |dy|) dy /= 2.0`).
 pub const CL_POSITION_Y_SMOOTH_SPEED_MM_PER_SEC: f32 = 600.0;
 
-/// Forward probe ray length (`900.0` mm) in `PlayerCheckStraightLine` (`0x00110890`).
+/// Forward probe ray length (`900.0` mm) for James in `PlayerCheckStraightLine` (`SLUS_202.28`
+/// `0x00110890` / `sh2pc.exe` `FUN_00536dd0` `0x00536dd0`, `0x44610000`).
 pub const PLAYER_STRAIGHT_LINE_LEN_MM: f32 = 900.0;
+
+/// Forward probe ray length (`750.0` mm) for playable Maria (`0x10e`, *Born From a Wish*) in
+/// `sh2pc.exe` `FUN_00536dd0` (`0x00536dd0`, `sh2pc_00530000.c:3291-3295`, `0x443b8000`).
+///
+/// Drift note: `SLUS_202.28` (`0x00110890`) predates *Born From a Wish* and always used `900.0` mm.
+pub const PLAYER_STRAIGHT_LINE_LEN_MARIA_MM: f32 = 750.0;
 
 /// Sloped lower-ray starting Y offset (`-150.0` mm above feet) in `PlayerCheckStraightLine` (`0x00110890`).
 pub const PLAYER_STRAIGHT_LINE_LOW_Y_OFFSET_MM: f32 = -150.0;
@@ -260,6 +267,31 @@ pub fn player_check_straight_line(
     is_2d_control: bool,
     exclude_character: Option<CharacterId>,
 ) -> StraightLineProbeResult {
+    player_check_straight_line_with_len(
+        world,
+        pos,
+        head_y,
+        yaw,
+        angle_offset,
+        is_2d_control,
+        PLAYER_STRAIGHT_LINE_LEN_MM,
+        exclude_character,
+    )
+}
+
+/// Variant of [`player_check_straight_line`] accepting an explicit forward ray length (`900.0` mm
+/// for James, `750.0` mm for playable Maria `0x10e` per `sh2pc.exe` `FUN_00536dd0` `0x00536dd0`).
+#[allow(clippy::too_many_arguments)]
+pub fn player_check_straight_line_with_len(
+    world: &CollisionWorld,
+    pos: Vec3,
+    head_y: f32,
+    yaw: f32,
+    angle_offset: f32,
+    is_2d_control: bool,
+    ray_len_mm: f32,
+    exclude_character: Option<CharacterId>,
+) -> StraightLineProbeResult {
     let angle = if is_2d_control {
         angle_offset
     } else {
@@ -267,8 +299,8 @@ pub fn player_check_straight_line(
     };
 
     let (sin_a, cos_a) = angle.sin_cos();
-    let end_x = pos.x + sin_a * PLAYER_STRAIGHT_LINE_LEN_MM;
-    let end_z = pos.z + cos_a * PLAYER_STRAIGHT_LINE_LEN_MM;
+    let end_x = pos.x + sin_a * ray_len_mm;
+    let end_z = pos.z + cos_a * ray_len_mm;
 
     // 1. Horizontal head-height probe (`mode = 0` = NoThru)
     let head_start = Vec3::new(pos.x, head_y, pos.z);
@@ -281,10 +313,10 @@ pub fn player_check_straight_line(
         &[],
     );
 
-    // 2. Sloped lower probe (`pos.y - 150.0` rising by `tan(-30°) * 900.0` along Y)
+    // 2. Sloped lower probe (`pos.y - 150.0` rising by `tan(-30°) * ray_len_mm` along Y)
     let low_start_y = pos.y + PLAYER_STRAIGHT_LINE_LOW_Y_OFFSET_MM;
     let low_end_y = low_start_y
-        + (PLAYER_STRAIGHT_LINE_SLOPE_RAD.sin() * PLAYER_STRAIGHT_LINE_LEN_MM)
+        + (PLAYER_STRAIGHT_LINE_SLOPE_RAD.sin() * ray_len_mm)
             / PLAYER_STRAIGHT_LINE_SLOPE_RAD.cos();
     let low_start = Vec3::new(pos.x, low_start_y, pos.z);
     let low_end = Vec3::new(end_x, low_end_y, end_z);

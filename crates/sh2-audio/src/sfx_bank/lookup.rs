@@ -21,25 +21,30 @@ use super::SE_ID_TO_SDDATA_INDEX;
 ///   - `Grass` (`.cld` `2`): `se_id = 11002` (`0x2AFA`) -> `sddata[142]` (`James footstep (grass)`)
 ///   - `Gravel` (`.cld` `1, 4`): `se_id = 11004` (`0x2AFC`) -> `sddata[150]` (dirt/gravel crunch)
 ///   - `Blood` / Wet / Glass (`.cld` `10`): `se_id = 11003` (`0x2AFB`) -> `sddata[148]`
-/// - **Maria (`0x5495C0` / `0x549618` switch table at `0x549680`)**:
-///   - `se_id = 19031..=19038` (`0x4A57..=0x4A5E`) -> `sddata[177..=184]`
+/// - **Maria (`FUN_00549500` `0x00549500`, switch at `0x549618`, jump table `0x549828`)**:
+///   Reuses [`sh2_core::locomotion::maria_footstep_se_id_for_cld_material`] as the single source
+///   of truth (zero duplicated table). Because [`SurfaceMaterial`] groups `.cld 3, 4` under
+///   `Gravel` and `.cld 9, 11` under `Metal`, callers holding the raw `.cld` material ID should
+///   prefer [`footstep_sddata_indices_for_cld_material`] so `.cld 3, 4, 9, 11` resolve to
+///   default `0x4A57` (`sddata[177]`).
 #[inline]
-pub const fn footstep_sddata_indices(
+pub fn footstep_sddata_indices(
     is_maria: bool,
     material: SurfaceMaterial,
     _is_running: bool,
 ) -> (usize, usize) {
     if is_maria {
-        match material {
-            SurfaceMaterial::Concrete => (177, 177), // 0x4A57 (Maria default concrete heel)
-            SurfaceMaterial::Wood => (183, 183),     // 0x4A5D (Maria wood floorboard heel, .cld 7)
-            SurfaceMaterial::Metal => (182, 182),    // 0x4A5B (Maria metal heel, .cld 5/11)
-            SurfaceMaterial::Carpet => (180, 180),   // 0x4A5E (Maria carpet / soft step, .cld 8)
-            SurfaceMaterial::Water => (181, 181),    // 0x4A59 (Maria water step, .cld 6)
-            SurfaceMaterial::Grass => (179, 179),    // 0x4A58 (Maria grass step, .cld 2)
-            SurfaceMaterial::Gravel => (178, 178),   // 0x4A5A (Maria dirt/gravel step, .cld 1/4)
-            SurfaceMaterial::Blood => (181, 181),    // 0x4A59 (Maria wet / blood step)
-        }
+        let canonical_cld = match material {
+            SurfaceMaterial::Concrete => 0,
+            SurfaceMaterial::Gravel => 1,
+            SurfaceMaterial::Grass => 2,
+            SurfaceMaterial::Metal => 5,
+            SurfaceMaterial::Water => 6,
+            SurfaceMaterial::Wood => 7,
+            SurfaceMaterial::Carpet => 8,
+            SurfaceMaterial::Blood => 10,
+        };
+        footstep_sddata_indices_for_cld_material(true, canonical_cld, _is_running)
     } else {
         match material {
             SurfaceMaterial::Concrete => (147, 147), // 11001 (0x2AF9: James default concrete/stone step)
@@ -51,6 +56,32 @@ pub const fn footstep_sddata_indices(
             SurfaceMaterial::Gravel => (150, 150),   // 11004 (0x2AFC: James dirt / gravel crunch)
             SurfaceMaterial::Blood => (148, 148),    // 11003 (0x2AFB: James wet / blood step)
         }
+    }
+}
+
+/// Resolves exact `(left_step_sddata_idx, right_step_sddata_idx)` from a raw `.cld`
+/// `FloorTriangle::material` ID (`0..=12`).
+///
+/// For playable Maria (`is_maria == true`), delegates directly to
+/// [`sh2_core::locomotion::maria_footstep_se_id_for_cld_material`] (`sh2pc.exe` `FUN_00549500`
+/// `0x00549500`, jump table `0x549828`) + [`resolve_se_id_to_sddata_index`] so `.cld 3, 4, 9, 11`
+/// resolve verbatim to default `0x4A57` (`sddata[177]`).
+#[inline]
+pub fn footstep_sddata_indices_for_cld_material(
+    is_maria: bool,
+    cld_material: u32,
+    is_running: bool,
+) -> (usize, usize) {
+    if is_maria {
+        let se_id = sh2_core::locomotion::maria_footstep_se_id_for_cld_material(cld_material);
+        let idx = resolve_se_id_to_sddata_index(u32::from(se_id)).unwrap_or(177);
+        (idx, idx)
+    } else {
+        footstep_sddata_indices(
+            false,
+            SurfaceMaterial::from_cld_material(cld_material),
+            is_running,
+        )
     }
 }
 

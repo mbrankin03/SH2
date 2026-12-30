@@ -1,6 +1,15 @@
-//! Per-state locomotion dynamics (`m3_play_3d.c` / `m3_play_common.c`).
+//! Per-state locomotion dynamics (`m3_play_3d.c` / `m3_play_2d.c` / `m3_play_common.c`).
 //!
-//! Extracted from `locomotion/mod.rs` to keep state kinematics isolated and readable (`AGENTS.md` Rule 2).
+//! Extracted from `locomotion/mod.rs` and split from `footsteps.rs` to stay well under the
+//! 500 LOC modularity target (`AGENTS.md` Rule 2).
+
+mod footsteps;
+
+pub use footsteps::{
+    dispatch_player_footstep_sfx, maria_footstep_se_id_for_cld_material,
+    maria_lower_footstep_schedule, maria_wall_f_foot_slots, MariaLowerFootstepSlot,
+    PlayerFootstepDispatch,
+};
 
 use std::f32::consts::PI;
 
@@ -11,10 +20,9 @@ use super::control_2d::{
 use super::tables::{
     state_bit, DIRECTION_OFFSET_EASE_RUN_RAD_PER_SEC, DIRECTION_OFFSET_EASE_WALK_RAD_PER_SEC,
     GREAT_KNIFE_BACK_SPEEDS, GREAT_KNIFE_QUICK_TURN_SPEED_RAD_PER_SEC, GREAT_KNIFE_STRAFE_SPEEDS,
-    GREAT_KNIFE_WALK_SPEEDS, HEEL_STRIKE_FRAMES_GREAT_KNIFE, HEEL_STRIKE_FRAMES_STANDARD,
-    HEEL_STRIKE_FRAMES_TURN, MIN_FOOTSTEP_INTERVAL_SECS, QUICK_TURN_SPEED_RAD_PER_SEC,
-    WATER_TURN_MULTIPLIER,
+    GREAT_KNIFE_WALK_SPEEDS, QUICK_TURN_SPEED_RAD_PER_SEC, WATER_TURN_MULTIPLIER,
 };
+use super::transitions::WallFStopPhase;
 use super::{LocomotionInput, LocomotionState, PlayerLocomotionController};
 
 /// Intermediate per-tick kinematic output from [`PlayerLocomotionController::execute_state_dynamics`].
@@ -27,7 +35,7 @@ pub(crate) struct StateDynamicsOutput {
 }
 
 impl PlayerLocomotionController {
-    /// Executes the active lower-body state dynamics (`m3_play_3d.c` / `m3_play_common.c`).
+    /// Executes the active lower-body state dynamics (`m3_play_3d.c` / `m3_play_2d.c` / `m3_play_common.c`).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn execute_state_dynamics(
         &mut self,
@@ -40,7 +48,6 @@ impl PlayerLocomotionController {
         stamina_limit: f32,
         is_tank: bool,
     ) -> StateDynamicsOutput {
-        // 3. Execute State Dynamics & Speeds (`m3_play_3d.c` / `m3_play_common.c`)
         let target_offset;
         let mut offset_ease_rate = DIRECTION_OFFSET_EASE_WALK_RAD_PER_SEC;
         let mut snap_offset_directly = false;
@@ -282,7 +289,6 @@ impl PlayerLocomotionController {
                     // Run1 (`0x00117ec0`): ZERO stamina drain!
                     self.ramp_speed(target, 3.0, 3.0, dt);
                     if !input.is_digital_input {
-                        // Analog Run1 floor 2.0, then capped at target (`0x00117ec0` lines 1328-1335)
                         if self.speed_mps < 2.0 {
                             self.speed_mps = 2.0;
                         }
@@ -296,18 +302,15 @@ impl PlayerLocomotionController {
                             & !state_bit(LocomotionState::Run1);
                     }
                 } else if self.state == LocomotionState::Run2 {
-                    // Run2 (`0x001183a0`): drains stamina only when Ampoule is NOT active
                     if !input.ampoule_active {
                         self.stamina_frames += dt * 30.0;
                     }
                     self.ramp_speed(target, 3.0, 3.0, dt);
-                    // Analog speed-drop downgrade Run2 -> Run1 (`0x001183a0` line 1465)
                     if !input.is_digital_input && self.speed_mps <= 3.5 {
                         self.allowed_states = (self.allowed_states
                             | state_bit(LocomotionState::Run1))
                             & !state_bit(LocomotionState::Run2);
                     }
-                    // Upgrade Run2 -> Run3 (`0x001183a0` lines 1469, 1504): requires `!in_water`
                     if self.speed_mps >= 4.0
                         && self.stamina_frames < stamina_limit
                         && !input.in_water
@@ -317,12 +320,10 @@ impl PlayerLocomotionController {
                             & !state_bit(LocomotionState::Run2);
                     }
                 } else {
-                    // Run3 (`0x001189d0`): drains stamina only when Ampoule is NOT active
                     if !input.ampoule_active {
                         self.stamina_frames += dt * 30.0;
                     }
                     self.ramp_speed(target, 3.0, 3.0, dt);
-                    // Downgrade Run3 -> Run2 on stamina exhaustion OR analog speed drop <= 4.0 (`0x001189d0` lines 1591, 1615)
                     if self.stamina_frames >= stamina_limit
                         || (!input.is_digital_input && self.speed_mps <= 4.0)
                     {
@@ -350,8 +351,6 @@ impl PlayerLocomotionController {
                     self.stamina_frames += dt * 30.0;
                 }
                 if !is_tank && !input.is_digital_input {
-                    // `lower_lsrun_2d` (`0x00112be0` lines 867-871) / `lower_rsrun_2d` (`0x00112d80` lines 909-913):
-                    // analog `stick_mag * 3.8`, multiplied by `0.9` in water (`DAT_003c7f44 == 1`).
                     let water_mul = if input.in_water {
                         STRAFE_RUN_2D_ANALOG_WATER_MULTIPLIER
                     } else {
@@ -400,33 +399,44 @@ impl PlayerLocomotionController {
             }
             LocomotionState::WallF => {
                 // `SLUS_202.28` `lower_wall_f_2d` (`0x001132c0`) / `lower_wall_f_3d` (`0x0011a170`)
-                // & `sh2pc.exe` `FUN_00547eb0` (`0x00547eb0`, `sh2pc_00540000.c:4791-4823`) /
-                // `FUN_0054e310` (`0x0054e310`, `sh2pc_00540000.c:7614-7656`):
+                // & `sh2pc.exe` `FUN_00547eb0` (`0x00547eb0`) / `FUN_0054e310` (`0x0054e310`):
                 // - Playable Maria (`0x10e`): frames `0..=3` keep speed; frames `>= 4` zero speed
                 //   and skip James's frames `5..=9` backward recoil & offset flip.
-                // - James: frame `4` or `> 9` zeroes speed; frames `5..=9` recoil opposite entry
-                //   at `+5.0 m/s^2` up to `1.2 m/s`.
+                // - James (3D/Tank or modern First-Person `use_3d_wall_f_recoil`): frame `4` (or
+                //   variable-`dt` crossing over frame `4`) or `> 9` zeroes speed; frames `5..=9`
+                //   flip `direction_offset` (`+PI/2`, `-PI/2`, `-PI`) and ramp speed at `+5.0 m/s^2`
+                //   up to `1.2 m/s`.
+                // - James (Vanilla 2D): identical speed ramp, but NEVER flips `direction_offset` (`+0xb4`).
                 let wf_frame = self.wall_f_frame as u32;
+                let crossed_frame_4 =
+                    wf_frame >= 4 && self.wall_f_stop_phase == WallFStopPhase::Pending;
                 if input.is_playable_maria {
                     if wf_frame >= 4 {
                         self.speed_mps = 0.0;
+                        self.wall_f_stop_phase = WallFStopPhase::Zeroed;
                     }
                     target_offset = self.direction_offset;
-                } else if wf_frame == 4 || wf_frame > 9 {
+                } else if crossed_frame_4 || wf_frame == 4 || wf_frame > 9 {
                     self.speed_mps = 0.0;
+                    self.wall_f_stop_phase = WallFStopPhase::Zeroed;
                     target_offset = self.direction_offset;
                 } else if (5..=9).contains(&wf_frame) {
-                    target_offset = match self.prev_state {
-                        LocomotionState::StrafeLeftRun => PI * 0.5,
-                        LocomotionState::StrafeRightRun => -PI * 0.5,
-                        _ => -PI,
-                    };
-                    snap_offset_directly = true;
+                    if is_tank || input.use_3d_wall_f_recoil {
+                        target_offset = match self.prev_state {
+                            LocomotionState::StrafeLeftRun => PI * 0.5,
+                            LocomotionState::StrafeRightRun => -PI * 0.5,
+                            _ => -PI,
+                        };
+                        snap_offset_directly = true;
+                    } else {
+                        target_offset = self.direction_offset;
+                    }
                     self.speed_mps = (self.speed_mps + 5.0 * dt).min(1.2);
                 } else {
                     target_offset = self.direction_offset;
                 }
                 effective_speed_mps = self.speed_mps;
+                self.wall_f_prev_frame = self.wall_f_frame;
                 self.wall_f_frame += dt * 30.0;
             }
             LocomotionState::Fall => {
@@ -467,83 +477,5 @@ impl PlayerLocomotionController {
             yaw_rate,
             effective_speed_mps,
         }
-    }
-
-    /// Advances the 24-frame gait footstep cadence (`SLUS_202.28` `Chacter/m3_play_efect.c`
-    /// `PlayerCheckSoundLower` `0x002843f0:254-272`, `sh2pc.exe` `0x54A9A0` / `0x5495C0`).
-    ///
-    /// - `TurnLeft` / `TurnRight` (`DAT_003c7f51 == 6 || 7`): heel-strike frames `6` & `13` (`0xd`), volume `0.5`.
-    /// - Moving states (`8..=16`) with Great Knife (`DAT_003c8408 == 8`): heel-strike frames `3` & `14` (`0xe`).
-    /// - Moving states (`8..=16`) standard: heel-strike frames `5` & `17` (`0x11`).
-    /// - Volume: `0.8` (`0x3f4ccccd`) when running (`10 < DAT_003c7f51`), `0.5` (`0x3f000000`) otherwise.
-    /// - `enable_double_footstep_fix`: gates the `0.20 s` `SH2:EE DoubleFootstepFix.cpp` cooldown
-    ///   (off in strict 1:1 Vanilla PS2 mode).
-    pub(crate) fn step_footsteps(
-        &mut self,
-        dt: f32,
-        is_great_knife: bool,
-        enable_double_footstep_fix: bool,
-    ) -> (bool, f32) {
-        self.footstep_cooldown = (self.footstep_cooldown - dt).max(0.0);
-        let mut footstep_triggered = false;
-        let footstep_volume = if self.state.is_running() { 0.8 } else { 0.5 };
-        let is_turning_in_place = matches!(
-            self.state,
-            LocomotionState::TurnLeft | LocomotionState::TurnRight
-        );
-
-        if (self.state.is_moving() && self.speed_mps > 0.1) || is_turning_in_place {
-            let effective_anim_fps = match self.state {
-                LocomotionState::Walk => {
-                    let ty = (self.speed_mps / 1.5).clamp(0.0, 1.0);
-                    (512.0 + 896.0 * ty) / 2048.0 * 30.0
-                }
-                LocomotionState::Back => {
-                    let ty = (self.speed_mps / 1.2).clamp(0.0, 1.0);
-                    (512.0 + 1024.0 * ty) / 2048.0 * 30.0
-                }
-                LocomotionState::StrafeLeftWalk | LocomotionState::StrafeRightWalk => 22.5,
-                LocomotionState::Run1 => 22.5,
-                LocomotionState::Run2 => 26.25,
-                LocomotionState::Run3
-                | LocomotionState::StrafeLeftRun
-                | LocomotionState::StrafeRightRun => 30.0,
-                _ => 20.625,
-            };
-            let stride_freq = effective_anim_fps / 24.0;
-            let prev_phase = self.footstep_phase;
-            self.footstep_phase += dt * stride_freq;
-
-            let [frame1, frame2] = if is_turning_in_place {
-                HEEL_STRIKE_FRAMES_TURN
-            } else if is_great_knife {
-                HEEL_STRIKE_FRAMES_GREAT_KNIFE
-            } else {
-                HEEL_STRIKE_FRAMES_STANDARD
-            };
-            let heel_strike_1 = frame1 / 24.0;
-            let heel_strike_2 = frame2 / 24.0;
-
-            let crossed_heel_strike = (prev_phase < heel_strike_1
-                && self.footstep_phase >= heel_strike_1)
-                || (prev_phase < heel_strike_2 && self.footstep_phase >= heel_strike_2)
-                || (self.footstep_phase >= 1.0 + heel_strike_1);
-
-            if self.footstep_phase >= 1.0 {
-                self.footstep_phase %= 1.0;
-            }
-
-            let cooldown_ok = !enable_double_footstep_fix || self.footstep_cooldown <= 0.0;
-            if crossed_heel_strike && cooldown_ok {
-                footstep_triggered = true;
-                if enable_double_footstep_fix {
-                    self.footstep_cooldown = MIN_FOOTSTEP_INTERVAL_SECS;
-                }
-            }
-        } else {
-            self.footstep_phase = 0.0;
-        }
-
-        (footstep_triggered, footstep_volume)
     }
 }

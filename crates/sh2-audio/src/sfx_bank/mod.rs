@@ -32,8 +32,8 @@ mod sddata_table_stage;
 mod spatial;
 
 pub use lookup::{
-    footstep_sddata_indices, resolve_se_id_to_sddata_index, resolve_se_id_to_voice_afs_index,
-    SE_ID_TO_VOICE_AFS_INDEX,
+    footstep_sddata_indices, footstep_sddata_indices_for_cld_material,
+    resolve_se_id_to_sddata_index, resolve_se_id_to_voice_afs_index, SE_ID_TO_VOICE_AFS_INDEX,
 };
 pub use spatial::{
     build_ps2_wvs_matrix, compute_se_call_pos_distance_f, compute_se_call_pos_spatial,

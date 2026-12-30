@@ -1,7 +1,10 @@
 //! 2D HUD telemetry overlay for the 8-Material Surface Footstep & 3D SFX Attenuation Test Chamber (`SH2-61`).
 
 use crate::state::AppState;
-use sh2_audio::{compute_se_call_pos_distance_f, footstep_sddata_indices};
+use sh2_audio::{
+    compute_se_call_pos_distance_f, footstep_sddata_indices,
+    footstep_sddata_indices_for_cld_material,
+};
 use sh2_core::SurfaceMaterial;
 
 pub(super) fn render_hud(
@@ -59,7 +62,11 @@ pub(super) fn render_hud(
         true,
     );
 
-    let (step_l, step_r) = footstep_sddata_indices(state.active_maria, active_mat, is_running);
+    let (step_l, step_r) = footstep_sddata_indices_for_cld_material(
+        state.active_maria,
+        state.sim_core.active_floor_cld_material,
+        is_running,
+    );
     state.menu_rasterizer.draw_text(
         &format!(
             "CHARACTER [C]: {} | FLOOR SURFACE: {:?} ({}) | GAIT: {} | Footstep Pair: sddata[{}, {}] | Total Steps: {}",

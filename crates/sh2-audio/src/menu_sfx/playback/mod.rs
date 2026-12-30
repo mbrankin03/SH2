@@ -9,7 +9,10 @@ use super::{slice_prepared_sfx_time_range, MenuAudioBank, SoundCueKind};
 use crate::beta_audio_catalog::{
     CutSfxCatalogEntry, LAURA_LETTER_VOICEOVER_SLICES, VOICE_AFS_LAURA_LETTER_INDEX,
 };
-use crate::sfx_bank::{footstep_sddata_indices, resolve_se_id_to_voice_afs_index};
+use crate::sfx_bank::{
+    footstep_sddata_indices, footstep_sddata_indices_for_cld_material,
+    resolve_se_id_to_voice_afs_index,
+};
 use crate::{AudioEngine, AudioError};
 
 impl MenuAudioBank {
@@ -181,7 +184,37 @@ impl MenuAudioBank {
         is_running: bool,
         volume: f32,
     ) -> Result<(usize, Option<StaticSoundHandle>), AudioError> {
-        let (left_idx, right_idx) = footstep_sddata_indices(is_maria, material, is_running);
+        let pair = footstep_sddata_indices(is_maria, material, is_running);
+        self.play_footstep_pair(engine, pair, volume, material)
+    }
+
+    /// Plays a footstep resolved directly from a raw `.cld` `FloorTriangle::material` ID (`0..=12`)
+    /// so playable Maria (`0x10e`, `FUN_00549500` `0x549828`) maps `.cld 3, 4, 9, 11` verbatim to
+    /// `0x4A57` (`sddata[177]`).
+    pub fn play_footstep_for_cld_material(
+        &mut self,
+        engine: &mut AudioEngine,
+        is_maria: bool,
+        cld_material: u32,
+        is_running: bool,
+        volume: f32,
+    ) -> Result<(usize, Option<StaticSoundHandle>), AudioError> {
+        let pair = footstep_sddata_indices_for_cld_material(is_maria, cld_material, is_running);
+        self.play_footstep_pair(
+            engine,
+            pair,
+            volume,
+            SurfaceMaterial::from_cld_material(cld_material),
+        )
+    }
+
+    fn play_footstep_pair(
+        &mut self,
+        engine: &mut AudioEngine,
+        (left_idx, right_idx): (usize, usize),
+        volume: f32,
+        material: SurfaceMaterial,
+    ) -> Result<(usize, Option<StaticSoundHandle>), AudioError> {
         let chosen_idx = if self.step_parity {
             right_idx
         } else {

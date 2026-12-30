@@ -183,10 +183,16 @@ fn sh2_462_wall_f_maria_skips_recoil_and_zeroes_from_frame_4() {
                 );
             }
 
-            let expected_james_offset = match prev {
-                LocomotionState::StrafeLeftRun => PI * 0.5,
-                LocomotionState::StrafeRightRun => -PI * 0.5,
-                _ => -PI,
+            let expected_james_offset = if is_tank {
+                match prev {
+                    LocomotionState::StrafeLeftRun => PI * 0.5,
+                    LocomotionState::StrafeRightRun => -PI * 0.5,
+                    _ => -PI,
+                }
+            } else {
+                // `SLUS_202.28` `lower_wall_f_2d` (`0x001132c0`) / `sh2pc.exe` `FUN_00547eb0` (`0x00547eb0`):
+                // 2D WallF never flips `direction_offset` (`+0xb4`).
+                0.25
             };
             assert!(
                 james.speed_mps > 0.7 && james.speed_mps <= 1.2 + 1e-4,

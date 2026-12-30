@@ -33,10 +33,10 @@ pub(in super::super) fn update_listener_acoustics_and_footsteps(state: &mut AppS
         state.sim_core.footstep_triggered_since_last_poll = false;
         let is_running = state.sim_core.last_locomotion.state.is_running();
         if let (Some(eng), Some(bank)) = (state.audio_engine.as_mut(), state.audio_bank.as_mut()) {
-            let _ = bank.play_footstep(
+            let _ = bank.play_footstep_for_cld_material(
                 eng,
                 state.active_maria,
-                state.sim_core.active_floor_material,
+                state.sim_core.active_floor_cld_material,
                 is_running,
                 state.sim_core.last_locomotion.footstep_volume,
             );

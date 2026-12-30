@@ -14,8 +14,17 @@ use super::oscillation::RotationReprojection;
 use super::prefetch::configure_room_environment;
 use super::report::VisualSweepMode;
 
-/// Micro-walk forward step per frame in PS2 world millimeters (`SH2-290`).
-pub const MICRO_WALK_MM_PER_TICK: f32 = 2.0;
+/// Micro-walk forward step per frame in PS2 world millimeters (`SH2-290`, `SH2-484`).
+///
+/// Set to `0.0` (pure yaw pan) because [`RotationReprojection::from_views`] strips camera
+/// translation (`m.w_axis = Vec4::W`), forming an exact 2D pure-rotation homography. Non-zero
+/// forward translation (`2.0 mm/tick`) violated that assumption on near-field geometry, creating
+/// false-positive parallax oscillation on static grazing walls and foreground grates (`ma13`
+/// Enhanced `50.03 -> 11.81`, `ps109` Vanilla/Enhanced `41.30/51.19 -> 16.45/16.74`, `rr41`
+/// Vanilla `32.67 -> 26.89`, `rr25` Vanilla `31.59 -> 27.52`, `ps113` Enhanced `33.05 -> 23.24`,
+/// `rr49` Enhanced `31.45 -> 25.22`), while pure `+0.5°/tick` yaw rotation still shifts clip
+/// depth and subpixel sampling every frame to catch Z-fighting, dropouts, and alpha-test flicker.
+pub const MICRO_WALK_MM_PER_TICK: f32 = 0.0;
 
 /// Deterministic yaw pan per frame in degrees (`SH2-290`).
 pub const MICRO_PAN_DEG_PER_TICK: f32 = 0.5;
@@ -76,8 +85,9 @@ impl ReadbackRing {
         }
     }
 
-    /// Renders `frame_count` frames with the deterministic micro-walk (`+2 mm/tick`) + yaw pan
-    /// (`+0.5°/tick`) stimulus, overlapping GPU execution with CPU readback across the 2 slots.
+    /// Renders `frame_count` frames with the deterministic pure yaw pan (`+0.5°/tick`,
+    /// `MICRO_WALK_MM_PER_TICK = 0.0`) stimulus, overlapping GPU execution with CPU readback
+    /// across the 2 slots.
     pub(super) fn render_pipelined_sequence(
         &self,
         ctx: &RenderContext,

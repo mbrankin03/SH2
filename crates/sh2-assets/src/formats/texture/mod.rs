@@ -67,6 +67,19 @@ pub const TEX_MAGIC_BYTES: [u8; 4] = [0x01, 0x09, 0x99, 0x19];
 /// effect on the strict Vanilla PS2/PC baseline.
 pub const DEFAULT_EXCLUDED_WALL_MAP_TIDS: &[u32] = &[6239, 2003, 1929];
 
+/// World `.map` texture IDs excluded by default from 4K AI (`realesr-general-wdn-x4v3`) albedo
+/// and normal-map overrides due to severe AI-upscale corruption (`SH2-484`):
+///
+/// - `5787` (`bg/rr/rr91.map`, Lakeview Hotel 3F Room 312 balcony window panes, exclusive to
+///   `rr91.map`): `mods/sh2_4k_textures/map/5787.dds` introduces white diamond/square holes at
+///   mullion intersections, erases the top mullion bar, and degrades semi-transparent glass alpha
+///   relative to retail `data/bg/rr/rr91.map` (`zero_A 2.2% -> 10.2%`, `semi_A 22.3% -> 14.5%`).
+///   Falling back preserves the clean `sh2e/` / retail `512x512` `DXT3` texture.
+///
+/// Note: `OriginalPs2` / Vanilla mode never invokes 4K override loaders, so this denylist has zero
+/// effect on the strict Vanilla PS2/PC baseline.
+pub const DEFAULT_EXCLUDED_CORRUPT_4K_MAP_TIDS: &[u32] = &[5787];
+
 /// Decoded RGBA8 image surface.
 #[derive(Debug, Clone)]
 pub struct DecodedTexture {

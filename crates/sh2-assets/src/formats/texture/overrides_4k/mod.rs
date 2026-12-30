@@ -458,13 +458,15 @@ impl TextureLoader {
 }
 
 /// Builds the initial excluded `.map` `tex_id` set by unioning
-/// [`super::DEFAULT_EXCLUDED_WALL_MAP_TIDS`] (`SH2-455`) with any optional user
+/// [`super::DEFAULT_EXCLUDED_WALL_MAP_TIDS`] (`SH2-455`),
+/// [`super::DEFAULT_EXCLUDED_CORRUPT_4K_MAP_TIDS`] (`SH2-484`), and any optional user
 /// `exclude_map_tids.txt` entries inside `ai_4k_dir` (`SH2-225`).
 pub(super) fn initial_excluded_map_tids(
     ai_4k_dir: Option<&Path>,
 ) -> std::collections::HashSet<u32> {
     let mut out: std::collections::HashSet<u32> = super::DEFAULT_EXCLUDED_WALL_MAP_TIDS
         .iter()
+        .chain(super::DEFAULT_EXCLUDED_CORRUPT_4K_MAP_TIDS.iter())
         .copied()
         .collect();
     out.extend(load_exclude_map_tids_from_dir(ai_4k_dir));

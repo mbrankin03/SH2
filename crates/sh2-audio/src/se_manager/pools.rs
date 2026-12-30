@@ -100,7 +100,9 @@ impl SePoolManager {
     ///   otherwise `None`).
     /// - Ramps each slot's `duck_fade` toward [`se_2d_duck_target`] (`0.5` for `PausedOrMenu`,
     ///   `1.0` for `Normal | DramaDemo`) at `±dt * 0.5`.
-    /// - Auto-stops any slot whose backend voice finished (`shSdSeChange == -1`, `FUN_00516b90` lines 5114–5116).
+    /// - Auto-stops any slot whose backend voice finished (`FUN_005169f0` / `SeCallPosChange`
+    ///   returning `-1`, forwarding `FUN_00514dd0` / `shSdSeChange == -1`; `FUN_00516b90`
+    ///   lines 5112–5116).
     /// - Calls `SeCallPosChange` with `base_volume * duck_fade` and `dt * 128.0` slew limit.
     /// - Advances `timer_secs += dt`.
     pub fn tick_2d_with_finished(
@@ -162,7 +164,8 @@ impl SePoolManager {
             self.slots_2d[idx] = Some(slot);
 
             if finished_slots[idx] {
-                // `shSdSeChange` returned `-1` (`FUN_00516b90` lines 5114–5116): auto-stop and free slot.
+                // `FUN_005169f0` (`SeCallPosChange`) returned `-1` (forwarding `FUN_00514dd0` /
+                // `shSdSeChange == -1`; `FUN_00516b90` lines 5112–5116): auto-stop and free slot.
                 self.stop(se_id, actions);
                 continue;
             }

@@ -460,30 +460,27 @@ fn test_se_2d_manager_retail_two_tier_ducking_ignores_drama_demo_tier() {
     );
     assert_eq!(res, SeCallResult::Played2d { se_id: 12_009 });
 
-    // `DramaDemo` ramps `0.0 -> 0.5` after 1.0s and `0.5 -> 1.0` after 2.0s (never stalls at 0.7).
-    actions.clear();
-    pool.tick_2d(&listener, BgmDuckingMode::DramaDemo, 1.0, &mut actions);
-    assert!((pool.slots_2d[0].unwrap().duck_fade - 0.5).abs() < 1e-6);
-
-    actions.clear();
-    pool.tick_2d(&listener, BgmDuckingMode::DramaDemo, 1.0, &mut actions);
-    assert!((pool.slots_2d[0].unwrap().duck_fade - 1.0).abs() < 1e-6);
-
-    // `PausedOrMenu` ramps `1.0 -> 0.5` at `-dt * 0.5`.
-    actions.clear();
-    pool.tick_2d(&listener, BgmDuckingMode::PausedOrMenu, 0.5, &mut actions);
-    assert!((pool.slots_2d[0].unwrap().duck_fade - 0.75).abs() < 1e-6);
-
-    actions.clear();
-    pool.tick_2d(&listener, BgmDuckingMode::PausedOrMenu, 0.5, &mut actions);
-    assert!((pool.slots_2d[0].unwrap().duck_fade - 0.5).abs() < 1e-6);
-
-    // Returning from `PausedOrMenu` to `DramaDemo` ramps straight back up to `1.0` (not `0.7`).
-    actions.clear();
-    pool.tick_2d(&listener, BgmDuckingMode::DramaDemo, 0.5, &mut actions);
-    assert!((pool.slots_2d[0].unwrap().duck_fade - 0.75).abs() < 1e-6);
-
-    actions.clear();
-    pool.tick_2d(&listener, BgmDuckingMode::DramaDemo, 0.5, &mut actions);
-    assert!((pool.slots_2d[0].unwrap().duck_fade - 1.0).abs() < 1e-6);
+    // Verify both `duck_fade` and emitted `Update2d` attenuation bytes: `DramaDemo` ramps straight
+    // to `1.0` (never stalls at `0.7`), `PausedOrMenu` ducks to `0.5`, and returning to `DramaDemo`
+    // ramps back to `1.0` at `±dt * 0.5` (all steps fit within `dt * 128` slew budget).
+    for (mode, dt, expected_duck, expected_atten) in [
+        (BgmDuckingMode::DramaDemo, 1.0, 0.5, 127),
+        (BgmDuckingMode::DramaDemo, 1.0, 1.0, 0),
+        (BgmDuckingMode::PausedOrMenu, 0.5, 0.75, 63),
+        (BgmDuckingMode::PausedOrMenu, 0.5, 0.5, 127),
+        (BgmDuckingMode::DramaDemo, 0.5, 0.75, 63),
+        (BgmDuckingMode::DramaDemo, 0.5, 1.0, 0),
+    ] {
+        actions.clear();
+        pool.tick_2d(&listener, mode, dt, &mut actions);
+        assert!((pool.slots_2d[0].unwrap().duck_fade - expected_duck).abs() < 1e-6);
+        assert_eq!(
+            actions,
+            vec![SeBackendAction::Update2d {
+                se_id: 12_009,
+                direction_deg: 0,
+                attenuation_byte: expected_atten,
+            }]
+        );
+    }
 }

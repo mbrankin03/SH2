@@ -18,7 +18,9 @@
 //!
 //! # Prototype (`SLUS_202.28`) vs. Retail PC (`sh2pc.exe`) Drift
 //! - In `SLUS_202.28` (`Se2dManager` `0x001932f0`), 2D managed sounds duck to `0.5` during pause/menus,
-//!   `0.7` during non-exempt drama demos, and `1.0` otherwise, ramping at `±dt`.
+//!   `0.7` during non-exempt drama demos, and `1.0` otherwise, ramping at `±dt` (note that
+//!   `0x0019339c..0x001933a0` included an explicit, redundant `_DAT_010f0888 == 0x0e` bypass; retail
+//!   `sh2pc.exe` excludes `0x0e` implicitly since `0x0e > 9`).
 //! - In retail `sh2pc.exe` (`FUN_00516b90` `0x00516b90`, verified at `0x00516c72..0x00516c8b`),
 //!   `Se2dManager` dropped the `DramaDemoNumber()` `0.7` tier (`0.5` strictly for `game_mode` in
 //!   `5..=9`, `1.0` otherwise) and slowed the ramp to `±dt * 0.5` (`ds:0x0062fe1c`). This module

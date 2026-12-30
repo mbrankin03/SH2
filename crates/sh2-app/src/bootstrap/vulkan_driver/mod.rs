@@ -23,11 +23,13 @@ use boot_guard::{BootGuardDecision, DriverFallbackReason, VulkanBootGuard};
 /// Callers **must** invoke [`Self::mark_device_ready`] immediately after `adapter.request_device`
 /// succeeds so `vulkan_driver_pending.flag` is cleared on a healthy boot.
 pub struct VulkanInstanceInit {
-    /// Active Vulkan [`wgpu::Instance`] (either custom Adreno ICD or stock system Vulkan).
+    /// Active [`wgpu::Instance`] (either a custom Adreno Vulkan ICD or the stock system GPU
+    /// backend selected via [`stock_gpu_backends`]).
     pub instance: wgpu::Instance,
     /// `true` if a custom Adreno Vulkan ICD was loaded via `libadrenotools`.
     pub using_custom_driver: bool,
-    /// Structured reason when stock Vulkan was selected instead of a custom driver.
+    /// Structured reason when the stock system GPU backend was selected instead of a custom
+    /// Adreno Vulkan driver.
     pub fallback_reason: Option<DriverFallbackReason>,
     guard: VulkanBootGuard,
 }
@@ -54,12 +56,21 @@ pub fn resolve_app_data_dir() -> PathBuf {
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
 }
 
-/// Creates the application's Vulkan [`wgpu::Instance`], consulting [`VulkanBootGuard`] and
-/// attempting `libadrenotools` custom driver injection when configured on Android (`SH2-299`).
+/// Returns the stock GPU backends (`wgpu::Backends::PRIMARY`: Metal on macOS, DX12/Vulkan on
+/// Windows, Vulkan on Linux/Android) used whenever a custom Adreno Vulkan ICD is not loaded
+/// (`native-upgrade`, `SH2-507`).
+#[must_use]
+pub const fn stock_gpu_backends() -> wgpu::Backends {
+    wgpu::Backends::PRIMARY
+}
+
+/// Creates the application's [`wgpu::Instance`], consulting [`VulkanBootGuard`] and attempting
+/// `libadrenotools` custom Adreno Vulkan driver injection when configured on Android (`SH2-299`).
 ///
-/// Always falls back cleanly to the stock system Vulkan driver (`wgpu::Instance::new`) on desktop
-/// platforms, when no custom driver is configured, when a previous boot crashed with the sentinel
-/// still armed, or when custom driver loading returns a recoverable error.
+/// Always falls back cleanly to the stock system GPU backend ([`stock_gpu_backends`]: Metal on
+/// macOS, DX12/Vulkan on Windows, Vulkan on Linux/Android) on desktop platforms, when no custom
+/// driver is configured, when a previous boot crashed with the sentinel still armed, or when
+/// custom driver loading returns a recoverable error (`SH2-507`).
 pub fn create_vulkan_instance(
     app_data_dir: &Path,
     custom_driver_path: Option<&str>,
@@ -103,13 +114,13 @@ pub fn create_vulkan_instance(
                         other => DriverFallbackReason::LoadFailed(other.to_string()),
                     };
                     tracing::warn!(
-                        "[VulkanDriver] Custom driver load fell back to stock Vulkan ({:?}); clearing armed sentinel.",
+                        "[VulkanDriver] Custom driver load fell back to stock GPU backend ({:?}); clearing armed sentinel.",
                         reason
                     );
                     // Clean recoverable error (process did not crash): clear the armed sentinel.
                     guard.mark_device_ready();
                     VulkanInstanceInit {
-                        instance: create_stock_vulkan_instance(),
+                        instance: create_stock_gpu_instance(),
                         using_custom_driver: false,
                         fallback_reason: Some(reason),
                         guard,
@@ -123,19 +134,19 @@ pub fn create_vulkan_instance(
                     crashed_driver_path,
                 } => {
                     tracing::warn!(
-                        "[VulkanBootGuard] Previous boot crashed while initializing custom Vulkan driver ({:?}); automatically falling back to stock system Vulkan.",
+                        "[VulkanBootGuard] Previous boot crashed while initializing custom Vulkan driver ({:?}); automatically falling back to stock system GPU backend.",
                         crashed_driver_path
                     );
                 }
                 DriverFallbackReason::DriverFileMissing(path) => {
                     tracing::warn!(
-                        "[VulkanDriver] Configured custom Vulkan driver not found at {:?}; falling back to stock system Vulkan.",
+                        "[VulkanDriver] Configured custom Vulkan driver not found at {:?}; falling back to stock system GPU backend.",
                         path
                     );
                 }
                 DriverFallbackReason::SentinelWriteFailed(err) => {
                     tracing::warn!(
-                        "[VulkanBootGuard] Could not write sentinel file ({}); falling back to stock system Vulkan.",
+                        "[VulkanBootGuard] Could not write sentinel file ({}); falling back to stock system GPU backend.",
                         err
                     );
                 }
@@ -144,7 +155,7 @@ pub fn create_vulkan_instance(
                 | DriverFallbackReason::LoadFailed(_) => {}
             }
             VulkanInstanceInit {
-                instance: create_stock_vulkan_instance(),
+                instance: create_stock_gpu_instance(),
                 using_custom_driver: false,
                 fallback_reason: Some(reason),
                 guard,
@@ -153,9 +164,23 @@ pub fn create_vulkan_instance(
     }
 }
 
-fn create_stock_vulkan_instance() -> wgpu::Instance {
+fn create_stock_gpu_instance() -> wgpu::Instance {
     wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::VULKAN,
+        backends: stock_gpu_backends(),
         ..Default::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stock_gpu_backends_uses_primary_metal_dx12_and_vulkan() {
+        let backends = stock_gpu_backends();
+        assert_eq!(backends, wgpu::Backends::PRIMARY);
+        assert!(backends.contains(wgpu::Backends::METAL));
+        assert!(backends.contains(wgpu::Backends::DX12));
+        assert!(backends.contains(wgpu::Backends::VULKAN));
+    }
 }

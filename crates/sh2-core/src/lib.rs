@@ -16,6 +16,7 @@ pub mod endings;
 pub mod event_camera;
 pub mod events;
 pub mod fog;
+pub mod fs_atomic;
 pub mod input;
 pub mod inventory;
 pub mod lighting;

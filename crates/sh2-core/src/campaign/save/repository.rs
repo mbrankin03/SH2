@@ -74,7 +74,11 @@ impl ClearDataProfile {
         let json = serde_json::to_string_pretty(self)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         fs::write(&tmp, json)?;
-        fs::rename(&tmp, path)
+        if let Err(err) = crate::fs_atomic::rename_replacing_with_retry(&tmp, &path) {
+            let _ = fs::remove_file(&tmp);
+            return Err(err);
+        }
+        Ok(())
     }
 }
 

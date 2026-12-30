@@ -261,7 +261,7 @@ pub fn write_cache_atomic(path: &Path, blob: &[u8]) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&tmp_path);
         return Err(err);
     }
-    if let Err(err) = std::fs::rename(&tmp_path, path) {
+    if let Err(err) = sh2_core::fs_atomic::rename_replacing_with_retry(&tmp_path, path) {
         let _ = std::fs::remove_file(&tmp_path);
         return Err(err);
     }

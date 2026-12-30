@@ -14,7 +14,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 40,
+            OptionsTab::Video => 42,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     14
@@ -353,6 +353,20 @@ impl OptionsMenu {
                         .clone()
                         .unwrap_or_else(|| "Auto (Primary)".into()),
                 ),
+            )),
+            40 => Some((
+                "Outdoor Tile Streaming",
+                Cow::Borrowed(v.outdoor_streaming_mode.label()),
+            )),
+            41 => Some((
+                "Bullet Spark Flash Lights",
+                Cow::Borrowed(if !v.enable_spark_flash_lights {
+                    "OFF (PS2 1:1)"
+                } else if v.clustered_lighting {
+                    "ON (Native)"
+                } else {
+                    "ON (Needs Clustered)"
+                }),
             )),
             _ => None,
         }

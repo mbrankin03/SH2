@@ -354,7 +354,7 @@ pub(super) fn draw_options_rows(
 }
 
 /// Reduces `base_size` down to `min_size` in O(1) font-size steps so `text` fits within `max_width` pixels.
-pub(super) fn fit_value_font_size(
+pub(crate) fn fit_value_font_size(
     font: &AtlasFont,
     text: &str,
     base_size: usize,

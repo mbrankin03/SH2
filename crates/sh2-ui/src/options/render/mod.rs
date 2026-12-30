@@ -20,7 +20,8 @@ pub use fingerprint::options_render_fingerprint;
 pub(crate) use help_text::option_help_text;
 use primitives::draw_look_cur_bar;
 pub use primitives::draw_polygon;
-use rows::{draw_options_rows, fit_value_font_size, RowLayout};
+pub(crate) use rows::fit_value_font_size;
+use rows::{draw_options_rows, RowLayout};
 
 /// Draws the authentic options screen matching PS2 `Item/otn_option.c` (`look_board` `0x002171a0`,
 /// `option_font` `0x0021a320`, `look_cur` `0x002184e0`, `look_bgm`/`look_se` `0x002159d0`/`0x00216500`,

@@ -215,14 +215,19 @@ impl RoomController for SurfaceSfxRoomController {
                 if state.sim_core.footstep_triggered_since_last_poll {
                     state.sim_core.footstep_triggered_since_last_poll = false;
                     let mat = state.sim_core.active_floor_material;
+                    let cld_mat = state.sim_core.active_floor_cld_material;
                     let is_running = state.sim_core.last_locomotion.state.is_running();
                     let vol = state.sim_core.last_locomotion.footstep_volume;
                     if let (Some(eng), Some(bank)) =
                         (state.audio_engine.as_mut(), state.audio_bank.as_mut())
                     {
-                        if let Ok((sd_idx, _)) =
-                            bank.play_footstep(eng, state.active_maria, mat, is_running, vol)
-                        {
+                        if let Ok((sd_idx, _)) = bank.play_footstep_for_cld_material(
+                            eng,
+                            state.active_maria,
+                            cld_mat,
+                            is_running,
+                            vol,
+                        ) {
                             state.surface_sfx_room.last_footstep_sddata_idx = sd_idx;
                             state.surface_sfx_room.footstep_counter += 1;
                             state.surface_sfx_room.last_triggered_desc = format!(

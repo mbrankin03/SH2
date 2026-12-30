@@ -87,6 +87,10 @@ pub struct SimulationCore {
     pub last_locomotion: LocomotionOutput,
     /// Active surface material sampled from the `.cld` floor triangle beneath the player's feet (`SH2-61`).
     pub active_floor_material: SurfaceMaterial,
+    /// Raw `.cld` `FloorTriangle::material` ID (`0..=12`) beneath the player's feet so playable
+    /// Maria (`0x10e`, `sh2pc.exe` `FUN_00549500` `0x00549500` jump table `0x549828`) maps
+    /// `.cld 3, 4, 9, 11` to default `0x4A57` without lossy `SurfaceMaterial` bucketing (`SH2-482`).
+    pub active_floor_cld_material: u32,
     /// Unit floor surface normal sampled from `.cld` beneath the player's feet (`SLUS_202.28`
     /// `clCheckHitEyesOnlyFloor` `Chacter/m3_play.c:884-894` `_DAT_003c8140`), fed into
     /// `PlayerUpdatePosition3D` (`0x0011c340`, `Chacter/m3_play_3d.c:3039-3042`) for `cos(nx)^2`
@@ -213,6 +217,7 @@ impl SimulationCore {
                 footstep_volume: 0.5,
             },
             active_floor_material: SurfaceMaterial::Concrete,
+            active_floor_cld_material: 0,
             active_floor_normal: Vec3::new(0.0, -1.0, 0.0),
             footstep_triggered_since_last_poll: false,
             blood_footstep_triggered: false,

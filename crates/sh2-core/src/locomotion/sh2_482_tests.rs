@@ -3,8 +3,9 @@
 //!    `prepare_locomotion_for_camera()` builders, plus Maria `750.0` mm vs James `900.0` mm ray length.
 //! 2. 2D James `WallF` offset-flip parity (`lower_wall_f_2d` `0x001132c0` / `FUN_00547eb0` `0x00547eb0`)
 //!    vs 3D (`lower_wall_f_3d` `0x0011a170` / `FUN_0054e310` `0x0054e310`) and variable-`dt` frame-4 crossing.
-//! 3. Playable Maria (`0x10e`) footstep & upper-body SFX dispatch (`FUN_0054b590` `0x0054b590`,
-//!    `FUN_00549500` `0x00549500`, `FUN_005498b0` `0x005498b0`).
+//! 3. Playable Maria (`0x10e`) lower footstep dispatch (`FUN_0054b590` `0x0054b590` ->
+//!    `FUN_00549500` `0x00549500`), including `WallF` non-trigger volume `0.0` and
+//!    `enable_double_footstep_fix` frame-3 cooldown behavior.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
@@ -109,6 +110,38 @@ fn sh2_482_wall_probe_uses_maria_750mm_vs_james_900mm_and_head_y_minus_830() {
     // Wall strictly below head_y = -830 mm (y_top = -600 mm) must NOT set wall_head_hit.
     let low_world = make_wall_world_z(500.0, -600.0, 200.0);
     assert!(!probe_locomotion_wall(&low_world, base_query).wall_head_hit);
+}
+
+#[test]
+fn sh2_482_latched_2d_camera_cut_probes_along_pre_cut_yaw() {
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    // Wall lies at +Z (600 mm); camera hard-cuts 180 deg to look -Z while pre-cut latch holds 0.0 rad.
+    sim.collision = make_wall_world_z(600.0, -2500.0, 200.0);
+    sim.input
+        .set_control_scheme(ControlScheme::AnalogDirectional);
+    sim.snap_player_transform(Vec3::ZERO, 0.0);
+    sim.camera.curr_snapshot.eye = Vec3::new(0.0, -1000.0, -2500.0);
+    sim.camera.curr_snapshot.target = Vec3::new(0.0, -1000.0, 0.0);
+    sim.camera.last_move_smooth = true;
+    sim.input.state.left_stick_y = 1.0;
+
+    let (in0, tank0) = sim.prepare_locomotion_for_camera();
+    sim.locomotion
+        .update(&in0, &mut sim.scenario.player_yaw, 1.0 / 60.0, tank0);
+    sim.camera.curr_snapshot.eye = Vec3::new(0.0, -1000.0, 2500.0);
+    sim.camera.curr_snapshot.target = Vec3::new(0.0, -1000.0, 0.0);
+    sim.camera.last_move_smooth = false;
+    let (in1, tank1) = sim.prepare_locomotion_for_camera();
+    sim.locomotion
+        .update(&in1, &mut sim.scenario.player_yaw, 1.0 / 60.0, tank1);
+    assert!(sim.locomotion.control_2d.latched);
+    assert!((sim.locomotion.control_2d.active_read_yaw() - 0.0).abs() < 1e-5);
+
+    let probe = sim.probe_locomotion_wall_for_tick(PI, 0.0, 1.0, false, false, false, false);
+    assert!(
+        probe.wall_head_hit,
+        "2D wall probe while latched must follow active_read_yaw (0.0 -> +Z wall)"
+    );
 }
 
 #[test]
@@ -257,7 +290,7 @@ fn sh2_482_2d_james_wall_f_preserves_offset_and_moves_along_yaw() {
 
 #[test]
 fn sh2_482_wall_f_variable_dt_zeroes_speed_when_crossing_frame_4() {
-    for &dt in &[1.0_f32 / 60.0, 1.0_f32 / 30.0, 0.05_f32] {
+    for &dt in &[1.0_f32 / 60.0, 1.0_f32 / 30.0, 1.0_f32 / 75.0, 0.05_f32] {
         let mut ctrl = PlayerLocomotionController::new();
         ctrl.state = LocomotionState::Run2;
         ctrl.enter_state(LocomotionState::WallF);
@@ -342,7 +375,8 @@ fn sh2_482_maria_lower_footstep_and_cld_switch_golden_vectors() {
         ]
     );
 
-    // Live Maria WallF fires exactly at frames 1, 3, 12, 16 with volumes [0.9, 0.8, 0.6, 0.4].
+    // Live Maria WallF fires exactly at frames 1, 3, 12, 16 with volumes [0.9, 0.8, 0.6, 0.4],
+    // returning `(false, 0.0)` on non-trigger ticks.
     let mut maria = PlayerLocomotionController::new();
     maria.state = LocomotionState::Run2;
     maria.enter_state(LocomotionState::WallF);
@@ -355,10 +389,35 @@ fn sh2_482_maria_lower_footstep_and_cld_switch_golden_vectors() {
     let vols: Vec<f32> = (0..38)
         .filter_map(|_| {
             let out = maria.update(&m_in, &mut yaw, 1.0 / 60.0, true);
-            out.footstep_triggered.then_some(out.footstep_volume)
+            if out.footstep_triggered {
+                Some(out.footstep_volume)
+            } else {
+                assert_eq!(out.footstep_volume, 0.0);
+                None
+            }
         })
         .collect();
     assert_eq!(vols, vec![0.9, 0.8, 0.6, 0.4]);
+
+    // With optional SH2:EE DoubleFootstepFix enabled, frame 3 (0.0667 s after frame 1)
+    // and frame 16 (0.1333 s after frame 12) are both < 0.20 s cooldown and debounced.
+    let mut maria_fix = PlayerLocomotionController::new();
+    maria_fix.state = LocomotionState::Run2;
+    maria_fix.enter_state(LocomotionState::WallF);
+    maria_fix.speed_mps = 3.2;
+    let mut yaw_fix = 0.0f32;
+    let m_in_fix = LocomotionInput {
+        is_playable_maria: true,
+        enable_double_footstep_fix: true,
+        ..Default::default()
+    };
+    let vols_fix: Vec<f32> = (0..38)
+        .filter_map(|_| {
+            let out = maria_fix.update(&m_in_fix, &mut yaw_fix, 1.0 / 60.0, true);
+            out.footstep_triggered.then_some(out.footstep_volume)
+        })
+        .collect();
+    assert_eq!(vols_fix, vec![0.9, 0.6]);
 
     // Maria ignores Great Knife heel-strike frames [3, 14] and uses standard [5, 17].
     let (mut maria_gk, mut james_gk) = (
@@ -387,96 +446,4 @@ fn sh2_482_maria_lower_footstep_and_cld_switch_golden_vectors() {
             .footstep_triggered
     });
     assert!(m_first.unwrap() > j_first.unwrap());
-}
-
-#[test]
-fn sh2_482_maria_upper_sfx_dispatch_golden_vectors() {
-    let q = |state, raw_cld_material| MariaUpperSfxQuery {
-        state,
-        raw_cld_material,
-    };
-    assert_eq!(
-        maria_upper_sfx_events(q(MariaUpperSfxState::Tired, 0)).map(|e| e.map(|v| (
-            v.se_id,
-            v.frame,
-            v.volume,
-            v.sets_loud_flag
-        ))),
-        [Some((0x4a5f, 1, 0.3, false)), None]
-    );
-    for (mat, se_id) in [(7, 0x2b1b), (9, 0x2b1c), (11, 0x2b1c), (0, 0x2b1a)] {
-        let ev = maria_upper_sfx_events(q(MariaUpperSfxState::WallF, mat))[0].unwrap();
-        assert_eq!((ev.se_id, ev.frame, ev.sets_loud_flag), (se_id, 4, false));
-    }
-    for (mat, se_id) in [
-        (0, 0x427e),
-        (1, 0x4284),
-        (2, 0x4282),
-        (5, 0x427f),
-        (6, 0x4281),
-        (8, 0x4283),
-        (10, 0x4280),
-        (12, 0x427e),
-    ] {
-        let ev = maria_upper_sfx_events(q(MariaUpperSfxState::FallOrDown, mat))[0].unwrap();
-        assert_eq!((ev.se_id, ev.frame, ev.volume), (se_id, 1, 0.5));
-    }
-    assert_eq!(
-        maria_upper_sfx_events(q(MariaUpperSfxState::Guard, 0))[0]
-            .unwrap()
-            .se_id,
-        0x4285
-    );
-    assert_eq!(
-        maria_upper_sfx_events(q(MariaUpperSfxState::Die, 0)).map(|e| e.map(|v| (
-            v.se_id,
-            v.frame,
-            v.volume,
-            v.sets_loud_flag
-        ))),
-        [Some((0x4289, 1, 0.7, true)), Some((0x2b3e, 1, 0.7, true))]
-    );
-    assert_eq!(
-        maria_upper_sfx_events(q(MariaUpperSfxState::Damage { is_dead: false }, 0))
-            .map(|e| e.map(|v| (v.se_id, v.frame, v.volume))),
-        [Some((0x4a60, 1, 0.7)), Some((0x2b3d, 1, 0.7))]
-    );
-    assert_eq!(
-        maria_upper_sfx_events(q(MariaUpperSfxState::Damage { is_dead: true }, 0))
-            .map(|e| e.map(|v| (v.se_id, v.frame, v.volume))),
-        [Some((0x4a61, 1, 0.7)), None]
-    );
-    assert_eq!(
-        maria_upper_sfx_events(q(MariaUpperSfxState::RevolverReload { anim_id: 0x5275 }, 0))[0]
-            .map(|v| (v.se_id, v.frame, v.volume)),
-        Some((0x2b15, 21, 0.8))
-    );
-    assert_eq!(
-        maria_upper_sfx_events(q(MariaUpperSfxState::RevolverReload { anim_id: 0x5276 }, 0))[0]
-            .map(|v| (v.se_id, v.frame, v.volume)),
-        Some((0x2b15, 26, 0.8))
-    );
-    let c3 = maria_upper_sfx_events(q(
-        MariaUpperSfxState::CleaverAttack {
-            combo_step: 3,
-            hit_target: false,
-            rand_byte: 0,
-            rand_unit: 0.5,
-            has_swing_frames: true,
-        },
-        0,
-    ));
-    assert_eq!((c3[0].unwrap().se_id, c3[0].unwrap().frame), (0x428a, 11));
-    assert_eq!(c3[1].unwrap().se_id, 0x4288);
-    assert!((c3[1].unwrap().volume - 0.35).abs() < 1e-5);
-    assert_eq!(
-        maria_upper_sfx_events(q(MariaUpperSfxState::KickOrStomp { combo_step: 6 }, 0))[0]
-            .map(|v| (v.se_id, v.frame, v.volume)),
-        Some((0x4288, 8, 0.9))
-    );
-    assert_eq!(
-        maria_upper_sfx_events(q(MariaUpperSfxState::KickOrStomp { combo_step: 7 }, 0))[0]
-            .map(|v| (v.se_id, v.frame, v.volume)),
-        Some((0x4288, 4, 0.9))
-    );
 }

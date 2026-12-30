@@ -52,10 +52,8 @@ pub use event_move::{
 
 pub use states::{
     dispatch_player_footstep_sfx, maria_footstep_se_id_for_cld_material,
-    maria_lower_footstep_schedule, maria_upper_sfx_events, maria_wall_f_foot_slots,
-    MariaLowerFootstepSlot, MariaUpperSfxEvent, MariaUpperSfxQuery, MariaUpperSfxState,
-    PlayerFootstepDispatch, MARIA_FOOTSTEP_DUST_VOLUME_THRESHOLD, MARIA_WALL_F_FOOTSTEP_FRAMES,
-    MARIA_WALL_F_FOOTSTEP_VOLUMES,
+    maria_lower_footstep_schedule, maria_wall_f_foot_slots, MariaLowerFootstepSlot,
+    PlayerFootstepDispatch,
 };
 
 pub use tables::{

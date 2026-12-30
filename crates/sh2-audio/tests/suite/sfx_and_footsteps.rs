@@ -167,6 +167,46 @@ fn test_sh2_61_se_id_lookup_and_dual_source_sfx_bank() {
         footstep_sddata_indices(true, sh2_core::SurfaceMaterial::Blood, false),
         (178, 178)
     );
+    // Raw `.cld 0..=12` lookup preserves Maria default `0x4A57` (177) for `.cld 3, 4, 9, 11`
+    // (`sh2pc.exe` `FUN_00549500` `0x00549500`, jump table `0x549828`).
+    for (cld_mat, expected_idx) in [
+        (0, 177),
+        (1, 182),
+        (2, 179),
+        (3, 177),
+        (4, 177),
+        (5, 180),
+        (6, 183),
+        (7, 184),
+        (8, 181),
+        (9, 177),
+        (10, 178),
+        (11, 177),
+        (12, 177),
+    ] {
+        assert_eq!(
+            footstep_sddata_indices_for_cld_material(true, cld_mat, false),
+            (expected_idx, expected_idx),
+            "Maria raw .cld material {cld_mat} mismatch"
+        );
+    }
+    // James `.cld` lookup remains unchanged via `SurfaceMaterial::from_cld_material`.
+    assert_eq!(
+        footstep_sddata_indices_for_cld_material(false, 3, false),
+        (150, 150)
+    );
+    assert_eq!(
+        footstep_sddata_indices_for_cld_material(false, 4, false),
+        (150, 150)
+    );
+    assert_eq!(
+        footstep_sddata_indices_for_cld_material(false, 9, false),
+        (146, 146)
+    );
+    assert_eq!(
+        footstep_sddata_indices_for_cld_material(false, 11, false),
+        (146, 146)
+    );
 
     // 3. Verify dual-source loading of `MenuAudioBank` (`Sh2eeLossless` 48 kHz vs `Ps2Original`) when retail assets exist
     let resolver = sh2_assets::AssetPathResolver::resolve();

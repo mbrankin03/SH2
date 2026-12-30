@@ -117,7 +117,8 @@ pub use se_manager::{
 };
 pub use sfx_bank::{
     build_ps2_wvs_matrix, compute_se_call_pos_distance_f, compute_se_call_pos_spatial,
-    compute_sfx_distance_param_v, footstep_sddata_indices, resolve_se_id_to_sddata_index,
+    compute_sfx_distance_param_v, footstep_sddata_indices,
+    footstep_sddata_indices_for_cld_material, resolve_se_id_to_sddata_index,
     resolve_se_id_to_voice_afs_index, se_call_pos_direction, se_call_pos_distance,
     se_call_pos_distance_f, SfxSpatialEval, SDDATA_ENTRY_COUNT, SE_DIR_CAMERA_X_OFFSET_MM,
     SE_DIR_PAN_SCALE_DEG, SE_ID_TO_SDDATA_INDEX, SE_ID_TO_VOICE_AFS_INDEX, SFX_DISTANCE_INV_SPAN,

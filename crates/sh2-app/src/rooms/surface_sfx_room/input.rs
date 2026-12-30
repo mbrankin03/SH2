@@ -60,14 +60,15 @@ pub(super) fn handle_key_input(
 
                 let mat = SurfaceMaterial::from_cld_material(pad.material_id);
                 state.sim_core.active_floor_material = mat;
+                state.sim_core.active_floor_cld_material = pad.material_id;
 
                 if let (Some(eng), Some(bank)) =
                     (state.audio_engine.as_mut(), state.audio_bank.as_mut())
                 {
-                    if let Ok((sd_idx, _)) = bank.play_footstep(
+                    if let Ok((sd_idx, _)) = bank.play_footstep_for_cld_material(
                         eng,
                         state.active_maria,
-                        mat,
+                        pad.material_id,
                         state.sim_core.input.state.is_running,
                         0.95,
                     ) {

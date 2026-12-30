@@ -112,6 +112,7 @@ pub fn probe_locomotion_wall(world: &CollisionWorld, query: WallProbeQuery) -> L
             if matches!(
                 query.current_state,
                 LocomotionState::Walk
+                    | LocomotionState::StrafeLeftWalk
                     | LocomotionState::Run1
                     | LocomotionState::Run2
                     | LocomotionState::Run3
@@ -125,6 +126,7 @@ pub fn probe_locomotion_wall(world: &CollisionWorld, query: WallProbeQuery) -> L
             if matches!(
                 query.current_state,
                 LocomotionState::Walk
+                    | LocomotionState::StrafeRightWalk
                     | LocomotionState::Run1
                     | LocomotionState::Run2
                     | LocomotionState::Run3
@@ -194,12 +196,17 @@ impl crate::simulation::SimulationCore {
         is_tank: bool,
         is_playable_maria: bool,
     ) -> LocomotionWallProbe {
+        let effective_camera_yaw = if !is_tank && self.locomotion.control_2d.latched {
+            self.locomotion.control_2d.active_read_yaw()
+        } else {
+            camera_yaw
+        };
         probe_locomotion_wall(
             &self.collision,
             WallProbeQuery {
                 player_pos: self.scenario.player_position,
                 player_yaw: self.scenario.player_yaw,
-                camera_yaw,
+                camera_yaw: effective_camera_yaw,
                 stick_x,
                 stick_y,
                 strafe_left,

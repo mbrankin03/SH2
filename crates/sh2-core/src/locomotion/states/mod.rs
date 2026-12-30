@@ -7,10 +7,8 @@ mod footsteps;
 
 pub use footsteps::{
     dispatch_player_footstep_sfx, maria_footstep_se_id_for_cld_material,
-    maria_lower_footstep_schedule, maria_upper_sfx_events, maria_wall_f_foot_slots,
-    MariaLowerFootstepSlot, MariaUpperSfxEvent, MariaUpperSfxQuery, MariaUpperSfxState,
-    PlayerFootstepDispatch, MARIA_FOOTSTEP_DUST_VOLUME_THRESHOLD, MARIA_WALL_F_FOOTSTEP_FRAMES,
-    MARIA_WALL_F_FOOTSTEP_VOLUMES,
+    maria_lower_footstep_schedule, maria_wall_f_foot_slots, MariaLowerFootstepSlot,
+    PlayerFootstepDispatch,
 };
 
 use std::f32::consts::PI;
@@ -419,9 +417,7 @@ impl PlayerLocomotionController {
                     target_offset = self.direction_offset;
                 } else if crossed_frame_4 || wf_frame == 4 || wf_frame > 9 {
                     self.speed_mps = 0.0;
-                    if wf_frame >= 4 {
-                        self.wall_f_stop_phase = WallFStopPhase::Zeroed;
-                    }
+                    self.wall_f_stop_phase = WallFStopPhase::Zeroed;
                     target_offset = self.direction_offset;
                 } else if (5..=9).contains(&wf_frame) {
                     if is_tank {

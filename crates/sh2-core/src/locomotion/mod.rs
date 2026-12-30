@@ -23,6 +23,8 @@ mod sh2_462_maria_tests;
 mod sh2_482_tests;
 #[cfg(test)]
 mod sh2_495_tests;
+#[cfg(test)]
+mod sh2_496_tests;
 mod states;
 mod tables;
 #[cfg(test)]
@@ -64,8 +66,9 @@ pub use tables::{
     GREAT_KNIFE_QUICK_TURN_SPEED_RAD_PER_SEC, GREAT_KNIFE_STRAFE_SPEEDS, GREAT_KNIFE_WALK_SPEEDS,
     HEEL_STRIKE_FRAMES_GREAT_KNIFE, HEEL_STRIKE_FRAMES_STANDARD, HEEL_STRIKE_FRAMES_TURN,
     MARIA_PLAYABLE_SPEED_MULTIPLIER, MIN_FOOTSTEP_INTERVAL_SECS, QUICK_TURN_SPEED_RAD_PER_SEC,
-    SH2_WORLD_UNIT_SCALE, WALL_F_MIN_ACTION_DIFFICULTY_CODE, WALL_F_MIN_RUN_DURATION_SECS,
-    WALL_F_NORMAL_DOT_THRESHOLD, WATER_SPEED_MULTIPLIER, WATER_TURN_MULTIPLIER,
+    SH2_WORLD_UNIT_SCALE, SYNC_BLEND_COMPLETE_Q12, SYNC_BLEND_STEP_Q12_PER_60HZ_TICK,
+    WALL_F_MIN_ACTION_DIFFICULTY_CODE, WALL_F_MIN_RUN_DURATION_SECS, WALL_F_NORMAL_DOT_THRESHOLD,
+    WATER_SPEED_MULTIPLIER, WATER_TURN_MULTIPLIER,
 };
 use tables::{get_allowed_transitions, state_bit};
 use transitions::WallFStopPhase;
@@ -131,6 +134,16 @@ pub struct PlayerLocomotionController {
     /// brief `Run -> Stand -> TurnLeft/TurnRight`, `Run -> Walk -> Stand`, or `Run -> Fall` chains
     /// until stopped (`speed_mps == 0.0`) or genuine walk speed (`<= 1.5 m/s`).
     pub(crate) decelerating_from_run: bool,
+    /// Lower-body Mode-10 animation sync-blend accumulator in Q12 fixed-point (`0.0..4096.0`,
+    /// advancing by `128.0` = `0x80` per 60 Hz tick per `Chacter/anime.c:1463-1465`).
+    pub(crate) blend_q12: f32,
+    /// Lower-body Mode-10 animation sync-blend lock (`_DAT_003c7f6c & 4` / `DAT_01fb7d08 & 4`).
+    ///
+    /// Armed on gait-to-gait transitions (`PlayerCheckAnimeLower` `0x0010c600` / `FUN_00531db0`
+    /// `0x00531db0`, `sh2pc_00530000.c:330-462`) and cleared after `execute_state_dynamics` once
+    /// `blend_q12 >= 4096.0` (matching `PlayerCheckAnime` running after `PlayerCheckControl3D` in
+    /// `PlayerFunction` `0x0010ede0`, `m3_play.c:4277-4284`).
+    pub(crate) blend_lock: bool,
 }
 
 impl Default for PlayerLocomotionController {
@@ -165,6 +178,8 @@ impl PlayerLocomotionController {
             wall_f_stop_phase: WallFStopPhase::Pending,
             fall_frame: 0.0,
             decelerating_from_run: false,
+            blend_q12: 0.0,
+            blend_lock: false,
         }
     }
 
@@ -182,6 +197,8 @@ impl PlayerLocomotionController {
         self.direction_offset = 0.0;
         self.continuous_run_duration = 0.0;
         self.decelerating_from_run = false;
+        self.blend_q12 = 0.0;
+        self.blend_lock = false;
         self.allowed_states = get_allowed_transitions(LocomotionState::Stand);
     }
 
@@ -191,6 +208,8 @@ impl PlayerLocomotionController {
         if self.state != state {
             self.prev_state = self.state;
             self.state = state;
+            self.blend_q12 = 0.0;
+            self.blend_lock = false;
         }
         self.allowed_states = get_allowed_transitions(state);
         self.speed_mps = speed_mps;
@@ -307,6 +326,19 @@ impl PlayerLocomotionController {
             stamina_limit,
             is_tank,
         );
+
+        // 3b. Advance Mode-10 lower-body animation sync-blend (`Chacter/anime.c:1463-1465`,
+        //     `+0x80` = `128.0` per 60 Hz tick, completes at `>= 0x1000` = `4096.0`) AFTER
+        //     `execute_state_dynamics` (matching `PlayerCheckAnime` `0x0010ec10` running after
+        //     `PlayerCheckControl3D` / `PlayerCheckControl2D` in `PlayerFunction` `0x0010ede0`,
+        //     `m3_play.c:4277-4284`).
+        if self.blend_lock {
+            self.blend_q12 += SYNC_BLEND_STEP_Q12_PER_60HZ_TICK * (dt * 60.0);
+            if self.blend_q12 >= SYNC_BLEND_COMPLETE_Q12 {
+                self.blend_q12 = 0.0;
+                self.blend_lock = false;
+            }
+        }
         let mut effective_speed_mps = dyn_out.effective_speed_mps;
 
         // Apply turning rate in Tank controls (`lower_back_3d` `0x00116c70`, `DAT_0122b391`).

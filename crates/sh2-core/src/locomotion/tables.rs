@@ -83,6 +83,22 @@ pub const WALL_F_MIN_RUN_DURATION_SECS: f32 = 3.0;
 /// retail PC restricts `WallF` stumbles to Hard action difficulty.
 pub const WALL_F_MIN_ACTION_DIFFICULTY_CODE: u8 = 3;
 
+/// Mode-10 lower-body gait sync-blend Q12 step per 60 Hz tick (`0x80` = `128.0`).
+///
+/// Ground truth: `SLUS_202.28` `shCharacterPlayingAnimeExecMain` (`Chacter/anime.c:1463-1464`):
+/// `*(short *)((int)puVar17 + 0x2a) = *(short *)((int)puVar17 + 0x26) * sVar8; puVar17[8] += ...`
+/// where gait Mode-10 blend speed is `0x80` (`128`) per 60 Hz tick, reaching `0x1000` (`4096`)
+/// after 32 ticks.
+pub const SYNC_BLEND_STEP_Q12_PER_60HZ_TICK: f32 = 128.0;
+
+/// Mode-10 lower-body gait sync-blend completion threshold in Q12 fixed-point (`0x1000` = `4096.0`).
+///
+/// Ground truth: `SLUS_202.28` `shCharacterPlayingAnimeExecMain` (`Chacter/anime.c:1465`):
+/// transitions Mode 9 back to Mode 1 once `puVar17[8] >= 0x1000`, allowing `PlayerCheckAnimeLower`
+/// (`0x0010c600`, `m3_play.c:4178-4179`) / `FUN_00531db0` (`0x00531db0`, `sh2pc_00530000.c:1281-1282`)
+/// to clear `_DAT_003c7f6c & 4` (`DAT_01fb7d08 & 4`).
+pub const SYNC_BLEND_COMPLETE_Q12: f32 = 4096.0;
+
 /// Great Knife (`weapon == 8`) 24-frame forward walk speed table (`m/s`).
 ///
 /// Ground truth: `SLUS_202.28` `lower_walk_3d_nata` (`0x00115d30`, `.rodata` at `0x002a9060`).
@@ -210,6 +226,25 @@ impl LocomotionState {
     #[inline]
     pub fn is_quick_turn(&self) -> bool {
         matches!(self, Self::QuickTurnLeft | Self::QuickTurnRight)
+    }
+
+    /// Whether this state is one of the 8 lower-body gaits (`0x09..=0x10`) that arm Mode-10
+    /// animation sync-blend (`_DAT_003c7f6c |= 4` / `DAT_01fb7d08 |= 4`) on gait-to-gait
+    /// transitions (`SLUS_202.28` `PlayerCheckAnimeLower` `0x0010c600`, `m3_play.c:3185-3261`;
+    /// `sh2pc.exe` `FUN_00531db0` `0x00531db0`, `sh2pc_00530000.c:330-462`).
+    #[inline]
+    pub fn is_sync_blend_gait(&self) -> bool {
+        matches!(
+            self,
+            Self::Walk
+                | Self::StrafeLeftWalk
+                | Self::StrafeRightWalk
+                | Self::Run1
+                | Self::Run2
+                | Self::Run3
+                | Self::StrafeLeftRun
+                | Self::StrafeRightRun
+        )
     }
 }
 

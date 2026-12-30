@@ -5,7 +5,7 @@
 
 use super::super::types::{CollisionConfig, CollisionWorld};
 use crate::collision::character::CollisionColumn;
-use crate::collision::probes::PLAYER_HEIGHT_RAY_DOWN_NORMAL;
+use crate::collision::probes::{cl_collect_chara_position_y_smooth, PLAYER_HEIGHT_RAY_DOWN_NORMAL};
 use crate::collision::raycast::intersect_segment_xz_t;
 use crate::collision::solver::{sh_atan2, WallCollectContext, CL_NO_MOVE_ANGLE};
 use glam::Vec3;
@@ -288,18 +288,37 @@ impl CollisionWorld {
             chara_type,
         );
 
-        // 3. Sample floor height (`PlayerSetHeight` `0x00107aa0`: `[-250.0, +1500.0]` mm probe)
-        if let Some(floor_y) = self.sample_floor_height(
-            pos.x,
-            pos.z,
-            current_pos.y,
-            config.max_step_up,
-            PLAYER_HEIGHT_RAY_DOWN_NORMAL,
-        ) {
-            if arm_freefall && floor_y > current_pos.y + CL_FREEFALL_THRESHOLD_MM {
+        // 3. Sample floor height via `clCheckHitEyesOnlyFloor` (`0x00138f10`, `PlayerSetHeight`
+        //    `0x00107aa0`: `[-250.0, +1500.0]` mm probe) when `raw_floors` is populated, falling
+        //    back to `sample_floor_height` only for synthetic worlds without `raw_floors`, then
+        //    apply `clCollectCharaPosition` (`0x001321d0`, `Collision/cl_main.c:152-160`) vertical
+        //    step halving (`|prev_y - floor_y| > 600.0 / fps`).
+        let sampled_floor_y = if !self.raw_floors.is_empty() {
+            let ray_start = Vec3::new(pos.x, current_pos.y - config.max_step_up, pos.z);
+            let ray_end = Vec3::new(pos.x, current_pos.y + PLAYER_HEIGHT_RAY_DOWN_NORMAL, pos.z);
+            self.check_hit_eyes_only_floor(ray_start, ray_end)
+                .map(|hit| hit.point.y)
+        } else {
+            self.sample_floor_height(
+                pos.x,
+                pos.z,
+                current_pos.y,
+                config.max_step_up,
+                PLAYER_HEIGHT_RAY_DOWN_NORMAL,
+            )
+        };
+
+        if let Some(floor_y) = sampled_floor_y {
+            let is_freefall = arm_freefall && floor_y > current_pos.y + CL_FREEFALL_THRESHOLD_MM;
+            if is_freefall {
                 *post_flag_timer = CL_SIM_FPS_HZ as i32;
             }
-            pos.y = floor_y;
+            pos.y = cl_collect_chara_position_y_smooth(
+                current_pos.y,
+                floor_y,
+                CL_SIM_FPS_HZ,
+                is_freefall,
+            );
         }
 
         pos

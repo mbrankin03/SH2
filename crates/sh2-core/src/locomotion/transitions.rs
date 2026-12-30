@@ -48,6 +48,18 @@ impl PlayerLocomotionController {
             self.decelerating_from_run = false;
         }
 
+        // Arm Mode-10 lower-body animation sync-blend lock (`_DAT_003c7f6c |= 4` /
+        // `DAT_01fb7d08 |= 4`) on gait-to-gait transitions (`0x09..=0x10`, `PlayerCheckAnimeLower`
+        // `0x0010c600`, `m3_play.c:3185-3261`; `sh2pc.exe` `FUN_00531db0` `0x00531db0`,
+        // `sh2pc_00530000.c:330-462`).
+        if self.state.is_sync_blend_gait() && new_state.is_sync_blend_gait() {
+            self.blend_q12 = 0.0;
+            self.blend_lock = true;
+        } else {
+            self.blend_q12 = 0.0;
+            self.blend_lock = false;
+        }
+
         self.prev_state = self.state;
         self.state = new_state;
         self.still_duration = 0.0;

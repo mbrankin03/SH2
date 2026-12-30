@@ -84,6 +84,7 @@ fn test_sh2_408_grapple_struggle_dt_and_beginner_auto_drain() {
     arena.ai.enemies[pap_idx].snap_pose(Vec3::new(0.0, 0.0, 350.0), std::f32::consts::PI);
     arena.ai.enemies[pap_idx].set_attacking(true);
     arena.tick(false, false, false, DT_60HZ);
+    arena.tick(false, false, false, DT_60HZ);
     assert_eq!(arena.player.mode, CombatMode::Held);
     assert!(arena.grapple_session.is_some());
 
@@ -107,6 +108,7 @@ fn test_sh2_408_grapple_struggle_dt_and_beginner_auto_drain() {
     beg_arena.player_position = Vec3::ZERO;
     beg_arena.ai.enemies[pap_idx].snap_pose(Vec3::new(0.0, 0.0, 350.0), std::f32::consts::PI);
     beg_arena.ai.enemies[pap_idx].set_attacking(true);
+    beg_arena.tick(false, false, false, DT_60HZ);
     beg_arena.tick(false, false, false, DT_60HZ);
     assert_eq!(beg_arena.player.mode, CombatMode::Held);
 
@@ -343,6 +345,7 @@ fn test_sh2_408_abstract_daddy_attack_radius_bone14_and_live_rush_break() {
         0,
         None,
         Some(150.0),
+        None,
     );
     assert!(
         !out_far.hit_player,
@@ -378,6 +381,7 @@ fn test_sh2_408_abstract_daddy_attack_radius_bone14_and_live_rush_break() {
             0,
             Some(&bone_mats),
             Some(150.0),
+            None,
         );
         assert!(out_close.hit_player && out_close.is_hug);
     } else {

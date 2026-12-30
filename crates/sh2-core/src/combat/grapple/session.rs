@@ -65,58 +65,6 @@ pub struct GrappleSession {
 }
 
 impl GrappleSession {
-    /// Attempt to initiate a grapple session between James and an attacking enemy.
-    pub fn try_initiate(
-        enemy_idx: usize,
-        enemy: &mut EnemyActor,
-        player: &mut CombatController,
-        player_pos: Vec3,
-        player_yaw: &mut f32,
-        difficulty: usize,
-    ) -> Option<Self> {
-        let species = BestiaryId::from_species(enemy.species())?;
-        let active_atk = enemy.active_attack_id();
-        let spec = *get_grapple_spec_for_attack(species, active_atk)?;
-        if !matches!(active_atk, Some(id) if id == spec.strike_id || id == spec.hug_id) {
-            return None;
-        }
-        if !enemy.is_attacking()
-            || enemy.is_dead()
-            || enemy.is_downed()
-            || enemy.stats().flinch_timer > 0.0
-        {
-            return None;
-        }
-        if active_atk == Some(spec.strike_id) {
-            if let Some(atk) = crate::combat::attack_list::get_attack_spec(spec.strike_id as usize)
-            {
-                let anim_frame = (enemy.anim().clip_time() * enemy.anim().current_clip().fps) as u8;
-                if anim_frame < atk.first_hit_frame || anim_frame > atk.last_hit_frame {
-                    return None;
-                }
-            }
-        }
-        let e_pos = enemy.position();
-        let dx = e_pos.x - player_pos.x;
-        let dz = e_pos.z - player_pos.z;
-        let dist = (dx * dx + dz * dz).sqrt();
-        if !dist.is_finite() || dist > spec.grab_range {
-            return None;
-        }
-        Self::bind_session(
-            enemy_idx,
-            species,
-            spec,
-            enemy,
-            player,
-            player_pos.y,
-            dx,
-            dz,
-            player_yaw,
-            difficulty,
-        )
-    }
-
     /// Initiate a grapple session directly after `shBattleAttackByEnemyStrike` (`0x00122550`) or
     /// `shBattleAttackByEnemyHug` (`0x00122b90`) has already verified hit-cylinder contact.
     pub fn initiate_from_hit(
@@ -163,7 +111,11 @@ impl GrappleSession {
         player_yaw: &mut f32,
         difficulty: usize,
     ) -> Option<Self> {
-        if player.mode == CombatMode::Held || player.invulnerability_timer > 0.0 {
+        if matches!(
+            player.mode,
+            CombatMode::Hurt | CombatMode::Held | CombatMode::Dying | CombatMode::Dead
+        ) || player.invulnerability_timer > 0.0
+        {
             return None;
         }
         let duration = spec.breakout_duration(difficulty);

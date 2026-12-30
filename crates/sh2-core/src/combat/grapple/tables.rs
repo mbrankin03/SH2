@@ -47,7 +47,7 @@ impl BestiaryId {
     }
 
     /// Map [`crate::ai::creatures::EnemySpecies`] to [`BestiaryId`] for grapple initiation
-    /// regardless of runtime instance ID (`GrappleSession::try_initiate`).
+    /// regardless of runtime instance ID (`GrappleSession::initiate_from_hit`).
     pub const fn from_species(species: crate::ai::creatures::EnemySpecies) -> Option<Self> {
         use crate::ai::creatures::EnemySpecies;
         match species {

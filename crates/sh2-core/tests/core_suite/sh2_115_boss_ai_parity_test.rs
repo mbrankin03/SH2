@@ -229,7 +229,7 @@ fn test_grapple_session_keys_off_species_not_instance_id() {
 
     let mut player = CombatController::new(false, false);
     let mut player_yaw = 0.0;
-    let session = GrappleSession::try_initiate(
+    let session = GrappleSession::initiate_from_hit(
         0,
         &mut ai.enemies[0],
         &mut player,

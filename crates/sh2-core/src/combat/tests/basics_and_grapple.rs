@@ -201,14 +201,19 @@ fn test_grapple_binding_anchor_and_breakout_recoil() {
     arena.ai.enemies[pap_idx].snap_pose(Vec3::new(0.0, 0.0, 400.0), std::f32::consts::PI);
     arena.ai.enemies[pap_idx].set_attacking(true);
 
-    // Tick 9 times (`0.3s` @ retail PC `250 mm/s` = `75 mm` travel, `sh2pc_00550000.c:5020`):
-    // `PlayerCheckHuggedPos` pulls James smoothly to `enemy.pos + RotY(PI) * PS2_HUGGING_POS[2]`
-    // (`z = 400 - 328.0524`).
-    for _ in 0..9 {
+    // Tick through `prev_weapon_tip` seeding + Abstract Daddy `63` `10.0 AP` Strike latch +
+    // `PlayerCheckHuggedPos` slew (`250 mm/s`, `sh2pc_00550000.c:5020`) to
+    // `enemy.pos + RotY(PI) * PS2_HUGGING_POS[2]` (`z = 328.0524 mm` separation).
+    for _ in 0..35 {
         arena.tick(false, false, false, dt);
     }
 
     assert_eq!(arena.player.mode, CombatMode::Held);
+    assert!(
+        arena.player.health <= 90.0 + 1e-3,
+        "Expected initial 10.0 AP strike deduction before hold, got hp={}",
+        arena.player.health
+    );
     assert_eq!(arena.grappling_enemy_idx, Some(pap_idx));
     assert!(arena.ai.enemies[pap_idx].is_grappling_player);
 
@@ -246,13 +251,14 @@ fn test_all_grappling_enemies_grab_and_release() {
     assert!(get_grapple_spec(BestiaryId::Creeper).is_none());
 
     let test_cases = [
-        (7, 4, 200.0), // Pyramid Head (53/54, retail max_range = 250.0 mm)
-        (6, 5, 350.0), // Abstract Daddy (63/64, retail max_range = 400.0 mm)
-        (5, 6, 200.0), // Flesh Lips (60/61, retail max_range = 250.0 mm)
-        (8, 9, 250.0), // Mary Boss (65/66, retail max_range = 300.0 mm)
+        // (enemy_idx, expected_id, spawn_pos, expected_strike_ap)
+        (7, 4, Vec3::new(0.0, 0.0, 200.0), 10.0_f32), // Pyramid Head (53/54, f=8..=10)
+        (6, 5, Vec3::new(0.0, 0.0, 350.0), 10.0_f32), // Abstract Daddy (63/64, f=0..=19)
+        (5, 6, Vec3::new(0.0, -1500.0, 200.0), 7.0_f32), // Flesh Lips ceiling boss (60/61, f=28..=31)
+        (8, 9, Vec3::new(0.0, -1000.0, 250.0), 10.0_f32), // Mary Boss hovering (65/66, f=11..=14)
     ];
 
-    for (enemy_idx, expected_id, spawn_dist) in test_cases {
+    for (enemy_idx, expected_id, spawn_pos, expected_ap) in test_cases {
         let mut arena = CombatArena::new();
         assert_eq!(arena.ai.enemies[enemy_idx].id(), expected_id);
 
@@ -260,13 +266,28 @@ fn test_all_grappling_enemies_grab_and_release() {
         arena.player_yaw = 0.0;
         arena.player.mode = CombatMode::Free;
 
-        arena.ai.enemies[enemy_idx]
-            .snap_pose(Vec3::new(0.0, 0.0, spawn_dist), std::f32::consts::PI);
+        arena.ai.enemies[enemy_idx].snap_pose(spawn_pos, std::f32::consts::PI);
         arena.ai.enemies[enemy_idx].set_attacking(true);
 
-        arena.tick(false, false, false, dt);
+        // Drive live ticks until the boss reaches its `first_hit_frame..=last_hit_frame` window
+        // and connects through `shBattleAttackByEnemyStrike` (`0x00122550`) -> `PlayerCheckDamage`.
+        for _ in 0..90 {
+            arena.tick(false, false, false, dt);
+            if arena.player.mode == CombatMode::Held {
+                break;
+            }
+        }
 
-        assert_eq!(arena.player.mode, CombatMode::Held);
+        assert_eq!(
+            arena.player.mode,
+            CombatMode::Held,
+            "Enemy id={expected_id} failed to initiate grapple via Strike dispatch"
+        );
+        assert!(
+            (arena.player.health - (100.0 - expected_ap)).abs() < 1e-3,
+            "Enemy id={expected_id} must deduct {expected_ap} initial strike AP before latching, got hp={}",
+            arena.player.health
+        );
         assert_eq!(arena.grappling_enemy_idx, Some(enemy_idx));
         assert!(arena.ai.enemies[enemy_idx].is_grappling_player);
 

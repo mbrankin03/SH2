@@ -108,6 +108,10 @@ pub struct EnemyAttackOutcome {
     /// `shBattleAttackByEnemy{Slash,Strike,Fog,Needle,Shot}` (`SLUS_202.28` `0x00122310..0x00122eb0`
     /// / `sh2pc.exe` `0x00544c20`, e.g. bone `0x1f` local `(208.0, -26.0, -68.0)` muzzle for Eddie).
     pub sfx_pos: Option<Vec3>,
+    /// True if the `clBattleCheckExec` (`SLUS_202.28` `0x001352a0` / `sh2pc.exe` `0x00528210`)
+    /// `.cld` raycast struck a blocking wall/floor/ceiling (`chara+0x140 == 2`), driving
+    /// Pyramid Head's Great Knife wall clang (`0x3eeb`).
+    pub hit_wall: bool,
 }
 
 /// Select the authentic `shBattleAttackByEnemy*` dispatcher (`shBattleExecAttackQueue` `0x00123760`).
@@ -235,6 +239,7 @@ pub fn dispatch_enemy_attack_ex(
         is_outdoor,
         rng_bits,
         bone_world_matrices,
+        None,
         None,
     )
 }

@@ -349,34 +349,6 @@ impl CombatArena {
         }
     }
 
-    /// Check if a specific enemy can initiate an authentic grapple attack on James.
-    pub fn check_enemy_grapple_initiation(&mut self, enemy_idx: usize) -> bool {
-        let is_god_mode = self.player.god_mode;
-        let is_dying_or_dead =
-            self.player.mode == CombatMode::Dead || self.player.mode == CombatMode::Dying;
-        if is_god_mode || is_dying_or_dead || self.grapple_session.is_some() {
-            return false;
-        }
-
-        let diff_idx = self.ai.difficulty.as_index();
-        if let Some(enemy) = self.ai.enemies.get_mut(enemy_idx) {
-            let player_p = self.player_position;
-            if let Some(session) = GrappleSession::try_initiate(
-                enemy_idx,
-                enemy,
-                &mut self.player,
-                player_p,
-                &mut self.player_yaw,
-                diff_idx,
-            ) {
-                self.grappling_enemy_idx = Some(enemy_idx);
-                self.grapple_session = Some(session);
-                return true;
-            }
-        }
-        false
-    }
-
     /// Initiate a grapple session directly from a connected grab Strike/Hug hit
     /// (`PlayerCheckDamage` `SLUS_202.28` `0x00108560`, `m3_play.c:5011-5025`).
     pub fn initiate_grapple_from_hit(&mut self, enemy_idx: usize) -> bool {

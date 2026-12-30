@@ -300,8 +300,11 @@ fn grapple_retail_ids_6dps_no_creeper_and_zero_passive_decay() {
     // Zero passive decay in GrappleSession::update over 2 full seconds with no button inputs
     let mut arena = CombatArena::new();
     let pap_idx = 6;
-    arena.ai.enemies[pap_idx].snap_pose(Vec3::new(0.0, 0.0, 350.0), 0.0);
+    // Place Abstract Daddy facing James (`yaw = PI`) so authentic `shBattleAttackByEnemyStrike`
+    // (`0x00122550`) connects on tick 2 (tick 1 seeds `prev_weapon_tip`).
+    arena.ai.enemies[pap_idx].snap_pose(Vec3::new(0.0, 0.0, 350.0), std::f32::consts::PI);
     arena.ai.enemies[pap_idx].set_attacking(true);
+    arena.tick(false, false, false, 1.0 / 60.0);
     arena.tick(false, false, false, 1.0 / 60.0);
     assert_eq!(arena.player.mode, CombatMode::Held);
     let initial_gauge = arena.grapple_session.as_ref().unwrap().struggle_gauge;

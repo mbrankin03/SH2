@@ -45,7 +45,6 @@ impl CombatArena {
 
         self.step_active_attack_hits(None, collision);
 
-        let is_in_grapple = self.grapple_session.is_some() || self.player.mode == CombatMode::Held;
         self.ai.player_weapon = self.player.weapon;
         self.ai.player_is_aiming = input.ready_held
             || matches!(
@@ -78,9 +77,6 @@ impl CombatArena {
         );
 
         for idx in 0..self.ai.enemies.len() {
-            if !is_in_grapple {
-                self.check_enemy_grapple_initiation(idx);
-            }
             self.step_enemy_attack_dispatch(idx, collision);
         }
         self.pending_enemy_sfx
@@ -137,7 +133,6 @@ impl CombatArena {
 
         self.step_active_attack_hits(Some(isolated_idx), None);
 
-        let is_in_grapple = self.grapple_session.is_some() || self.player.mode == CombatMode::Held;
         self.ai.player_weapon = self.player.weapon;
         self.ai.player_is_aiming = input.ready_held
             || matches!(
@@ -166,9 +161,6 @@ impl CombatArena {
             dt,
         );
 
-        if !is_in_grapple {
-            self.check_enemy_grapple_initiation(isolated_idx);
-        }
         self.step_enemy_attack_dispatch(isolated_idx, None);
         self.pending_enemy_sfx
             .append(&mut self.ai.pending_sfx_events);
@@ -273,6 +265,7 @@ impl CombatArena {
             rng_bits,
             bone_mats,
             enemy_radius,
+            collision,
         );
 
         if let Some(sfx) = outcome.sfx_id {
@@ -292,50 +285,19 @@ impl CombatArena {
 
         // Pyramid Head Great Knife solid-wall clang (`enREDAnimeExec` `SLUS 0x0015fcf0:1320-1325`
         // / `sh2pc 0x004bee60:5345-5353`): slots `3 | 4` (`atk.id 50 | 51`) emit `0x3eeb` @ `1.0`
-        // once per swing when the active blade ray hits a solid wall (`chara+0x140 == 2`).
+        // once per swing when the active blade sweep hits a solid wall (`chara+0x140 == 2`).
         if species == EnemySpecies::PyramidHead
             && matches!(atk.id, 50 | 51)
             && !enemy.sound.red_clang_fired
-            && anim_frame >= atk.first_hit_frame
-            && anim_frame <= atk.last_hit_frame
+            && outcome.hit_wall
         {
-            if let Some(world) = collision {
-                // Match `dispatch_enemy_attack_with_radius` (`shGetEnemyREDAttackPos` `0x0011ccd0`):
-                // use bone `0x24` world ray when present; otherwise extend by the `+500.0 mm` blade-bone tip.
-                let (clang_origin, clang_dir, reach) = bone_mats
-                    .and_then(|mats| {
-                        crate::combat::enemy_attack_origin::compute_enemy_attack_start_pos(
-                            species,
-                            atk.id,
-                            0,
-                            e_pos,
-                            e_yaw,
-                            self.player_position,
-                            |idx| mats.get(idx).copied(),
-                        )
-                    })
-                    .map_or((e_origin, e_fwd, atk.max_range + 500.0), |r| {
-                        (r.origin, r.dir, atk.max_range)
-                    });
-                if world
-                    .check_hit_eyes(
-                        clang_origin,
-                        clang_origin + clang_dir * reach,
-                        EyeRayMode::NoThru,
-                        None,
-                        &[],
-                    )
-                    .is_some()
-                {
-                    enemy.sound.red_clang_fired = true;
-                    self.pending_enemy_sfx.push(crate::ai::EnemySfxEvent::call(
-                        crate::ai::sfx::SE_RED_KNIFE_CLANG,
-                        e_pos.to_array(),
-                        1.0,
-                        false,
-                    ));
-                }
-            }
+            enemy.sound.red_clang_fired = true;
+            self.pending_enemy_sfx.push(crate::ai::EnemySfxEvent::call(
+                crate::ai::sfx::SE_RED_KNIFE_CLANG,
+                e_pos.to_array(),
+                1.0,
+                false,
+            ));
         }
 
         if outcome.hit_player && player_can_take_damage {
@@ -388,6 +350,7 @@ impl CombatArena {
                 rng_bits,
                 maria_bones,
                 enemy_radius,
+                collision,
             );
             if maria_outcome.hit_player {
                 let dmg = if maria_outcome.instant_kill {

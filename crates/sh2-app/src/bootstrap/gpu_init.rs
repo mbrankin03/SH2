@@ -418,7 +418,14 @@ pub(crate) fn recreate_window_and_surface(
     surface_config.format = surface_format;
     surface_config.width = size.width.max(1);
     surface_config.height = size.height.max(1);
+    surface_config.present_mode = crate::menu_events::select_present_mode(
+        startup_config.video.vsync,
+        startup_config.video.low_latency_mode,
+        &surface_caps.present_modes,
+    );
     surface_config.alpha_mode = surface_caps.alpha_modes[0];
+    surface_config.desired_maximum_frame_latency =
+        crate::menu_events::desired_frame_latency(startup_config.video.low_latency_mode);
     surface.configure(device, surface_config);
 
     (window, surface, hdr_active)

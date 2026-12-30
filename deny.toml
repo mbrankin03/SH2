@@ -23,10 +23,6 @@ ignore = [
     # Mitigated: `sh2-audio` ring buffers hold POD audio frames/commands with non-panicking `Drop`,
     # and `[profile.release]` compiles with `panic = "abort"`. Tracked for future `kira` upgrade.
     { id = "RUSTSEC-2026-0293", reason = "Pinned by kira 0.9.6; POD audio frames cannot panic on drop and release uses panic=abort" },
-    # `zbus 5.19.0` is pinned transitively by `keepawake 0.6.1` (`zbus = "^5.3.0"`).
-    # Only affects D-Bus services on a system bus receiving unknown header fields/flags from untrusted peers.
-    # Mitigated: `sh2-app` is a local desktop game client using `keepawake` solely for session-bus idle inhibition.
-    { id = "RUSTSEC-2026-0724", reason = "Pinned by keepawake 0.6.1; sh2-app only uses session-bus idle inhibition, never a system-bus service" },
 ]
 
 [licenses]

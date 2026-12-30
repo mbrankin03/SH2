@@ -90,11 +90,38 @@ pub(super) fn drain_tick_combat_sfx(
     }
 }
 
-/// SFX and chainsaw edge outputs drained from a batch of 60 Hz combat arena ticks.
-pub(super) struct CombatTickOutput {
+/// Reusable per-step scratch `Vec` buffers for 60 Hz combat arena stepping, audio SFX
+/// draining, and post-tick hit/blood VFX dispatch (`SH2-506`).
+#[derive(Default)]
+pub(crate) struct CombatSimScratch {
     pub triggered_sfx: Vec<u32>,
     pub triggered_vol_sfx: Vec<(u32, f32)>,
     pub triggered_enemy_sfx: Vec<sh2_core::ai::EnemySfxEvent>,
+    pub residual_sfx: Vec<u32>,
+    pub residual_vol_sfx: Vec<(u32, f32)>,
+    pub residual_enemy_sfx: Vec<sh2_core::ai::EnemySfxEvent>,
+    pub prev_enemy_states: Vec<(f32, bool)>,
+    pub newly_queued_hit_sfx: Vec<(u32, f32)>,
+    pub impact_handled_mask: Vec<bool>,
+}
+
+impl CombatSimScratch {
+    /// Clears all scratch buffers while retaining their heap capacities across 60 Hz ticks.
+    pub(crate) fn clear_for_step(&mut self) {
+        self.triggered_sfx.clear();
+        self.triggered_vol_sfx.clear();
+        self.triggered_enemy_sfx.clear();
+        self.residual_sfx.clear();
+        self.residual_vol_sfx.clear();
+        self.residual_enemy_sfx.clear();
+        self.prev_enemy_states.clear();
+        self.newly_queued_hit_sfx.clear();
+        self.impact_handled_mask.clear();
+    }
+}
+
+/// Chainsaw edge flags drained from a batch of 60 Hz combat arena ticks.
+pub(super) struct CombatTickFlags {
     pub chainsaw_attack_started: bool,
     pub chainsaw_hit: bool,
 }
@@ -103,7 +130,8 @@ pub(super) fn step_combat_arena_ticks(
     state: &mut AppState,
     ticks_processed: u32,
     pad_edges: sh2_core::input::CombatEdgeTriggers,
-) -> CombatTickOutput {
+    scratch: &mut CombatSimScratch,
+) -> CombatTickFlags {
     let tick_dt = 1.0 / 60.0;
     let ready_held = state.key_ready_held || state.sim_core.input.state.ready_weapon_pressed;
     let atk_held = state.key_attack_held || state.sim_core.input.state.action_pressed;
@@ -124,10 +152,7 @@ pub(super) fn step_combat_arena_ticks(
         || state.sim_core.input.state.native_heavy_attack_pressed;
     let mut struggle_presses = state.struggle_button_press_count;
     state.struggle_button_press_count = 0;
-    let mut out = CombatTickOutput {
-        triggered_sfx: Vec::with_capacity((ticks_processed as usize) * 2),
-        triggered_vol_sfx: Vec::with_capacity((ticks_processed as usize) * 2),
-        triggered_enemy_sfx: Vec::with_capacity((ticks_processed as usize) * 4),
+    let mut flags = CombatTickFlags {
         chainsaw_attack_started: false,
         chainsaw_hit: false,
     };
@@ -269,13 +294,15 @@ pub(super) fn step_combat_arena_ticks(
 
         let prev_shot_discharged = state.combat_arena.player.shot_discharged;
         let prev_attack_sequence = state.combat_arena.player.attack_sequence;
-        let prev_enemy_states: Vec<(f32, bool)> = state
-            .combat_arena
-            .ai
-            .enemies
-            .iter()
-            .map(|e| (e.controller.health(), e.is_dead()))
-            .collect();
+        scratch.prev_enemy_states.clear();
+        scratch.prev_enemy_states.extend(
+            state
+                .combat_arena
+                .ai
+                .enemies
+                .iter()
+                .map(|e| (e.controller.health(), e.is_dead())),
+        );
 
         if state.campaign_orchestrator.is_some() {
             let prev_player_hp = state.combat_arena.player.health;
@@ -320,8 +347,8 @@ pub(super) fn step_combat_arena_ticks(
             tick_dt,
             prev_shot_discharged,
             prev_attack_sequence,
-            &prev_enemy_states,
-            &mut out,
+            scratch,
+            &mut flags,
         );
         atk_pressed = false;
         guard_pressed = false;
@@ -345,5 +372,5 @@ pub(super) fn step_combat_arena_ticks(
             state.sim_core.scenario.player_yaw = state.combat_arena.player_yaw;
         }
     }
-    out
+    flags
 }

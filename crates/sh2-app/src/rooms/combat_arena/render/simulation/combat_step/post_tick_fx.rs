@@ -4,7 +4,9 @@
 use crate::state::AppState;
 
 use super::super::gun_fx;
-use super::{drain_tick_combat_sfx, species_emits_hit_blood_splash, CombatTickOutput};
+use super::{
+    drain_tick_combat_sfx, species_emits_hit_blood_splash, CombatSimScratch, CombatTickFlags,
+};
 
 /// Applies all post-tick combat SFX, meat-carcass impulses, wall-hit haptics, gun/blood VFX,
 /// and enemy hit/death dispatch for a single 60 Hz combat arena tick.
@@ -13,21 +15,21 @@ pub(super) fn apply_post_tick_fx(
     tick_dt: f32,
     prev_shot_discharged: bool,
     prev_attack_sequence: u32,
-    prev_enemy_states: &[(f32, bool)],
-    out: &mut CombatTickOutput,
+    scratch: &mut CombatSimScratch,
+    flags: &mut CombatTickFlags,
 ) {
     drain_tick_combat_sfx(
         &mut state.combat_arena,
-        &mut out.triggered_sfx,
-        &mut out.triggered_vol_sfx,
-        &mut out.triggered_enemy_sfx,
+        &mut scratch.triggered_sfx,
+        &mut scratch.triggered_vol_sfx,
+        &mut scratch.triggered_enemy_sfx,
     );
     // Advance the 1:1 PS2/PC 8-slot `0.1 s` delayed firearm hit SFX queue
     // (`enSoundSetQueue` `0x00146d30` / `enExecTask` `0x001413f0:283-315`).
     state
         .combat_arena
         .delayed_hit_sfx_queue
-        .tick_drain(tick_dt, &mut out.triggered_vol_sfx);
+        .tick_drain(tick_dt, &mut scratch.triggered_vol_sfx);
     // Forward Stage 37 (`ps193`) hanging meat carcass weapon impacts into
     // `HangingMeatPendulum` (`enNIKCtrlMain` `0x0014ddd0`) and `0x4720` meat-hit SFX
     // (`sh2pc.exe` `FUN_005435c0:2376-2380`, `0.1 s` delayed for firearms, immediate for melee).
@@ -46,7 +48,8 @@ pub(super) fn apply_post_tick_fx(
                 sh2_core::combat::FIREARM_HIT_SFX_DELAY_SECS,
             );
         } else {
-            out.triggered_vol_sfx
+            scratch
+                .triggered_vol_sfx
                 .push((sh2_core::combat::SE_EDDIE_MEAT_HIT, 1.0));
         }
     }
@@ -88,16 +91,19 @@ pub(super) fn apply_post_tick_fx(
         && state.combat_arena.player.mode == sh2_core::combat::CombatMode::Swing
         && state.combat_arena.player.attack_sequence != prev_attack_sequence
     {
-        out.chainsaw_attack_started = true;
+        flags.chainsaw_attack_started = true;
     }
     let hit_rand_seed = state.combat_arena.player.attack_sequence;
     let is_firearm_hit = active_weapon.is_firearm() && !is_stomp_mode;
     let mut any_enemy_damaged = false;
-    let mut newly_queued_hit_sfx: Vec<(u32, f32)> = Vec::new();
-    let mut impact_handled_mask = vec![false; state.combat_arena.ai.enemies.len()];
+    scratch.newly_queued_hit_sfx.clear();
+    scratch.impact_handled_mask.clear();
+    scratch
+        .impact_handled_mask
+        .resize(state.combat_arena.ai.enemies.len(), false);
     for impact in state.combat_arena.pending_player_hit_impacts.drain(..) {
         let idx = impact.enemy_idx;
-        if let Some(handled) = impact_handled_mask.get_mut(idx) {
+        if let Some(handled) = scratch.impact_handled_mask.get_mut(idx) {
             if *handled {
                 continue;
             }
@@ -118,18 +124,22 @@ pub(super) fn apply_post_tick_fx(
             hit_rand_seed.wrapping_add(idx as u32),
         ) {
             if impact.is_firearm {
-                newly_queued_hit_sfx.push((se_id, vol));
+                scratch.newly_queued_hit_sfx.push((se_id, vol));
             } else {
-                out.triggered_vol_sfx.push((se_id, vol));
+                scratch.triggered_vol_sfx.push((se_id, vol));
             }
         }
     }
     for (idx, enemy) in state.combat_arena.ai.enemies.iter_mut().enumerate() {
         let melee_or_other_impact = enemy.take_pending_player_hit();
-        if let Some(&(prev_hp, prev_dead)) = prev_enemy_states.get(idx) {
+        if let Some(&(prev_hp, prev_dead)) = scratch.prev_enemy_states.get(idx) {
             let damaged = enemy.controller.health() < prev_hp - 0.01;
             let just_killed = !prev_dead && enemy.is_dead();
-            let already_handled = impact_handled_mask.get(idx).copied().unwrap_or(false);
+            let already_handled = scratch
+                .impact_handled_mask
+                .get(idx)
+                .copied()
+                .unwrap_or(false);
             if damaged || melee_or_other_impact {
                 any_enemy_damaged = true;
             }
@@ -144,7 +154,7 @@ pub(super) fn apply_post_tick_fx(
                 if active_weapon == sh2_core::combat::WeaponGrip::Chainsaw && !is_stomp_mode {
                     // Routed through `ChainsawSoundController` (`0x2B26`, `PlayChainsawHitSoundASM`)
                     // so `0x2B26` is never double-triggered in live combat (`SH2-282`).
-                    out.chainsaw_hit = true;
+                    flags.chainsaw_hit = true;
                 } else if let Some((se_id, vol)) = sh2_core::combat::resolve_enemy_hit_sfx(
                     enemy.species(),
                     active_weapon,
@@ -153,9 +163,9 @@ pub(super) fn apply_post_tick_fx(
                     hit_rand_seed.wrapping_add(idx as u32),
                 ) {
                     if is_firearm_hit {
-                        newly_queued_hit_sfx.push((se_id, vol));
+                        scratch.newly_queued_hit_sfx.push((se_id, vol));
                     } else {
-                        out.triggered_vol_sfx.push((se_id, vol));
+                        scratch.triggered_vol_sfx.push((se_id, vol));
                     }
                 }
             }
@@ -164,7 +174,7 @@ pub(super) fn apply_post_tick_fx(
             }
         }
     }
-    for (se_id, vol) in newly_queued_hit_sfx {
+    for &(se_id, vol) in &scratch.newly_queued_hit_sfx {
         state.combat_arena.delayed_hit_sfx_queue.push(
             se_id,
             vol,

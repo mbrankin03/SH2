@@ -31,6 +31,7 @@ use smallvec::SmallVec;
 
 use crate::state::AppState;
 
+use super::super::super::room_code::StackRoomCode;
 use casters::{
     append_character_caster_with_parent, append_secondary_character_shadows,
     build_world_bone_matrices_col_major, CasterFrameParams, InheritedJmsShadow,
@@ -47,8 +48,8 @@ pub(crate) struct RuntimeShadowPassState {
     pub drop_verts_scratch: Vec<ShadowVolumeVertex>,
     /// Lazy cache of parsed static room & outdoor `.kg2` shadow models (`SH2-397`).
     pub kg2_cache: Kg2RoomCache,
-    /// Reusable list of active `.kg2` room/tile codes for the current frame.
-    pub active_kg2_codes_scratch: Vec<String>,
+    /// Reusable stack-resident list of active `.kg2` room/tile codes for the current frame (`SH2-506`).
+    pub active_kg2_codes_scratch: SmallVec<[StackRoomCode; MAX_BG_KG2_MAPS]>,
     /// Most recently evaluated `sh2shd_get_shadow_env_bg` (`0x0027e310`) entry for the active room.
     pub last_bg_env: ShadowEnvEntry,
     /// Most recently evaluated [`BgShadowBuildResult`] for static `.kg2` shadows (`SH2-397`).
@@ -68,7 +69,7 @@ impl Default for RuntimeShadowPassState {
             stencil_verts_scratch: Vec::with_capacity(4096),
             drop_verts_scratch: Vec::with_capacity(2048),
             kg2_cache: Kg2RoomCache::default(),
-            active_kg2_codes_scratch: Vec::with_capacity(MAX_BG_KG2_MAPS),
+            active_kg2_codes_scratch: SmallVec::new(),
             last_bg_env: DEFAULT_ENV_BG,
             last_bg_result: None,
             last_character_result: None,
@@ -254,12 +255,12 @@ fn collect_active_kg2_codes(state: &mut AppState, effective_room_code: &str) {
                 if codes.len() >= MAX_BG_KG2_MAPS {
                     break;
                 }
-                codes.push(format!("{prefix}{block_no:02}"));
+                codes.push(StackRoomCode::from_outdoor_block(prefix, block_no));
             }
         }
     }
     if codes.is_empty() && !effective_room_code.is_empty() {
-        codes.push(effective_room_code.to_ascii_lowercase());
+        codes.push(StackRoomCode::from_str_ascii_lowercase(effective_room_code));
     }
 }
 

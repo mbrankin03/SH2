@@ -270,6 +270,10 @@ class ParityCheckTests(unittest.TestCase):
             "const INFERRED_EXPR = (128.0 - 96.0) / 128.0;",
             "const INFERRED_SHIFT = 1u << 4u;",
             "const INFERRED_HEX = 0x12345u;",
+            "const BC = 1.35 /* note */;",
+            "const SP = 1.35 ;",
+            "const NEG_P = -(1.5 + 0.5);",
+            "const NOT_H = ~0x12345u;",
             "@id(0) override ID_TYPED: f32 = 0.25;",
             "@id(1) override ID_INFERRED = 0.75;",
             "@id(0x3u) override ID_HEX = 2.5;",
@@ -277,6 +281,7 @@ class ParityCheckTests(unittest.TestCase):
             "@id(2) override ID_TRIV: f32 = 1.0f;",
             "const INFERRED_TRIV = -0.5;",
             "const NON_NUM_REF = bar;",
+            "const NON_NUM_NEG_REF = -bar;",
             "const NON_NUM_VEC = vec2<f32>(1.0, 2.0);",
             "const NON_NUM_BOOL = true;",
         ]
@@ -285,8 +290,8 @@ class ParityCheckTests(unittest.TestCase):
             lines,
             set(range(1, len(lines) + 1)),
         )
-        self.assertEqual([f.kind for f in findings], ["uncited_const"] * 8)
-        self.assertEqual([f.line_no for f in findings], [1, 2, 3, 4, 5, 6, 7, 8])
+        self.assertEqual([f.kind for f in findings], ["uncited_const"] * 12)
+        self.assertEqual([f.line_no for f in findings], list(range(1, 13)))
 
     def test_wgsl_nested_and_multiline_block_comments(self) -> None:
         # Commented-out const across lines must not trigger.

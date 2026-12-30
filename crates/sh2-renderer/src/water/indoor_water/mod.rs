@@ -39,6 +39,7 @@ impl IndoorWaterPipeline {
         refraction_view: &wgpu::TextureView,
         depth_view: &wgpu::TextureView,
         utility: &WaterUtilityTextures,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Indoor / Hotel Basement Water Shader"),
@@ -209,7 +210,7 @@ impl IndoorWaterPipeline {
             }),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         let (init_verts, init_idxs) =

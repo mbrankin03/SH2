@@ -77,7 +77,11 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
 
     /// Creates the depth-only spotlight shadow pipeline matching [`crate::gpu_map::GpuMap`] vertex stride.
     #[must_use]
-    pub fn new(device: &wgpu::Device, depth_format: wgpu::TextureFormat) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        depth_format: wgpu::TextureFormat,
+        cache: Option<&wgpu::PipelineCache>,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Spotlight Shadow Depth Shader"),
             source: wgpu::ShaderSource::Wgsl(Self::WGSL_SHADOW_SHADER.into()),
@@ -146,7 +150,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
             }),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         Self {

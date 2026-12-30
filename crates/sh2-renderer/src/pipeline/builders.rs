@@ -83,6 +83,7 @@ pub(super) fn create_forward_geometry_pipelines(
     decal_state: MapBatchRenderState,
     transparent_state: MapBatchRenderState,
     primitive_state: wgpu::PrimitiveState,
+    cache: Option<&wgpu::PipelineCache>,
 ) -> ForwardGeometryPipelines {
     let blend_for = |state: MapBatchRenderState| {
         if state.alpha_blending {
@@ -126,7 +127,7 @@ pub(super) fn create_forward_geometry_pipelines(
             }),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         })
     };
 

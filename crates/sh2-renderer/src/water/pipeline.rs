@@ -33,6 +33,7 @@ pub struct LakeWaterPipeline {
 
 impl LakeWaterPipeline {
     /// Creates the Toluca Lake 48x48 `WaterGridSim` pipeline and planar reflection render target.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         device: &wgpu::Device,
         hdr_format: wgpu::TextureFormat,
@@ -40,6 +41,7 @@ impl LakeWaterPipeline {
         refraction_view: &wgpu::TextureView,
         depth_view: &wgpu::TextureView,
         utility: &WaterUtilityTextures,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Toluca Lake Water Shader"),
@@ -166,7 +168,7 @@ impl LakeWaterPipeline {
             }),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         let (vertex_buffer, index_buffer, index_count) = build_lake_grid_mesh(device);

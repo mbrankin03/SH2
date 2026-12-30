@@ -121,6 +121,7 @@ fn fs_darken_mrt() -> DarkenOut {
         camera_bind_group_layout: &wgpu::BindGroupLayout,
         mask_bind_group_layout: &wgpu::BindGroupLayout,
         darken_bind_group_layout: wgpu::BindGroupLayout,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("PS2 Stencil & Drop Shadow Shader"),
@@ -214,7 +215,7 @@ fn fs_darken_mrt() -> DarkenOut {
                 }),
                 multisample: wgpu::MultisampleState::default(),
                 multiview: None,
-                cache: None,
+                cache,
             });
 
         // 3. Fullscreen darkening quad where stencil != 0 (`0x445540`) + MRT `screen_shadow` (`SH2-442`)
@@ -277,7 +278,7 @@ fn fs_darken_mrt() -> DarkenOut {
             }),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         let drop_vb = [wgpu::VertexBufferLayout {
@@ -348,7 +349,7 @@ fn fs_darken_mrt() -> DarkenOut {
             }),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         // 4b. Full-screen single-hit drop-shadow composite onto HDR scene target (`SH2-423`).
@@ -392,7 +393,7 @@ fn fs_darken_mrt() -> DarkenOut {
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
                 multiview: None,
-                cache: None,
+                cache,
             });
 
         Self {

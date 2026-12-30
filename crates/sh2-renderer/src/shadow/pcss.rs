@@ -234,6 +234,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
         device: &wgpu::Device,
         depth_format: wgpu::TextureFormat,
         bone_bind_group_layout: &wgpu::BindGroupLayout,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
         let static_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("PCSS Static Shadow Depth Shader"),
@@ -315,7 +316,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
             depth_stencil: depth_stencil.clone(),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         // Match `SkeletalVertex` exact field offsets via `offset_of!` so bone indices & weights
@@ -365,7 +366,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
             depth_stencil,
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         Self {

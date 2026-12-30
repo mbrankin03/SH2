@@ -122,6 +122,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         device: &wgpu::Device,
         hdr_color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Hyper Spray Mist Billboard Shader"),
@@ -220,7 +221,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             }),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         Self {

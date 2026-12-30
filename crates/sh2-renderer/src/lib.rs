@@ -24,7 +24,9 @@ mod shader_validation_tests;
 
 pub use blitter::SurfaceBlitter;
 pub use context::{
-    downsample_rgba8_to_max_dim, generate_normal_roughness_mipmap_chain_rgba,
+    compute_adapter_fingerprint, compute_shader_fingerprint, decode_validated_cache,
+    default_pipeline_cache_path, downsample_rgba8_to_max_dim, encode_cache_blob,
+    generate_normal_roughness_mipmap_chain_rgba, has_valid_pipeline_cache_on_disk,
     perspective_rh_reverse_z, prepare_4k_map_normal_cpu, prepare_astc_texture_cpu,
     prepare_map_texture_cpu, prepare_map_texture_cpu_owned,
     prepare_map_texture_cpu_with_atlas_mode, prepare_map_texture_cpu_with_policy,
@@ -34,8 +36,10 @@ pub use context::{
     prepare_normal_roughness_texture_cpu_owned,
     prepare_normal_roughness_texture_cpu_with_atlas_mode, prepare_precompressed_dds_cpu,
     prepare_precompressed_dds_cpu_with_atlas_mode, select_memory_hints,
-    select_required_device_features, MapCutoutMipPolicy, PreparedGpuTexture, RenderContext,
-    RendererConfig, SkeletalDrawItem, TextureCompressionLayout, RGBA8_FALLBACK_MAX_DIM,
+    select_required_device_features, write_cache_atomic, CacheRejectReason, MapCutoutMipPolicy,
+    PipelineCacheLoadStatus, PreparedGpuTexture, RenderContext, RendererConfig, SkeletalDrawItem,
+    TextureCompressionLayout, PIPELINE_CACHE_HEADER_BYTES, PIPELINE_CACHE_MAGIC,
+    PIPELINE_CACHE_MAX_BYTES, PIPELINE_CACHE_VERSION, RGBA8_FALLBACK_MAX_DIM,
 };
 pub use fmv::{FmvUniforms, FmvVideoPipeline, GpuYuvVideoSurface};
 pub use frustum::Frustum;

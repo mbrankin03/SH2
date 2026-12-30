@@ -187,6 +187,15 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     /// Creates a new `FmvVideoPipeline` targeting the specified surface or render target format.
     pub fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
+        Self::new_with_cache(device, target_format, None)
+    }
+
+    /// Creates a new `FmvVideoPipeline` using an optional [`wgpu::PipelineCache`] (`SH2-328`).
+    pub fn new_with_cache(
+        device: &wgpu::Device,
+        target_format: wgpu::TextureFormat,
+        cache: Option<&wgpu::PipelineCache>,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("FMV YUV420p Presentation Shader"),
             source: wgpu::ShaderSource::Wgsl(Self::WGSL_SHADER.into()),
@@ -282,7 +291,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {

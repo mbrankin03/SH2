@@ -39,6 +39,7 @@ impl SilentHillApp {
             return;
         };
         tracing::info!("[Lifecycle] Suspended: dropping wgpu::Surface while preserving sh2-core & Vulkan device.");
+        state.render_ctx.flush_pipeline_cache_sync();
         state.frame_encoder = None;
         state.surface = None;
         state.last_hdr_swapchain_request = None;
@@ -93,9 +94,10 @@ impl SilentHillApp {
         state.render_ctx.resize(new_w, new_h);
         state.render_ctx.set_hdr_output_enabled(hdr_active);
         state.resize_ui_overlays(new_w, new_h);
-        state.blitter = sh2_renderer::SurfaceBlitter::new(
+        state.blitter = sh2_renderer::SurfaceBlitter::new_with_cache(
             &state.render_ctx.device,
             state.surface_config.format,
+            state.render_ctx.pipeline_cache(),
         );
         state.ingame_menus.invalidate_gpu_backdrops();
         state.title_logo_gpu = None;
@@ -232,6 +234,7 @@ impl ApplicationHandler for SilentHillApp {
                         handle_title_menu_key_input(state, key_code, pressed);
                         if state.menu_ctrl.title_sm.exit_requested {
                             tracing::info!("Main Menu: Exit confirmed, closing application.");
+                            state.render_ctx.flush_pipeline_cache_sync();
                             event_loop.exit();
                         }
                         return;
@@ -353,6 +356,7 @@ impl ApplicationHandler for SilentHillApp {
             }
             WindowEvent::CloseRequested => {
                 tracing::info!("Close requested, shutting down...");
+                state.render_ctx.flush_pipeline_cache_sync();
                 event_loop.exit();
             }
             WindowEvent::Focused(focused) => {
@@ -430,6 +434,7 @@ impl ApplicationHandler for SilentHillApp {
                 redraw_frame(state);
                 if state.menu_ctrl.title_sm.exit_requested {
                     tracing::info!("Main Menu: Exit confirmed, closing application.");
+                    state.render_ctx.flush_pipeline_cache_sync();
                     event_loop.exit();
                 }
             }

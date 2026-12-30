@@ -365,6 +365,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         device: &wgpu::Device,
         target_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Effect2 Blood Quad Shader"),
@@ -520,7 +521,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                 }),
                 multisample: wgpu::MultisampleState::default(),
                 multiview: None,
-                cache: None,
+                cache,
             })
         };
 

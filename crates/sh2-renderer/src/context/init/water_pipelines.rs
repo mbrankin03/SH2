@@ -22,6 +22,7 @@ pub(super) fn create_water_and_mirror_pipelines(
     geometry_bind_group_layout: &wgpu::BindGroupLayout,
     msaa4x_supported: bool,
     msaa8x_supported: bool,
+    cache: Option<&wgpu::PipelineCache>,
 ) -> WaterPipelines {
     let water_utility_textures = water::WaterUtilityTextures::new(device, queue);
     let water_pipeline = water::LakeWaterPipeline::new(
@@ -31,6 +32,7 @@ pub(super) fn create_water_and_mirror_pipelines(
         dummy_hdr_color_view,
         depth_sample_view,
         &water_utility_textures,
+        cache,
     );
     let forest_water_pipeline = water::ForestPondWaterPipeline::new(
         device,
@@ -40,6 +42,7 @@ pub(super) fn create_water_and_mirror_pipelines(
         dummy_hdr_color_view,
         depth_sample_view,
         &water_utility_textures,
+        cache,
     );
     let toluca_water_pipeline = water::ForestPondWaterPipeline::new_with_grid(
         device,
@@ -51,6 +54,7 @@ pub(super) fn create_water_and_mirror_pipelines(
         &water_utility_textures,
         sh2_core::effects::LAKE_WATER_GRID_NX,
         sh2_core::effects::LAKE_WATER_GRID_NZ,
+        cache,
     );
     let indoor_water_pipeline = water::IndoorWaterPipeline::new(
         device,
@@ -60,6 +64,7 @@ pub(super) fn create_water_and_mirror_pipelines(
         dummy_hdr_color_view,
         depth_sample_view,
         &water_utility_textures,
+        cache,
     );
     let mirror_pipeline = mirror::PlanarMirrorPipeline::new_with_msaa(
         device,
@@ -69,6 +74,7 @@ pub(super) fn create_water_and_mirror_pipelines(
         geometry_bind_group_layout,
         msaa4x_supported,
         msaa8x_supported,
+        cache,
     );
     WaterPipelines {
         water_utility_textures,
@@ -93,21 +99,39 @@ pub(super) fn create_fx_pipelines(
     device: &wgpu::Device,
     hdr_format: wgpu::TextureFormat,
     scene_depth_format: wgpu::TextureFormat,
+    cache: Option<&wgpu::PipelineCache>,
 ) -> FxPipelines {
     FxPipelines {
-        lens_flare_pipeline: effects::LensFlarePipeline::new(device, hdr_format),
+        lens_flare_pipeline: effects::LensFlarePipeline::new(device, hdr_format, cache),
         spray_mist_pipeline: effects::SprayMistPipeline::new(
             device,
             hdr_format,
             scene_depth_format,
+            cache,
         ),
-        dust_pipeline: effects::DustParticlePipeline::new(device, hdr_format, scene_depth_format),
+        dust_pipeline: effects::DustParticlePipeline::new(
+            device,
+            hdr_format,
+            scene_depth_format,
+            cache,
+        ),
         billboard_fx_pipeline: effects::BillboardFxPipeline::new(
             device,
             hdr_format,
             scene_depth_format,
+            cache,
         ),
-        rain_pipeline: effects::RainParticlePipeline::new(device, hdr_format, scene_depth_format),
-        blood_pipeline: effects::BloodEffectPipeline::new(device, hdr_format, scene_depth_format),
+        rain_pipeline: effects::RainParticlePipeline::new(
+            device,
+            hdr_format,
+            scene_depth_format,
+            cache,
+        ),
+        blood_pipeline: effects::BloodEffectPipeline::new(
+            device,
+            hdr_format,
+            scene_depth_format,
+            cache,
+        ),
     }
 }

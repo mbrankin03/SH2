@@ -20,7 +20,7 @@ impl ClusteredLightPipeline {
 
     /// Compiles both Clustered Forward+ compute pipelines.
     #[must_use]
-    pub fn new(device: &wgpu::Device) -> Self {
+    pub fn new(device: &wgpu::Device, cache: Option<&wgpu::PipelineCache>) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Clustered Forward+ Compute Shader (SH2-11)"),
             source: wgpu::ShaderSource::Wgsl(Self::WGSL_SHADER.into()),
@@ -99,7 +99,7 @@ impl ClusteredLightPipeline {
             module: &shader,
             entry_point: Some("cs_build_aabbs"),
             compilation_options: Default::default(),
-            cache: None,
+            cache,
         });
 
         let cull_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -108,7 +108,7 @@ impl ClusteredLightPipeline {
             module: &shader,
             entry_point: Some("cs_cull_lights"),
             compilation_options: Default::default(),
-            cache: None,
+            cache,
         });
 
         Self {

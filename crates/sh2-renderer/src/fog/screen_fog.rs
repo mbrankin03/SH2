@@ -279,7 +279,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 "#;
 
     /// Compiles the fullscreen screen-space fog overlay render pipeline.
-    pub fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        target_format: wgpu::TextureFormat,
+        cache: Option<&wgpu::PipelineCache>,
+    ) -> Self {
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Screen Fog Bind Group Layout"),
             entries: &[
@@ -354,7 +358,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         Self {

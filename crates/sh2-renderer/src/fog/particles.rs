@@ -289,6 +289,7 @@ fn fs_main_mirror(in: VertexOutput) -> @location(0) vec4<f32> {
         device: &wgpu::Device,
         color_format: wgpu::TextureFormat,
         _depth_format: wgpu::TextureFormat,
+        cache: Option<&wgpu::PipelineCache>,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Fog Particle Billboard Shader"),
@@ -401,7 +402,7 @@ fn fs_main_mirror(in: VertexOutput) -> @location(0) vec4<f32> {
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         let stencil_equal_keep = wgpu::StencilFaceState {
@@ -452,7 +453,7 @@ fn fs_main_mirror(in: VertexOutput) -> @location(0) vec4<f32> {
             }),
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
-            cache: None,
+            cache,
         });
 
         Self {

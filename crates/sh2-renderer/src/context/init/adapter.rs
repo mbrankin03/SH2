@@ -1,5 +1,7 @@
 //! Headless `wgpu` adapter selection and memory-hint helpers (`SH2-293`, `SH2-298`).
 
+use super::super::{RenderContext, RendererConfig};
+
 /// Parses `SH2_FORCE_SOFTWARE_ADAPTER` values (`"1"`, `"true"`, `"yes"`, case-insensitive) to
 /// decide whether headless initialization should pin the software/fallback adapter (e.g. Mesa
 /// Lavapipe) for deterministic golden-image regression testing (`SH2-293`).
@@ -30,8 +32,10 @@ pub fn select_memory_hints(is_android: bool, low_ram_profile: bool) -> wgpu::Mem
 
 /// Selects the optional logical-device [`wgpu::Features`] supported by the active adapter:
 /// BC/ASTC block-compressed texture uploads, [`wgpu::Features::DEPTH_CLIP_CONTROL`] so Z-fail
-/// stencil shadow volumes can clamp beyond-far back caps without clipping (`SH2-420`), and
-/// [`wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES`] for opt-in 8x MSAA (`SH2-433`).
+/// stencil shadow volumes can clamp beyond-far back caps without clipping (`SH2-420`),
+/// [`wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES`] for opt-in 8x MSAA (`SH2-433`),
+/// and [`wgpu::Features::PIPELINE_CACHE`] for on-disk Vulkan pipeline caching (`native-upgrade`,
+/// `SH2-328`).
 #[must_use]
 pub fn select_required_device_features(adapter_features: wgpu::Features) -> wgpu::Features {
     let mut required = wgpu::Features::empty();
@@ -40,6 +44,7 @@ pub fn select_required_device_features(adapter_features: wgpu::Features) -> wgpu
         wgpu::Features::TEXTURE_COMPRESSION_ASTC,
         wgpu::Features::DEPTH_CLIP_CONTROL,
         wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES,
+        wgpu::Features::PIPELINE_CACHE,
     ] {
         if adapter_features.contains(feature) {
             required |= feature;
@@ -82,6 +87,71 @@ pub(super) fn request_headless_adapter(instance: &wgpu::Instance) -> Option<wgpu
                 force_fallback_adapter: true,
             }))
         })
+    }
+}
+
+impl RenderContext {
+    /// Creates a headless [`RenderContext`] using platform-appropriate [`wgpu::MemoryHints`].
+    pub fn new_headless(config: RendererConfig) -> Option<Self> {
+        Self::new_headless_with_options(config, false, None)
+    }
+
+    /// Creates a headless [`RenderContext`] with explicit Handheld / Low-RAM memory-hint control
+    /// (`SH2-298`).
+    pub fn new_headless_with_memory_hints(
+        config: RendererConfig,
+        low_ram_profile: bool,
+    ) -> Option<Self> {
+        Self::new_headless_with_options(config, low_ram_profile, None)
+    }
+
+    /// Creates a headless [`RenderContext`] backed by an on-disk [`wgpu::PipelineCache`] file
+    /// (`native-upgrade`, `SH2-328`).
+    pub fn new_headless_with_pipeline_cache(
+        config: RendererConfig,
+        pipeline_cache_path: Option<std::path::PathBuf>,
+    ) -> Option<Self> {
+        Self::new_headless_with_options(config, false, pipeline_cache_path)
+    }
+
+    fn new_headless_with_options(
+        config: RendererConfig,
+        low_ram_profile: bool,
+        pipeline_cache_path: Option<std::path::PathBuf>,
+    ) -> Option<Self> {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::all(),
+            ..Default::default()
+        });
+        let adapter = request_headless_adapter(&instance)?;
+        let required_features = select_required_device_features(adapter.features());
+        let memory_hints = select_memory_hints(cfg!(target_os = "android"), low_ram_profile);
+        let (device, queue) = pollster::block_on(adapter.request_device(
+            &wgpu::DeviceDescriptor {
+                label: Some("SH2 Render Device"),
+                required_features,
+                required_limits: wgpu::Limits::default(),
+                memory_hints,
+            },
+            None,
+        ))
+        .ok()?;
+        Some(Self::from_device_with_pipeline_cache(
+            instance,
+            adapter,
+            std::sync::Arc::new(device),
+            std::sync::Arc::new(queue),
+            config,
+            pipeline_cache_path,
+        ))
+    }
+
+    /// Returns `true` when the active `wgpu` adapter is a CPU/software rasterizer (e.g. Mesa
+    /// Lavapipe or WARP), used by golden SSIM tests to select the deterministic software tier
+    /// (`SH2-293`).
+    #[must_use]
+    pub fn is_software_adapter(&self) -> bool {
+        self.adapter.get_info().device_type == wgpu::DeviceType::Cpu
     }
 }
 
@@ -130,11 +200,13 @@ mod tests {
         let available = wgpu::Features::TEXTURE_COMPRESSION_BC
             | wgpu::Features::DEPTH_CLIP_CONTROL
             | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+            | wgpu::Features::PIPELINE_CACHE
             | wgpu::Features::MULTI_DRAW_INDIRECT;
         let selected = select_required_device_features(available);
         assert!(selected.contains(wgpu::Features::TEXTURE_COMPRESSION_BC));
         assert!(selected.contains(wgpu::Features::DEPTH_CLIP_CONTROL));
         assert!(selected.contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES));
+        assert!(selected.contains(wgpu::Features::PIPELINE_CACHE));
         assert!(!selected.contains(wgpu::Features::TEXTURE_COMPRESSION_ASTC));
         assert!(!selected.contains(wgpu::Features::MULTI_DRAW_INDIRECT));
     }

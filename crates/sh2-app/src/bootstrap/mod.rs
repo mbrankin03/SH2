@@ -117,7 +117,12 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         .set_display_monitors(gpu_init::enumerate_display_monitors_from_iter(
             event_loop.available_monitors(),
         ));
-    let fmv_pipeline = FmvVideoPipeline::new(&device, RenderContext::OUTPUT_FORMAT);
+    let fmv_pipeline = FmvVideoPipeline::new_with_cache(
+        &device,
+        RenderContext::OUTPUT_FORMAT,
+        render_ctx.pipeline_cache(),
+    );
+    render_ctx.flush_pipeline_cache_async();
     let frame_pacer =
         crate::frame::build_frame_pacer(&menu_ctrl.options_menu.original_config.video, &window);
     let initial_collision_wireframe = menu_ctrl

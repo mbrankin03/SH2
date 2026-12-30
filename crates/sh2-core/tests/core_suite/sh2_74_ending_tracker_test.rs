@@ -6,7 +6,7 @@
 //! - `sh2pc.exe`: `EvProgEndingJudge` (`0x00576490..0x0057672a`), `FUN_00539bb0` (`0x00539bb0`),
 //!   `FUN_00539bd0` (`0x00539bd0` cutoff `< 0x2a`).
 
-use sh2_core::ai::maria::MariaCompanionController;
+use sh2_core::ai::maria::{MariaCompanionController, MariaMainState};
 use sh2_core::ai::sensory::DifficultyLevel;
 use sh2_core::campaign::{CampaignSaveSnapshot, SAVE_FORMAT_VERSION};
 use sh2_core::config::{ActionDifficulty, AppConfig, EndingTrackerMode, RiddleDifficulty};
@@ -339,14 +339,18 @@ fn maria_damage_events_feed_playing_info_with_melee_0_1x_firearm_1x_and_pc_0x2a_
     // 1. Player firearm attacks (0x01..=0x07): full 1.0x damage -> mar_damage_by_jms
     //    (`sh2pc.exe` `FUN_0052d630` `0x0052d630`: 0.1x only for `(7 < id) && (id < 0x1f)`).
     maria.receive_damage_with_attack_id(10.0, 0x01);
+    maria.main_state = MariaMainState::Stand;
     maria.invuln_timer = 0.0;
     maria.receive_damage_with_attack_id(5.0, 0x07);
+    maria.main_state = MariaMainState::Stand;
     maria.invuln_timer = 0.0;
 
     // 2. Player melee attacks (0x08..=0x1e): 0.1x scaling -> mar_damage_by_jms.
     maria.receive_damage_with_attack_id(20.0, 0x08);
+    maria.main_state = MariaMainState::Stand;
     maria.invuln_timer = 0.0;
     maria.receive_damage_with_attack_id(30.0, 0x1e);
+    maria.main_state = MariaMainState::Stand;
     maria.invuln_timer = 0.0;
 
     // 3. Enemy attacks (>= 0x2a): full 1.0x damage -> mar_damage_by_enemy (`FUN_00539bd0`).

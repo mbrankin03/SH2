@@ -80,23 +80,91 @@ fn test_maria_panic_boredom_fatigue_and_damage() {
     assert_eq!(maria.main_state, MariaMainState::CloseTo);
     assert_eq!(maria.sub_state, MariaSubState::Walk);
 
-    // Friendly fire 0.1x (`MariaCheckDamage` 0x002270d0)
+    // Friendly fire 0.1x (`MariaCheckDamage` 0x002270d0 / `FUN_0052d630` 0x0052d630).
+    // `invuln_timer` stays 0.0 during the damage animation; `main_state == Damaged` blocks hits.
     maria.health = 80.0;
     maria.receive_damage(100.0, true);
     assert_eq!(maria.health, 70.0);
     assert_eq!(maria.main_state, MariaMainState::Damaged);
     assert_eq!(maria.sub_state, MariaSubState::Damage);
+    assert_eq!(maria.invuln_timer, 0.0);
 
-    // Hit while `invuln_timer > 0.0` (`mar_muteki_set`) is ignored
+    // Hit while `main_state == Damaged` (`DAT_011b6e35` / `DAT_01fb0f4b`) is ignored.
     maria.receive_damage(100.0, false);
     assert_eq!(maria.health, 70.0);
 
-    // Once invulnerability expires, fatal enemy damage kills Maria
+    // Advance until damage animation finishes (`mar_sub_damage` 0x00225690 / 0x0052cc66);
+    // exiting `Damaged` -> `Stand` arms `invuln_timer = 2.0s` (`mar_muteki_set` 0x002249c0 / 0x0052a60c).
+    let james_pos = Vec3::new(0.0, 0.0, 800.0);
+    for _ in 0..180 {
+        maria.update(james_pos, 0.0, &[], 1.0 / 60.0);
+        if maria.main_state != MariaMainState::Damaged {
+            break;
+        }
+    }
+    assert_eq!(maria.main_state, MariaMainState::Stand);
+    assert_eq!(maria.sub_state, MariaSubState::Stand);
+    assert!((maria.invuln_timer - MARIA_INVULN_SECS).abs() < 1e-4);
+
+    // Hit while post-damage `invuln_timer > 0.0` is also ignored.
+    let hp_before_invuln_hit = maria.health;
+    maria.receive_damage(100.0, false);
+    assert_eq!(maria.health, hp_before_invuln_hit);
+
+    // Once invulnerability expires, fatal enemy damage kills Maria and stays Dead.
     maria.invuln_timer = 0.0;
     maria.receive_damage(100.0, false);
     assert_eq!(maria.health, 0.0);
     assert_eq!(maria.state, MariaState::Dead);
     assert!(maria.is_dead());
+    maria.update(james_pos, 0.0, &[], 1.0 / 60.0);
+    assert_eq!(maria.state, MariaState::Dead);
+    assert_eq!(maria.main_state, MariaMainState::Damaged);
+}
+
+#[test]
+fn test_maria_relax_phase_resets_on_boredom_exit() {
+    let mut maria = MariaCompanionController::default();
+    maria.spawn(Vec3::new(0.0, 0.0, 0.0), 0.0);
+    let close_james = Vec3::new(0.0, 0.0, 800.0);
+    maria.idle_timer = MARIA_IDLE_THRESHOLD_SECS;
+
+    // Enter Boredom/Relax and advance to relax_phase 1 (and accumulate relax_timer).
+    maria.update(close_james, 0.0, &[], 1.0 / 60.0);
+    assert_eq!(maria.main_state, MariaMainState::Boredom);
+    assert_eq!(maria.relax_phase, 1);
+    assert!(maria.relax_timer > 0.0);
+
+    // Leaving Boredom via CloseTo resets relax_phase and relax_timer (`mar_sub_relax` 0x00224f70).
+    maria.update(Vec3::new(0.0, 0.0, 1500.0), 0.0, &[], 1.0 / 60.0);
+    assert_eq!(maria.main_state, MariaMainState::CloseTo);
+    assert_eq!(maria.relax_phase, 0);
+    assert_eq!(maria.relax_timer, 0.0);
+
+    // Re-enter Boredom and verify Alert also resets relax_phase.
+    maria.idle_timer = MARIA_IDLE_THRESHOLD_SECS;
+    maria.update(close_james, 0.0, &[], 1.0 / 60.0);
+    assert_eq!(maria.main_state, MariaMainState::Boredom);
+    assert_eq!(maria.relax_phase, 1);
+    maria.update(
+        close_james,
+        0.0,
+        &[Vec3::new(500.0, 0.0, 500.0)],
+        1.0 / 60.0,
+    );
+    assert_eq!(maria.main_state, MariaMainState::Alert);
+    assert_eq!(maria.relax_phase, 0);
+    assert_eq!(maria.relax_timer, 0.0);
+
+    // Re-enter Boredom and verify taking damage resets relax_phase and relax_timer.
+    maria.idle_timer = MARIA_IDLE_THRESHOLD_SECS;
+    maria.update(close_james, 0.0, &[], 1.0 / 60.0);
+    assert_eq!(maria.main_state, MariaMainState::Boredom);
+    assert_eq!(maria.relax_phase, 1);
+    maria.receive_damage(10.0, false);
+    assert_eq!(maria.main_state, MariaMainState::Damaged);
+    assert_eq!(maria.relax_phase, 0);
+    assert_eq!(maria.relax_timer, 0.0);
 }
 
 #[test]

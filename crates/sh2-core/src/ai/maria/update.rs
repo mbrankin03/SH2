@@ -7,8 +7,8 @@ use glam::Vec3;
 
 use super::{
     MariaCompanionController, MariaMainState, MariaState, MariaSubState, MARIA_COL_RADIUS_MM,
-    MARIA_FATIGUE_TRIGGER_TICKS, MARIA_IDLE_THRESHOLD_SECS, MARIA_RELAX_CYCLE_SECS,
-    MARIA_RUN_SPEED_PARAM, MARIA_WALK_SPEED_PARAM,
+    MARIA_FATIGUE_TRIGGER_TICKS, MARIA_IDLE_THRESHOLD_SECS, MARIA_INVULN_SECS,
+    MARIA_RELAX_CYCLE_SECS, MARIA_RUN_SPEED_PARAM, MARIA_WALK_SPEED_PARAM,
 };
 
 impl MariaCompanionController {
@@ -129,9 +129,13 @@ impl MariaCompanionController {
         // 6. `Boredom` (`idle_timer >= 6.0`)
         // 7. `Stand`
         if self.main_state == MariaMainState::Damaged {
-            if self.invuln_timer <= 0.0 {
+            // `mar_sub_damage` (`SLUS_202.28` `0x00225690:1125-1134` / `sh2pc.exe` `0x0052cc66`):
+            // stay in `Damaged` until the damage animation finishes, then return to `Stand` where
+            // `mar_muteki_set` (`0x002249c0:600` / `0x0052a60c`) arms the `2.0s` invuln timer.
+            if self.anim.is_clip_finished() {
                 self.main_state = MariaMainState::Stand;
                 self.sub_state = MariaSubState::Stand;
+                self.invuln_timer = MARIA_INVULN_SECS;
             }
         } else if self.distance_to_james > self.walk_distance || !self.has_los_to_james {
             self.main_state = MariaMainState::CloseTo;
@@ -143,6 +147,13 @@ impl MariaCompanionController {
             self.main_state = MariaMainState::Boredom;
         } else {
             self.main_state = MariaMainState::Stand;
+        }
+
+        // `mar_sub_relax` (`SLUS_202.28` `0x00224f70`, `m3_maria_sub.c:867-870` / `sh2pc.exe`
+        // `0x0052aa86-0x0052aa9e`): reset `relax_phase` when leaving `Boredom`.
+        if self.main_state != MariaMainState::Boredom {
+            self.relax_phase = 0;
+            self.relax_timer = 0.0;
         }
 
         // Phase 2: Resolve Sub State (`mar_main_*` `0x00224b40..0x00224e90`)

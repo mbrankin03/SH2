@@ -17,7 +17,7 @@
 use glam::Vec3;
 
 use crate::ai::creatures::EnemySpecies;
-use crate::ai::maria::MARIA_INVULN_SECS;
+use crate::ai::maria::{MariaMainState, MARIA_INVULN_SECS};
 use crate::ai::sensory::DifficultyLevel;
 use crate::campaign::golden_path::GOLDEN_PATH_DT_60HZ;
 use crate::collision::CollisionWorld;
@@ -317,25 +317,47 @@ impl CombatSoakHarness {
             }
         }
 
-        // Deterministic verification of companion Maria `MariaCheckDamage` (`0x002270d0`) + `mar_muteki_set`.
+        // Deterministic verification of companion Maria `MariaCheckDamage` (`0x002270d0` /
+        // `FUN_0052d630` `0x0052d630`) + `mar_muteki_set` (`0x002249c0` / `0x0052a60c`).
         if failure_reason.is_none() && companion_active && config.verify_damage_and_invuln {
             arena.ai.maria.invuln_timer = 0.0;
+            arena.ai.maria.main_state = MariaMainState::Stand;
             let m_before = arena.ai.maria.health;
             arena.ai.maria.receive_damage(10.0, false);
             let m_after_first = arena.ai.maria.health;
-            let m_invuln = arena.ai.maria.invuln_timer;
-            // Immediate follow-up hit must be blocked while `invuln_timer > 0.0`.
+            let m_invuln_during_dmg = arena.ai.maria.invuln_timer;
+            // Immediate follow-up hit must be blocked while `main_state == Damaged`.
             arena.ai.maria.receive_damage(10.0, false);
             let m_after_second = arena.ai.maria.health;
             let events = arena.ai.maria.drain_damage_events();
 
+            // Advance until the damage animation finishes so `mar_muteki_set` arms `invuln_timer`.
+            for _ in 0..180 {
+                if arena.ai.maria.main_state != MariaMainState::Damaged {
+                    break;
+                }
+                arena.ai.maria.update(
+                    arena.player_position,
+                    arena.player_yaw,
+                    &[],
+                    GOLDEN_PATH_DT_60HZ,
+                );
+            }
+            let m_invuln = arena.ai.maria.invuln_timer;
+            let m_after_anim = arena.ai.maria.health;
+            // Immediate hit during post-damage invulnerability must also be blocked.
+            arena.ai.maria.receive_damage(10.0, false);
+            let m_after_third = arena.ai.maria.health;
+
             if (m_before - m_after_first - 10.0).abs() > 1e-3
-                || (m_invuln - MARIA_INVULN_SECS).abs() > 1e-3
+                || m_invuln_during_dmg != 0.0
                 || (m_after_second - m_after_first).abs() > 1e-3
+                || (m_invuln - MARIA_INVULN_SECS).abs() > 1e-3
+                || (m_after_third - m_after_anim).abs() > 1e-3
                 || events.is_empty()
             {
                 failure_reason = Some(format!(
-                    "{species:?} companion Maria invuln check failed (hp: {m_before}->{m_after_first}->{m_after_second}, invuln={m_invuln})"
+                    "{species:?} companion Maria invuln check failed (hp: {m_before}->{m_after_first}->{m_after_second}, post_anim={m_after_anim}->{m_after_third}, invuln_during={m_invuln_during_dmg}, invuln_after={m_invuln})"
                 ));
             } else {
                 maria_invuln_verified = true;

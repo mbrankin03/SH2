@@ -17,7 +17,7 @@ use sh2_assets::formats::anm::parse_anm;
 use sh2_assets::formats::mdls::parse_mdl;
 use sh2_core::ai::creatures::anim::MariaAnimClips;
 use sh2_core::ai::creatures::EnemySpecies;
-use sh2_core::ai::maria::{MariaState, MARIA_CONNECT_OFFSET_MM};
+use sh2_core::ai::maria::{MariaMainState, MariaState, MARIA_CONNECT_OFFSET_MM};
 use sh2_core::boat::{
     BoatRowMode, RowboatControlMode, RowboatInput, FLAG_ENTERED_ROWBOAT, SFX_BOAT_OAR_LEFT,
     SFX_BOAT_OAR_RIGHT,
@@ -190,6 +190,7 @@ fn sh2_255_maria_friendly_fire_enemy_damage_and_death_triggers_game_over() {
     arena.ai.maria.health = 80.0;
     arena.ai.maria.receive_damage(100.0, true);
     assert!((arena.ai.maria.health - 70.0).abs() < 1e-4);
+    arena.ai.maria.main_state = MariaMainState::Stand;
     arena.ai.maria.invuln_timer = 0.0;
     arena.ai.maria.receive_damage(80.0, false);
     assert!(arena.ai.maria.is_dead());

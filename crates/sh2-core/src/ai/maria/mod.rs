@@ -157,9 +157,17 @@ pub struct MariaCompanionController {
     pub idle_timer: f32,
     /// Move timer (`_DAT_011b6e14`, seconds).
     pub move_timer: f32,
-    /// Relax timer (`_DAT_011b6e1c`, seconds; `>= 10.0` triggers relax phase 2).
+    /// Relax timer (`_DAT_011b6e1c` PS2 / `_DAT_01fb0f2c` PC `0x0052aa58`; `>= 10.0s` triggers
+    /// relax phase 2; note Ghidra omitted `0x0052a9c0` from `sh2pc_00520000.c`).
+    ///
+    /// Note on intentionally unmodeled dead timer: `_DAT_011b6e20` (PS2 `m3_maria_sub.c:618,624,
+    /// 630,636,2398`) / `_DAT_01fb0f30` (PC `FUN_0052ab20` `sh2pc_00520000.c:5810`, `FUN_0052c3b0`
+    /// `sh2pc_00520000.c:6566`) is incremented only in `Afraid` and zeroed elsewhere, never read.
     pub relax_timer: f32,
-    /// Post-damage invulnerability timer (`_DAT_011b6e18`, `2.0s` in `mar_muteki_set` `0x002249c0`).
+    /// Post-damage invulnerability timer (`_DAT_011b6e18` PS2 / `_DAT_01fb0f28` PC, armed to
+    /// `2.0s` on exiting `Damaged` -> `Stand` in `mar_muteki_set` `0x002249c0`, PC `0x0052a60c`
+    /// in `mar_main_stand` `0x0052a5a0`, `0x0052a8fb` in `mar_main_damaged` `0x0052a890`, and
+    /// helper `0x0052a470` called by `mar_main_close_to` `0x0052a630`).
     pub invuln_timer: f32,
     /// Fatigue tick counter (`_DAT_011b6e2c`, `> 399` triggers `Recover`/`Tired`).
     pub fatigue_ticks: i32,
@@ -383,7 +391,16 @@ impl MariaCompanionController {
     ///   `mar_damage_by_jms`.
     /// - Enemy attacks (`>= 0x2a`) deal full `1.0x` damage and route to `mar_damage_by_enemy`.
     pub fn receive_damage_with_attack_id(&mut self, damage: f32, attack_id: u16) {
-        if !self.is_present || self.state == MariaState::Dead || self.invuln_timer > 0.0 {
+        // `FUN_0052d630` (`sh2pc_00520000.c:7285`) checks `DAT_01fb0f4b == 0 && DAT_01fb0f4c == 0`;
+        // the upstream hit-detection gate `shBattleNoDamageHumanMaria` (`SLUS_202.28` `0x00124d60`,
+        // `sh_character_status.c:543`) / `FUN_005431e0` (`0x005431e0`, `sh2pc_00540000.c:2095`)
+        // blocks hits whenever `DAT_01fb0f4b != 0 || _DAT_01fb0f28 != 0.0` (in `Damaged` or
+        // post-damage invulnerability).
+        if !self.is_present
+            || self.state == MariaState::Dead
+            || self.main_state == MariaMainState::Damaged
+            || self.invuln_timer > 0.0
+        {
             return;
         }
         let is_melee_friendly_fire = (8..0x1f).contains(&attack_id);
@@ -396,6 +413,11 @@ impl MariaCompanionController {
             self.pending_damage_events.push((attack_id, effective_dmg));
         }
         self.health = (self.health - effective_dmg).max(0.0);
+        // `MariaCheckDamage` (`0x002270d0:2015`) / `FUN_0052d630` (`sh2pc_00520000.c:7289`):
+        // reset `relax_phase` and `relax_timer` on hit; `invuln_timer` is armed on exiting
+        // `Damaged` -> `Stand` (`mar_muteki_set` `0x002249c0:600` / `sh2pc.exe` `0x0052a60c`).
+        self.relax_phase = 0;
+        self.relax_timer = 0.0;
         if self.health <= 0.0 {
             self.state = MariaState::Dead;
             self.main_state = MariaMainState::Damaged;
@@ -403,7 +425,6 @@ impl MariaCompanionController {
         } else {
             self.main_state = MariaMainState::Damaged;
             self.sub_state = MariaSubState::Damage;
-            self.invuln_timer = MARIA_INVULN_SECS;
             self.state = MariaState::Downed;
         }
         self.anim.sync_maria(self.state);

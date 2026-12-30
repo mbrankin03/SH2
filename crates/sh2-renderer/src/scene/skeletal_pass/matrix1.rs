@@ -7,7 +7,7 @@ use crate::light::{CharacterLightPool, SpotlightUniforms, CHARACTER_POOL_LINEAR_
 /// Encodes a unit 3D direction into an exact 24-bit integer stored in `f32` (`4097..=16_777_215`)
 /// using octahedral mapping (`12` bits per axis, `< 0.03°` angular error, zero NaN/subnormal risk)
 /// for forwarding `SLUS_202.28` `UpdateParallels` (`0x00126d30`) Matrix 1 parallel light directions
-/// (`nth_parallel_nlm(1)`) into `skinning.wgsl`.
+/// (`nth_parallel_nlm(1)`) into `skinning_helpers.wgsl`.
 #[must_use]
 pub(crate) fn encode_oct24_f32(dir: glam::Vec3) -> f32 {
     let n = dir.normalize_or(glam::Vec3::Z);
@@ -31,7 +31,7 @@ pub(crate) fn encode_oct24_f32(dir: glam::Vec3) -> f32 {
 }
 
 /// Decodes a 24-bit octahedral unit direction packed by [`encode_oct24_f32`] (exact CPU mirror of
-/// `decode_oct24_dir` in `skeletal/skinning.wgsl`).
+/// `decode_oct24_dir` in `skeletal/skinning_helpers.wgsl`).
 #[cfg(test)]
 #[must_use]
 pub(crate) fn decode_oct24_dir(packed_f: f32) -> glam::Vec3 {

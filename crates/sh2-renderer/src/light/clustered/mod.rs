@@ -259,7 +259,7 @@ fn evaluate_clustered_extra_lights_with_spec(
             let spec_val = pow(max(dot(norm, half_dir), 0.0), shininess);
             // Clamp per-light incident PBR specular luminance to [0, 1] and damp by `ndotl`,
             // matching `skinning.wgsl` primary/parallel/point PBR lights (`SH2-446`).
-            let spec_col = min(l.color_far.xyz, vec3<f32>(1.0));
+            let spec_col = clamp(l.color_far.xyz, vec3<f32>(0.0), vec3<f32>(1.0));
             accum_spec = accum_spec + spec_col * (cone * atten * vis * ndotl * spec_val);
         }
     }

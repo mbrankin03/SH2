@@ -53,30 +53,87 @@ mod tests {
         assert!(WGSL_SKINNING_SHADER.contains("let has_pbr_normal = mat_type != 4u"));
     }
 
+    fn compact_ws(src: &str) -> String {
+        src.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
     #[test]
     fn wgsl_skinning_shader_clamps_pbr_spec_and_applies_dielectric_matte_floor() {
-        // `SH2-446`: 4K PBR specular uses dielectric F0 = 0.04, clamps incident light to [0, 1]
-        // matching `model3_od0`, and applies a matte roughness floor (`0.62`) on Lambert
-        // `mat_type == 2u || mat_type == 3u` while remaining gated on `compute_pbr_spec`.
-        assert!(WGSL_SKINNING_SHADER.contains("const PBR_SKELETAL_SPEC_STRENGTH: f32 = 0.04;"));
+        // `SH2-446` / `SH2-468`: 4K PBR specular uses dielectric F0 = 0.04, clamps incident light
+        // to [0, 1] matching `model3_od0` inside the shared `evaluate_skeletal_pbr_spec_term`,
+        // applies a matte roughness floor (`0.62`) on Lambert `mat_type == 2u || mat_type == 3u`,
+        // and routes Matrix 1 (`parallel_matrix1`) and overflow `pt3`/`pt4` through shared
+        // helpers strictly under `if (compute_pbr_spec ...)`.
+        let compact = compact_ws(WGSL_SKINNING_SHADER);
+        assert!(compact.contains("const PBR_SKELETAL_SPEC_STRENGTH: f32 = 0.04;"));
+        assert!(compact.contains("const PBR_SKELETAL_MATTE_ROUGHNESS_MIN: f32 = 0.62;"));
+        assert!(compact.contains("mat_type == 2u || mat_type == 3u,"));
+        assert!(compact.contains("mix(PBR_SKELETAL_MATTE_ROUGHNESS_MIN, 1.0, n_sample.a)"));
+        assert!(compact.contains("fn evaluate_skeletal_pbr_spec_term("));
+        assert!(compact.contains("clamp(light_col, vec3<f32>(0.0), vec3<f32>(1.0))"));
+        assert!(compact.contains("clamp(cl_res.specular, vec3<f32>(0.0), vec3<f32>(1.0))"));
+        assert!(compact.contains("let compute_pbr_spec = has_pbr_normal && mat_type != 4u;"));
+        for light_col_expr in [
+            "spotlight.color_outer.xyz,",
+            "spotlight.parallel_colors[pi].xyz,",
+            "packed.xyz,",
+            "pt_col_far.xyz,",
+        ] {
+            assert!(
+                compact.contains(&format!(
+                    "evaluate_skeletal_pbr_spec_term( {light_col_expr}"
+                )),
+                "expected evaluate_skeletal_pbr_spec_term call for {light_col_expr}"
+            );
+        }
         assert!(
-            WGSL_SKINNING_SHADER.contains("const PBR_SKELETAL_MATTE_ROUGHNESS_MIN: f32 = 0.62;")
+            compact_ws(crate::light::clustered::WGSL_CLUSTERED_LIGHT_FUNCTIONS)
+                .contains("clamp(l.color_far.xyz, vec3<f32>(0.0), vec3<f32>(1.0))")
         );
-        assert!(WGSL_SKINNING_SHADER.contains("mat_type == 2u || mat_type == 3u,"));
         assert!(
-            WGSL_SKINNING_SHADER.contains("mix(PBR_SKELETAL_MATTE_ROUGHNESS_MIN, 1.0, n_sample.a)")
+            compact_ws(crate::light::clustered::WGSL_CLUSTERED_LIGHT_FUNCTIONS)
+                .contains("cone * atten * vis * ndotl * spec_val")
         );
-        assert!(WGSL_SKINNING_SHADER.contains("min(spotlight.color_outer.xyz, vec3<f32>(1.0))"));
-        assert!(
-            WGSL_SKINNING_SHADER.contains("min(spotlight.parallel_colors[pi].xyz, vec3<f32>(1.0))")
-        );
-        assert!(WGSL_SKINNING_SHADER.contains("min(pt_col_far.xyz, vec3<f32>(1.0))"));
-        assert!(WGSL_SKINNING_SHADER.contains("min(cl_res.specular, vec3<f32>(1.0))"));
-        assert!(WGSL_SKINNING_SHADER
-            .contains("let compute_pbr_spec = has_pbr_normal && mat_type != 4u;"));
-        assert!(crate::light::clustered::WGSL_CLUSTERED_LIGHT_FUNCTIONS
-            .contains("min(l.color_far.xyz, vec3<f32>(1.0))"));
-        assert!(crate::light::clustered::WGSL_CLUSTERED_LIGHT_FUNCTIONS
-            .contains("cone * atten * vis * ndotl * spec_val"));
+    }
+
+    #[test]
+    fn wgsl_skinning_shader_gates_matrix1_and_overflow_point_pbr_spec() {
+        let compact = compact_ws(WGSL_SKINNING_SHADER);
+        let m1_start = compact
+            .find("spotlight.parallel_matrix1[mi]")
+            .expect("Matrix 1 loop");
+        let m1_end = compact[m1_start..]
+            .find("if (cluster_u.counts.y != 0u)")
+            .expect("cluster block after Matrix 1")
+            + m1_start;
+        let m1_block = &compact[m1_start..m1_end];
+        assert!(m1_block.contains("if (compute_pbr_spec && p_ndotl > 0.0) {"));
+        assert!(m1_block.contains("evaluate_skeletal_pbr_spec_term( packed.xyz,"));
+
+        let pt_fn_start = compact
+            .find("fn evaluate_skeletal_point_light(")
+            .expect("shared point light helper");
+        let pt_fn_end = compact[pt_fn_start..]
+            .find("fn evaluate_skeletal_extra_lights(")
+            .expect("extra lights fn after point light helper")
+            + pt_fn_start;
+        let pt_fn_block = &compact[pt_fn_start..pt_fn_end];
+        assert!(pt_fn_block.contains("if (compute_pbr_spec && pt_ndotl > 0.0 && pt_atten > 0.0) {"));
+        assert!(pt_fn_block.contains("evaluate_skeletal_pbr_spec_term( pt_col_far.xyz,"));
+
+        let ovf_start = compact
+            .find("if (spotlight.char_global_ambient.w > 1.5)")
+            .expect("overflow pt3/pt4 block");
+        let ovf_end = compact[ovf_start..]
+            .find("return SkeletalExtraLightsResult(")
+            .expect("return after overflow block")
+            + ovf_start;
+        let ovf_block = &compact[ovf_start..ovf_end];
+        assert!(ovf_block.contains(
+            "evaluate_skeletal_point_light( spotlight.map_ambient_c19, spotlight.map_base_color_c20,"
+        ));
+        assert!(ovf_block.contains(
+            "evaluate_skeletal_point_light( spotlight.map_base_ambient_c21, spotlight.map_vertex_ambient_c22,"
+        ));
     }
 }

@@ -58,6 +58,55 @@ pub(super) fn load_chr_with_quality_and_normals(
     quality: WorldTextureQuality,
     bind_normals: bool,
 ) -> Option<LoadedChr> {
+    load_chr_inner(
+        ctx,
+        base_root,
+        mdl_rel,
+        anm_rel,
+        name,
+        quality,
+        bind_normals,
+        false,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(in crate::rooms::campaign_room::tests) fn load_chr_with_quality_and_neural_normals(
+    ctx: &RenderContext,
+    base_root: &Path,
+    mdl_rel: &str,
+    anm_rel: Option<&str>,
+    name: &'static str,
+    quality: WorldTextureQuality,
+    bind_normals: bool,
+    require_normals: bool,
+) -> Option<LoadedChr> {
+    load_chr_inner(
+        ctx,
+        base_root,
+        mdl_rel,
+        anm_rel,
+        name,
+        quality,
+        bind_normals,
+        true,
+        require_normals,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn load_chr_inner(
+    ctx: &RenderContext,
+    base_root: &Path,
+    mdl_rel: &str,
+    anm_rel: Option<&str>,
+    name: &'static str,
+    quality: WorldTextureQuality,
+    bind_normals: bool,
+    use_chr_neural_normals: bool,
+    require_normals: bool,
+) -> Option<LoadedChr> {
     let data_dir = base_root.join("data");
     let mut model = parse_mdl(&std::fs::read(data_dir.join(mdl_rel)).ok()?).ok()?;
     let anm = anm_rel.and_then(|rel| {
@@ -72,6 +121,7 @@ pub(super) fn load_chr_with_quality_and_normals(
         .uses_4k_albedo()
         .then(|| TextureLoader::new(data_dir, Some(base_root.join("sh2e"))));
     let mut bgs = Vec::with_capacity(unique_tids.len());
+    let mut bound_normals = 0_usize;
     for &raw_tid in &unique_tids {
         let tid = u32::from(raw_tid);
         let Some(tex) = model.textures.get(&tid) else {
@@ -81,11 +131,20 @@ pub(super) fn load_chr_with_quality_and_normals(
         if let Some(ref tl) = tex_loader {
             if let Some(dec) = tl.load_4k_chr_texture_override(tid) {
                 let normal_prep = bind_normals
-                    .then(|| tl.load_4k_normal_dds_for_mode(tid, false))
+                    .then(|| {
+                        if use_chr_neural_normals {
+                            tl.load_4k_chr_normal_dds_for_mode(tid, true)
+                        } else {
+                            tl.load_4k_normal_dds_for_mode(tid, false)
+                        }
+                    })
                     .flatten()
                     .and_then(|dds| {
                         sh2_renderer::prepare_precompressed_dds_cpu(dds, true, supports_bc)
                     });
+                if normal_prep.is_some() {
+                    bound_normals += 1;
+                }
                 let diff_prep = sh2_renderer::prepare_mipmapped_texture_cpu_owned(
                     dec.width as u32,
                     dec.height as u32,
@@ -93,7 +152,7 @@ pub(super) fn load_chr_with_quality_and_normals(
                     false,
                 );
                 eprintln!(
-                    "[SH2-446] {name} tid={tid}: 4K {}x{} normal={}",
+                    "[SH2-446] {name} tid={tid}: 4K {}x{} normal={} neural={use_chr_neural_normals}",
                     dec.width,
                     dec.height,
                     normal_prep.is_some()
@@ -120,6 +179,9 @@ pub(super) fn load_chr_with_quality_and_normals(
         } else {
             bgs.push(Arc::clone(&ctx.default_texture_bind_group));
         }
+    }
+    if require_normals && bound_normals == 0 {
+        return None;
     }
     let tid_to_slot: HashMap<u16, u16> = unique_tids
         .iter()
@@ -150,7 +212,7 @@ pub(super) fn static_prop_skin(
     vec![build_prop_world_matrix(kind, pos, rot_xyz); bone_count.max(1)]
 }
 
-pub(super) fn max_channel_diff(a: &[u8], b: &[u8]) -> u8 {
+pub(in crate::rooms::campaign_room::tests) fn max_channel_diff(a: &[u8], b: &[u8]) -> u8 {
     a.iter()
         .zip(b.iter())
         .map(|(x, y)| x.abs_diff(*y))

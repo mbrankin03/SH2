@@ -8,7 +8,7 @@
 //!    `OriginalPs2 + Ps2Authentic`.
 
 mod cb03_neck_seam;
-mod helpers;
+pub(super) mod helpers;
 
 use glam::{Mat4, Vec3};
 use sh2_assets::formats::mdls::parse_mdl;

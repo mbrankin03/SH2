@@ -16,6 +16,7 @@ use sh2_core::ai::creatures::mary::MaryBossController;
 use sh2_core::ai::creatures::nurse::{NseState, NurseController};
 use sh2_core::ai::creatures::pyramid_head::{PyramidHeadController, RedState};
 use sh2_core::ai::creatures::EnemySpecies;
+use sh2_core::ai::maria::MariaMainState;
 use sh2_core::ai::sensory::{DifficultyLevel, PerceivableTarget};
 use sh2_core::ai::{ActiveEnemy, EnemyActor};
 use sh2_core::combat::attack_list::{
@@ -99,6 +100,7 @@ fn maria_receives_swept_strike_and_hug_hits_across_consecutive_ticks() {
     ph_actor.is_grappling_player = true;
     arena.ai.enemies.push(ph_actor);
     arena.ai.maria.health = 100.0;
+    arena.ai.maria.main_state = MariaMainState::Stand;
     arena.ai.maria.invuln_timer = 0.0;
     // PH `enSetSize` radius = 150mm, `54` max_range = 250mm -> swept quad spans z = [150, 400].
     arena.ai.maria.position = Vec3::new(0.0, 0.0, 275.0);

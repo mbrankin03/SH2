@@ -67,7 +67,9 @@ pub struct EddieController {
     pub stats: CreatureStats,
     /// Set by animation driver when current clip finishes (`*(i32*)(work + 0x14) == -1`).
     pub anim_finished: bool,
-    /// Speed multiplier recovering at `+0.5/s` up to `1.0` (`work+0xb8`, slowed to `0.5` on hits).
+    /// Speed multiplier recovering at `+0.5/s` up to `1.0` (`work+0xb8` `SLUS_202.28` /
+    /// `work+0xc0` `sh2pc.exe`; slowed to `0.5` on non-stagger hits, or `0.1` on non-lethal
+    /// Hyper Spray hits on retail PC).
     pub speed_scale: f32,
     /// Revolver chamber rounds (`5` in Room 1, `6` in Room 2, `work+0xbc`).
     pub ammo: u8,
@@ -357,6 +359,15 @@ impl EddieController {
         let idx = difficulty.as_index();
 
         if is_spray {
+            // `SLUS_202.28` `enEDBSetDamage` (`0x0014cc60`, `Enemy/en_edb.c:1808-1816`) wrote
+            // `0x3f000000` (`0.5f`) and returned `0` immediately; retail `sh2pc.exe` `FUN_004b0c60`
+            // (`0x004b0c60`, `sh2pc_004b0000.c:294-308`, x86 disassembly at `0x004b0cc7`:
+            // `c7 86 c0 00 00 00 cd cc cc 3d`) writes `0x3dcccccd` (`0.1f`) and returns `0`.
+            // Spray power mapping on PC: `FUN_004a67b0` (`0x004a67b0`, `sh2pc_004a0000.c:4450-4460`)
+            // reads `DAT_01dbbf89` written by `FUN_0053a180` (`0x0053a180`,
+            // `sh2pc_00530000.c:5930-5942`: `0xff` Purple, `0` White, `1` Yellow remapped to `0`,
+            // `2` Green). Caller contract preserved here: `>= 2` lethal, `1` slow to `0.1`.
+            // (Note: PC `FUN_004b0c60:296` also kills in Room 1 for any non-zero spray.)
             if spray_power >= 2 {
                 self.stats.health = 0.0;
                 self.transition(if self.phase == 0 {
@@ -369,6 +380,7 @@ impl EddieController {
             if spray_power == 1 {
                 self.speed_scale = 0.1;
             }
+            return;
         }
 
         let mut mult = match damage_kind {
@@ -459,25 +471,4 @@ impl EddieController {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_eddie_aiming_radius_and_super_armor() {
-        let mut edb = EddieController::new(1, Vec3::ZERO, 0.0, true, DifficultyLevel::Normal);
-        assert_eq!(edb.stats.max_health, 5000.0);
-        assert_eq!(edb.ammo, 6);
-
-        let target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 2000.0), 0.0, true, false);
-        edb.update(&target, DifficultyLevel::Normal, 1.0 / 60.0);
-        assert_eq!(edb.state, EdbState::Shoot);
-        edb.update(&target, DifficultyLevel::Normal, 1.0 / 60.0);
-        edb.update(&target, DifficultyLevel::Normal, 1.0 / 60.0);
-        assert_eq!(edb.radius_mm, 250.0);
-
-        let hp_before = edb.stats.health;
-        edb.receive_hit(100.0, 1, false, 0, DifficultyLevel::Normal);
-        assert_eq!(edb.state, EdbState::Shoot);
-        assert!((edb.stats.health - (hp_before - 40.0)).abs() < 1e-3);
-    }
-}
+mod tests;

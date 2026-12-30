@@ -62,6 +62,10 @@ fn test_config_defaults_and_cycling() {
     assert_eq!(cfg.video.fmv_source, FmvCutsceneSource::Enhanced1080p60);
     assert!(!cfg.video.fmv_film_grain_enabled);
     assert_eq!(cfg.video.fmv_sharpen_level, FmvSharpenLevel::Off);
+    assert_eq!(FmvSharpenLevel::Off.strength(), 0.0);
+    assert_eq!(FmvSharpenLevel::Soft.strength(), 0.35);
+    assert_eq!(FmvSharpenLevel::Medium.strength(), 0.7);
+    assert_eq!(FmvSharpenLevel::Strong.strength(), 1.0);
     assert!(!cfg.video.enable_water_reflections);
     assert!(!cfg.video.enable_oar_ripples);
     assert!(!cfg.video.enable_spark_flash_lights);

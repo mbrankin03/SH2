@@ -169,7 +169,7 @@ impl OptionsMenu {
             41 => {
                 v.enable_spark_flash_lights = !v.enable_spark_flash_lights;
             }
-            // Live-applied via `menu_events::sync_audio_config` -> `FmvPlaybackState`
+            // Live-applied via `menu_events/config_apply.rs::sync_fmv_config` -> `FmvPlaybackState`
             // (shipping + Campaign/Attract/Credits) and `FmvViewerState` (`dev-tools`).
             // `compute_fmv_post_filters` always forces `(0.0, 0.0)` on `VanillaPc` / non-HD streams.
             42 => {

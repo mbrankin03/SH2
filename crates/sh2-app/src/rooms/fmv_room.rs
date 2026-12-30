@@ -285,14 +285,27 @@ impl RoomController for FmvRoomController {
                 let is_vanilla_pc = !session.is_hd_source
                     || session.video_source
                         == crate::rooms::fmv_player::FmvPlaybackSource::VanillaPc;
-                let sharpen_label = if is_vanilla_pc {
+                let sharpen_owned;
+                let sharpen_label: &str = if is_vanilla_pc {
                     "OFF (Vanilla)"
                 } else {
-                    match state.fmv_viewer.sharpen_level {
-                        0 => "OFF",
-                        1 => "SOFT (0.35)",
-                        2 => "MEDIUM (0.70)",
-                        _ => "STRONG (1.00)",
+                    let level = sh2_core::config::FmvSharpenLevel::from_tier(
+                        state.fmv_viewer.sharpen_level,
+                    );
+                    match level {
+                        sh2_core::config::FmvSharpenLevel::Off => "OFF",
+                        sh2_core::config::FmvSharpenLevel::Soft => {
+                            sharpen_owned = format!("SOFT ({:.2})", level.strength());
+                            &sharpen_owned
+                        }
+                        sh2_core::config::FmvSharpenLevel::Medium => {
+                            sharpen_owned = format!("MEDIUM ({:.2})", level.strength());
+                            &sharpen_owned
+                        }
+                        sh2_core::config::FmvSharpenLevel::Strong => {
+                            sharpen_owned = format!("STRONG ({:.2})", level.strength());
+                            &sharpen_owned
+                        }
                     }
                 };
                 let grain_label = if is_vanilla_pc {

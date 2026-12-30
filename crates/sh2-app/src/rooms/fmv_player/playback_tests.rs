@@ -213,10 +213,17 @@ fn vanilla_pc_forces_zero_grain_and_zero_sharpen() {
     assert_eq!(compute_fmv_post_filters(true, true, 100, 3), (0.0, 0.0));
     assert_eq!(compute_fmv_post_filters(true, true, 50, 1), (0.0, 0.0));
 
-    let (grain, sharpen) = compute_fmv_post_filters(false, true, 100, 2);
-    assert!((grain - FMV_NATIVE_UPGRADE_GRAIN_MAX_INTENSITY).abs() < 1e-6);
-    assert!((sharpen - FMV_NATIVE_UPGRADE_SHARPEN_TIERS[2]).abs() < 1e-6);
-    assert_eq!(compute_fmv_post_filters(false, false, 100, 99), (0.0, 1.0));
+    assert_eq!(
+        compute_fmv_post_filters(false, true, 100, 2),
+        (
+            FMV_NATIVE_UPGRADE_GRAIN_MAX_INTENSITY,
+            sh2_core::config::FmvSharpenLevel::Medium.strength()
+        )
+    );
+    assert_eq!(
+        compute_fmv_post_filters(false, false, 100, 99),
+        (0.0, sh2_core::config::FmvSharpenLevel::Strong.strength())
+    );
 }
 
 #[test]
@@ -263,7 +270,7 @@ fn fmv_playback_state_defaults_and_syncs_from_presets() {
         ),
         (
             FMV_NATIVE_UPGRADE_GRAIN_MAX_INTENSITY,
-            FMV_NATIVE_UPGRADE_SHARPEN_TIERS[1]
+            FmvSharpenLevel::Soft.strength()
         )
     );
 

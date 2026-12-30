@@ -12,10 +12,6 @@ use sh2_renderer::FmvUniforms;
 /// always forces `0.0`).
 pub(crate) const FMV_NATIVE_UPGRADE_GRAIN_MAX_INTENSITY: f32 = 0.45;
 
-/// `native-upgrade` contrast-adaptive sharpening tiers `[off, soft, medium, strong]` for
-/// enhanced FMV playback (zero binary counterpart; `VanillaPc` always forces `0.0`).
-pub(crate) const FMV_NATIVE_UPGRADE_SHARPEN_TIERS: [f32; 4] = [0.0, 0.35, 0.7, 1.0];
-
 /// Maximum number of FMV frames decoded per render tick during hitch catch-up (`non-binary`
 /// real-time presentation budget).
 pub(crate) const FMV_MAX_CATCHUP_FRAMES_PER_TICK: u32 = 4;
@@ -106,8 +102,8 @@ pub(crate) fn compute_fmv_post_filters(
     } else {
         0.0
     };
-    let tier_idx = usize::from(sharpen_level).min(FMV_NATIVE_UPGRADE_SHARPEN_TIERS.len() - 1);
-    (grain, FMV_NATIVE_UPGRADE_SHARPEN_TIERS[tier_idx])
+    let sharpen = sh2_core::config::FmvSharpenLevel::from_tier(sharpen_level).strength();
+    (grain, sharpen)
 }
 
 /// Resolves `(uv_y_offset, uv_y_scale, video_aspect, film_grain_enabled, sharpen_level)` for the

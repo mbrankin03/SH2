@@ -37,10 +37,25 @@ impl FmvSharpenLevel {
         }
     }
 
-    /// Returns the numeric tier index (`0..=3`) indexing `FMV_NATIVE_UPGRADE_SHARPEN_TIERS`.
+    /// Returns the numeric tier index (`0..=3`).
     #[must_use]
     pub const fn tier(self) -> u8 {
         self as u8
+    }
+
+    /// Returns the contrast-adaptive sharpening strength (`0.0..=1.0`, single source of truth).
+    ///
+    /// Strictly `native-upgrade` with no binary counterpart (`SLUS_202.28` `MovieMain` `0x002877b0`
+    /// and `sh2pc.exe` `FUN_0043dd10` `0x0043dd10` / `_BinkDoFrame@4` `0x0056fc70`, IAT
+    /// `0x024a6bcc` apply `0.0`).
+    #[must_use]
+    pub const fn strength(self) -> f32 {
+        match self {
+            Self::Off => 0.0,
+            Self::Soft => 0.35,
+            Self::Medium => 0.7,
+            Self::Strong => 1.0,
+        }
     }
 
     /// User-facing label for the Video Options menu.

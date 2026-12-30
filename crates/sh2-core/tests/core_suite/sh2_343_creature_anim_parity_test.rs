@@ -205,7 +205,10 @@ fn test_sh2_343_boss_anim_sync_overhead_and_flesh_lips_kick_hit_windows() {
     red.active_attack_id = Some(RED_ATTACK_ID_CLEAVE_PC);
     let mut red_anim = CreatureAnimationController::new_pyramid_head();
     red_anim.sync_pyramid_head_controller(&red);
-    red_anim.update(66.0 / 30.0, 0.0); // frame 163 (1 frame before window)
+    red_anim.update(
+        sh2_core::animation::MODE4_POSE_BLEND_DURATION_SECS + 66.0 / 30.0,
+        0.0,
+    ); // frame 163 (1 frame before window)
     assert!(!red_anim.is_in_hit_window());
     red_anim.update(1.0 / 30.0, 0.0); // frame 164 (first active frame)
     assert!(red_anim.is_in_hit_window());
@@ -219,7 +222,10 @@ fn test_sh2_343_boss_anim_sync_overhead_and_flesh_lips_kick_hit_windows() {
     ike.state = IkeState::Attack2;
     let mut ike_anim = CreatureAnimationController::new_flesh_lips();
     ike_anim.sync_flesh_lips(&ike);
-    ike_anim.update(10.0 / 30.0, 0.0); // frame 476 (1 frame before window)
+    ike_anim.update(
+        sh2_core::animation::MODE4_POSE_BLEND_DURATION_SECS + 10.0 / 30.0,
+        0.0,
+    ); // frame 476 (1 frame before window)
     assert!(!ike_anim.is_in_hit_window());
     ike_anim.update(1.0 / 30.0, 0.0); // frame 477 (first active frame)
     assert!(ike_anim.is_in_hit_window());

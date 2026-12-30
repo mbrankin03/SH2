@@ -274,7 +274,8 @@ impl NurseController {
             }
             _ => 1.0,
         };
-        self.anim.update(dt * anim_speed_scale, self.yaw);
+        self.anim.set_playback_rate_scale(anim_speed_scale);
+        self.anim.update(dt, self.yaw);
     }
 
     /// Authentic `enNSEGetAttackSpeed` (`SLUS_202.28` `0x00159c70`, `en_nse.c:1152`) playback speed scale.

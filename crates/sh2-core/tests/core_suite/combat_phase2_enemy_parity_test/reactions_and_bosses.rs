@@ -30,7 +30,8 @@ fn test_e_c2_scu_mkn_nse_reaction_anims_advance_and_promote_to_writhe() {
         );
         assert_eq!(enemy.anim().state(), CreatureAnimStateKind::Flinch);
     }
-    for _ in 0..5 {
+    // 12 ticks = 8-VBlank Mode 4 hold + 4 ticks (~0.067s) into flinch clip.
+    for _ in 0..12 {
         ai.update(
             Vec3::new(0.0, 0.0, -5000.0),
             0.0,

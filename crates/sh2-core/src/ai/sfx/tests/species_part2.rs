@@ -196,6 +196,7 @@ fn pyramid_head_great_knife_wall_clang_emits_0x3eeb_once() {
         )),
         None,
     );
+    actor.anim_mut().cut_to_relative_frame(0);
     actor.anim_mut().update((22.0 + 0.1) / clip.fps, 0.0);
     arena.ai.enemies.push(actor);
 

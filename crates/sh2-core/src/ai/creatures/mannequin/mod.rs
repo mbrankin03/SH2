@@ -339,7 +339,8 @@ impl MannequinController {
             }
             _ => 1.0,
         };
-        self.anim.update(dt * anim_speed_scale, self.yaw);
+        self.anim.set_playback_rate_scale(anim_speed_scale);
+        self.anim.update(dt, self.yaw);
     }
 
     /// Authentic `enMKNGetAttackSpeed` (`SLUS_202.28` `0x00157460`, `en_mkn.c:1932`) playback speed scale.

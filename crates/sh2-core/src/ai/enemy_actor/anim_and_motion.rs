@@ -21,8 +21,9 @@ impl EnemyActor {
     /// into `root_motion_mm` for bosses driven by skeletal locomotion (`AbstractDaddy`, `Mandarin`,
     /// `TwinPyramidHead`; `enMoveExec` `SLUS_202.28` `0x00143aa0`).
     ///
-    /// Note: `tick_fallback_anim` already scales `dt` by `anim_speed_q12 / 4096.0` for
-    /// `AbstractDaddy`, `Mandarin`, and `TwinPyramidHead`, so `base_mm` is already Q12-scaled.
+    /// Note: `tick_fallback_anim` already applies `anim_speed_q12 / 4096.0` via
+    /// `set_playback_rate_scale` for `AbstractDaddy`, `Mandarin`, and `TwinPyramidHead`, so
+    /// `base_mm` is already Q12-scaled.
     pub fn feed_boss_root_motion(&mut self) {
         let base_mm = self.fallback_anim.root_motion_delta().length();
         match &mut self.controller {
@@ -151,7 +152,7 @@ impl EnemyActor {
                 _ => 1.0,
             };
             self.fallback_anim.set_playback_rate_scale(anim_speed_mult);
-            self.fallback_anim.update(dt * anim_speed_mult, yaw);
+            self.fallback_anim.update(dt, yaw);
         }
         if self.is_downed() && !self.is_dead() {
             let species = self.species();
@@ -454,8 +455,10 @@ impl EnemyActor {
             self.sync_fallback_anim_only();
             if let Some(atk_id) = self.active_attack_id() {
                 if let Some(atk) = crate::combat::attack_list::get_attack_spec(atk_id as usize) {
+                    // Match `enAnimeSetDirectFrame` (`SLUS_202.28` `0x001462b0`): immediate cut
+                    // (`param_3 = 0`) before seeking so the next tick does not reset `clip_time`.
                     self.fallback_anim
-                        .seek_relative_frame(u32::from(atk.first_hit_frame));
+                        .cut_to_relative_frame(u32::from(atk.first_hit_frame));
                 }
             }
         }

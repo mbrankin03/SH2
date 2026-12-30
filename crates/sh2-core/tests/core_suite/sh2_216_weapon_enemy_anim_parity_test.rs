@@ -318,8 +318,11 @@ fn test_sh2_216_enemy_damage_down_stomp_death_reaction_sync() {
     assert_eq!(scu.anim().current_clip().start_frame, 204);
     assert_eq!(scu.anim().current_clip().end_frame, 224);
 
-    // Advance playhead, then hit again -> must restart clip_time to 0.0 (enSCUAnimeReset)
-    scu.anim_mut().update(0.2, 0.0);
+    // Advance past Mode 4 hold (`8/60s`) + playhead, then hit again -> must restart clip_time to 0.0 (enSCUAnimeReset)
+    scu.anim_mut().update(
+        sh2_core::animation::MODE4_POSE_BLEND_DURATION_SECS + 0.2,
+        0.0,
+    );
     assert!(scu.anim().clip_time() > 0.1);
     scu.receive_hit(&ATK_PLANK_LIGHT, [1.0, 0.0]);
     assert_eq!(scu.anim().clip_time(), 0.0);

@@ -381,7 +381,8 @@ impl LyingFigureController {
             }
             _ => 1.0,
         };
-        self.anim.update(dt * anim_speed_scale, self.yaw);
+        self.anim.set_playback_rate_scale(anim_speed_scale);
+        self.anim.update(dt, self.yaw);
     }
 
     /// Authentic `enSCUGetAttackSpeed` (`SLUS_202.28` `0x00164a60`, `en_scu.c:2131`) playback speed scale.

@@ -74,7 +74,8 @@ fn sh2_399_mandarin_crawl_unblocks_alternates_hands_scales_speed_and_wires_damag
     )));
     let near_target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 2000.0), 0.0, true, false);
     let far_target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 7000.0), 0.0, true, false);
-    for _ in 0..4 {
+    // 12 ticks = 8-VBlank wall-clock Mode 4 hold + 4 post-blend ticks (4x ratio without wrap).
+    for _ in 0..12 {
         if let ActiveEnemy::Mandarin(ref mut m) = near_actor.controller {
             m.update(&near_target, true, None, DifficultyLevel::Normal, DT_60HZ);
         }
@@ -147,9 +148,9 @@ fn sh2_373_and_sh2_399_creeper_resumes_scuttle_after_damage_and_orients_on_wall_
     );
 
     let target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 400.0), 0.0, false, false);
-    // Recover from 30-tick stop timer and advance ~20 frames of locomotion.
+    // Recover from 30-tick stop timer + 8-VBlank wall-clock Mode 4 hold and cycle SCUTTLE.
     let mut frames_seen = Vec::new();
-    for _ in 0..60 {
+    for _ in 0..100 {
         if let ActiveEnemy::Creeper(ref mut c) = actor.controller {
             c.update(&target, DT_60HZ);
             if matches!(

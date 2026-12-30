@@ -63,7 +63,7 @@ fn test_lying_figure_wait_car_confuse_and_80_20_crawl_recovery() {
     assert_eq!(scu.state, ScuState::Down);
     assert_eq!(scu.sub_state, 2);
     assert!(scu.stats.no_damage);
-    for _ in 0..100 {
+    for _ in 0..110 {
         scu.update(
             &far_behind,
             RoomLighting::Lit,

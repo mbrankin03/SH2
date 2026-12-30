@@ -23,5 +23,6 @@ pub(super) fn set_actor_clip_frame(
         None,
         None,
     );
+    actor.anim_mut().cut_to_relative_frame(0);
     actor.anim_mut().update(t, 0.0);
 }

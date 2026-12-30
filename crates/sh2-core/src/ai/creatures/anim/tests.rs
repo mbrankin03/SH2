@@ -28,8 +28,8 @@ fn test_lying_figure_animation_bounds_and_sync() {
     assert_eq!(anim.current_clip().start_frame, 77);
     assert_eq!(anim.current_clip().end_frame, 100);
 
-    // Advance to particle/damage window (`SH2_ATTACK_LIST[42]` `86..=99`, spawn `87..=97`; 10/30s = 0.34s -> frame 87)
-    anim.update(0.34, 0.0);
+    // Advance past Mode 4 hold (`8/60s`) into particle/damage window (`SH2_ATTACK_LIST[42]` `86..=99`, spawn `87..=97`; 10/30s = 0.34s -> frame 87)
+    anim.update(MODE4_POSE_BLEND_DURATION_SECS + 0.34, 0.0);
     let frame = anim.current_frame_index();
     assert!((87..=97).contains(&frame));
     assert!(anim.is_in_hit_window() && anim.is_in_particle_window());
@@ -46,9 +46,9 @@ fn test_mannequin_attack_and_kick_sync() {
     assert_eq!(anim.current_clip().start_frame, 55);
     assert_eq!(anim.current_clip().end_frame, 89);
 
-    // Advance into arm swing hit window (`SH2_ATTACK_LIST[44]` frames `19..=22` -> `74..=77`)
+    // Advance past Mode 4 hold (`8/60s`) into arm swing hit window (`SH2_ATTACK_LIST[44]` frames `19..=22` -> `74..=77`)
     // 20 frames into clip -> 20/30 = 0.667s -> frame 75
-    anim.update(20.0 / 30.0, 0.0);
+    anim.update(MODE4_POSE_BLEND_DURATION_SECS + 20.0 / 30.0, 0.0);
     assert!(anim.is_in_hit_window());
 
     // Sync to Kick Attack (is_kick_next = true)
@@ -57,9 +57,9 @@ fn test_mannequin_attack_and_kick_sync() {
     assert_eq!(anim.current_clip().start_frame, 90);
     assert_eq!(anim.current_clip().end_frame, 124);
 
-    // Advance into kick hit window (`SH2_ATTACK_LIST[45]` frames `19..=22` -> `109..=112`)
+    // Advance past Mode 4 hold (`8/60s`) into kick hit window (`SH2_ATTACK_LIST[45]` frames `19..=22` -> `109..=112`)
     // 20 frames into clip -> 20/30 = 0.667s -> frame 110
-    anim.update(20.0 / 30.0, 0.0);
+    anim.update(MODE4_POSE_BLEND_DURATION_SECS + 20.0 / 30.0, 0.0);
     assert!(anim.is_in_hit_window());
 }
 
@@ -77,12 +77,12 @@ fn test_crossfade_blending() {
     assert_eq!(blend, 0.0);
     assert_eq!(cur.0, 17); // Start frame of nurse walk (EnNSEAnime slot 0x01 / nse_anim aid 5502: 17..=50)
 
-    // Step halfway (75ms of 150ms)
-    anim.update(0.075, 0.0);
-    assert!((anim.blend_factor() - 0.5).abs() < 0.05);
+    // Step halfway (4 of 8 VBlanks = `MODE4_POSE_BLEND_DURATION_SECS / 2`)
+    anim.update(MODE4_POSE_BLEND_DURATION_SECS * 0.5, 0.0);
+    assert!((anim.blend_factor() - 0.5).abs() < 1e-5);
 
-    // Step past transition
-    anim.update(0.1, 0.0);
+    // Step past transition (remaining 4 VBlanks)
+    anim.update(MODE4_POSE_BLEND_DURATION_SECS * 0.5, 0.0);
     assert_eq!(anim.blend_factor(), 1.0);
     let (prev, _, blend) = anim.evaluate_blended_cursor();
     assert!(prev.is_none());
@@ -294,4 +294,171 @@ fn test_sh2_343_explicit_velocity_and_npc_root_motion_parity() {
     assert_eq!(AngelaAnimClips::WALK_B_ROOT_MOTION_PER_FRAME, 0.0);
     assert_eq!(LauraAnimClips::WALK_ROOT_MOTION_PER_FRAME, 0.0);
     assert_eq!(MaryNpcAnimClips::WALK_ROOT_MOTION_PER_FRAME, 0.0);
+}
+
+#[test]
+fn test_sh2_487_mode4_default_duration_hold_and_overshoot_reset() {
+    let vblank = 1.0 / PS2_VBLANK_HZ;
+    let mut anim = CreatureAnimationController::new_lying_figure();
+    assert_eq!(anim.transition_duration(), MODE4_POSE_BLEND_DURATION_SECS);
+    assert!((anim.transition_duration() - (8.0 / 60.0)).abs() < 1e-6);
+
+    // Advance Idle so outgoing `prev_cursor` is non-zero before transitioning.
+    anim.update(0.2, 0.0);
+    let expected_prev = anim.evaluate_sample_cursor();
+
+    anim.sync_lying_figure(ScuState::Chase);
+    let (prev0, cur0, b0) = anim.evaluate_blended_cursor();
+    assert_eq!(prev0, Some(expected_prev));
+    assert_eq!(cur0, (15, 16, 0.0));
+    assert_eq!(b0, 0.0);
+
+    // 4 VBlanks: outgoing stays frozen, incoming stays at frame 0 with zero root motion.
+    for tick in 1..=4 {
+        anim.update(vblank, 0.0);
+        let (prev, cur, blend) = anim.evaluate_blended_cursor();
+        assert_eq!(blend, tick as f32 * 0.125);
+        assert_eq!(prev, Some(expected_prev));
+        assert_eq!(cur, (15, 16, 0.0));
+        assert_eq!(anim.clip_time(), 0.0);
+        assert_eq!(anim.root_motion_delta(), Vec3::ZERO);
+    }
+
+    // Exact 8th VBlank completes blend with `clip_time == 0.0` and clears `previous_state`.
+    for _ in 5..=8 {
+        anim.update(vblank, 0.0);
+    }
+    let (prev_done, cur_done, b_done) = anim.evaluate_blended_cursor();
+    assert_eq!(b_done, 1.0);
+    assert_eq!(prev_done, None);
+    assert_eq!(cur_done, (15, 16, 0.0));
+    assert_eq!(anim.clip_time(), 0.0);
+    assert_eq!(anim.root_motion_delta(), Vec3::ZERO);
+
+    // Overshoot tick with non-zero `clip_time` during blend resets to `0.0`, then advances by remainder.
+    anim.sync_lying_figure(ScuState::Precaution);
+    anim.sync_lying_figure(ScuState::Chase);
+    anim.seek_relative_frame(10);
+    assert!(anim.clip_time() > 0.0);
+    let rem = 0.1;
+    anim.update(MODE4_POSE_BLEND_DURATION_SECS + rem, 0.0);
+    assert_eq!(anim.blend_factor(), 1.0);
+    assert_eq!(anim.evaluate_blended_cursor().0, None);
+    assert!((anim.clip_time() - rem).abs() < 1e-6);
+    let expected_z =
+        rem * LyingFigureAnimClips::WALK.fps * LyingFigureAnimClips::WALK_ROOT_MOTION_PER_FRAME;
+    assert!((anim.root_motion_delta().z - expected_z).abs() < 1e-3);
+
+    // Negative and non-finite `dt` are safely ignored.
+    let saved_time = anim.clip_time();
+    anim.update(-1.0, 0.0);
+    anim.update(f32::NAN, 0.0);
+    assert_eq!(anim.clip_time(), saved_time);
+    assert_eq!(anim.root_motion_delta(), Vec3::ZERO);
+}
+
+#[test]
+fn test_sh2_487_blended_cursor_at_alpha_wall_clock_and_edge_cases() {
+    let vblank = 1.0 / PS2_VBLANK_HZ;
+    let mut anim = CreatureAnimationController::new_lying_figure();
+    anim.update(0.2, 0.0);
+    let expected_prev = anim.evaluate_sample_cursor();
+
+    anim.sync_lying_figure(ScuState::Attack);
+    anim.set_playback_rate_scale(0.25);
+
+    // Mid-blend: `effective_blend` uses wall-clock `sim_alpha / 8.0`, NOT scaled by `0.25`.
+    let (prev_sub, cur_sub, blend_sub) = anim.evaluate_blended_cursor_at_alpha(0.5);
+    assert!((blend_sub - (0.5 / 8.0)).abs() < 1e-6);
+    assert_eq!(prev_sub, Some(expected_prev));
+    assert_eq!(cur_sub, (77, 78, 0.0));
+
+    // Cross completion inside `sim_alpha`: remaining 0.5 VBlanks leaves 0.4 VBlanks post-blend.
+    anim.update(7.5 * vblank, 0.0);
+    assert!((anim.blend_factor() - (7.5 / 8.0)).abs() < 1e-6);
+    let (prev_cross, cur_cross, blend_cross) = anim.evaluate_blended_cursor_at_alpha(0.9);
+    assert_eq!(blend_cross, 1.0);
+    assert_eq!(prev_cross, None);
+    let expected_frac = (0.4 * vblank) * 0.25 * LyingFigureAnimClips::ACID_SPRAY.fps;
+    assert_eq!(cur_cross.0, 77);
+    assert!((cur_cross.2 - expected_frac).abs() < 1e-4);
+
+    // `set_transition_duration` clamps zero and falls back to Mode 4 default for non-finite values.
+    anim.set_transition_duration(0.0);
+    assert_eq!(anim.transition_duration(), 0.001);
+    anim.set_transition_duration(f32::NAN);
+    assert_eq!(anim.transition_duration(), MODE4_POSE_BLEND_DURATION_SECS);
+    anim.set_transition_duration(f32::INFINITY);
+    assert_eq!(anim.transition_duration(), MODE4_POSE_BLEND_DURATION_SECS);
+    anim.set_transition_duration(f32::NEG_INFINITY);
+    assert_eq!(anim.transition_duration(), MODE4_POSE_BLEND_DURATION_SECS);
+    anim.set_transition_duration(0.25);
+    assert_eq!(anim.transition_duration(), 0.25);
+    anim.sync_lying_figure(ScuState::Chase);
+    anim.update(0.125, 0.0);
+    assert!((anim.blend_factor() - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn test_sh2_487_wall_clock_blend_under_playback_scaling_and_zero_sawtooth() {
+    let vblank = 1.0 / PS2_VBLANK_HZ;
+
+    // 0.25x: Mode 4 completes in exactly 8 VBlanks and agrees with `evaluate_blended_cursor_at_alpha`.
+    let mut anim = CreatureAnimationController::new_lying_figure();
+    anim.sync_lying_figure(ScuState::Chase);
+    anim.set_playback_rate_scale(0.25);
+    for tick in 0..8 {
+        let (_, _, b_alpha0) = anim.evaluate_blended_cursor_at_alpha(0.0);
+        let (_, _, b_alpha5) = anim.evaluate_blended_cursor_at_alpha(0.5);
+        assert_eq!(b_alpha0, tick as f32 * 0.125);
+        assert!((b_alpha5 - ((tick as f32 + 0.5) * 0.125)).abs() < 1e-6);
+        anim.update(vblank, 0.0);
+        assert_eq!(anim.blend_factor(), (tick + 1) as f32 * 0.125);
+        assert_eq!(anim.clip_time(), 0.0);
+    }
+    assert_eq!(anim.evaluate_blended_cursor().0, None);
+    // Post-blend tick scales by 0.25x.
+    anim.update(vblank, 0.0);
+    assert!((anim.clip_time() - vblank * 0.25).abs() < 1e-6);
+
+    // 0.0x: Mode 4 STILL completes in exactly 8 VBlanks while `clip_time` remains frozen at `0.0`.
+    anim.sync_lying_figure(ScuState::Attack);
+    anim.set_playback_rate_scale(0.0);
+    for tick in 1..=8 {
+        anim.update(vblank, 0.0);
+        assert_eq!(anim.blend_factor(), tick as f32 * 0.125);
+        assert_eq!(anim.clip_time(), 0.0);
+    }
+    assert_eq!(anim.evaluate_blended_cursor().0, None);
+    anim.update(vblank, 0.0);
+    assert_eq!(anim.clip_time(), 0.0);
+}
+
+#[test]
+fn test_sh2_487_cut_alpha0_consistency_and_looping_overshoot_root_motion() {
+    let mut anim = CreatureAnimationController::new_lying_figure();
+    anim.sync_lying_figure(ScuState::Chase);
+    // Mid-blend non-zero seek: `evaluate_blended_cursor_at_alpha(0.0)` still holds incoming at frame 0.
+    anim.seek_relative_frame(10);
+    let (_, cur0, b0) = anim.evaluate_blended_cursor_at_alpha(0.0);
+    assert_eq!(b0, 0.0);
+    assert_eq!(cur0, (15, 16, 0.0));
+
+    // `cut_to_relative_frame` clears blend, zeroes `root_motion_delta`, and lands on target frame.
+    anim.update(MODE4_POSE_BLEND_DURATION_SECS + 0.1, 0.0);
+    assert!(anim.root_motion_delta().z > 0.0);
+    anim.sync_lying_figure(ScuState::Attack);
+    anim.cut_to_relative_frame(10);
+    assert_eq!(anim.blend_factor(), 1.0);
+    assert_eq!(anim.evaluate_blended_cursor().0, None);
+    assert_eq!(anim.root_motion_delta(), Vec3::ZERO);
+    assert_eq!(anim.current_frame_index(), 77 + 10);
+
+    // Looping overshoot >= `clip_dur` reports full unwrapped `advance_dt * fps` root motion.
+    anim.sync_lying_figure(ScuState::Chase);
+    let walk = LyingFigureAnimClips::WALK;
+    let overshoot = walk.duration_seconds() + 0.2;
+    anim.update(MODE4_POSE_BLEND_DURATION_SECS + overshoot, 0.0);
+    let expected_z = overshoot * walk.fps * LyingFigureAnimClips::WALK_ROOT_MOTION_PER_FRAME;
+    assert!((anim.root_motion_delta().z - expected_z).abs() < 1e-2);
 }

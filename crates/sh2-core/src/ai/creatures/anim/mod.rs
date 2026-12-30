@@ -12,7 +12,9 @@ pub use crate::ai::npcs::{
     AngelaAnimClips, EdbState, EddieBossAnimClips, EddieNpcAnimClips, LauraAnimClips,
     MaryNpcAnimClips, NpcAnimState,
 };
-use crate::animation::{AnimationClip, BlendedFrameCursor, FrameCursor};
+use crate::animation::{
+    AnimationClip, BlendedFrameCursor, FrameCursor, MODE4_POSE_BLEND_DURATION_SECS, PS2_VBLANK_HZ,
+};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -51,7 +53,10 @@ pub struct CreatureAnimationController {
     previous_state: Option<(CreatureAnimStateKind, AnimationClip, f32)>,
     /// Transition blend factor in `[0.0, 1.0]`.
     blend_factor: f32,
-    /// Crossfade duration in seconds (default 0.15s = 150ms).
+    /// Mode 4 crossfade duration in seconds (default [`MODE4_POSE_BLEND_DURATION_SECS`] = `8/60s`).
+    /// `SLUS_202.28` `shCharacterPlayingAnimeExecMain` (`0x00101f30`, `Chacter/anime.c:1349-1394`)
+    /// via `shCharacterPlayingExecAnimeOne` (`0x0011e290`, `m3_sc.c:942-944`); `sh2pc.exe`
+    /// `FUN_00551bd0` (`0x00551bd0`, `sh2pc_00550000.c:1344-1523`).
     transition_duration: f32,
     /// Root motion displacement accumulated in the most recent update tick (world units).
     root_motion_delta: Vec3,
@@ -79,7 +84,7 @@ impl CreatureAnimationController {
             clip_time: 0.0,
             previous_state: None,
             blend_factor: 1.0,
-            transition_duration: 0.15,
+            transition_duration: MODE4_POSE_BLEND_DURATION_SECS,
             root_motion_delta: Vec3::ZERO,
             root_motion_per_frame,
             hit_window: None,
@@ -201,8 +206,19 @@ impl CreatureAnimationController {
         self.root_motion_delta
     }
 
+    /// Sets the Mode 4 crossfade duration in seconds; non-finite values fall back to
+    /// [`MODE4_POSE_BLEND_DURATION_SECS`].
     pub fn set_transition_duration(&mut self, duration_seconds: f32) {
-        self.transition_duration = duration_seconds.max(0.001);
+        self.transition_duration = if duration_seconds.is_finite() {
+            duration_seconds.max(0.001)
+        } else {
+            MODE4_POSE_BLEND_DURATION_SECS
+        };
+    }
+
+    /// Returns the active Mode 4 crossfade duration in seconds.
+    pub fn transition_duration(&self) -> f32 {
+        self.transition_duration
     }
 
     /// Crossfade transition to a new animation state and clip.
@@ -255,51 +271,70 @@ impl CreatureAnimationController {
         self.blend_factor = 0.0;
     }
 
-    /// Advance the animation by `dt` seconds and calculate root motion displacement along `yaw`.
-    pub fn update(&mut self, dt: f32, yaw: f32) {
-        // 1. Advance crossfade blend factor
-        if self.blend_factor < 1.0 {
-            self.blend_factor = (self.blend_factor + dt / self.transition_duration).min(1.0);
-            if self.blend_factor >= 1.0 {
-                self.previous_state = None;
-            }
+    /// Mode 4 step `(effective_blend, post_blend_dt_wall)` (`0x00101f30`, `0x00551bd0`):
+    /// holds incoming at frame 0 until `blend >= 1.0`, then yields post-blend remainder.
+    fn compute_blend_step(&self, dt_wall: f32) -> (f32, f32) {
+        let dt_wall = if dt_wall.is_finite() {
+            dt_wall.max(0.0)
+        } else {
+            0.0
+        };
+        if self.blend_factor >= 1.0 {
+            return (1.0, dt_wall);
         }
+        let dur = self.transition_duration.max(0.0);
+        let eff = if dur > 0.0 {
+            (self.blend_factor + dt_wall / dur).min(1.0)
+        } else {
+            1.0
+        };
+        if self.previous_state.is_none() {
+            return (eff, dt_wall);
+        }
+        if eff < 1.0 {
+            (eff, 0.0)
+        } else {
+            let rem = (1.0 - self.blend_factor).max(0.0) * dur;
+            (eff, (dt_wall - rem).max(0.0))
+        }
+    }
 
-        // 2. Advance active clip time
+    /// Advance by wall-clock `dt_wall` seconds with Mode 4 hold semantics (`SLUS_202.28` `0x00101f30`,
+    /// `m3_sc.c:942-944`; `sh2pc.exe` `FUN_00551bd0` `0x00551bd0`): Mode 4 blend always advances by
+    /// unscaled `dt_wall` (`sVar8 = shGetDF()`), freezes `prev_time`, holds `clip_time` at `0.0`
+    /// until completion, then scales only the post-blend remainder by `playback_rate_scale`.
+    pub fn update(&mut self, dt_wall: f32, yaw: f32) {
+        let dt_wall = if dt_wall.is_finite() {
+            dt_wall.max(0.0)
+        } else {
+            0.0
+        };
+        let pose_hold_active = self.previous_state.is_some();
+        let (new_blend, advance_dt_wall) = self.compute_blend_step(dt_wall);
+        let advance_dt = advance_dt_wall * self.playback_rate_scale;
+        self.blend_factor = new_blend;
+        if pose_hold_active {
+            self.clip_time = 0.0;
+        }
+        if self.blend_factor >= 1.0 {
+            self.previous_state = None;
+        }
         let prev_clip_time = self.clip_time;
         let clip_dur = self.current_clip.duration_seconds();
-        if clip_dur > 0.0 {
-            self.clip_time += dt;
+        if clip_dur > 0.0 && advance_dt > 0.0 {
+            self.clip_time += advance_dt;
             if self.current_clip.looping {
                 self.clip_time %= clip_dur;
             } else if self.clip_time >= clip_dur {
                 self.clip_time = clip_dur;
             }
         }
-
-        // 3. Advance previous clip time during blend to prevent frozen poses
-        if let Some((_, prev_clip, ref mut prev_time)) = self.previous_state {
-            let prev_dur = prev_clip.duration_seconds();
-            if prev_dur > 0.0 {
-                *prev_time += dt;
-                if prev_clip.looping {
-                    *prev_time %= prev_dur;
-                } else if *prev_time >= prev_dur {
-                    *prev_time = prev_dur;
-                }
-            }
-        }
-
-        // 4. Calculate root motion translation delta for this tick
-        if self.root_motion_per_frame > 0.0 && self.current_clip.fps > 0.0 {
-            let frames_elapsed = (self.clip_time - prev_clip_time).max(0.0) * self.current_clip.fps;
-            // When looping wraps around, use dt * fps
-            let effective_frames = if self.current_clip.looping && self.clip_time < prev_clip_time {
-                dt * self.current_clip.fps
+        if self.root_motion_per_frame > 0.0 && self.current_clip.fps > 0.0 && advance_dt > 0.0 {
+            let effective_frames = if self.current_clip.looping {
+                advance_dt * self.current_clip.fps
             } else {
-                frames_elapsed
+                (self.clip_time - prev_clip_time).max(0.0) * self.current_clip.fps
             };
-
             let dist = effective_frames * self.root_motion_per_frame;
             let (sy, cy) = yaw.sin_cos();
             self.root_motion_delta = Vec3::new(sy * dist, 0.0, cy * dist);
@@ -323,6 +358,8 @@ impl CreatureAnimationController {
     }
 
     /// Seek playhead directly to a relative keyframe offset within `current_clip`.
+    /// Leaves `previous_state` and `blend_factor` intact (`shCharacterAnimeFrameSet_`
+    /// `0x0011f3f0`, `m3_sc.c:1624-1648`); use [`Self::cut_to_relative_frame`] for an immediate cut.
     pub fn seek_relative_frame(&mut self, rel_frame: u32) {
         if self.current_clip.fps > 0.0 {
             let max_t = self.current_clip.duration_seconds();
@@ -331,28 +368,42 @@ impl CreatureAnimationController {
         }
     }
 
+    /// Immediate cut (`enAnimeSetDirectFrame` `0x001462b0`, `en_common.c:3364-3375`): clears active
+    /// blend state, zeroes `root_motion_delta`, and seeks `current_clip` to `rel_frame`.
+    pub fn cut_to_relative_frame(&mut self, rel_frame: u32) {
+        self.previous_state = None;
+        self.blend_factor = 1.0;
+        self.root_motion_delta = Vec3::ZERO;
+        self.seek_relative_frame(rel_frame);
+    }
+
     /// Evaluates current sampling frame cursor `(frame_0, frame_1, alpha)`.
     pub fn evaluate_sample_cursor(&self) -> FrameCursor {
         Self::calc_cursor(&self.current_clip, self.clip_time)
     }
 
-    /// Evaluates continuous sub-tick sampling frame cursor `(frame_0, frame_1, alpha)`
-    /// interpolated by `sim_alpha` (`0.0..1.0`) between 60 Hz simulation ticks for 120–240 Hz+ rendering.
-    ///
-    /// Scales `sub_dt` by `self.playback_rate_scale` so slowed bosses (e.g. Pyramid Head `0.25×`
-    /// endurance slowdown in `enREDGetSpeed` `0x0015ff60`) never extrapolate 4× ahead and snap back.
+    /// Sub-tick cursor at `sim_alpha` (`0.0..1.0`); Mode 4 blend uses wall-clock `1/PS2_VBLANK_HZ`
+    /// (`0x00101f30`, `0x00551bd0`) while post-blend remainder scales by `playback_rate_scale`.
     pub fn evaluate_sample_cursor_at_alpha(&self, sim_alpha: f32) -> FrameCursor {
-        let sub_dt = sim_alpha.clamp(0.0, 1.0) * (1.0 / 60.0) * self.playback_rate_scale;
+        let sub_dt_wall = sim_alpha.clamp(0.0, 1.0) * (1.0 / PS2_VBLANK_HZ);
+        let pose_hold_active = self.previous_state.is_some();
+        let (_, advance_dt_wall) = self.compute_blend_step(sub_dt_wall);
+        let base_time = if pose_hold_active {
+            0.0
+        } else {
+            self.clip_time
+        };
+        let sub_dt = advance_dt_wall * self.playback_rate_scale;
         let clip_dur = self.current_clip.duration_seconds();
         let effective_time = if clip_dur > 0.0 {
-            let t = self.clip_time + sub_dt;
+            let t = base_time + sub_dt;
             if self.current_clip.looping {
                 t % clip_dur
             } else {
                 t.min(clip_dur)
             }
         } else {
-            self.clip_time
+            base_time
         };
         Self::calc_cursor(&self.current_clip, effective_time)
     }
@@ -367,37 +418,17 @@ impl CreatureAnimationController {
         (prev, cur, self.blend_factor)
     }
 
-    /// Evaluates continuous sub-tick blended frame cursor `(previous_cursor, current_cursor, blend_factor)`
-    /// interpolated by `sim_alpha` (`0.0..1.0`) between 60 Hz simulation ticks for 120–240 Hz+ rendering.
+    /// Sub-tick blended cursor at `sim_alpha` (`0.0..1.0`); advances Mode 4 blend in wall-clock
+    /// `1/PS2_VBLANK_HZ` and freezes outgoing `prev` until completion (`0x00101f30`, `0x00551bd0`).
     pub fn evaluate_blended_cursor_at_alpha(&self, sim_alpha: f32) -> BlendedFrameCursor {
         let clamped_alpha = sim_alpha.clamp(0.0, 1.0);
-        if clamped_alpha <= 0.0 {
-            return self.evaluate_blended_cursor();
-        }
-        let sub_dt = clamped_alpha * (1.0 / 60.0) * self.playback_rate_scale;
+        let sub_dt_wall = clamped_alpha * (1.0 / PS2_VBLANK_HZ);
         let cur = self.evaluate_sample_cursor_at_alpha(clamped_alpha);
-        let effective_blend = if self.blend_factor < 1.0 {
-            (self.blend_factor + sub_dt / self.transition_duration).min(1.0)
-        } else {
-            1.0
-        };
+        let (effective_blend, _) = self.compute_blend_step(sub_dt_wall);
         let prev = if effective_blend < 1.0 {
             self.previous_state
                 .as_ref()
-                .map(|(_, prev_clip, prev_time)| {
-                    let prev_dur = prev_clip.duration_seconds();
-                    let t = if prev_dur > 0.0 {
-                        let raw = *prev_time + sub_dt;
-                        if prev_clip.looping {
-                            raw % prev_dur
-                        } else {
-                            raw.min(prev_dur)
-                        }
-                    } else {
-                        *prev_time
-                    };
-                    Self::calc_cursor(prev_clip, t)
-                })
+                .map(|(_, prev_clip, prev_time)| Self::calc_cursor(prev_clip, *prev_time))
         } else {
             None
         };

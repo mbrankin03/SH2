@@ -124,8 +124,11 @@ fn test_lying_figure_fsm_to_skeletal_sync() {
     expected_acid.fps *= 0.6; // `enSCUGetAttackSpeed` (`0x00164a60`) Normal full HP = 0.6x (18.0 fps)
     assert_eq!(scu.anim.current_clip(), expected_acid);
 
-    // Advance 0.5s at 18.0 fps (~9 frames -> frame 86) -> inside damage window (`SH2_ATTACK_LIST[42]` `86..=99`)
-    scu.anim.update(0.5, 0.0);
+    // Advance past Mode 4 hold (`8/60s`) + 0.5s at 18.0 fps (~9 frames -> frame 86) -> inside damage window (`SH2_ATTACK_LIST[42]` `86..=99`)
+    scu.anim.update(
+        sh2_core::animation::MODE4_POSE_BLEND_DURATION_SECS + 0.5,
+        0.0,
+    );
     assert!(scu.anim.is_in_hit_window() || scu.anim.is_in_particle_window());
 
     // Take damage -> Flinch
@@ -438,20 +441,29 @@ fn test_sh2_34_npc_and_eddie_boss_state_synchronization() {
     edb.sync_eddie_boss(EdbState::ShootRevolver);
     assert_eq!(edb.state(), CreatureAnimStateKind::AttackPrimary);
     assert_eq!(edb.current_clip(), EddieBossAnimClips::SHOOT_REVOLVER);
-    edb.update(1.0 / 30.0, 0.0); // frame 99
+    edb.update(
+        sh2_core::animation::MODE4_POSE_BLEND_DURATION_SECS + 1.0 / 30.0,
+        0.0,
+    ); // frame 99
     assert!(edb.is_in_hit_window());
 
     // Melee punch (`aid 5908`, frames `164..=196` at 22.5 fps, `SH2_ATTACK_LIST[59]` `9..=11` -> `173..=175`)
     edb.sync_eddie_boss(EdbState::MeleePunch);
     assert_eq!(edb.state(), CreatureAnimStateKind::AttackSecondary);
     assert_eq!(edb.current_clip(), EddieBossAnimClips::MELEE_PUNCH);
-    edb.update(10.0 / 22.5, 0.0); // frame 174
+    edb.update(
+        sh2_core::animation::MODE4_POSE_BLEND_DURATION_SECS + 10.0 / 22.5,
+        0.0,
+    ); // frame 174
     assert!(edb.is_in_hit_window());
 
     // Reload turn (`aid 5909`, frames `197..=256` at 30 fps, `enEDBAnimeExec` `0x4b00/0x960 = 8` -> `205..=207`)
     edb.sync_eddie_boss(EdbState::ReloadTurn);
     assert_eq!(edb.state(), CreatureAnimStateKind::Recovery);
-    edb.update(9.0 / 30.0, 0.0); // frame 206
+    edb.update(
+        sh2_core::animation::MODE4_POSE_BLEND_DURATION_SECS + 9.0 / 30.0,
+        0.0,
+    ); // frame 206
     assert!(edb.is_in_particle_window());
 
     // Directional damage reactions (5910..=5921)

@@ -105,6 +105,7 @@ fn sh2_417_mandarin_near_other_sign_turn_attack_and_path_steering() {
     striker.active_hand = Some(0);
     striker.active_attack_id = Some(ARM_ATTACK_ID_LEFT_PC);
     anim.sync_mandarin(&striker);
+    anim.update(sh2_core::animation::MODE4_POSE_BLEND_DURATION_SECS, 0.0);
     anim.update(DT_60HZ, 0.0);
     let left_rm = anim.root_motion_delta().length();
     assert!(
@@ -115,6 +116,7 @@ fn sh2_417_mandarin_near_other_sign_turn_attack_and_path_steering() {
     striker.active_hand = Some(1);
     striker.active_attack_id = Some(ARM_ATTACK_ID_RIGHT_PC);
     anim.sync_mandarin(&striker);
+    anim.update(sh2_core::animation::MODE4_POSE_BLEND_DURATION_SECS, 0.0);
     anim.update(DT_60HZ, 0.0);
     let right_rm = anim.root_motion_delta().length();
     assert!(

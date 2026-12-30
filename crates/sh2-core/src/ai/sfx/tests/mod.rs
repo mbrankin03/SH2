@@ -23,5 +23,7 @@ pub(super) fn set_actor_clip_frame(
         None,
         None,
     );
+    let blend_dur = actor.anim().transition_duration();
+    actor.anim_mut().update(blend_dur, 0.0);
     actor.anim_mut().update(t, 0.0);
 }

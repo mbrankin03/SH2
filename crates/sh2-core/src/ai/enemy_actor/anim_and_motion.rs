@@ -453,6 +453,10 @@ impl EnemyActor {
             self.sync_fallback_anim_only();
             if let Some(atk_id) = self.active_attack_id() {
                 if let Some(atk) = crate::combat::attack_list::get_attack_spec(atk_id as usize) {
+                    // Match `enAnimeSetDirectFrame` (`SLUS_202.28` `0x001462b0`): complete Mode 4
+                    // transition before seeking so the next tick does not reset `clip_time` to `0.0`.
+                    let blend_dur = self.fallback_anim.transition_duration();
+                    self.fallback_anim.update(blend_dur, self.yaw());
                     self.fallback_anim
                         .seek_relative_frame(u32::from(atk.first_hit_frame));
                 }

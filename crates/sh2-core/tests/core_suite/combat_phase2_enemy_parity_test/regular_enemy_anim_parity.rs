@@ -147,9 +147,9 @@ fn sh2_373_and_sh2_399_creeper_resumes_scuttle_after_damage_and_orients_on_wall_
     );
 
     let target = PerceivableTarget::new(Vec3::new(0.0, 0.0, 400.0), 0.0, false, false);
-    // Recover from 30-tick stop timer and advance ~20 frames of locomotion.
+    // Recover from 30-tick stop timer + `anim_speed_scale`-slowed Mode 4 hold and cycle SCUTTLE.
     let mut frames_seen = Vec::new();
-    for _ in 0..60 {
+    for _ in 0..120 {
         if let ActiveEnemy::Creeper(ref mut c) = actor.controller {
             c.update(&target, DT_60HZ);
             if matches!(

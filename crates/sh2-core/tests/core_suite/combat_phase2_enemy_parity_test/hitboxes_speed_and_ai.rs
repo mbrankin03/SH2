@@ -196,8 +196,8 @@ fn test_attack_speed_scaling_scu_mkn_nse_and_nurse_lunge_clip() {
     }
     assert_eq!(scu.state, ScuState::Attack);
     assert_eq!(scu.sub_state, 1);
-    // Completes by 1.40s (another 35 ticks) and returns to Chase.
-    for _ in 0..35 {
+    // Completes by 1.47s (8-VBlank Mode 4 hold + 24/18s = 88 ticks) and returns to Chase.
+    for _ in 0..45 {
         scu.update(
             &scu_target,
             RoomLighting::Lit,

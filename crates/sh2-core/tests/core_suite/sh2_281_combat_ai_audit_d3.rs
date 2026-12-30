@@ -46,7 +46,10 @@ fn maria_receives_swept_strike_and_hug_hits_across_consecutive_ticks() {
     mkn.sub_state = 1;
     mkn.is_kick_next = false;
     mkn.anim.sync_mannequin(MknState::Attack, false);
-    mkn.anim.update(18.0 / 30.0, 0.0);
+    mkn.anim.update(
+        sh2_core::animation::MODE4_POSE_BLEND_DURATION_SECS + 18.0 / 30.0,
+        0.0,
+    );
     let actor = EnemyActor::new(ActiveEnemy::Mannequin(mkn));
     arena.ai.enemies.push(actor);
 

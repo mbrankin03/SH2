@@ -51,9 +51,16 @@ fn test_maria_panic_boredom_fatigue_and_damage() {
     assert_eq!(maria.sub_state, MariaSubState::Afraid);
     assert_eq!(maria.state, MariaState::Panic);
 
-    // Completing the non-looping `COWER_PANIC` clip resets `idle_timer` (`mar_sub_afraid` `0x002251a0`).
+    // Completing the non-looping `COWER_PANIC` clip (after the `8/60s` Mode 4 crossfade hold from
+    // `SH2-487` / `0x00101f30`) resets `idle_timer` (`mar_sub_afraid` `0x002251a0`).
     let cower_dur = maria.anim.current_clip().duration_seconds();
-    maria.update(Vec3::new(0.0, 0.0, 800.0), 0.0, &enemies, cower_dur + 0.016);
+    let blend_dur = maria.anim.transition_duration();
+    maria.update(
+        Vec3::new(0.0, 0.0, 800.0),
+        0.0,
+        &enemies,
+        blend_dur + cower_dur + 0.016,
+    );
     // Next tick observes `is_clip_finished()` and resets `idle_timer = 0.0`.
     maria.update(Vec3::new(0.0, 0.0, 800.0), 0.0, &enemies, 0.016);
     assert_eq!(maria.idle_timer, 0.0);

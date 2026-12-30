@@ -66,7 +66,9 @@ impl RenderContext {
             } else {
                 main_cam.inv_view_proj
             },
-            clip_plane: [0.0; 4],
+            // Discard submerged geometry below the water plane in PS2 Y-down (`y <= plane_y`
+            // => `-y + plane_y >= 0`) so lakebeds never occlude reflected above-water landmarks.
+            clip_plane: [0.0, -1.0, 0.0, plane_y],
         };
         self.queue.write_buffer(
             &self.water_camera_buffer,

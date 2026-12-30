@@ -313,15 +313,15 @@ fn sh2_104_headless_visual_verification_graveyard_hotel_and_lake() {
         -10_000.0,
         20_000.0,
         20_000.0,
-        3_690.0 + 300.0, // shore above lake in Y-up test camera
-        3_690.0 - 900.0, // deep lakebed below lake
+        3_690.0 - 300.0, // shore above lake in PS2 Y-down (`-Y` = up)
+        3_690.0 + 900.0, // deep lakebed below lake
         0xff48_5054,
     );
     let lake_bed_gpu = GpuMap::from_map(&ctx.device, &lake_bed);
 
-    let lake_eye = Vec3::new(0.0, 5_100.0, -7_000.0);
+    let lake_eye = Vec3::new(0.0, 2_280.0, -7_000.0);
     let lake_target = Vec3::new(0.0, 3_690.0, 0.0);
-    let lake_view = Mat4::look_at_rh(lake_eye, lake_target, Vec3::Y);
+    let lake_view = Mat4::look_at_rh(lake_eye, lake_target, Vec3::NEG_Y);
     let lake_proj = sh2_renderer::perspective_rh_reverse_z(
         45.0f32.to_radians(),
         480.0 / 360.0,

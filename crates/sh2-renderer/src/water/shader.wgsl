@@ -88,11 +88,14 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     let h_d = sample_grid_height(gx, max(gz, 1u) - 1u);
     let h_u = sample_grid_height(gx, min(gz + 1u, 47u));
 
-    // `hh_class_water_00.c` `Object_Draw` (`0x0025bd00`): 500.0 mm grid spacing
+    // `hh_class_water_00.c` `Object_Draw` (`0x0025bd00`): 500.0 mm grid spacing in PS2 Y-down
+    // world space (`+Y` = down), so `cross((1000, h_r - h_l, 0), (0, h_u - h_d, 1000)) / 1000`
+    // yields `(h_r - h_l, -1000.0, h_u - h_d)` (upward normal `(0, -1, 0)` on a flat grid,
+    // matching `forest_pond.wgsl` and `indoor_water.wgsl`).
     let world = vec3<f32>(in.position.x, u_water.params.x + h, in.position.z);
     let clip = u_water.view_proj * vec4<f32>(world, 1.0);
     out.world_pos = world;
-    out.normal = normalize(vec3<f32>(h_l - h_r, 1000.0, h_d - h_u));
+    out.normal = normalize(vec3<f32>(h_r - h_l, -1000.0, h_u - h_d));
     out.clip_pos = clip;
     out.clip_ndc = clip;
     out.lake_uv = world.xz * u_water.base_uv_offset.z + u_water.base_uv_offset.xy;
@@ -119,7 +122,8 @@ fn eval_ripple_normal(world_xz: vec2<f32>) -> vec3<f32> {
             }
         }
     }
-    return normalize(vec3<f32>(-d_xz.x, 1.0, -d_xz.y));
+    // PS2 Y-down: `cross((1, d_xz.x, 0), (0, d_xz.y, 1)) = (d_xz.x, -1.0, d_xz.y)`.
+    return normalize(vec3<f32>(d_xz.x, -1.0, d_xz.y));
 }
 
 // `Effect2/hh_class_water_00.c` Specular_Calculator (`0x0025bb80`): cos_cutoff = 0.939692
@@ -148,6 +152,23 @@ fn ps2_hyperbolic_depth_fog(view_z: f32, fog_near: f32, fog_far: f32) -> f32 {
     return clamp((view_z - fog_near) / span, 0.0, 1.0);
 }
 
+fn apply_planar_reflection(
+    color: vec3<f32>,
+    screen_uv: vec2<f32>,
+    normal: vec3<f32>,
+    view_dir: vec3<f32>,
+) -> vec3<f32> {
+    let refl_uv = clamp(
+        screen_uv + normal.xz * 0.045,
+        vec2<f32>(0.002, 0.002),
+        vec2<f32>(0.998, 0.998),
+    );
+    let refl_rgb = textureSample(reflection_tex, reflection_samp, refl_uv).rgb;
+    let fresnel = pow(1.0 - clamp(dot(view_dir, normal), 0.0, 1.0), 3.0);
+    let blend = clamp(fresnel * u_water.fog_and_spec.z, 0.0, 0.85);
+    return mix(color, refl_rgb, blend);
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let view_vec = u_water.cam_pos.xyz - in.world_pos;
@@ -159,13 +180,21 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     var normal = normalize(in.normal);
     if (u_water.params.w > 0.5) {
         let ripple_n = eval_ripple_normal(in.world_pos.xz);
-        normal = normalize(normal + ripple_n - vec3<f32>(0.0, 1.0, 0.0));
+        normal = normalize(normal + ripple_n - vec3<f32>(0.0, -1.0, 0.0));
     }
 
     var color = u_water.water_tint.rgb;
     var out_alpha = u_water.water_tint.a;
     let spec = ps2_specular(view_dir, light_dir, normal) * u_water.fog_and_spec.w;
     color = color + vec3<f32>(spec, spec, spec);
+
+    var fog_t = 0.0;
+    if (u_water.fog_color.a > 0.001 && u_water.fog_and_spec.y > u_water.fog_and_spec.x) {
+        let fog_start = u_water.fog_and_spec.x;
+        let fog_end = u_water.fog_and_spec.y;
+        fog_t = ps2_hyperbolic_depth_fog(view_z, fog_start, fog_end)
+            * clamp(u_water.fog_color.a, 0.0, 1.0);
+    }
 
     // SH2:EE `WaterEnhancement.cpp` DuDv refraction + scrolling caustics (`mode >= 1.0`).
     if (mode >= 0.5 && abs(in.clip_ndc.w) > 1e-4) {
@@ -175,7 +204,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let dudv_uv = in.lake_uv + vec2<f32>(u_water.enhance_params.y, u_water.enhance_params.y);
         let dudv_raw = textureSample(dudv_tex, wrap_samp, dudv_uv).rg;
         let dudv_bx2 = dudv_raw * 2.0 - vec2<f32>(1.0, 1.0);
-        let dudv_offset = dudv_bx2 * u_water.enhance_params.z;
+        // Dampen refraction offset in dense fog so distant fogged shoreline never smears (`forest_pond.wgsl`).
+        let dudv_offset = dudv_bx2 * u_water.enhance_params.z * (1.0 - fog_t * 0.75);
 
         let refr_uv = clamp(screen_uv + dudv_offset, vec2<f32>(0.002, 0.002), vec2<f32>(0.998, 0.998));
         let refr_rgb = textureSample(refraction_tex, reflection_samp, refr_uv).rgb;
@@ -195,8 +225,17 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let caustics_srgb = caustics_a * caustics_b * 1.4;
         let caustics_linear = caustics_srgb * caustics_srgb * u_water.caustics_and_shore.x;
 
-        color = mix(refr_rgb, color, clamp(u_water.water_tint.a, 0.0, 1.0));
-        color = color + caustics_linear;
+        // Planar reflection projected from clip-space NDC (matching `forest_pond.wgsl`, independent
+        // of the 512x512 reflection target dimensions) and applied before fog/refraction mixing.
+        if (u_water.params.z > 0.5) {
+            color = apply_planar_reflection(color, screen_uv, normal, view_dir);
+        }
+
+        // `refraction_tex` is copied from `fog_color_view` (already fogged); fog only the water's
+        // own surface tint & caustics so refracted underwater terrain is never double-fogged.
+        let fog_vis = 1.0 - fog_t;
+        let surface_fogged = mix(color, u_water.fog_color.rgb, fog_t);
+        var final_rgb = mix(refr_rgb, surface_fogged, clamp(u_water.water_tint.a, 0.0, 1.0));
         out_alpha = 1.0;
 
         // NativeEnhanced (`mode >= 1.5`): depth-buffer shoreline blending (`400.0` mm exterior).
@@ -213,28 +252,18 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             let shore_depth = max(u_water.caustics_and_shore.z, 1.0);
             out_alpha = smoothstep(0.0, shore_depth, max(scene_lin_z - water_lin_z, 0.0));
         }
+
+        final_rgb = final_rgb + caustics_linear * (fog_vis * fog_vis) * out_alpha;
+        return vec4<f32>(final_rgb, out_alpha);
     }
 
-    if (u_water.params.z > 0.5) {
-        let ndc = in.clip_pos.xy / vec2<f32>(textureDimensions(reflection_tex));
-        let refl_uv = clamp(
-            vec2<f32>(ndc.x, 1.0 - ndc.y) + normal.xz * 0.045,
-            vec2<f32>(0.002, 0.002),
-            vec2<f32>(0.998, 0.998)
-        );
-        let refl_rgb = textureSample(reflection_tex, reflection_samp, refl_uv).rgb;
-        let fresnel = pow(1.0 - clamp(dot(view_dir, normal), 0.0, 1.0), 3.0);
-        let blend = clamp(fresnel * u_water.fog_and_spec.z, 0.0, 0.85);
-        color = mix(color, refl_rgb, blend);
+    // Strict 1:1 Vanilla PS2 path (`mode < 0.5`), plus optional planar reflection when toggled.
+    if (u_water.params.z > 0.5 && abs(in.clip_ndc.w) > 1e-4) {
+        let ndc_xy = in.clip_ndc.xy / in.clip_ndc.w;
+        let screen_uv = vec2<f32>(ndc_xy.x * 0.5 + 0.5, 0.5 - ndc_xy.y * 0.5);
+        color = apply_planar_reflection(color, screen_uv, normal, view_dir);
     }
 
-    var final_rgb = color;
-    if (u_water.fog_color.a > 0.001 && u_water.fog_and_spec.y > u_water.fog_and_spec.x) {
-        let fog_start = u_water.fog_and_spec.x;
-        let fog_end = u_water.fog_and_spec.y;
-        let fog_t = ps2_hyperbolic_depth_fog(view_z, fog_start, fog_end)
-            * clamp(u_water.fog_color.a, 0.0, 1.0);
-        final_rgb = mix(color, u_water.fog_color.rgb, fog_t);
-    }
+    let final_rgb = mix(color, u_water.fog_color.rgb, fog_t);
     return vec4<f32>(final_rgb, out_alpha);
 }

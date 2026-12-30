@@ -2,6 +2,8 @@
 
 use glam::Vec3;
 
+use crate::config::ActionDifficulty;
+
 use super::LocomotionState;
 
 /// Movement input parameters provided per tick to the locomotion controller.
@@ -77,6 +79,10 @@ pub struct LocomotionInput {
     /// `sh2pc.exe` `FUN_0054e310` `0x0054e310`) even while running on the 2D analog strafe path
     /// (used by modern First-Person `modern_fps_strafe`). Defaults to `false` (strict 1:1 Vanilla 2D).
     pub use_3d_wall_f_recoil: bool,
+    /// Active Action Difficulty (`sh2pc.exe` `DAT_01dbbff4`: `0 = Beginner`, `1 = Easy`,
+    /// `2 = Normal`, `3 = Hard`). Retail PC `FUN_00547fa0` (`0x00547fa0`) / `FUN_0054e4a0`
+    /// (`0x0054e4a0`) gate `WallF` wall-stumble recoil on `DAT_01dbbff4 >= 3` (`Hard`).
+    pub action_difficulty: ActionDifficulty,
 }
 
 impl Default for LocomotionInput {
@@ -110,6 +116,7 @@ impl Default for LocomotionInput {
             retreat_turn_reverse: false,
             enable_double_footstep_fix: false,
             use_3d_wall_f_recoil: false,
+            action_difficulty: ActionDifficulty::Normal,
         }
     }
 }

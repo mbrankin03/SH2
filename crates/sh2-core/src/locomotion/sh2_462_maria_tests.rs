@@ -245,10 +245,11 @@ fn sh2_462_wall_f_maria_skips_recoil_and_zeroes_from_frame_4() {
         maria.update(&run_in, &mut yaw, dt, true);
     }
     assert_eq!(maria.state, LocomotionState::Run2);
-    maria.speed_mps = WALL_F_MIN_SPEED_MPS + 0.2;
+    maria.continuous_run_duration = WALL_F_MIN_RUN_DURATION_SECS;
     let hit_in = LocomotionInput {
         wall_head_hit: true,
         wall_normal_dot: WALL_F_NORMAL_DOT_THRESHOLD - 0.05,
+        action_difficulty: crate::config::ActionDifficulty::Hard,
         ..run_in
     };
     let out = maria.update(&hit_in, &mut yaw, dt, true);

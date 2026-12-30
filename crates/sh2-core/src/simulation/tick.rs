@@ -99,10 +99,11 @@ impl SimulationCore {
         // `SLUS_202.28` `PlayerFunction` (`0x0010ede0`, `Chacter/m3_play.c:4272-4305`):
         // When `sc->flag & 0x2000` (`SCNowDemoEventSwitch` `0x0011e730`) is set during a
         // cutscene/FMV, skip gameplay input, locomotion, animation, and `PlayerCheckSound`
-        // (`0x00286000`), and zero fatigue (`_DAT_003c83f0`) + idle timer (`_DAT_003c83d4`).
+        // (`0x00286000`), and zero fatigue (`_DAT_003c83f0`) + continuous-run timer (`_DAT_003c83d4`).
         let out = if self.demo_event_active {
             self.locomotion.stamina_frames = 0.0;
             self.locomotion.still_duration = 0.0;
+            self.locomotion.continuous_run_duration = 0.0;
             self.tired_breath_triggered_since_last_poll = false;
             self.tired_breath_latch = false;
             self.footstep_triggered_since_last_poll = false;

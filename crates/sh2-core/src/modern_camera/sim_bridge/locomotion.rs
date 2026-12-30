@@ -98,6 +98,7 @@ impl SimulationCore {
                 retreat_turn_reverse: self.input.config.retreat_turn
                     == crate::config::RetreatTurnMode::Reverse,
                 use_3d_wall_f_recoil: true,
+                action_difficulty: self.scenario.action_difficulty,
                 ..Default::default()
             };
             (input, false)
@@ -141,6 +142,7 @@ impl SimulationCore {
                 floor_normal: self.active_floor_normal,
                 camera_yaw: self.scenario.player_yaw,
                 is_digital_input: self.input.state.is_digital_input,
+                action_difficulty: self.scenario.action_difficulty,
                 ..Default::default()
             };
             (input, true)
@@ -209,6 +211,7 @@ impl SimulationCore {
                 is_digital_input: self.input.state.is_digital_input,
                 retreat_turn_reverse: self.input.config.retreat_turn
                     == crate::config::RetreatTurnMode::Reverse,
+                action_difficulty: self.scenario.action_difficulty,
                 ..Default::default()
             };
             (input, is_tank)

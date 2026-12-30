@@ -63,8 +63,10 @@ fn setup_sim_facing_wall(
     sim.camera.curr_snapshot.target = Vec3::new(0.0, -1000.0, 0.0);
     sim.input.state.left_stick_y = 1.0;
     sim.input.state.is_running = true;
+    sim.scenario.action_difficulty = crate::config::ActionDifficulty::Hard;
     sim.locomotion.enter_state(LocomotionState::Run2);
     sim.locomotion.speed_mps = 3.5;
+    sim.locomotion.continuous_run_duration = WALL_F_MIN_RUN_DURATION_SECS;
     sim
 }
 

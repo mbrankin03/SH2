@@ -5,7 +5,8 @@
 use std::f32::consts::PI;
 
 use super::tables::{
-    get_allowed_transitions, LocomotionState, WALL_F_MIN_SPEED_MPS, WALL_F_NORMAL_DOT_THRESHOLD,
+    get_allowed_transitions, LocomotionState, WALL_F_MIN_ACTION_DIFFICULTY_CODE,
+    WALL_F_MIN_RUN_DURATION_SECS, WALL_F_NORMAL_DOT_THRESHOLD,
 };
 use super::{wrap_angle, LocomotionInput, PlayerLocomotionController};
 
@@ -117,13 +118,12 @@ impl PlayerLocomotionController {
     ///
     /// # Prototype vs. Retail Drift Note (`WallF` Entry)
     /// Both binaries test `*(player + 400) == 1` (`SLUS`) / `*(player + 0x160) == 1` (`sh2pc`)
-    /// (`wall_head_hit`), `wall_normal_dot <= -0.85` (`_DAT_003c7f34` / `_DAT_01fb7cc8`), and
-    /// `lower_flg_on(0x20000)`. Retail PC `sh2pc.exe` (`0x5484c8`, `0x54e6d8`) additionally gates
-    /// `WallF` behind `DAT_01dbbff4 >= 3` (Action Difficulty `Hard`), which `SLUS_202.28` omits.
-    /// Also note that `3.0 <= _DAT_003c83d4` (`m3_play_common.c:155-158`) / `DAT_01fb80d8`
-    /// (`sh2pc_00550000.c:3558-3561`) is a continuous-run duration timer in seconds rather than
-    /// `speed_mps`; this controller preserves the existing `speed_mps >= WALL_F_MIN_SPEED_MPS`
-    /// difficulty-ungated contract pending explicit approval to alter `WallF` feel.
+    /// (`wall_head_hit`), `wall_normal_dot <= -0.85` excluding `NaN` (`_DAT_003c7f34` /
+    /// `_DAT_01fb7cc8`, x86 `0x005484da..0x005484eb`), `3.0 <= _DAT_003c83d4` / `DAT_01fb80d8`
+    /// (`continuous_run_duration >= 3.0 s`, `.rdata` `0x0062ede0`), and `lower_flg_on(0x20000)`
+    /// (`can_transition_to(WallF)`). Retail PC `sh2pc.exe` (`0x005484c8`, `0x0054e6d8`)
+    /// additionally gates `WallF` behind `DAT_01dbbff4 >= 3` (`ActionDifficulty::Hard`), which
+    /// `SLUS_202.28` omits. This controller enforces full retail PC 1:1 parity.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn resolve_desired_state(
         &mut self,
@@ -164,17 +164,14 @@ impl PlayerLocomotionController {
             } else {
                 LocomotionState::WallF
             });
-        } else if matches!(
-            self.state,
-            LocomotionState::Run2
-                | LocomotionState::Run3
-                | LocomotionState::StrafeLeftRun
-                | LocomotionState::StrafeRightRun
-        ) && input.wall_head_hit
+        } else if input.action_difficulty.to_retail_code() >= WALL_F_MIN_ACTION_DIFFICULTY_CODE
+            && self.can_transition_to(LocomotionState::WallF)
+            && input.wall_head_hit
             && input.wall_normal_dot <= WALL_F_NORMAL_DOT_THRESHOLD
-            && self.speed_mps >= WALL_F_MIN_SPEED_MPS
+            && self.continuous_run_duration >= WALL_F_MIN_RUN_DURATION_SECS
         {
-            // Head-on sprint collision -> WallF recoil (`0x0011a430:2416` / `0x00113470:1419`)
+            // Head-on sprint collision -> WallF recoil (`sh2pc.exe` `0x00547fa0` / `0x0054e4a0`,
+            // x86 `0x005484c8..0x00548510`; `SLUS_202.28` `0x00113470` / `0x0011a430`)
             desired_state = Some(LocomotionState::WallF);
         } else if self.state.is_quick_turn() {
             desired_state = Some(self.state);

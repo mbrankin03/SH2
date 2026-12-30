@@ -320,9 +320,12 @@ pub(super) fn try_receive_boss_hyper_spray(
         return None;
     }
 
-    let spray_power: u8 = match color {
+    // `enGetSprayPower` (`SLUS_202.28` `0x00142e00`) / `sh2pc.exe` `FUN_004a67b0` (`0x004a67b0`):
+    // Green (`2`), Purple (`-1`), White (`0`), Yellow (`1` remapped to `0`).
+    let spray_power: i8 = match color {
         HyperSprayColor::Green => 2,
-        HyperSprayColor::Purple | HyperSprayColor::White | HyperSprayColor::Yellow => 1,
+        HyperSprayColor::Purple => -1,
+        HyperSprayColor::White | HyperSprayColor::Yellow => 0,
     };
     let proto_atk = normalize_attack_id_for_reaction(atk.id);
     let was_downed = actor.is_downed();
@@ -388,7 +391,10 @@ pub(super) fn try_receive_boss_hyper_spray(
             }
             Some(true)
         }
-        // `enEDBSetDamage` (`SLUS 0x0014cc60` L1671): `spray_power >= 2` finishes current phase.
+        // `sh2pc.exe` `FUN_004b0c60` (`0x004b0c60`, `0x004b0c81..0x004b0cd5`) /
+        // `SLUS_202.28` `enEDBSetDamage` (`0x0014cc60`): Room 1 finishes on `spray_power != 0`
+        // (Purple `-1` / Green `2`); Room 2 finishes on `spray_power == 2` (Green) and slows to
+        // `0.1` on `spray_power == -1` (Purple).
         ActiveEnemy::Eddie(e) => {
             e.receive_hit(scaled_ap, proto_atk, true, spray_power, difficulty);
             Some(true)

@@ -281,13 +281,15 @@ impl AbstractDaddyController {
 
     /// Apply incoming hit (`enReduceHP` `SLUS 0x00142200` reduces both HP and endurance by `ap`;
     /// `enPAPCtrlRush` `SLUS 0x0015ae80` applies `0.4x` armor on up to 7 light hits before breaking
-    /// on the 8th in retail PC `sh2pc.exe`; Hyper Spray `sh2pc 0x004b5c90`).
+    /// on the 8th in retail PC `sh2pc.exe`; Hyper Spray `sh2pc 0x004b5c90`, signed `spray_power`
+    /// from `FUN_004a67b0` `0x004a67b0` / `enGetSprayPower` `0x00142e00`: Green `2`, Purple `-1`,
+    /// White/Yellow `0`).
     pub fn receive_hit(
         &mut self,
         ap: f32,
         damage_kind: u8,
         is_spray: bool,
-        spray_power: u8,
+        spray_power: i8,
         random_roll: f32,
     ) {
         if self.state == PapState::Dying || self.is_hugging_player || self.is_event_actor {

@@ -225,7 +225,10 @@ impl MaryBossController {
     }
 
     /// Apply incoming damage (`enBOSCheckDamage` `SLUS 0x00140bc0` / `sh2pc 0x004b4d90`).
-    pub fn receive_hit(&mut self, ap: f32, damage_kind: u8, is_spray: bool, spray_power: u8) {
+    ///
+    /// `spray_power` follows signed `enGetSprayPower` (`0x00142e00`) / `FUN_004a67b0`
+    /// (`0x004a67b0`): Green `2`, Purple `-1`, White/Yellow `0`.
+    pub fn receive_hit(&mut self, ap: f32, damage_kind: u8, is_spray: bool, spray_power: i8) {
         if self.is_hugging_player {
             return;
         }

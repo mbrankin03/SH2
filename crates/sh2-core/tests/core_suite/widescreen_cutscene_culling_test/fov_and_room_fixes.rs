@@ -43,7 +43,7 @@ fn test_aspect_aware_cutscene_fov_4x3_16x9_20x9_21x9_32x9() {
     assert!((fov_4_3 - fov_21_9).abs() < 1e-6);
     assert!((fov_4_3 - fov_32_9).abs() < 1e-6);
 
-    // 2. Sh2eeZoom16x9 scales scr_z smoothly up to 1.125x at 16:9 and clamps at >= 16:9 (20:9, 21:9, 32:9)
+    // 2. Sh2eeZoom16x9 scales scr_z by aspect / (4/3) up to 4/3 (1.333x) at 16:9 and clamps at >= 16:9 (20:9, 21:9, 32:9)
     let zoom_4_3 = compute_widescreen_vertical_fov_radians(
         state.camera_plane,
         1.0,
@@ -68,13 +68,20 @@ fn test_aspect_aware_cutscene_fov_4x3_16x9_20x9_21x9_32x9() {
         ULTRAWIDE_21X9_ASPECT,
         CutsceneWidescreenMode::Sh2eeZoom16x9,
     );
+    let zoom_32_9 = compute_widescreen_vertical_fov_radians(
+        state.camera_plane,
+        1.0,
+        SUPER_ULTRAWIDE_32X9_ASPECT,
+        CutsceneWidescreenMode::Sh2eeZoom16x9,
+    );
     assert!((zoom_4_3 - fov_4_3).abs() < 1e-6);
     assert!(
         zoom_16_9 < zoom_4_3,
-        "1.125x scr_z zoom at 16:9 must narrow vertical FOV slightly"
+        "4/3 (1.333x) scr_z zoom at 16:9 must narrow vertical FOV to match 4:3 horizontal FOV"
     );
     assert!((zoom_20_9 - zoom_16_9).abs() < 1e-6);
     assert!((zoom_21_9 - zoom_16_9).abs() < 1e-6);
+    assert!((zoom_32_9 - zoom_16_9).abs() < 1e-6);
 }
 
 #[test]

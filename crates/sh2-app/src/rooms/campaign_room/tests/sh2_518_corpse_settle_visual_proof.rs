@@ -1,8 +1,7 @@
 //! Layer 4 offscreen visual proof for `SH2-518` (M3):
-//! Renders retail `scu.mdl` (`DEAD` frame 367) and `nse.mdl` (`DEAD` frame 418) on real retail
-//! `ap88.map` / `ap88.cld` (Blue Creek Stairwell) and `mkn.mdl` (`DEAD` frame 371) on real retail
-//! `ap10.map` / `ap10.cld` (Wood Side Apartments stairwell), comparing **OFF** (levitating
-//! horizontal corpse) vs **ON** (3-point ground-normal & height settling, `SH2_PREVIEW_OUT`).
+//! Renders retail `scu.mdl` (`DEAD` frame 367) on real retail `ap88.map` / `ap88.cld` (Blue Creek
+//! Stairwell) and `mkn.mdl` (`DEAD` frame 371) on real retail `ap10.map` / `ap10.cld` (Wood Side
+//! Apartments stairwell), comparing **OFF** (levitating horizontal corpse) vs **ON** (3-point ground-normal & height settling, `SH2_PREVIEW_OUT`).
 
 use glam::Vec3;
 use sh2_assets::formats::anm::{

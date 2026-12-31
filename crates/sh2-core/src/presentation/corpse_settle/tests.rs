@@ -306,42 +306,72 @@ fn retail_dead_poses_conform_to_ap88_and_ap10_stairs() {
     let ap88_world = CollisionWorld::from_cld(&ap88_cld);
     let ap88_bvh = StaticMapContactBvh::from_map(&ap88_map);
 
+    let ap10_map = parse_map(
+        &std::fs::read(data.join("bg/ap/ap10.map")).expect("read ap10.map"),
+        "ap10.map",
+    )
+    .expect("parse ap10.map");
+    let ap10_cld = parse_cld(&std::fs::read(data.join("bg/ap/ap10.cld")).expect("read ap10.cld"))
+        .expect("parse ap10.cld");
+    let ap10_world = CollisionWorld::from_cld(&ap10_cld);
+    let ap10_bvh = StaticMapContactBvh::from_map(&ap10_map);
+
     let cases = [
         (
             EnemySpecies::LyingFigure,
             "chr/scu/scu.mdl",
             "chr/scu/scu.anm",
             367usize,
+            &ap88_world,
+            &ap88_bvh,
+            Vec3::new(99_900.0, -1_360.0, -99_070.0),
+            std::f32::consts::FRAC_PI_2,
+            Vec3::new(0.489_55, -0.871_97, 0.0).normalize(),
         ),
         (
             EnemySpecies::Mannequin,
             "chr/mkn/mkn.mdl",
             "chr/mkn/mkn.anm",
             371usize,
+            &ap10_world,
+            &ap10_bvh,
+            Vec3::new(-59_715.0, -2_640.0, -20_160.0),
+            0.0,
+            Vec3::new(0.0, -0.894_43, 0.447_21).normalize(),
         ),
         (
             EnemySpecies::Nurse,
             "chr/nse/nse.mdl",
             "chr/nse/nse.anm",
             418usize,
+            &ap88_world,
+            &ap88_bvh,
+            Vec3::new(99_900.0, -1_360.0, -99_070.0),
+            std::f32::consts::FRAC_PI_2,
+            Vec3::new(0.489_55, -0.871_97, 0.0).normalize(),
         ),
         (
             EnemySpecies::Nurse,
             "chr/xoo/xoo.mdl",
             "chr/xoo/xoo.anm",
             418usize,
+            &ap88_world,
+            &ap88_bvh,
+            Vec3::new(99_900.0, -1_360.0, -99_070.0),
+            std::f32::consts::FRAC_PI_2,
+            Vec3::new(0.489_55, -0.871_97, 0.0).normalize(),
         ),
     ];
 
-    for (idx, (species, mdl, anm, frame)) in cases.into_iter().enumerate() {
+    for (idx, (species, mdl, anm, frame, world, bvh, stair_pos, yaw, expected_up)) in
+        cases.into_iter().enumerate()
+    {
         let (parents, base_pose) = load_retail_dead_pose(&data, mdl, anm, frame);
         let anchor = CorpseAnchorSpec::for_enemy_species(species).expect("anchor");
         assert!(anchor.fits_bone_count(parents.len()));
 
         let mut cache = CorpseSettleCache::new();
         let mut pose = base_pose.clone();
-        // `ap88` Blue Creek staircase verified tread run near `(99897, -1422, -99071)`.
-        let stair_pos = Vec3::new(99_900.0, -1_360.0, -99_070.0);
         for _ in 0..45 {
             pose.clone_from(&base_pose);
             cache.apply_if_eligible(
@@ -351,21 +381,108 @@ fn retail_dead_poses_conform_to_ap88_and_ap10_stairs() {
                 true,
                 false,
                 true,
-                &ap88_world,
-                Some(&ap88_bvh),
+                world,
+                Some(bvh),
                 None,
                 stair_pos,
-                std::f32::consts::FRAC_PI_2,
+                yaw,
                 1.0 / 60.0,
                 &mut pose,
             );
         }
         let e = cache.get(idx as u32).expect("settled retail corpse");
         assert!(e.settled);
+        assert_eq!(e.probe_count, 3);
         let tilt_deg = Quat::IDENTITY.angle_between(e.tilt_quat).to_degrees();
         assert!(
             tilt_deg > 5.0 && tilt_deg <= 30.01,
-            "{mdl} corpse on ap88 stairs expected 5..=30 deg tilt, got {tilt_deg:.2} deg"
+            "{mdl} corpse expected 5..=30 deg tilt, got {tilt_deg:.2} deg"
+        );
+        assert!(
+            e.delta_y_mm.abs() <= MAX_CORPSE_HEIGHT_DELTA_MM,
+            "{mdl} delta_y out of bounds: {}",
+            e.delta_y_mm
+        );
+        // Verify settled normal direction aligns with the staircase slope in world space.
+        let model_n = e.tilt_quat * Vec3::NEG_Y;
+        let (sy, cy) = yaw.sin_cos();
+        let world_n = Vec3::new(
+            model_n.x * cy + model_n.z * sy,
+            model_n.y,
+            -model_n.x * sy + model_n.z * cy,
+        )
+        .normalize();
+        assert!(
+            world_n.dot(expected_up) > 0.90,
+            "{mdl} world_n={world_n:?} failed to align with expected stair up {expected_up:?}"
         );
     }
+}
+
+#[test]
+fn oblique_yaw_rotates_corpse_normal_accurately_and_reprobes_on_y_shift() {
+    let world = sloped_world(20.0_f32.to_radians().tan());
+    let mut pose = identity_pose(30);
+    pose[14][0][3] = -90.0;
+    pose[14][2][3] = 260.0;
+    pose[12][0][3] = -95.0;
+    pose[12][2][3] = -420.0;
+    pose[13][0][3] = 100.0;
+    pose[13][2][3] = -450.0;
+    let base_pose = pose.clone();
+    let yaw = 0.7_f32;
+    let (sy, cy) = yaw.sin_cos();
+    let expected_up = Vec3::new(0.0, -1.0, 20.0_f32.to_radians().tan()).normalize();
+
+    let mut cache = CorpseSettleCache::new();
+    for _ in 0..45 {
+        pose.clone_from(&base_pose);
+        cache.apply_if_eligible(
+            true,
+            11,
+            EnemySpecies::Nurse,
+            true,
+            false,
+            true,
+            &world,
+            None,
+            None,
+            Vec3::ZERO,
+            yaw,
+            1.0 / 60.0,
+            &mut pose,
+        );
+    }
+    let e = cache.get(11).expect("oblique yaw entry");
+    assert!(e.settled);
+    let model_n = e.tilt_quat * Vec3::NEG_Y;
+    let world_n = Vec3::new(
+        model_n.x * cy + model_n.z * sy,
+        model_n.y,
+        -model_n.x * sy + model_n.z * cy,
+    )
+    .normalize();
+    assert!(
+        world_n.dot(expected_up) > 0.995,
+        "oblique yaw normal mismatch: got {world_n:?}, expected {expected_up:?}"
+    );
+
+    // Shifting `actor_pos.y` triggers a clean re-probe.
+    pose.clone_from(&base_pose);
+    cache.apply_if_eligible(
+        true,
+        11,
+        EnemySpecies::Nurse,
+        true,
+        false,
+        true,
+        &world,
+        None,
+        None,
+        Vec3::new(0.0, 50.0, 0.0),
+        yaw,
+        1.0 / 60.0,
+        &mut pose,
+    );
+    assert_eq!(cache.get(11).expect("reprobed").probe_count, 6);
 }

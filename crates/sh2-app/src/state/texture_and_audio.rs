@@ -66,6 +66,7 @@ impl AppState {
                 self.static_contact_bvh = build_contact_bvh
                     .then(|| sh2_core::presentation::StaticMapContactBvh::from_map(&map));
                 self.companion_contact_bvhs.clear();
+                self.clear_enemy_post_pose_caches();
                 let assets = MapTierAssets::from_map_for_quality(&self.render_ctx, map, quality);
                 self.gpu_map = assets.gpu_map;
                 self.map_texture_bind_groups = assets.texture_bind_groups;
@@ -98,6 +99,7 @@ impl AppState {
                 self.static_contact_bvh = build_contact_bvh
                     .then(|| sh2_core::presentation::StaticMapContactBvh::from_map(&map));
                 self.companion_contact_bvhs.clear();
+                self.clear_enemy_post_pose_caches();
                 let assets = MapTierAssets::from_map_for_quality(&self.render_ctx, map, quality);
                 self.gpu_map = assets.gpu_map;
                 self.map_texture_bind_groups = assets.texture_bind_groups;
@@ -142,6 +144,9 @@ impl AppState {
                                 } else {
                                     Vec::new()
                                 };
+                                self.enemy_foot_ik_solvers.clear();
+                                self.enemy_corpse_settle_cache.clear();
+                                self.enemy_pose_ik_scratch.clear();
                                 let assets = MapTierAssets::from_map_for_quality(
                                     &self.render_ctx,
                                     map,

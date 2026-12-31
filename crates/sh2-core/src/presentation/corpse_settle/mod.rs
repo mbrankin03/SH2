@@ -4,7 +4,7 @@
 //! - Strictly opt-in (`native-upgrade`, sharing `GameOptions::enable_foot_ik`; hard-off in
 //!   `EnhancedPreset::Ps2Authentic` and `EnhancedPreset::Sh2ee`).
 //! - Executes **strictly after** `evaluate_enemy_skinning` writes unmodified deterministic poses
-//!   into `EnemyActor::world_bone_matrices` (`actors.rs:274`). Never mutates `EnemyActor`, `.cld`,
+//!   into `EnemyActor::world_bone_matrices` (`actors.rs:333`). Never mutates `EnemyActor`, `.cld`,
 //!   hitboxes, `Event_List`, or `sh2-replay`.
 //! - Engages **only** when `is_dead == true && !is_downed` and the active animation is a static
 //!   1-frame `DEAD` pose or finished death clip — preserving James's `shBattleGetNearDeadlyTargetEnemy`
@@ -57,8 +57,9 @@ pub const CORPSE_SETTLE_CONVERGE_EPS_MM: f32 = 0.25;
 /// Steady-state angular convergence epsilon in radians (`~0.11°`, `native-upgrade`, `SH2-518`).
 pub const CORPSE_SETTLE_CONVERGE_EPS_RAD: f32 = 0.002;
 
-/// Minimum cross-product magnitude squared for a non-degenerate 3-point plane normal (`math-derived`).
-const MIN_PLANE_NORMAL_SQ: f32 = 1e-2;
+/// Minimum cross-product magnitude squared (`1000 mm²` = `5 cm²` triangle footprint area,
+/// `math-derived`) rejecting near-collinear probe triples before plane-normal normalization.
+const MIN_PLANE_NORMAL_SQ: f32 = 1.0e6;
 
 /// Verified retail `.mdl` / `DEAD`-frame bone anchors for 3-point corpse ground-plane fitting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,8 +186,8 @@ pub struct CorpseSettleEntry {
     pub settled: bool,
     /// `MapPartVisibilityFilter` fingerprint used for the last probe batch.
     pub filter_fingerprint: u64,
-    /// Actor XZ coordinates (`mm`) used for the last probe batch.
-    pub actor_pos_xz_mm: [f32; 2],
+    /// Actor XYZ coordinates (`mm`) used for the last probe batch.
+    pub actor_pos_mm: [f32; 3],
     /// Actor yaw (`rad`) used for the last probe batch.
     pub actor_yaw: f32,
     /// Cumulative vertical probes issued for this entry (diagnostic / test counter).
@@ -381,8 +382,9 @@ impl CorpseSettleCache {
         let fp = visibility_filter_fingerprint(vis_filter);
         let needs_reprobe = self.entries.get(&enemy_id).is_none_or(|e| {
             e.filter_fingerprint != fp
-                || (e.actor_pos_xz_mm[0] - actor_pos.x).abs() > 1e-2
-                || (e.actor_pos_xz_mm[1] - actor_pos.z).abs() > 1e-2
+                || (e.actor_pos_mm[0] - actor_pos.x).abs() > 1e-2
+                || (e.actor_pos_mm[1] - actor_pos.y).abs() > 1e-2
+                || (e.actor_pos_mm[2] - actor_pos.z).abs() > 1e-2
                 || (e.actor_yaw - actor_yaw).abs() > 1e-4
         });
 
@@ -398,7 +400,7 @@ impl CorpseSettleCache {
                 cached_model_xform: Mat4::IDENTITY.to_cols_array_2d(),
                 settled: false,
                 filter_fingerprint: fp,
-                actor_pos_xz_mm: [actor_pos.x, actor_pos.z],
+                actor_pos_mm: actor_pos.to_array(),
                 actor_yaw,
                 probe_count: 0,
             });
@@ -413,7 +415,7 @@ impl CorpseSettleCache {
             entry.target_delta_y_mm = fit.delta_y_mm;
             entry.target_tilt_quat = clamped_normal_alignment(model_n, MAX_CORPSE_TILT_RAD);
             entry.filter_fingerprint = fp;
-            entry.actor_pos_xz_mm = [actor_pos.x, actor_pos.z];
+            entry.actor_pos_mm = actor_pos.to_array();
             entry.actor_yaw = actor_yaw;
             entry.settled = false;
             entry.probe_count = entry.probe_count.saturating_add(3);

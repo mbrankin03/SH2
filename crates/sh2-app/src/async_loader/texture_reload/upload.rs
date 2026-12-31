@@ -62,6 +62,7 @@ pub(crate) fn step_prepared_texture_reload_upload(
             } else {
                 Vec::new()
             };
+            state.clear_enemy_post_pose_caches();
             let assets = prep_map.upload_to_gpu(&state.render_ctx);
             state.gpu_map = assets.gpu_map;
             state.map_texture_bind_groups = assets.texture_bind_groups;

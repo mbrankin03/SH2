@@ -19,6 +19,13 @@ pub(crate) const fn is_indoor_test_room(room: TestRoomKind) -> bool {
 }
 
 impl AppState {
+    /// Clears all presentation-only post-pose enemy caches/solvers (room load/exit or toggle off).
+    pub(crate) fn clear_enemy_post_pose_caches(&mut self) {
+        self.enemy_foot_ik_solvers.clear();
+        self.enemy_corpse_settle_cache.clear();
+        self.enemy_pose_ik_scratch.clear();
+    }
+
     /// Synchronizes [`Self::static_contact_bvh`] and [`Self::companion_contact_bvhs`] whenever
     /// opt-in contact options change mid-room (`config_apply.rs`) or after a room reload.
     ///

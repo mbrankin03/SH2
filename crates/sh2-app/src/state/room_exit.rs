@@ -91,8 +91,7 @@ impl AppState {
         self.static_contact_bvh = None;
         self.companion_contact_bvhs.clear();
         self.active_map_visibility_filter = None;
-        self.enemy_foot_ik_solvers.clear();
-        self.enemy_pose_ik_scratch.clear();
+        self.clear_enemy_post_pose_caches();
         self.render_ctx.set_room_translations(&[]);
         self.seamless_door.clear(&self.render_ctx);
         self.enemy_assets.evict_all();

@@ -137,8 +137,7 @@ pub(super) fn load_test_room_into_state(state: &mut AppState, new_room: TestRoom
     state.companion_contact_bvhs.clear();
     state.active_map_visibility_filter = None;
     state.last_map_geo_vis_key = None;
-    state.enemy_foot_ik_solvers.clear();
-    state.enemy_pose_ik_scratch.clear();
+    state.clear_enemy_post_pose_caches();
     let active_assets = crate::assets::MapTierAssets::from_map_for_quality(
         &state.render_ctx,
         new_map,

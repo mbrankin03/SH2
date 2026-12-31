@@ -22,6 +22,7 @@ pub(crate) struct EnemySkinSnapshot {
     pub is_dead: bool,
     pub is_downed: bool,
     pub is_non_upright: bool,
+    pub anim_clip_finished_or_static: bool,
     pub prev_cursor: Option<(u32, u32, f32)>,
     pub cur_cursor: (u32, u32, f32),
     pub blend: f32,
@@ -103,6 +104,10 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
         let (enemy_pos, enemy_yaw) = enemy.interpolated_pose(alpha);
         let (rot_x, rot_z) = enemy.orientation_xz();
         let (prev_cursor, cur_cursor, blend) = enemy.anim().evaluate_blended_cursor_at_alpha(alpha);
+        let anim = enemy.anim();
+        let clip = anim.current_clip();
+        let anim_clip_finished_or_static =
+            clip.start_frame == clip.end_frame || anim.is_clip_finished();
         state.enemy_skin_snapshots_scratch.push(EnemySkinSnapshot {
             enemy_idx: active_idx,
             enemy_id: enemy.id(),
@@ -115,6 +120,7 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
             is_dead: enemy.is_dead(),
             is_downed: enemy.is_downed(),
             is_non_upright: is_enemy_non_upright_pose(&enemy.controller),
+            anim_clip_finished_or_static,
             prev_cursor,
             cur_cursor,
             blend,
@@ -144,6 +150,10 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
             let (rot_x, rot_z) = enemy.orientation_xz();
             let (prev_cursor, cur_cursor, blend) =
                 enemy.anim().evaluate_blended_cursor_at_alpha(alpha);
+            let anim = enemy.anim();
+            let clip = anim.current_clip();
+            let anim_clip_finished_or_static =
+                clip.start_frame == clip.end_frame || anim.is_clip_finished();
             state.enemy_skin_snapshots_scratch.push(EnemySkinSnapshot {
                 enemy_idx,
                 enemy_id: enemy.id(),
@@ -156,6 +166,7 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
                 is_dead: enemy.is_dead(),
                 is_downed: enemy.is_downed(),
                 is_non_upright: is_enemy_non_upright_pose(&enemy.controller),
+                anim_clip_finished_or_static,
                 prev_cursor,
                 cur_cursor,
                 blend,
@@ -187,6 +198,7 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
         0.0
     };
     let mut foot_ik_solvers = std::mem::take(&mut state.enemy_foot_ik_solvers);
+    let mut corpse_settle_cache = std::mem::take(&mut state.enemy_corpse_settle_cache);
     let mut pose_ik_scratch = std::mem::take(&mut state.enemy_pose_ik_scratch);
     let collision_world = std::mem::take(&mut state.sim_core.collision);
     let mut enemies = std::mem::take(&mut state.combat_arena.ai.enemies);
@@ -335,10 +347,10 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
                             .map(glam::Mat4::from_cols_array_2d),
                     );
                 }
-                // Presentation-only post-writeback layer (`SH2-517`): strictly updates `slot`
-                // skinning & shadow matrices without touching `EnemyActor::world_bone_matrices`.
+                // Presentation-only post-writeback layer (`SH2-517`, `SH2-518`): strictly updates
+                // `slot` skinning & shadow matrices without touching `EnemyActor::world_bone_matrices`.
                 if enable_enemy_foot_ik {
-                    super::post_pose::apply_enemy_foot_ik_post_writeback(
+                    super::post_pose::apply_enemy_post_pose_modifiers(
                         enable_enemy_foot_ik,
                         super::post_pose::EnemyPostPoseGate {
                             enemy_id,
@@ -348,6 +360,7 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
                             is_grappling: snap.is_grappling,
                             is_crawling: snap.is_non_upright,
                             cutscene_active,
+                            anim_clip_finished_or_static: snap.anim_clip_finished_or_static,
                         },
                         world_mat,
                         ik_dt,
@@ -360,6 +373,7 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
                         &mut pose_ik_scratch,
                         &mut ea.skin_scratch,
                         &mut foot_ik_solvers,
+                        &mut corpse_settle_cache,
                         slot,
                     );
                 }
@@ -373,6 +387,7 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
     state.static_contact_bvh = static_bvh;
     state.active_map_visibility_filter = vis_filter;
     state.enemy_foot_ik_solvers = foot_ik_solvers;
+    state.enemy_corpse_settle_cache = corpse_settle_cache;
     state.enemy_pose_ik_scratch = pose_ik_scratch;
     state.skinned_enemies_scratch = skinned_scratch;
     state.skinned_enemies_count = out_idx;

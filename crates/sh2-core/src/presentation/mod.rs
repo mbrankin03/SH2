@@ -8,6 +8,7 @@
 
 pub mod contact_bvh;
 pub mod corpse_settle;
+pub mod hit_react;
 
 pub use contact_bvh::{
     needs_static_contact_bvh, parse_base_room_id_from_map_name, Aabb, BvhNode, BvhStats,
@@ -19,4 +20,10 @@ pub use corpse_settle::{
     CorpseSettleEntry, CORPSE_PROBE_DOWN_MM, CORPSE_PROBE_UP_MM, CORPSE_SETTLE_CONVERGE_EPS_MM,
     CORPSE_SETTLE_CONVERGE_EPS_RAD, CORPSE_SETTLE_SMOOTH_SPEED, MAX_CORPSE_HEIGHT_DELTA_MM,
     MAX_CORPSE_TILT_RAD,
+};
+pub use hit_react::{
+    hit_react_joint_config, is_hit_react_eligible, weapon_impulse_scale, HitReactActorState,
+    HitReactRigSpec, HitReactSystem, BASE_HIT_REACT_IMPULSE_RAD_PER_SEC, HIT_REACT_REF_AP,
+    HIT_REACT_REF_SP, MAX_HIT_REACT_BONES, MAX_HIT_REACT_PITCH_RAD, MAX_HIT_REACT_SWAY_RAD,
+    MAX_HIT_REACT_WEAPON_SCALE,
 };

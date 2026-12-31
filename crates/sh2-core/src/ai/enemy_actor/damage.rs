@@ -57,6 +57,7 @@ impl EnemyActor {
                 .check_damage(species, atk.id as u16, atk.ap, was_downed, None)?;
         if scaled_ap > 0.0 {
             self.pending_player_hit_applied = true;
+            self.record_hit_snapshot(atk.id, attack_dir_xz);
         }
         let proto_atk = normalize_attack_id_for_reaction(atk.id);
 

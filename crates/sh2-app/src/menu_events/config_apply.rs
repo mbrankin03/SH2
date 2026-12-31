@@ -230,7 +230,12 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     }
     state.sync_static_contact_bvh_for_active_room();
     if !cfg.game.enable_foot_ik {
-        state.clear_enemy_post_pose_caches();
+        state.enemy_foot_ik_solvers.clear();
+        state.enemy_corpse_settle_cache.clear();
+        state.enemy_pose_ik_scratch.clear();
+    }
+    if !cfg.game.enable_hit_reaction_springs {
+        state.enemy_hit_react_system.clear();
     }
 
     // 3. Control, Extra Gameplay & Modern Camera settings dispatch (`SH2-93`, `SH2-253`)

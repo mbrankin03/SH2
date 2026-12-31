@@ -12,9 +12,10 @@ use std::collections::HashMap;
 
 use sh2_assets::formats::anm::compute_skin_matrices_with_inv_into;
 use sh2_core::ai::creatures::EnemySpecies;
+use sh2_core::ai::EnemyHitSnapshot;
 use sh2_core::collision::CollisionWorld;
 use sh2_core::events::stageparts::MapPartVisibilityFilter;
-use sh2_core::presentation::{CorpseSettleCache, StaticMapContactBvh};
+use sh2_core::presentation::{CorpseSettleCache, HitReactSystem, StaticMapContactBvh};
 use sh2_core::{is_enemy_foot_ik_active, FootIkRigSpec, FootIkSolver};
 
 use super::actors::SkinnedEnemyDraw;
@@ -30,6 +31,7 @@ pub(super) struct EnemyPostPoseGate {
     pub is_crawling: bool,
     pub cutscene_active: bool,
     pub anim_clip_finished_or_static: bool,
+    pub last_hit_snapshot: Option<EnemyHitSnapshot>,
 }
 
 /// Uploads a modified presentation-only `pose_scratch` into renderer-facing `slot` buffers
@@ -66,12 +68,13 @@ fn upload_pose_to_slot(
     }
 }
 
-/// Applies Phase 1 presentation-only post-writeback modifiers (`SH2-517` upright biped Foot IK
-/// and `SH2-518` 3-point corpse ground-normal & height settling). Strictly leaves
+/// Applies Phase 1/2 presentation-only post-writeback modifiers (`SH2-517` upright biped Foot IK,
+/// `SH2-518` 3-point corpse settling, and `SH2-519` damped hit-reaction springs). Strictly leaves
 /// `EnemyActor::world_bone_matrices` untouched and skips/evicts during cutscenes.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply_enemy_post_pose_modifiers(
-    enabled: bool,
+    enable_foot_ik: bool,
+    enable_hit_react: bool,
     gate: EnemyPostPoseGate,
     world_mat: [[f32; 4]; 4],
     post_pose_dt: f32,
@@ -85,23 +88,29 @@ pub(super) fn apply_enemy_post_pose_modifiers(
     skin_scratch: &mut Vec<[[f32; 4]; 4]>,
     foot_ik_solvers: &mut HashMap<u32, FootIkSolver>,
     corpse_settle_cache: &mut CorpseSettleCache,
+    hit_react_system: &mut HitReactSystem,
     slot: &mut SkinnedEnemyDraw,
 ) {
-    if !enabled {
+    if !enable_foot_ik && !enable_hit_react {
         return;
     }
     if gate.cutscene_active {
         foot_ik_solvers.remove(&gate.enemy_id);
         corpse_settle_cache.remove(gate.enemy_id);
+        hit_react_system.remove(gate.enemy_id);
         return;
     }
 
     if gate.is_dead {
         foot_ik_solvers.remove(&gate.enemy_id);
+        hit_react_system.remove(gate.enemy_id);
+        if !enable_foot_ik {
+            return;
+        }
         pose_scratch.clear();
         pose_scratch.extend_from_slice(base_pose_local);
         let modified = corpse_settle_cache.apply_if_eligible(
-            enabled,
+            enable_foot_ik,
             gate.enemy_id,
             gate.species,
             gate.is_dead,
@@ -128,43 +137,62 @@ pub(super) fn apply_enemy_post_pose_modifiers(
     }
 
     corpse_settle_cache.remove(gate.enemy_id);
-    if !is_enemy_foot_ik_active(
-        enabled,
+    let mut modified = false;
+    pose_scratch.clear();
+    pose_scratch.extend_from_slice(base_pose_local);
+
+    if is_enemy_foot_ik_active(
+        enable_foot_ik,
         gate.species,
         gate.is_dead,
         gate.is_downed,
         gate.is_grappling,
         gate.is_crawling,
     ) {
+        if let Some(rig) = FootIkRigSpec::for_enemy_species(gate.species) {
+            let solver = foot_ik_solvers
+                .entry(gate.enemy_id)
+                .or_insert_with(|| FootIkSolver::with_rig(rig));
+            solver.solve_into_world_with_bvh(
+                collision_world,
+                static_bvh,
+                vis_filter,
+                slot.pos,
+                slot.yaw,
+                post_pose_dt,
+                parents,
+                pose_scratch,
+            );
+            modified = true;
+        }
+    } else if enable_foot_ik {
         foot_ik_solvers.remove(&gate.enemy_id);
-        return;
     }
-    let Some(rig) = FootIkRigSpec::for_enemy_species(gate.species) else {
-        return;
-    };
 
-    pose_scratch.clear();
-    pose_scratch.extend_from_slice(base_pose_local);
+    if enable_hit_react
+        && hit_react_system.apply_if_eligible(
+            enable_hit_react,
+            gate.enemy_id,
+            gate.species,
+            gate.is_dead,
+            gate.cutscene_active,
+            gate.last_hit_snapshot,
+            slot.yaw,
+            post_pose_dt,
+            parents,
+            pose_scratch,
+        )
+    {
+        modified = true;
+    }
 
-    let solver = foot_ik_solvers
-        .entry(gate.enemy_id)
-        .or_insert_with(|| FootIkSolver::with_rig(rig));
-    solver.solve_into_world_with_bvh(
-        collision_world,
-        static_bvh,
-        vis_filter,
-        slot.pos,
-        slot.yaw,
-        post_pose_dt,
-        parents,
-        pose_scratch,
-    );
-
-    upload_pose_to_slot(
-        world_mat,
-        inv_initial_matrices,
-        pose_scratch,
-        skin_scratch,
-        slot,
-    );
+    if modified {
+        upload_pose_to_slot(
+            world_mat,
+            inv_initial_matrices,
+            pose_scratch,
+            skin_scratch,
+            slot,
+        );
+    }
 }

@@ -268,6 +268,11 @@ pub fn validate_vanilla_parity_config(cfg: &AppConfig) -> Result<(), TraceDiffEr
         "game.enable_foot_ik"
     );
     check_eq!(
+        cfg.game.enable_hit_reaction_springs,
+        base.game.enable_hit_reaction_springs,
+        "game.enable_hit_reaction_springs"
+    );
+    check_eq!(
         cfg.game.enable_persistent_blood_decals,
         base.game.enable_persistent_blood_decals,
         "game.enable_persistent_blood_decals"

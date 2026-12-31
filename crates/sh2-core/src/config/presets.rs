@@ -75,6 +75,7 @@ impl AppConfig {
                 self.game.enable_free_item_orbit = false;
                 self.game.enable_cutscene_unequip = false;
                 self.game.enable_foot_ik = false;
+                self.game.enable_hit_reaction_springs = false;
                 self.game.enable_persistent_blood_decals = false;
                 self.game.show_low_health_cross = false;
                 self.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsOriginal;
@@ -143,6 +144,7 @@ impl AppConfig {
                 self.game.enable_free_item_orbit = false;
                 self.game.enable_cutscene_unequip = true;
                 self.game.enable_foot_ik = false;
+                self.game.enable_hit_reaction_springs = false;
                 self.game.enable_persistent_blood_decals = false;
                 self.game.show_low_health_cross = true;
                 self.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsSh2eeHd;
@@ -211,6 +213,7 @@ impl AppConfig {
                 self.game.enable_free_item_orbit = true;
                 self.game.enable_cutscene_unequip = true;
                 self.game.enable_foot_ik = true;
+                self.game.enable_hit_reaction_springs = false;
                 self.game.enable_persistent_blood_decals = true;
                 self.game.show_low_health_cross = true;
                 self.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsSh2eeHd;
@@ -276,6 +279,7 @@ impl AppConfig {
             && !self.game.enable_free_item_orbit
             && !self.game.enable_cutscene_unequip
             && !self.game.enable_foot_ik
+            && !self.game.enable_hit_reaction_springs
             && !self.game.enable_persistent_blood_decals
             && !self.game.show_low_health_cross
             && self.effective_loading_screen_style() == LoadingScreenStyle::RetailFootstepsOriginal;
@@ -335,6 +339,7 @@ impl AppConfig {
             && !self.game.enable_free_item_orbit
             && self.game.enable_cutscene_unequip
             && !self.game.enable_foot_ik
+            && !self.game.enable_hit_reaction_springs
             && !self.game.enable_persistent_blood_decals
             && self.game.show_low_health_cross
             && self.effective_loading_screen_style() == LoadingScreenStyle::RetailFootstepsSh2eeHd;
@@ -394,6 +399,7 @@ impl AppConfig {
             && self.game.enable_free_item_orbit
             && self.game.enable_cutscene_unequip
             && self.game.enable_foot_ik
+            && !self.game.enable_hit_reaction_springs
             && self.game.enable_persistent_blood_decals
             && self.game.show_low_health_cross
             && self.effective_loading_screen_style() == LoadingScreenStyle::RetailFootstepsSh2eeHd;

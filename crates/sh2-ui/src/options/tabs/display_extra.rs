@@ -240,7 +240,15 @@ impl OptionsMenu {
                     "OFF (PS2 1:1)"
                 }),
             )),
-            22 if self.audio_pack_status.both_detected() => {
+            22 => Some((
+                "Hit-Reaction Springs",
+                Cow::Borrowed(if self.draft_config.game.enable_hit_reaction_springs {
+                    "ON (Native)"
+                } else {
+                    "OFF (Original PS2)"
+                }),
+            )),
+            23 if self.audio_pack_status.both_detected() => {
                 Some(("Audio Pack", Cow::Borrowed(a.audio_pack_source.label())))
             }
             idx if idx == self.enhanced_credits_row_index() => {

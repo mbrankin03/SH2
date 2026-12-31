@@ -1,9 +1,9 @@
 //! Dynamic viewport aspect-ratio camera rail clearance and intra-room warp smoothing (`SH2-53`).
 //!
 //! Ground-truth specification verified against PS2 prototype `SLUS_202.28` and SH2:EE `.cam` corpus:
-//! - `vcGetMinInRoadDist` (`0x001a6bd0`, `sh2cam.c`) + `BgIsOut` (`0x001b0cd0`, `stg_name.c:963`):
+//! - `vcGetMinInRoadDist` (`0x001a6bd0`, `view/vc_calc.c`) + `BgIsOut` (`0x001b0cd0`, `stg_name.c:963`):
 //!   `500.0` mm for outdoor town stages (`Glb_crd` `1..=4`: `ca`, `cb`, `cc`, `cd`), `400.0` mm indoor.
-//! - `vcAdjustXzInLimAreaUsingMIN_IN_ROAD_DIST` (`0x0019b700`, `vc_calc.c`): pads `_VC_ROAD_AREA`
+//! - `vcAdjustXzInLimAreaUsingMIN_IN_ROAD_DIST` (`0x0019b700`, `view/vc_main.c`): pads `_VC_ROAD_AREA`
 //!   rail bounds inward by `min_in_road_dist`, collapsing narrow axes (`max - m < min + m`) to midpoint.
 //! - `vcAdvantageDistOfOldCurRoad` (`0x00198ae0`) & `vcSetCurNearRoadInVC_WORK` (`0x00197af0`):
 //!   `VC_RD_NO_EXTRA_AREA_F` (`0x0100`) zeroes `lim_sw` switch hysteresis (`[75, 125, 175, 250]` / `50` mm)

@@ -46,6 +46,8 @@ pub struct GameOverScreen {
     pub rng_state: u32,
     /// Cached per-strip vertical jitter offsets in PS2 pixels (`-15..=14`).
     pub strip_jitter: [f32; GAMEOVER_STRIP_COUNT],
+    /// Active UI aspect-ratio layout mode (`SH2-512`, default `Authentic4x3Pillarbox`).
+    pub ui_layout_mode: crate::layout::UiAspectLayoutMode,
 }
 
 impl Default for GameOverScreen {
@@ -65,6 +67,7 @@ impl GameOverScreen {
             tick_accum: 0.0,
             rng_state: 0x1357_2468,
             strip_jitter: [0.0; GAMEOVER_STRIP_COUNT],
+            ui_layout_mode: crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
         }
     }
 
@@ -78,6 +81,7 @@ impl GameOverScreen {
             tick_accum: 0.0,
             rng_state: 0x1357_2468,
             strip_jitter: [-4.0, 6.0, -9.0, 3.0, -7.0, 5.0],
+            ui_layout_mode: crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
         }
     }
 

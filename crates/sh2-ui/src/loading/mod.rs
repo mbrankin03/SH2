@@ -116,6 +116,8 @@ pub struct LoadingScreen {
     pub ps2_text_y_480: i32,
     /// Current `"Now loading"` opacity decaying over 4.0s (`ScreenEffectFadeStart(4.0f, 1)`).
     pub ps2_text_alpha: f32,
+    /// Active UI aspect-ratio layout mode (`SH2-512`, default `Authentic4x3Pillarbox`).
+    pub ui_layout_mode: crate::layout::UiAspectLayoutMode,
     ps2_frame_accum: f32,
     rng_state: u32,
     path_state: FootstepPathState,
@@ -144,6 +146,7 @@ impl LoadingScreen {
         .with_mode(mode);
         ls.use_hd_footmark = use_hd;
         ls.use_4k_footmark = use_4k;
+        ls.ui_layout_mode = cfg.effective_ui_aspect_layout_mode();
         Some(ls)
     }
 
@@ -154,6 +157,7 @@ impl LoadingScreen {
             self.use_hd_footmark = use_hd;
             self.use_4k_footmark = use_4k;
         }
+        self.ui_layout_mode = cfg.effective_ui_aspect_layout_mode();
     }
 
     /// Creates a new footstep loading screen with an explicit deterministic seed.
@@ -189,6 +193,7 @@ impl LoadingScreen {
             ps2_text_x_512: PS2_NOW_LOADING_BASE_XY,
             ps2_text_y_480: PS2_NOW_LOADING_BASE_XY,
             ps2_text_alpha: 1.0,
+            ui_layout_mode: crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
             ps2_frame_accum: 0.0,
             rng_state,
             path_state: FootstepPathState::inactive(),

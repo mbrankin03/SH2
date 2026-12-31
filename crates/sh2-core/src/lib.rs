@@ -83,8 +83,8 @@ pub use config::{
     ControlOptions, CutawayQuality, EnhancedPreset, FilmGrainStyle, FmvCutsceneSource, FogQuality,
     FrameRateCap, GameLanguage, GameOptions, InternalResolution, LightingProfile,
     LoadingScreenStyle, ModEntryConfig, ModsConfig, OutdoorStreamingMode, RiddleDifficulty,
-    ShadowQualityMode, SpatialAudioMode, SpeakerConfiguration, VideoOptions, WindowDisplayMode,
-    WorldTextureQuality,
+    ShadowQualityMode, SpatialAudioMode, SpeakerConfiguration, UiAspectLayoutMode, VideoOptions,
+    WindowDisplayMode, WorldTextureQuality,
 };
 pub use cutaway::{
     is_cutaway_widescreen_scalable, original_sheet_dimensions, ClippedQuadUv, CutawayAspectMode,

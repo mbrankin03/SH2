@@ -43,7 +43,7 @@ pub use viewer::{
     TRANSCRIBE_WAIT_BEFORE_PAN_TICKS, TRANSCRIBE_WAIT_INIT_TICKS, TRANSCRIBE_WAIT_ZOOM_CHECK_TICKS,
 };
 
-use sh2_core::{ClippedQuadUv, PillarboxMaskRect, PillarboxViewportLayout, AUTHORED_4X3_ASPECT};
+use sh2_core::{ClippedQuadUv, PillarboxMaskRect, PillarboxViewportLayout};
 
 use crate::font::TextRasterizer;
 
@@ -111,12 +111,69 @@ impl MapCanvasClipper {
     /// Creates a `MapCanvasClipper` for an authored `4:3` map sheet inside `(viewport_w, viewport_h)`.
     #[inline]
     pub fn new_4x3(viewport_w: f32, viewport_h: f32) -> Self {
+        Self::new_with_mode(
+            viewport_w,
+            viewport_h,
+            crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
+        )
+    }
+
+    /// Creates a `MapCanvasClipper` backed by [`crate::layout::UiViewport`] (`SH2-512`).
+    ///
+    /// Paper map sheets (`IsScaled == false`) always remain uncropped inside the `4:3` core canvas
+    /// regardless of [`crate::layout::UiAspectLayoutMode`].
+    #[inline]
+    #[must_use]
+    pub fn new_with_mode(
+        viewport_w: f32,
+        viewport_h: f32,
+        mode: crate::layout::UiAspectLayoutMode,
+    ) -> Self {
+        let vp = crate::layout::UiViewport::ps2_512x480(viewport_w, viewport_h, mode);
+        let (x0, y0, cw, ch) = vp.rect();
+        let x1 = x0 + cw;
+        let y1 = y0 + ch;
+        let black_bars = if x0 > 0.5 || (viewport_w - x1) > 0.5 {
+            [
+                PillarboxMaskRect {
+                    x0: 0.0,
+                    y0: 0.0,
+                    x1: x0,
+                    y1: viewport_h,
+                },
+                PillarboxMaskRect {
+                    x0: x1,
+                    y0: 0.0,
+                    x1: viewport_w,
+                    y1: viewport_h,
+                },
+            ]
+        } else {
+            [
+                PillarboxMaskRect {
+                    x0: 0.0,
+                    y0: 0.0,
+                    x1: viewport_w,
+                    y1: y0,
+                },
+                PillarboxMaskRect {
+                    x0: 0.0,
+                    y0: y1,
+                    x1: viewport_w,
+                    y1: viewport_h,
+                },
+            ]
+        };
         Self {
-            layout: PillarboxViewportLayout::for_aspect(
+            layout: PillarboxViewportLayout {
                 viewport_w,
                 viewport_h,
-                AUTHORED_4X3_ASPECT,
-            ),
+                canvas_left: x0,
+                canvas_top: y0,
+                canvas_right: x1,
+                canvas_bottom: y1,
+                black_bars,
+            },
         }
     }
 

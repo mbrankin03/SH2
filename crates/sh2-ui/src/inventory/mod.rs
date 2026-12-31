@@ -42,19 +42,46 @@ pub use state::InventoryScreen;
 /// `Status` snapshot box, square reticle, and 3-column bars) never stretch horizontally on
 /// 16:9 / 21:9 widescreen displays (matching SH2:EE 4:3 menu pillarboxing).
 pub fn ps2_ui_canvas_rect(viewport_w: f32, viewport_h: f32) -> (f32, f32, f32, f32) {
-    if viewport_w <= 0.0 || viewport_h <= 0.0 {
-        return (0.0, 0.0, viewport_w.max(0.0), viewport_h.max(0.0));
+    ps2_ui_canvas_rect_with_mode(
+        viewport_w,
+        viewport_h,
+        crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
+    )
+}
+
+/// Computes the unstretched `4:3` core PS2 UI canvas rect `(origin_x, origin_y, canvas_w, canvas_h)`
+/// via [`crate::layout::UiViewport`] for the requested [`crate::layout::UiAspectLayoutMode`].
+#[must_use]
+pub fn ps2_ui_canvas_rect_with_mode(
+    viewport_w: f32,
+    viewport_h: f32,
+    mode: crate::layout::UiAspectLayoutMode,
+) -> (f32, f32, f32, f32) {
+    crate::layout::UiViewport::ps2_512x480(viewport_w, viewport_h, mode).rect()
+}
+
+/// Canonical horizontal anchor for each bottom-row inventory button (`SH2-512`), shared by both
+/// rendering and mouse hit-testing so click regions never drift at `16:9`, `21:9`, or `32:9`.
+#[must_use]
+pub const fn corner_button_anchor(btn: CornerButton) -> crate::layout::UiAnchor {
+    match btn {
+        CornerButton::Option => crate::layout::UiAnchor::Left,
+        CornerButton::Memo => crate::layout::UiAnchor::Center,
+        CornerButton::Map => crate::layout::UiAnchor::Right,
     }
-    let target_aspect = 4.0 / 3.0;
-    let current_aspect = viewport_w / viewport_h;
-    if current_aspect > target_aspect {
-        let canvas_h = viewport_h;
-        let canvas_w = viewport_h * target_aspect;
-        ((viewport_w - canvas_w) * 0.5, 0.0, canvas_w, canvas_h)
-    } else {
-        let canvas_w = viewport_w;
-        let canvas_h = viewport_w / target_aspect;
-        (0.0, (viewport_h - canvas_h) * 0.5, canvas_w, canvas_h)
+}
+
+/// Canonical horizontal anchor for an [`InventoryFocus`] zone (`SH2-512`).
+#[must_use]
+pub const fn inventory_focus_anchor(focus: InventoryFocus) -> crate::layout::UiAnchor {
+    match focus {
+        InventoryFocus::Corner(btn) => corner_button_anchor(btn),
+        InventoryFocus::CommandWindow | InventoryFocus::RadioVolume => {
+            crate::layout::UiAnchor::Right
+        }
+        InventoryFocus::Carousel
+        | InventoryFocus::CombineTarget
+        | InventoryFocus::ExamineOverlay => crate::layout::UiAnchor::Center,
     }
 }
 

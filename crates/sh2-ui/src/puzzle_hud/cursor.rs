@@ -77,16 +77,24 @@ impl CutawayCursorRect {
     /// inside a `(vp_w, vp_h)` rasterizer viewport (`PictureDraw` `0x001ae360`).
     #[must_use]
     pub fn for_ps2_4x3_viewport(vp_w: usize, vp_h: usize) -> Self {
-        let vw = (vp_w.max(1)) as f32;
-        let vh = (vp_h.max(1)) as f32;
-        let target_aspect = 4.0f32 / 3.0f32;
-        let (canvas_w, canvas_h, canvas_left, canvas_top) = if vw / vh >= target_aspect {
-            let cw = vh * target_aspect;
-            (cw, vh, (vw - cw) * 0.5, 0.0)
-        } else {
-            let ch = vw / target_aspect;
-            (vw, ch, 0.0, (vh - ch) * 0.5)
-        };
+        Self::for_viewport_with_mode(
+            vp_w,
+            vp_h,
+            crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
+        )
+    }
+
+    /// Computes the uncropped `4:3` core projection for `IsScaled == false` cutaway stills and
+    /// cursors via [`crate::layout::UiViewport::vga_640x480`] (`SH2-512`).
+    #[must_use]
+    pub fn for_viewport_with_mode(
+        vp_w: usize,
+        vp_h: usize,
+        mode: crate::layout::UiAspectLayoutMode,
+    ) -> Self {
+        let vp =
+            crate::layout::UiViewport::vga_640x480(vp_w.max(1) as f32, vp_h.max(1) as f32, mode);
+        let (canvas_left, canvas_top, canvas_w, canvas_h) = vp.rect();
         let draw_w = canvas_w;
         let draw_h = canvas_h * PS2_CUTAWAY_LETTERBOX_RATIO;
         let offset_x = canvas_left;

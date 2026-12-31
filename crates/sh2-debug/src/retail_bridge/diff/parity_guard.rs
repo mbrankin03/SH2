@@ -161,6 +161,11 @@ pub fn validate_vanilla_parity_config(cfg: &AppConfig) -> Result<(), TraceDiffEr
         base.video.cutscene_border_mode,
         "video.cutscene_border_mode"
     );
+    check_eq!(
+        cfg.video.ui_aspect_layout_mode,
+        base.video.ui_aspect_layout_mode,
+        "video.ui_aspect_layout_mode"
+    );
 
     // Audio
     check_eq!(

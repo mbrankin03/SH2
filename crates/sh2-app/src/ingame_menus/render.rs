@@ -338,46 +338,81 @@ pub(crate) fn render_overlay(
                     .filter(|(id, side, _, _, _)| *id == sel_id && *side == coin_side)
                     .map(|(_, _, w, h, rgba)| (rgba.as_slice(), *w, *h))
             });
-        let vp = sh2_ui::inventory::ps2_ui_canvas_rect(
-            state.surface_config.width as f32,
-            state.surface_config.height as f32,
-        );
-        let inv_vp = (
-            state.inventory_rasterizer.width,
-            state.inventory_rasterizer.height,
-        );
-        let mut fp_hash = sh2_ui::UiFingerprintHasher::with_tag(0x494E_565F_5752_4150);
-        fp_hash.write_u64(inventory_render_fingerprint_with_fade(
-            &state.ingame_menus.inventory,
-            &state.sim_core.scenario.inventory_mgr,
-            &snapshot,
-            item_atlas,
-            examine_tex,
-            inv_vp,
-            false,
-        ));
-        fp_hash.write_f32(vp.0);
-        fp_hash.write_f32(vp.1);
-        fp_hash.write_f32(vp.2);
-        fp_hash.write_f32(vp.3);
-        let fp = fp_hash.finish();
-
-        let needs_redraw = state.inventory_overlay_fingerprint != Some(fp);
-        if needs_redraw {
-            state.inventory_rasterizer.clear();
-            draw_inventory_screen_with_fade(
+        let ui_mode = state
+            .menu_ctrl
+            .committed_config()
+            .effective_ui_aspect_layout_mode();
+        state.ingame_menus.inventory.ui_layout_mode = ui_mode;
+        if ui_mode.is_responsive_widescreen() {
+            let inv_vp = (state.menu_rasterizer.width, state.menu_rasterizer.height);
+            let fp = inventory_render_fingerprint_with_fade(
                 &state.ingame_menus.inventory,
                 &state.sim_core.scenario.inventory_mgr,
                 &snapshot,
                 item_atlas,
                 examine_tex,
-                font,
-                &mut state.inventory_rasterizer,
+                inv_vp,
                 false,
             );
-            state.inventory_overlay_fingerprint = Some(fp);
+            state.reset_hud_overlay_tint();
+            let needs_redraw = state.menu_overlay_fingerprint != Some(fp);
+            if needs_redraw {
+                state.menu_rasterizer.clear();
+                draw_inventory_screen_with_fade(
+                    &state.ingame_menus.inventory,
+                    &state.sim_core.scenario.inventory_mgr,
+                    &snapshot,
+                    item_atlas,
+                    examine_tex,
+                    font,
+                    &mut state.menu_rasterizer,
+                    false,
+                );
+                state.menu_overlay_fingerprint = Some(fp);
+            }
+            state.present_hud_overlay(encoder, surface_view, needs_redraw);
+        } else {
+            let vp = sh2_ui::inventory::ps2_ui_canvas_rect(
+                state.surface_config.width as f32,
+                state.surface_config.height as f32,
+            );
+            let inv_vp = (
+                state.inventory_rasterizer.width,
+                state.inventory_rasterizer.height,
+            );
+            let mut fp_hash = sh2_ui::UiFingerprintHasher::with_tag(0x494E_565F_5752_4150);
+            fp_hash.write_u64(inventory_render_fingerprint_with_fade(
+                &state.ingame_menus.inventory,
+                &state.sim_core.scenario.inventory_mgr,
+                &snapshot,
+                item_atlas,
+                examine_tex,
+                inv_vp,
+                false,
+            ));
+            fp_hash.write_f32(vp.0);
+            fp_hash.write_f32(vp.1);
+            fp_hash.write_f32(vp.2);
+            fp_hash.write_f32(vp.3);
+            let fp = fp_hash.finish();
+
+            let needs_redraw = state.inventory_overlay_fingerprint != Some(fp);
+            if needs_redraw {
+                state.inventory_rasterizer.clear();
+                draw_inventory_screen_with_fade(
+                    &state.ingame_menus.inventory,
+                    &state.sim_core.scenario.inventory_mgr,
+                    &snapshot,
+                    item_atlas,
+                    examine_tex,
+                    font,
+                    &mut state.inventory_rasterizer,
+                    false,
+                );
+                state.inventory_overlay_fingerprint = Some(fp);
+            }
+            state.present_inventory_overlay_in_viewport(encoder, surface_view, vp, needs_redraw);
         }
-        state.present_inventory_overlay_in_viewport(encoder, surface_view, vp, needs_redraw);
         let cursor_pos = state.visible_software_cursor_pos();
         crate::frame::title_overlay::render_software_cursor_gpu(
             state,

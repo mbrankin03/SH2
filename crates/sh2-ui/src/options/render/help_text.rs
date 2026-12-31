@@ -92,6 +92,9 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Video, "Font Renderer") => {
             "1:1 PS2/SH2:EE bitmap atlas (font000) vs crisp 4K vector Palatino"
         }
+        (OptionsTab::Video, "UI Aspect Layout") => {
+            "4:3 pillarboxed PS2 UI or responsive anchor-aware widescreen layout"
+        }
         (OptionsTab::Video, "Outdoor Tile Streaming") => {
             "Outdoor .map streaming: PS2 2x2 LoadBg, Native 5x5, or Whole-Town"
         }

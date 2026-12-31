@@ -69,7 +69,11 @@ pub fn draw_save_load_foreground(
     font: &AtlasFont,
     rasterizer: &mut TextRasterizer,
 ) {
-    let c = McCanvas::from_viewport(rasterizer.width, rasterizer.height);
+    let c = McCanvas::from_viewport_with_mode(
+        rasterizer.width,
+        rasterizer.height,
+        screen.ui_layout_mode,
+    );
 
     // 2. `mcDrawFrame` (`0x00245770`) / `FUN_0044de20`: single PC folder tab & outline.
     draw_frame(screen, &c, font, rasterizer);

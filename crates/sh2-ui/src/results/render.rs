@@ -35,6 +35,7 @@ pub fn results_render_fingerprint(screen: &ResultsScreen, viewport: (usize, usiz
     let mut h = UiFingerprintHasher::with_tag(0x5245_5355_4C54_5331);
     h.write_usize(viewport.0);
     h.write_usize(viewport.1);
+    h.write_u8(screen.ui_layout_mode as u8);
     h.write_u8(screen.breakdown.total_points);
     h.write_u8(screen.ruleset as u8);
     h.write_usize(screen.rows.len());
@@ -56,11 +57,19 @@ pub fn draw_results_screen(
     rasterizer.fill_rect(0, 0, rasterizer.width, rasterizer.height, [0, 0, 0, 255]);
 
     // `ResultMain` (`0x00293e40`) places Big Stars at `y = 0x1b0 (432)` and Small Stars at
-    // `y = 0x1ca (458)`, so map `512x480` virtual coordinates cleanly onto the viewport.
-    let sx = (rasterizer.width.max(1) as f32) / 512.0;
-    let sy = (rasterizer.height.max(1) as f32) / 480.0;
-    let xi = |x: f32| (x * sx).round().max(0.0) as usize;
-    let yi = |y: f32| (y * sy).round().max(0.0) as usize;
+    // `y = 0x1ca (458)`, so map `512x480` virtual coordinates via unstretched `UiViewport` (`SH2-512`).
+    let vp = crate::layout::UiViewport::new(
+        rasterizer.width as f32,
+        rasterizer.height as f32,
+        512.0,
+        480.0,
+        0.0,
+        screen.ui_layout_mode,
+    );
+    let sy = vp.sy;
+    let x_scale = vp.font_x_scale();
+    let xi = |x: f32| vp.x(x).round().max(0.0) as usize;
+    let yi = |y: f32| vp.y(y).round().max(0.0) as usize;
 
     // `ResultMain` (`0x00293e40`):
     // - Header `"RESULTS"` & Big Stars use `FontSize[0]` (`20×30`, `fontCrushOff` `0x001b9f80`).
@@ -71,11 +80,12 @@ pub fn draw_results_screen(
     let row_px = (small_cell_h * sy).round().max(10.0) as usize;
 
     // Header `"RESULTS"` (`fontSetColor(7)` Blue->Green gradient, `font_print(0, 0x100, 0x20, 1)`).
-    font.draw_line_centered(
+    font.draw_line_centered_aspect(
         rasterizer,
         "RESULTS",
         (xi(256.0), yi(32.0)),
         title_px,
+        x_scale,
         COLOR_HEADER_BLUE_GREEN,
         true,
     );
@@ -86,12 +96,13 @@ pub fn draw_results_screen(
     for (idx, row) in screen.rows.iter().enumerate() {
         let y = yi(RESULT_ROW_Y0_512 + (idx as f32) * RESULT_ROW_PITCH_512);
         // Right-aligned label (`fontSetColor(10)` White->Grey).
-        let lw = font.text_width(row.label, row_px);
-        font.draw_line_styled(
+        let lw = font.text_width_aspect(row.label, row_px, x_scale);
+        font.draw_line_styled_aspect(
             rasterizer,
             row.label,
             (label_x.saturating_sub(lw), y),
             row_px,
+            x_scale,
             COLOR_LABEL_WHITE_GREY,
             true,
         );
@@ -103,7 +114,15 @@ pub fn draw_results_screen(
             } else {
                 Sh2TextColor::White
             };
-            font.draw_line_styled(rasterizer, &row.value, (value_x, y), row_px, color, true);
+            font.draw_line_styled_aspect(
+                rasterizer,
+                &row.value,
+                (value_x, y),
+                row_px,
+                x_scale,
+                color,
+                true,
+            );
         }
     }
 
@@ -122,11 +141,12 @@ pub fn draw_results_screen(
     if screen.breakdown.total_points < 10 {
         if small > 0 {
             let stars: String = std::iter::repeat_n(star_ch, small).collect();
-            font.draw_line_styled(
+            font.draw_line_styled_aspect(
                 rasterizer,
                 &stars,
                 (value_x, yi(0x1b4 as f32)),
                 row_px,
+                x_scale,
                 COLOR_MAX_YELLOW,
                 true,
             );
@@ -134,22 +154,24 @@ pub fn draw_results_screen(
     } else {
         if big > 0 {
             let big_stars: String = std::iter::repeat_n(star_ch, big).collect();
-            font.draw_line_styled(
+            font.draw_line_styled_aspect(
                 rasterizer,
                 &big_stars,
                 (value_x, yi(0x1b0 as f32)),
                 title_px,
+                x_scale,
                 COLOR_MAX_YELLOW,
                 true,
             );
         }
         if small > 0 {
             let small_stars: String = std::iter::repeat_n(star_ch, small).collect();
-            font.draw_line_styled(
+            font.draw_line_styled_aspect(
                 rasterizer,
                 &small_stars,
                 (value_x, yi(0x1ca as f32)),
                 row_px,
+                x_scale,
                 COLOR_MAX_YELLOW,
                 true,
             );

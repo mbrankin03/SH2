@@ -112,6 +112,17 @@ pub fn draw_look_zanzo(
     prev_rect_512: [f32; 4],
     cur_rect_512: [f32; 4],
 ) {
+    draw_look_zanzo_anchored(rasterizer, c, UiAnchor::Center, prev_rect_512, cur_rect_512);
+}
+
+/// Anchored variant of [`draw_look_zanzo`] (`SH2-512`).
+pub fn draw_look_zanzo_anchored(
+    rasterizer: &mut TextRasterizer,
+    c: Ps2Canvas,
+    anchor: UiAnchor,
+    prev_rect_512: [f32; 4],
+    cur_rect_512: [f32; 4],
+) {
     let moved = prev_rect_512
         .iter()
         .zip(cur_rect_512.iter())
@@ -122,16 +133,16 @@ pub fn draw_look_zanzo(
     // Exact `look_zanzo` (`0x001daab0:3622`): `0xf06030` (ABGR) -> `RGB(0x30, 0x60, 0xf0)`, translucent alpha.
     let trail_color = [0x30, 0x60, 0xf0, 48];
     let p_corners = [
-        (c.x(prev_rect_512[0]), c.y(prev_rect_512[1])),
-        (c.x(prev_rect_512[2]), c.y(prev_rect_512[1])),
-        (c.x(prev_rect_512[2]), c.y(prev_rect_512[3])),
-        (c.x(prev_rect_512[0]), c.y(prev_rect_512[3])),
+        (c.anchor_x(anchor, prev_rect_512[0]), c.y(prev_rect_512[1])),
+        (c.anchor_x(anchor, prev_rect_512[2]), c.y(prev_rect_512[1])),
+        (c.anchor_x(anchor, prev_rect_512[2]), c.y(prev_rect_512[3])),
+        (c.anchor_x(anchor, prev_rect_512[0]), c.y(prev_rect_512[3])),
     ];
     let c_corners = [
-        (c.x(cur_rect_512[0]), c.y(cur_rect_512[1])),
-        (c.x(cur_rect_512[2]), c.y(cur_rect_512[1])),
-        (c.x(cur_rect_512[2]), c.y(cur_rect_512[3])),
-        (c.x(cur_rect_512[0]), c.y(cur_rect_512[3])),
+        (c.anchor_x(anchor, cur_rect_512[0]), c.y(cur_rect_512[1])),
+        (c.anchor_x(anchor, cur_rect_512[2]), c.y(cur_rect_512[1])),
+        (c.anchor_x(anchor, cur_rect_512[2]), c.y(cur_rect_512[3])),
+        (c.anchor_x(anchor, cur_rect_512[0]), c.y(cur_rect_512[3])),
     ];
     // 4 `look_zanzo` calls (`otn_itemmain.c:381-384`), each emitting a 4-vertex `TRISTRIP`
     // `(p[e], p[(e+1)%4], c[e], c[(e+1)%4])` = 2 filled triangles per edge.
@@ -181,12 +192,33 @@ pub fn draw_sprite_bar(
     active: bool,
     tab_pulse: f32,
 ) {
+    draw_sprite_bar_anchored(
+        rasterizer,
+        c,
+        UiAnchor::Center,
+        x0_512,
+        cy_448,
+        active,
+        tab_pulse,
+    );
+}
+
+/// Anchored variant of [`draw_sprite_bar`] (`SH2-512`).
+pub fn draw_sprite_bar_anchored(
+    rasterizer: &mut TextRasterizer,
+    c: Ps2Canvas,
+    anchor: UiAnchor,
+    x0_512: f32,
+    cy_448: f32,
+    active: bool,
+    tab_pulse: f32,
+) {
     let strip_h = c.sy.ceil().max(1.0) as usize;
     for i in 0..GLOW_BAR_LAYERS {
         let [r, g, b] = sprite_layer_rgb(i, active, tab_pulse);
         let taper = ((i * i) / 10) as f32;
-        let lx0 = c.xi(x0_512 + taper);
-        let lx1 = c.xi(x0_512 + SPRITE_BAR_WIDTH - taper);
+        let lx0 = c.anchor_xi(anchor, x0_512 + taper);
+        let lx1 = c.anchor_xi(anchor, x0_512 + SPRITE_BAR_WIDTH - taper);
         let w = lx1.saturating_sub(lx0);
         if w == 0 {
             continue;
@@ -228,8 +260,8 @@ pub fn draw_look_command(
             continue;
         }
         let taper = ((i * i) / 10) as f32;
-        let lx0 = c.xi(LOOK_COMMAND_X0 + taper);
-        let lx1 = c.xi(LOOK_COMMAND_X1 - taper);
+        let lx0 = c.anchor_xi(UiAnchor::Right, LOOK_COMMAND_X0 + taper);
+        let lx1 = c.anchor_xi(UiAnchor::Right, LOOK_COMMAND_X1 - taper);
         let w = lx1.saturating_sub(lx0);
         if w == 0 {
             continue;
@@ -324,16 +356,16 @@ pub fn draw_look_combine(
         let sy0 = 45.0 + PS2_CENTER_Y;
         let sy1 = 95.0 + PS2_CENTER_Y;
 
-        let x0 = c.xi(sx0);
+        let x0 = c.anchor_xi(UiAnchor::Right, sx0);
         let y0 = c.yi(sy0);
-        let w = c.xi(sx1).saturating_sub(x0).max(1);
+        let w = c.anchor_xi(UiAnchor::Right, sx1).saturating_sub(x0).max(1);
         let h = c.yi(sy1).saturating_sub(y0).max(1);
         rasterizer.fill_rect(x0, y0, w, h, fill_rgba);
         rasterizer.draw_rect_outline(x0, y0, w, h, border, border_rgba);
 
         if let (Some(item_id), Some((atlas, aw, ah))) = (slot_item, item_atlas_rgba) {
             if let Some(rect) = item_icon_rect(item_id) {
-                let cx = c.x((sx0 + sx1) * 0.5);
+                let cx = c.anchor_x(UiAnchor::Right, (sx0 + sx1) * 0.5);
                 let cy = c.y((sy0 + sy1) * 0.5);
                 let icon_h = (105.0 * LOOK_COMBINE_ICON_SCALE) * c.sy;
                 let icon_w = c.width_for_height(icon_h, rect.aspect());
@@ -369,8 +401,8 @@ pub fn draw_look_volume(rasterizer: &mut TextRasterizer, c: Ps2Canvas, radio_vol
     for i in 0..RADIO_VOLUME_BARS {
         let cx0 = 105.0 + (i as f32) * 7.0 + PS2_CENTER_X;
         let cx1 = 109.0 + (i as f32) * 7.0 + PS2_CENTER_X;
-        let x0 = c.xi(cx0);
-        let w = c.xi(cx1).saturating_sub(x0).max(1);
+        let x0 = c.anchor_xi(UiAnchor::Right, cx0);
+        let w = c.anchor_xi(UiAnchor::Right, cx1).saturating_sub(x0).max(1);
         let rgb = if i <= vol {
             RADIO_VOLUME_ACTIVE_RGB
         } else {

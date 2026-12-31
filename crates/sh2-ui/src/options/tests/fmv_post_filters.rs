@@ -31,7 +31,7 @@ fn video_tab_exposes_fmv_post_filter_rows_42_and_43_with_ps2_defaults() {
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Video;
 
-    assert_eq!(menu.item_count(), 45);
+    assert_eq!(menu.item_count(), 46);
     assert_eq!(
         menu.item_display(43),
         Some(("FMV Film Grain", Cow::Borrowed("OFF (PS2 1:1)")))
@@ -45,7 +45,7 @@ fn video_tab_exposes_fmv_post_filter_rows_42_and_43_with_ps2_defaults() {
         menu.draft_config.video.fmv_sharpen_level,
         FmvSharpenLevel::Off
     );
-    assert!(menu.item_display(45).is_none());
+    assert!(menu.item_display(46).is_none());
 }
 
 #[test]

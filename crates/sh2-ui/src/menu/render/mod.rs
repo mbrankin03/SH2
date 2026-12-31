@@ -24,26 +24,21 @@ pub(super) struct Viewport43 {
     pub(super) scale_x: f32,
     pub(super) scale_y: f32,
     pub(super) x_offset: f32,
-    pub(super) base_w: f32,
 }
 
 impl Viewport43 {
-    pub(super) fn from_rasterizer(rast: &TextRasterizer) -> Self {
-        let w = rast.width as f32;
-        let h = rast.height as f32;
-        let target_4_3_w = h * (4.0 / 3.0);
-        let (x_offset, base_w) = if target_4_3_w <= w {
-            ((w - target_4_3_w) * 0.5, target_4_3_w)
-        } else {
-            (0.0, w)
-        };
+    pub(super) fn from_rasterizer_with_mode(
+        rast: &TextRasterizer,
+        mode: crate::layout::UiAspectLayoutMode,
+    ) -> Self {
+        let vp =
+            crate::layout::UiViewport::ps2_512x448(rast.width as f32, rast.height as f32, mode);
         Self {
-            center_x: x_offset + base_w * 0.5,
-            center_y: h * 0.5,
-            scale_x: base_w / 512.0,
-            scale_y: h / 448.0,
-            x_offset,
-            base_w,
+            center_x: vp.core_x + vp.core_w * 0.5,
+            center_y: vp.core_y + vp.core_h * 0.5,
+            scale_x: vp.sx,
+            scale_y: vp.sy,
+            x_offset: vp.core_x,
         }
     }
 
@@ -223,7 +218,7 @@ pub fn draw_title_screen(
     font: &AtlasFont,
     rast: &mut TextRasterizer,
 ) {
-    let vp = Viewport43::from_rasterizer(rast);
+    let vp = Viewport43::from_rasterizer_with_mode(rast, sm.ui_layout_mode);
     let center_x = vp.center_x.round() as usize;
 
     match sm.phase {

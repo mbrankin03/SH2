@@ -14,7 +14,7 @@ pub fn draw_scenario_selection(
     font: &AtlasFont,
     rast: &mut TextRasterizer,
 ) {
-    let vp = Viewport43::from_rasterizer(rast);
+    let vp = Viewport43::from_rasterizer_with_mode(rast, sm.ui_layout_mode);
     let center_x = vp.center_x.round() as usize;
     let pulse_alpha = sm.selection_pulse_alpha();
 
@@ -131,7 +131,7 @@ pub fn draw_difficulty_selection(
     font: &AtlasFont,
     rast: &mut TextRasterizer,
 ) {
-    let vp = Viewport43::from_rasterizer(rast);
+    let vp = Viewport43::from_rasterizer_with_mode(rast, sm.ui_layout_mode);
     let is_action = sm.phase == TitlePhase::ActionDifficultySelect;
     let is_bfaw = sm.selected_scenario == ScenarioKind::BornFromAWish;
     let pulse_alpha = sm.selection_pulse_alpha();

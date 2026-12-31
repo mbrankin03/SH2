@@ -112,6 +112,14 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     }
     state.menu_ctrl.title_sm.action_difficulty = cfg.game.action_difficulty;
     state.menu_ctrl.title_sm.riddle_difficulty = cfg.game.riddle_difficulty;
+    let ui_layout_mode = cfg.effective_ui_aspect_layout_mode();
+    state.menu_ctrl.title_sm.ui_layout_mode = ui_layout_mode;
+    state.menu_ctrl.pause_menu.ui_layout_mode = ui_layout_mode;
+    state.ingame_menus.inventory.ui_layout_mode = ui_layout_mode;
+    state.ingame_menus.gameover.ui_layout_mode = ui_layout_mode;
+    if let Some(ref mut sl) = state.ingame_menus.save_load {
+        sl.ui_layout_mode = ui_layout_mode;
+    }
     if !state.menu_ctrl.in_game_active {
         state.sim_core.scenario.action_difficulty = cfg.game.action_difficulty;
         state.sim_core.scenario.riddle_difficulty = cfg.game.riddle_difficulty;

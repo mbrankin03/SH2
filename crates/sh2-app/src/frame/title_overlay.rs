@@ -19,6 +19,10 @@ pub(super) fn render_title_menu_overlay(
 ) {
     let fade_alpha = state.menu_ctrl.title_sm.fade_alpha;
     let phase = state.menu_ctrl.title_sm.phase;
+    state.menu_ctrl.title_sm.ui_layout_mode = state
+        .menu_ctrl
+        .committed_config()
+        .effective_ui_aspect_layout_mode();
 
     // Update menu blit tint buffer: full brightness (`[1.0, 1.0, 1.0, ls.fade_alpha]`) while
     // rendering `LoadingScreen` so it is never dimmed by `title_sm.fade_alpha` (`SH2-75`).

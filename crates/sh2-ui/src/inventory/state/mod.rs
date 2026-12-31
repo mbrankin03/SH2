@@ -140,6 +140,8 @@ pub struct InventoryScreen {
     pub fade_transition: InventoryFadeTransition,
     /// Optional localized `item_x_msg_<lang>.mes` / `item_msg_<lang>.mes` message table (`SH2-263`).
     pub localized_messages: Option<std::sync::Arc<sh2_assets::formats::mes::MessageTable>>,
+    /// Active UI aspect-ratio layout mode (`SH2-512`, default `Authentic4x3Pillarbox`).
+    pub ui_layout_mode: crate::layout::UiAspectLayoutMode,
 }
 
 impl Default for InventoryScreen {
@@ -192,6 +194,7 @@ impl InventoryScreen {
             screen_fade_alpha: 0.0,
             fade_transition: InventoryFadeTransition::None,
             localized_messages: None,
+            ui_layout_mode: crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
         }
     }
 

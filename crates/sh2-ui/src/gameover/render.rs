@@ -21,7 +21,11 @@ pub fn draw_gameover_screen(
         return;
     }
 
-    let c = Ps2Canvas::from_viewport(rasterizer.width, rasterizer.height);
+    let c = Ps2Canvas::from_viewport_with_mode(
+        rasterizer.width,
+        rasterizer.height,
+        screen.ui_layout_mode,
+    );
     let alpha = screen.rgba_alpha();
 
     if let Some((tex_rgba, tex_w, tex_h)) = gameover_tex_rgba {

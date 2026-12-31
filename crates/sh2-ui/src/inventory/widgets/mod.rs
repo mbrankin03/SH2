@@ -10,6 +10,7 @@
 
 use crate::font::TextRasterizer;
 use crate::inventory::health_ecg::STATUS_SNAPSHOT_W_512;
+use crate::layout::{UiAnchor, UiAspectLayoutMode, UiViewport};
 
 /// Native PS2 2D UI framebuffer width (`SLUS_202.28` `font_print` `0x001d4c00` & `sh2pc.exe` `FUN_004707b0:525`).
 pub const PS2_UI_WIDTH: f32 = 512.0;
@@ -97,39 +98,85 @@ pub const RADIO_VOLUME_ACTIVE_RGB: [u8; 3] = [0x00, 0xb0, 0x00];
 /// `look_volume` (`0x001d9480`) inactive bar RGB (`0x20003000` -> `RGB(0, 48, 0)`, PS2 `PRIM = 6`).
 pub const RADIO_VOLUME_INACTIVE_RGB: [u8; 3] = [0x00, 0x30, 0x00];
 
-/// Full-texture `512x448` PS2 UI coordinate transform.
+/// Full-texture `512x448` PS2 UI coordinate transform backed by [`UiViewport`] (`SH2-512`).
 ///
-/// The rasterizer texture itself represents the 4:3 PS2 frame and is blitted into
-/// `ps2_ui_canvas_rect(surface_w, surface_h)` by `sh2-app`, guaranteeing 1:1 alignment with
-/// `HealthEcgState::snapshot_viewport_rect` across every monitor aspect ratio.
+/// In [`UiAspectLayoutMode::Authentic4x3Pillarbox`], all anchors collapse identically onto the
+/// centered `4:3` core canvas (`anchor_dx == 0.0`), guaranteeing 1:1 bit-exact alignment with
+/// `HealthEcgState::snapshot_viewport_rect`. In [`UiAspectLayoutMode::ResponsiveWidescreen`],
+/// edge-anchored columns shift outward to `safe_x0` / `safe_x1` without stretching glyphs or
+/// sprites.
 #[derive(Clone, Copy)]
 pub struct Ps2Canvas {
     pub tex_w: f32,
     pub tex_h: f32,
     pub sx: f32,
     pub sy: f32,
+    pub layout: UiViewport,
 }
 
 impl Ps2Canvas {
+    /// Builds a strict `4:3` pillarboxed [`Ps2Canvas`] for texture size `(w, h)`.
     pub fn from_viewport(w: usize, h: usize) -> Self {
-        let tex_w = w.max(1) as f32;
-        let tex_h = h.max(1) as f32;
+        Self::from_viewport_with_mode(w, h, UiAspectLayoutMode::Authentic4x3Pillarbox)
+    }
+
+    /// Builds a [`Ps2Canvas`] honoring `mode` (`Authentic4x3Pillarbox` vs `ResponsiveWidescreen`).
+    ///
+    /// In [`UiAspectLayoutMode::Authentic4x3Pillarbox`], maps `512x480` directly across the full
+    /// rasterizer texture (`core_x = 0, core_y = 0, core_w = w, core_h = h`) because `sh2-app`
+    /// renders onto the dedicated 4:3 `inventory_rasterizer` and standalone tests pass arbitrary
+    /// buffers such as `(512, 448)`. In [`UiAspectLayoutMode::ResponsiveWidescreen`], derives
+    /// unstretched `4:3` scaling and widescreen safe anchors from [`UiViewport::ps2_512x480`].
+    pub fn from_viewport_with_mode(w: usize, h: usize, mode: UiAspectLayoutMode) -> Self {
+        let wf = w.max(1) as f32;
+        let hf = h.max(1) as f32;
+        let layout = if mode.is_responsive_widescreen() {
+            UiViewport::ps2_512x480(wf, hf, mode)
+        } else {
+            UiViewport {
+                viewport_w: wf,
+                viewport_h: hf,
+                mode,
+                virt_w: PS2_UI_WIDTH,
+                virt_h: PC_UI_HEIGHT,
+                y_offset: PC_UI_Y_OFFSET,
+                core_x: 0.0,
+                core_y: 0.0,
+                core_w: wf,
+                core_h: hf,
+                safe_x0: 0.0,
+                safe_x1: wf,
+                sx: wf / PS2_UI_WIDTH,
+                sy: hf / PC_UI_HEIGHT,
+            }
+        };
         Self {
-            tex_w,
-            tex_h,
-            sx: tex_w / PS2_UI_WIDTH,
-            sy: tex_h / PC_UI_HEIGHT,
+            tex_w: layout.core_w,
+            tex_h: layout.core_h,
+            sx: layout.sx,
+            sy: layout.sy,
+            layout,
         }
     }
 
     pub fn x(&self, px: f32) -> f32 {
-        px * self.sx
+        self.layout.x(px)
+    }
+
+    /// Maps a `512x448` X coordinate anchored to `anchor` (`Left` / `Center` / `Right`).
+    pub fn anchor_x(&self, anchor: UiAnchor, px: f32) -> f32 {
+        self.layout.anchor_x(anchor, px)
+    }
+
+    /// Maps a `512x448` X coordinate anchored to `anchor` to an integer pixel coordinate.
+    pub fn anchor_xi(&self, anchor: UiAnchor, px: f32) -> usize {
+        self.anchor_x(anchor, px).round().max(0.0) as usize
     }
 
     /// Maps a `512x448` top-left Y coordinate into retail PC `512x480` space (`(py + 16) * (h / 480)`),
     /// matching `sh2pc.exe` `FUN_004707b0:526` (`1/480 = 0.0020833334`) and `look_hp` (`65/480`).
     pub fn y(&self, py: f32) -> f32 {
-        (py + PC_UI_Y_OFFSET) * self.sy
+        self.layout.y(py)
     }
 
     pub fn xi(&self, px: f32) -> usize {
@@ -146,10 +193,9 @@ impl Ps2Canvas {
     }
 
     /// Converts a desired physical-square height (in texture pixels) and `aspect` (`w / h`) into
-    /// texture-space width so that when this texture is blitted into a 4:3 viewport, the rendered
-    /// element has exact `aspect` on screen regardless of `(tex_w, tex_h)`.
+    /// unstretched pixel width matching the `4:3` core canvas aspect ratio.
     pub fn width_for_height(&self, height_px: f32, aspect: f32) -> f32 {
-        (height_px / self.tex_h) * (aspect * 0.75) * self.tex_w
+        (height_px / self.tex_h.max(1.0)) * (aspect * 0.75) * self.tex_w
     }
 }
 

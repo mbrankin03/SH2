@@ -107,6 +107,7 @@ pub fn inventory_render_fingerprint_with_fade(
     let mut h = UiFingerprintHasher::with_tag(0x494E_5645_4E54_4F52);
     h.write_usize(viewport.0);
     h.write_usize(viewport.1);
+    h.write_u8(screen.ui_layout_mode as u8);
     h.write_bool(screen.is_open);
     h.write_usize(
         screen
@@ -257,6 +258,7 @@ pub fn fullscreen_examine_foreground_fingerprint(
     let mut h = UiFingerprintHasher::with_tag(0x4558_414D_4647_3431);
     h.write_usize(viewport.0);
     h.write_usize(viewport.1);
+    h.write_u8(screen.ui_layout_mode as u8);
     h.write_bool(screen.is_open);
     h.write_usize(
         screen
@@ -319,7 +321,11 @@ pub fn draw_inventory_screen_with_fade(
         return;
     }
 
-    let c = Ps2Canvas::from_viewport(rasterizer.width, rasterizer.height);
+    let c = Ps2Canvas::from_viewport_with_mode(
+        rasterizer.width,
+        rasterizer.height,
+        screen.ui_layout_mode,
+    );
 
     // Fullscreen `examine_main` (`0x001d3a00`, `command_kind == 9`: Letter from Mary, Laura's Letter,
     // Rebirth books) renders exclusively on pure black. Inline popup (`command_kind == 0xb/8`: Photo of
@@ -335,9 +341,12 @@ pub fn draw_inventory_screen_with_fade(
     }
 
     // 1. Top-left `Status` health modulation + glitch scanlines (`look_hp` `0x001d9660`)
-    screen
-        .health_ecg
-        .draw_snapshot_tint(snapshot.hp, snapshot.max_hp, rasterizer);
+    screen.health_ecg.draw_snapshot_tint_with_mode(
+        snapshot.hp,
+        snapshot.max_hp,
+        screen.ui_layout_mode,
+        rasterizer,
+    );
 
     // 2. Top row headers with 6-layer tapering cyan-blue bars (`sprite` `0x001d8890`)
     draw_top_headers(screen, font, rasterizer, c);

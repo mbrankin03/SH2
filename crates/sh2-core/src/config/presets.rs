@@ -4,7 +4,8 @@ use super::{
     AntiAliasingMode, AppConfig, AudioPackPreference, CameraCyclePreset, CombatInputMode,
     CutawayQuality, EnhancedPreset, FilmGrainStyle, FmvCutsceneSource, FmvSharpenLevel, FogQuality,
     GameplayCameraMode, LightingProfile, LoadingScreenStyle, OutdoorStreamingMode,
-    ShadowQualityMode, SpatialAudioMode, UiFontRenderer, WaterQualityMode, WorldTextureQuality,
+    ShadowQualityMode, SpatialAudioMode, UiAspectLayoutMode, UiFontRenderer, WaterQualityMode,
+    WorldTextureQuality,
 };
 
 impl AppConfig {
@@ -43,6 +44,7 @@ impl AppConfig {
                 self.video.fmv_film_grain_enabled = false;
                 self.video.fmv_sharpen_level = FmvSharpenLevel::Off;
                 self.video.font_renderer = UiFontRenderer::AuthenticBitmap;
+                self.video.ui_aspect_layout_mode = UiAspectLayoutMode::Authentic4x3Pillarbox;
                 self.video.cutscene_widescreen_mode =
                     crate::cutscene::CutsceneWidescreenMode::Pillarbox4x3;
                 self.video.cutscene_border_mode = crate::cutscene::CutsceneBorderMode::Enabled;
@@ -109,6 +111,7 @@ impl AppConfig {
                 self.video.fmv_film_grain_enabled = false;
                 self.video.fmv_sharpen_level = FmvSharpenLevel::Off;
                 self.video.font_renderer = UiFontRenderer::AuthenticBitmap;
+                self.video.ui_aspect_layout_mode = UiAspectLayoutMode::Authentic4x3Pillarbox;
                 self.video.cutscene_widescreen_mode =
                     crate::cutscene::CutsceneWidescreenMode::Sh2eeZoom16x9;
                 self.video.cutscene_border_mode = crate::cutscene::CutsceneBorderMode::Auto;
@@ -174,6 +177,7 @@ impl AppConfig {
                 self.video.fmv_film_grain_enabled = true;
                 self.video.fmv_sharpen_level = FmvSharpenLevel::Soft;
                 self.video.font_renderer = UiFontRenderer::HdVectorPalatino;
+                self.video.ui_aspect_layout_mode = UiAspectLayoutMode::ResponsiveWidescreen;
                 self.video.cutscene_widescreen_mode =
                     crate::cutscene::CutsceneWidescreenMode::UltrawideHorPlusSmartCull;
                 self.video.cutscene_border_mode = crate::cutscene::CutsceneBorderMode::Auto;
@@ -240,6 +244,7 @@ impl AppConfig {
             && !self.video.fmv_film_grain_enabled
             && self.video.fmv_sharpen_level == FmvSharpenLevel::Off
             && self.video.font_renderer == UiFontRenderer::AuthenticBitmap
+            && self.video.ui_aspect_layout_mode == UiAspectLayoutMode::Authentic4x3Pillarbox
             && self.video.cutscene_widescreen_mode
                 == crate::cutscene::CutsceneWidescreenMode::Pillarbox4x3
             && self.video.cutscene_border_mode == crate::cutscene::CutsceneBorderMode::Enabled
@@ -296,6 +301,7 @@ impl AppConfig {
             && !self.video.fmv_film_grain_enabled
             && self.video.fmv_sharpen_level == FmvSharpenLevel::Off
             && self.video.font_renderer == UiFontRenderer::AuthenticBitmap
+            && self.video.ui_aspect_layout_mode == UiAspectLayoutMode::Authentic4x3Pillarbox
             && self.video.cutscene_widescreen_mode
                 == crate::cutscene::CutsceneWidescreenMode::Sh2eeZoom16x9
             && self.video.cutscene_border_mode == crate::cutscene::CutsceneBorderMode::Auto
@@ -352,6 +358,7 @@ impl AppConfig {
             && self.video.fmv_film_grain_enabled
             && self.video.fmv_sharpen_level == FmvSharpenLevel::Soft
             && self.video.font_renderer == UiFontRenderer::HdVectorPalatino
+            && self.video.ui_aspect_layout_mode == UiAspectLayoutMode::ResponsiveWidescreen
             && self.video.cutscene_widescreen_mode
                 == crate::cutscene::CutsceneWidescreenMode::UltrawideHorPlusSmartCull
             && self.video.cutscene_border_mode == crate::cutscene::CutsceneBorderMode::Auto

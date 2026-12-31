@@ -67,12 +67,42 @@ impl RedCrossIconState {
 
     /// Draws `RedCrossIcon.png` at bottom-right `(0.95 * w, 0.95 * h)` (`FUN_004f66d0` `0x004f66d0`).
     pub fn draw(&self, icon_rgba: Option<(&[u8], usize, usize)>, rasterizer: &mut TextRasterizer) {
+        self.draw_with_mode(
+            icon_rgba,
+            crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
+            rasterizer,
+        );
+    }
+
+    /// Anchor-aware variant of [`Self::draw`] keeping the Red Cross icon inside the `21:9` safe
+    /// right margin on super-ultrawide (`32:9`) displays when `ResponsiveWidescreen` is active (`SH2-512`).
+    pub fn draw_with_mode(
+        &self,
+        icon_rgba: Option<(&[u8], usize, usize)>,
+        mode: crate::layout::UiAspectLayoutMode,
+        rasterizer: &mut TextRasterizer,
+    ) {
         let alpha = self.alpha_u8();
         if alpha == 0 {
             return;
         }
-        let x1 = ((rasterizer.width as f32) * 0.95).round() as usize;
-        let y1 = ((rasterizer.height as f32) * 0.95).round() as usize;
+        let vp = crate::layout::UiViewport::ps2_512x480(
+            rasterizer.width as f32,
+            rasterizer.height as f32,
+            mode,
+        );
+        let (x1, y1) = if mode.is_responsive_widescreen() {
+            let right = vp.safe_x1 - vp.core_w * 0.05;
+            (
+                right.round().max(0.0) as usize,
+                ((rasterizer.height as f32) * 0.95).round() as usize,
+            )
+        } else {
+            (
+                ((rasterizer.width as f32) * 0.95).round() as usize,
+                ((rasterizer.height as f32) * 0.95).round() as usize,
+            )
+        };
         let icon_size = ((rasterizer.height as f32) * (36.0 / 448.0))
             .round()
             .max(16.0) as usize;

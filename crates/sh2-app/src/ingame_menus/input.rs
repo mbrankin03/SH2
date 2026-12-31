@@ -203,6 +203,14 @@ pub(crate) fn handle_mouse_move(state: &mut AppState, mouse_x: f32, mouse_y: f32
         }
         return;
     }
+    let ui_mode = state
+        .menu_ctrl
+        .committed_config()
+        .effective_ui_aspect_layout_mode();
+    state.ingame_menus.inventory.ui_layout_mode = ui_mode;
+    if let Some(ref mut sl) = state.ingame_menus.save_load {
+        sl.ui_layout_mode = ui_mode;
+    }
     if state.ingame_menus.save_load.is_some() {
         handle_save_load_mouse_move(state, mouse_x, mouse_y, vw, vh);
         return;
@@ -270,6 +278,14 @@ pub(crate) fn handle_mouse_click(state: &mut AppState, mouse_x: f32, mouse_y: f3
             }
         }
         return;
+    }
+    let ui_mode = state
+        .menu_ctrl
+        .committed_config()
+        .effective_ui_aspect_layout_mode();
+    state.ingame_menus.inventory.ui_layout_mode = ui_mode;
+    if let Some(ref mut sl) = state.ingame_menus.save_load {
+        sl.ui_layout_mode = ui_mode;
     }
     if state.ingame_menus.save_load.is_some() {
         handle_save_load_mouse_click(state, mouse_x, mouse_y, vw, vh);

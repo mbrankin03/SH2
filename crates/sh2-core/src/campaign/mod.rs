@@ -92,10 +92,10 @@ pub use save::{
 pub use seamless_door::{
     build_door_portal_quad, classify_seamless_door, classify_seamless_warm_transition,
     extract_event_door_candidates, is_excluded_seamless_room, lerp_draw_env_data,
-    lerp_room_fog_evaluation, lookup_verified_door_portal, DoorPortalDescriptor,
-    EventDoorCandidate, SeamlessDoorCrossFadeState, SeamlessDoorEligibility, SeamlessDoorQuery,
-    SeamlessFallbackReason, SeamlessWarmTransitionQuery, VerifiedDoorPortal,
-    EXCLUDED_SEAMLESS_ROOM_IDS, SEAMLESS_CROSSFADE_DURATION_SECS, VERIFIED_DOOR_PORTALS,
+    lookup_verified_door_portal, DoorPortalDescriptor, EventDoorCandidate,
+    SeamlessDoorCrossFadeState, SeamlessDoorEligibility, SeamlessDoorQuery, SeamlessFallbackReason,
+    SeamlessWarmTransitionQuery, VerifiedDoorPortal, EXCLUDED_SEAMLESS_ROOM_IDS,
+    SEAMLESS_CROSSFADE_DURATION_SECS, VERIFIED_DOOR_PORTALS,
 };
 pub use soak_bot::{
     CldWalkingBot, CombatSoakConfig, CombatSoakHarness, CombatSoakReport, CombatSoakSpeciesResult,

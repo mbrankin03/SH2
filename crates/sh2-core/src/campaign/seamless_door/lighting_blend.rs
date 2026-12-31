@@ -1,11 +1,10 @@
-//! Pure interpolation helpers for indoor `DrawEnvData` lighting and `RoomFogEvaluation` (`SH2-515`).
+//! Pure interpolation helper for indoor `DrawEnvData` lighting (`SH2-515`).
 //!
 //! Retail `ap`, `hp`, and `ru` areas ship **zero** `.fcl` files on disk (only `psGB.fcl`,
-//! `rrGB.fcl`, and `bg2/ma/maGB.fcl` exist indoors). Interpolating [`DrawEnvData`] and
-//! [`RoomFogEvaluation`] (plus `FogUniforms` in `sh2-renderer::fog::blend`) guarantees smooth
-//! lighting/fog cross-fades across **every** indoor area without relying on `.fcl` records.
+//! `rrGB.fcl`, and `bg2/ma/maGB.fcl` exist indoors). Interpolating [`DrawEnvData`] alongside
+//! `FogUniforms` (`sh2-renderer::fog::blend::lerp_fog_uniforms`) guarantees smooth lighting and
+//! fog cross-fades across **every** indoor area without relying on `.fcl` records.
 
-use crate::fog::{Ps2FogLayerParams, RoomFogEvaluation};
 use crate::lighting::{
     DrawEnvBgSpotlight, DrawEnvData, DrawEnvDirectionalLight, DrawEnvPointLight,
 };
@@ -189,7 +188,9 @@ pub fn lerp_draw_env_data(a: &DrawEnvData, b: &DrawEnvData, t: f32) -> DrawEnvDa
 
     let bg_spotlight = lerp_bg_spotlight(a.bg_spotlight, b.bg_spotlight, t);
     let bg_spot_mode = if bg_spotlight.is_some() {
-        if a.bg_spot_mode != 0xff {
+        if discrete.bg_spot_mode != 0xff {
+            discrete.bg_spot_mode
+        } else if a.bg_spot_mode != 0xff {
             a.bg_spot_mode
         } else {
             b.bg_spot_mode
@@ -235,82 +236,5 @@ pub fn lerp_draw_env_data(a: &DrawEnvData, b: &DrawEnvData, t: f32) -> DrawEnvDa
         base_color: lerp_rgb(a.base_color, b.base_color, t),
         vertex_ambient: lerp_rgb(a.vertex_ambient, b.vertex_ambient, t),
         vertex_ambient_w: lerp_f32(a.vertex_ambient_w, b.vertex_ambient_w, t),
-    }
-}
-
-/// Linearly interpolates two evaluated [`RoomFogEvaluation`] records at `t` clamped to `[0.0, 1.0]`.
-///
-/// Works for indoor areas without `.fcl` files (`ap`, `hp`, `ru`) because it blends the output of
-/// [`crate::fog::evaluate_stage_fog_with_fixes`]. Exact endpoints return `*a` / `*b` bit-identically.
-#[must_use]
-pub fn lerp_room_fog_evaluation(
-    a: &RoomFogEvaluation,
-    b: &RoomFogEvaluation,
-    t: f32,
-) -> RoomFogEvaluation {
-    if !t.is_finite() || t <= 0.0 {
-        return *a;
-    }
-    if t >= 1.0 {
-        return *b;
-    }
-    let discrete = if t < 0.5 { a } else { b };
-    let layers = Ps2FogLayerParams {
-        layer1_x1: lerp_f32(a.layers.layer1_x1, b.layers.layer1_x1, t),
-        layer1_x2: lerp_f32(a.layers.layer1_x2, b.layers.layer1_x2, t),
-        layer1_y1: lerp_f32(a.layers.layer1_y1, b.layers.layer1_y1, t),
-        layer1_y2: lerp_f32(a.layers.layer1_y2, b.layers.layer1_y2, t),
-        layer2_complexity: lerp_f32(a.layers.layer2_complexity, b.layers.layer2_complexity, t),
-        layer2_density_add: lerp_f32(a.layers.layer2_density_add, b.layers.layer2_density_add, t),
-        layer2_density_mult: lerp_f32(
-            a.layers.layer2_density_mult,
-            b.layers.layer2_density_mult,
-            t,
-        ),
-        transparency_layer1: lerp_f32(
-            f32::from(a.layers.transparency_layer1),
-            f32::from(b.layers.transparency_layer1),
-            t,
-        )
-        .round()
-        .clamp(0.0, 255.0) as u8,
-        transparency_layer2: lerp_f32(
-            f32::from(a.layers.transparency_layer2),
-            f32::from(b.layers.transparency_layer2),
-            t,
-        )
-        .round()
-        .clamp(0.0, 255.0) as u8,
-    };
-
-    RoomFogEvaluation {
-        fog_color: lerp_rgba(a.fog_color, b.fog_color, t),
-        fog_near_mm: lerp_f32(a.fog_near_mm, b.fog_near_mm, t),
-        fog_far_mm: lerp_f32(a.fog_far_mm, b.fog_far_mm, t),
-        fog_min: lerp_f32(a.fog_min, b.fog_min, t),
-        fog_max: lerp_f32(a.fog_max, b.fog_max, t),
-        density: lerp_f32(a.density, b.density, t),
-        curve: discrete.curve,
-        speed_mult: lerp_f32(a.speed_mult, b.speed_mult, t),
-        grid_repulsion_override: discrete.grid_repulsion_override,
-        layers,
-        particle_count: discrete.particle_count,
-        particle_range_x_mm: lerp_f32(a.particle_range_x_mm, b.particle_range_x_mm, t),
-        particle_range_z_mm: lerp_f32(a.particle_range_z_mm, b.particle_range_z_mm, t),
-        particle_fixed_y_mm: discrete.particle_fixed_y_mm,
-        particle_size_mm: lerp_f32(a.particle_size_mm, b.particle_size_mm, t),
-        particle_subdiv: discrete.particle_subdiv,
-        particle_alpha_u8: lerp_f32(
-            f32::from(a.particle_alpha_u8),
-            f32::from(b.particle_alpha_u8),
-            t,
-        )
-        .round()
-        .clamp(0.0, 255.0) as u8,
-        particle_floor_follow: discrete.particle_floor_follow,
-        particle_color_rgb: lerp_rgb(a.particle_color_rgb, b.particle_color_rgb, t),
-        james_fog_influence_mm: lerp_f32(a.james_fog_influence_mm, b.james_fog_influence_mm, t),
-        outdoor_layers_enabled: discrete.outdoor_layers_enabled,
-        final_boss_upper_override: discrete.final_boss_upper_override,
     }
 }

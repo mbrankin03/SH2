@@ -1,8 +1,8 @@
 //! Thin `sh2-app` runtime wiring for opt-in seamless indoor doorway streaming (`SH2-515`):
 //! - Phase 1: zero-black-screen warm-cache swap reusing `SH2-456` `preloaded_rooms` + smooth
 //!   `FogUniforms` and `DrawEnvData` cross-fading (works for `ap`/`hp`/`ru` where `.fcl` is absent).
-//! - Phase 3: lazy stencil doorway portal preview driven by verified `VERIFIED_DOOR_PORTALS`
-//!   entries and generalized rigid `Mat4` `RigidRoomTransform`.
+//! - Phase 3 foundation: lazy stencil doorway portal preview driven by `VERIFIED_DOOR_PORTALS`
+//!   (currently empty `&[]` under the Zero-Guessing mandate, so gameplay uses warm cross-fade only).
 //!
 //! Strictly bypassed (`0` extra VRAM, `0` behavior diff) whenever
 //! `VideoOptions::seamless_door_streaming == false` or `handheld_low_ram_mode == true`.
@@ -15,7 +15,7 @@ use sh2_core::campaign::{
     SeamlessDoorEligibility, SeamlessDoorQuery, SeamlessWarmTransitionQuery,
     SEAMLESS_CROSSFADE_DURATION_SECS,
 };
-use sh2_core::events::engine::EventExecMode;
+use sh2_core::events::engine::{EventExecMode, PendingSeamlessDoorSe};
 use sh2_core::fog::{evaluate_stage_fog_with_fixes, room_id_from_stage_code, RoomFogContext};
 use sh2_core::lighting::DrawEnvData;
 use sh2_core::types::EventResultKind;
@@ -40,11 +40,13 @@ pub(crate) struct SeamlessDoorRuntime {
     active_blend_t: f32,
     pub last_effective_fog: Option<FogUniforms>,
     pub last_effective_draw_env: Option<DrawEnvData>,
+    pending_door_se: Option<PendingSeamlessDoorSe>,
     portal_cache: Option<CachedPortalPreview>,
 }
 
 impl SeamlessDoorRuntime {
-    /// Clears any active cross-fade, cached portal preview geometry, and lazy GPU portal targets.
+    /// Clears any active cross-fade, pending door SE, cached portal preview geometry, and lazy
+    /// GPU portal targets (called on room exit and non-seamless room loads).
     pub(crate) fn clear(&mut self, render_ctx: &RenderContext) {
         self.crossfade.clear();
         self.from_fog = None;
@@ -52,34 +54,45 @@ impl SeamlessDoorRuntime {
         self.active_blend_t = 1.0;
         self.last_effective_fog = None;
         self.last_effective_draw_env = None;
+        self.pending_door_se = None;
         self.portal_cache = None;
         render_ctx.clear_door_portal_targets();
     }
 
-    /// Starts a lighting/fog cross-fade from the outgoing room's evaluated uniforms.
+    /// Starts a lighting/fog cross-fade from the outgoing room's evaluated uniforms and latches
+    /// `pending_door_se` so `door_se.open` is stopped and `door_se.close` plays on completion.
     pub(crate) fn start_crossfade(
         &mut self,
         prev_fog: FogUniforms,
         prev_draw_env: Option<DrawEnvData>,
+        pending_door_se: PendingSeamlessDoorSe,
     ) {
         self.from_fog = Some(prev_fog);
         self.from_draw_env = prev_draw_env;
         self.active_blend_t = 0.0;
+        self.pending_door_se = (pending_door_se.open_se != 0 || pending_door_se.close_se != 0)
+            .then_some(pending_door_se);
         self.portal_cache = None;
         self.crossfade.start(SEAMLESS_CROSSFADE_DURATION_SECS);
     }
 
-    /// Advances the active cross-fade timer by `dt_secs`, clearing endpoints once complete.
-    pub(crate) fn advance_crossfade(&mut self, dt_secs: f32) {
+    /// Advances the active cross-fade timer by `dt_secs`, clearing endpoints and returning any
+    /// deferred door open-stop / close-play cue once the cross-fade completes.
+    pub(crate) fn advance_crossfade(&mut self, dt_secs: f32) -> Option<PendingSeamlessDoorSe> {
         match self.crossfade.tick(dt_secs) {
-            Some(t) if t < 1.0 => self.active_blend_t = t,
+            Some(t) if t < 1.0 => {
+                self.active_blend_t = t;
+                None
+            }
             Some(_) => {
                 self.active_blend_t = 1.0;
                 self.from_fog = None;
                 self.from_draw_env = None;
+                self.pending_door_se.take()
             }
             None => {
                 self.active_blend_t = 1.0;
+                None
             }
         }
     }
@@ -108,21 +121,25 @@ impl SeamlessDoorRuntime {
 }
 
 /// Intercepts an eligible, warm-preloaded intra-stage `EventExecMove` transition before the
-/// PS2 fade-to-black starts (`SH2-515` Phase 1), returning the merged `CampaignEffects` to apply.
+/// PS2 fade-to-black starts (`SH2-515` Phase 1), mutating `effects` in place so Frame-N
+/// `door_se.open` is preserved alongside the destination room's full resident asset slices.
 ///
-/// Returns `None` immediately when disabled, in low-RAM mode, or whenever any mandatory fallback
-/// condition triggers (leaving the authentic PS2 `DoorTransition` fade-to-black untouched).
+/// Checks `orch.try_complete_seamless_door_transition(...)` **before** consuming `take_if_ready`
+/// from `room_preloader`, and returns `false` immediately when disabled, in low-RAM mode, or
+/// whenever any mandatory fallback condition triggers (leaving the authentic PS2 `DoorTransition`
+/// fade-to-black and `room_preloader` untouched).
 pub(crate) fn try_intercept_seamless_door_transition(
     state: &mut AppState,
+    effects: &mut CampaignEffects,
     prefer_sh2ee: bool,
     enable_sh2ee_world_fixes: bool,
-) -> Option<CampaignEffects> {
+) -> bool {
     let video = &state.menu_ctrl.options_menu.original_config.video;
     if !video.seamless_door_streaming || video.handheld_low_ram_mode {
-        return None;
+        return false;
     }
 
-    let (command, resolved_room, result_kind, has_room_translation) = {
+    let Some((command, resolved_room, result_kind, has_room_translation)) = (|| {
         let orch = state.campaign_orchestrator.as_ref()?;
         let CampaignPhase::DoorTransition {
             command,
@@ -150,7 +167,9 @@ pub(crate) fn try_intercept_seamless_door_transition(
                 .render_ctx
                 .room_rigid_transform_for(dst_room_num)
                 .is_some();
-        (*command, resolved_room.clone(), result_kind, has_tf)
+        Some((*command, resolved_room.clone(), result_kind, has_tf))
+    })() else {
+        return false;
     };
 
     let source_stage = state.sim_core.scenario.current_stage;
@@ -185,7 +204,7 @@ pub(crate) fn try_intercept_seamless_door_transition(
             resolved_room,
             reason
         );
-        return None;
+        return false;
     }
 
     let prev_fog = state
@@ -193,36 +212,51 @@ pub(crate) fn try_intercept_seamless_door_transition(
         .last_effective_fog
         .unwrap_or(state.fog_uniforms);
     let prev_draw_env = state.seamless_door.last_effective_draw_env;
-    let preloaded = state.async_loader.room_preloader.take_if_ready(
-        dest_stage,
-        &resolved_room,
-        active_quality,
-        enable_sh2ee_world_fixes,
-    )?;
 
-    let mut effects = CampaignEffects::default();
-    let transitioned = state.campaign_orchestrator.as_mut().is_some_and(|orch| {
+    // Validate and commit the campaign transition **before** consuming `room_preloader` so a
+    // fallback (e.g., auto FMV/demo or non-Move state) never drops a ready preloaded room.
+    let Some(pending_se) = state.campaign_orchestrator.as_mut().and_then(|orch| {
         orch.try_complete_seamless_door_transition(
             &mut state.sim_core,
             &command,
             &resolved_room,
             prefer_sh2ee,
-            &mut effects,
+            enable_sh2ee_world_fixes,
+            effects,
         )
-    });
-    if !transitioned {
-        return None;
-    }
+    }) else {
+        return false;
+    };
 
+    let Some(preloaded) = state.async_loader.room_preloader.take_if_ready(
+        dest_stage,
+        &resolved_room,
+        active_quality,
+        enable_sh2ee_world_fixes,
+    ) else {
+        return true;
+    };
     let _ = crate::async_loader::apply_prepared_room_load(state, preloaded);
-    state.seamless_door.start_crossfade(prev_fog, prev_draw_env);
+
+    let entered_gameplay = state
+        .campaign_orchestrator
+        .as_ref()
+        .is_some_and(|o| matches!(o.phase, CampaignPhase::ActiveGameplay));
+    if entered_gameplay {
+        // Call `start_crossfade` AFTER `apply_prepared_room_load` (which clears stale cross-fades
+        // for non-seamless room loads).
+        state
+            .seamless_door
+            .start_crossfade(prev_fog, prev_draw_env, pending_se);
+    }
     tracing::info!(
-        "[SeamlessDoor] Warm seamless transition {} -> {} (crossfade={:.2}s)",
+        "[SeamlessDoor] Warm seamless transition {} -> {} (crossfade={:.2}s, entered_gameplay={})",
         source_room,
         resolved_room,
-        SEAMLESS_CROSSFADE_DURATION_SECS
+        SEAMLESS_CROSSFADE_DURATION_SECS,
+        entered_gameplay
     );
-    Some(effects)
+    true
 }
 
 /// Synchronizes Phase 3 stenciled doorway portal rendering against `VERIFIED_DOOR_PORTALS`
@@ -319,6 +353,7 @@ pub(crate) fn sync_door_portal_preview(state: &mut AppState, cutscene_active: bo
         dest_to_source,
         dest_map: Arc::clone(&cached.gpu_map),
         dest_texture_bind_groups: cached.tex_bgs.clone(),
+        vis_filter: None,
         dest_fog,
     }));
 }

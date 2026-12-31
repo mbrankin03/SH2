@@ -10,6 +10,7 @@ mod pipelines;
 use std::sync::Arc;
 
 use sh2_assets::formats::map::BatchGroup;
+use sh2_core::events::stageparts::MapPartVisibilityFilter;
 
 use crate::context::targets::MirrorStencilDepthTarget;
 use crate::fog::FogUniforms;
@@ -30,14 +31,31 @@ pub struct DoorPortalDrawSpec {
     pub dest_map: Arc<GpuMap>,
     /// Per-material texture bind groups for `dest_map`.
     pub dest_texture_bind_groups: Vec<Arc<wgpu::BindGroup>>,
-    /// Blended or destination-room fog uniforms applied strictly inside the portal stencil.
+    /// Optional `stageparts` / `EvDispControlModelExec` visibility filter for `dest_map` so
+    /// hidden destination batches never leak through the portal opening.
+    pub vis_filter: Option<MapPartVisibilityFilter>,
+    /// Portal-scoped fog uniform buffer contents.
+    ///
+    /// Note: `geometry.wgsl`'s `fs_opaque` and `fs_main` do **not** read `fog.*` (depth fog is
+    /// composited post-Pass-1 by `FogComputePipeline` onto `hdr_color_view`; only
+    /// `fs_transparent_fogged` reads `fog.*` directly). Opaque/decal portal pixels therefore
+    /// inherit the frame's blended Pass-2 depth fog uniforms rather than being individually
+    /// fogged by `dest_fog`.
     pub dest_fog: FogUniforms,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PortalGeoBgKey {
+    has_shadow_atlas: bool,
+    width: u32,
+    height: u32,
 }
 
 /// Lazily initialized GPU state stored on [`RenderContext::door_portal`].
 pub(crate) struct DoorPortalLazyResources {
     pub(self) pipelines: DoorPortalGpuPipelines,
     pub(self) stencil_depth: Option<MirrorStencilDepthTarget>,
+    pub(self) cached_geo_bg: Option<(PortalGeoBgKey, wgpu::BindGroup)>,
     pub(self) active_spec: Option<DoorPortalDrawSpec>,
     pub(self) uploaded_quad: Option<[[f32; 3]; 4]>,
 }
@@ -81,6 +99,7 @@ impl RenderContext {
                 self.pipeline_cache.as_deref(),
             ),
             stencil_depth: None,
+            cached_geo_bg: None,
             active_spec: None,
             uploaded_quad: None,
         });
@@ -102,6 +121,16 @@ impl RenderContext {
     pub fn clear_door_portal_targets(&self) {
         if let Ok(mut guard) = self.door_portal.lock() {
             *guard = None;
+        }
+    }
+
+    /// Invalidates the cached portal geometry bind group (called when `shadow_atlas_target`
+    /// is released so a subsequent reallocation never reuses a stale `TextureView`).
+    pub(crate) fn invalidate_door_portal_geo_bg(&self) {
+        if let Ok(mut guard) = self.door_portal.lock() {
+            if let Some(ref mut state) = *guard {
+                state.cached_geo_bg = None;
+            }
         }
     }
 
@@ -181,29 +210,43 @@ impl RenderContext {
             .view;
 
         let shadow_guard = self.shadow_atlas_target.read().ok();
-        let atlas_view = shadow_guard
-            .as_deref()
-            .and_then(|g| g.as_ref())
-            .map_or(&self.dummy_depth_view, |t| &t.view);
-        let portal_geo_bg = Self::create_geometry_bind_group_with_views(
-            &self.device,
-            &self.geometry_pipeline,
-            "Door Portal Geometry Bind Group (SH2-515)",
-            &state.pipelines.camera_buffer,
-            &state.pipelines.spotlight_buffer,
-            &state.pipelines.pcss_shadow_buffer,
-            &self.shadow_depth_view,
-            &self.specular_sphere_view,
-            &self.specular_sphere_sampler,
-            &state.pipelines.fog_buffer,
-            &self.cluster_uniform_buffer,
-            &self.cluster_lights_buffer,
-            &self.cluster_grid_buffer,
-            &self.shadow_atlas_uniform_buffer,
-            atlas_view,
-            &self.cluster_light_indices_buffer,
-            &self.screen_shadow_view,
-        );
+        let atlas_target = shadow_guard.as_deref().and_then(|g| g.as_ref());
+        let bg_key = PortalGeoBgKey {
+            has_shadow_atlas: atlas_target.is_some(),
+            width,
+            height,
+        };
+        if state
+            .cached_geo_bg
+            .as_ref()
+            .is_none_or(|(k, _)| *k != bg_key)
+        {
+            let atlas_view = atlas_target.map_or(&self.dummy_depth_view, |t| &t.view);
+            let bg = Self::create_geometry_bind_group_with_views(
+                &self.device,
+                &self.geometry_pipeline,
+                "Door Portal Geometry Bind Group (SH2-515)",
+                &state.pipelines.camera_buffer,
+                &state.pipelines.spotlight_buffer,
+                &state.pipelines.pcss_shadow_buffer,
+                &self.shadow_depth_view,
+                &self.specular_sphere_view,
+                &self.specular_sphere_sampler,
+                &state.pipelines.fog_buffer,
+                &self.cluster_uniform_buffer,
+                &self.cluster_lights_buffer,
+                &self.cluster_grid_buffer,
+                &self.shadow_atlas_uniform_buffer,
+                atlas_view,
+                &self.cluster_light_indices_buffer,
+                &self.screen_shadow_view,
+            );
+            state.cached_geo_bg = Some((bg_key, bg));
+        }
+        let (_, portal_geo_bg) = state
+            .cached_geo_bg
+            .as_ref()
+            .expect("door portal geometry bind group initialized");
         let main_geo_bg = self.geometry_bind_group();
 
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -247,14 +290,15 @@ impl RenderContext {
 
         let tex_bgs = (!spec.dest_texture_bind_groups.is_empty())
             .then_some(spec.dest_texture_bind_groups.as_slice());
+        let vis_filter = spec.vis_filter.as_ref();
         self.draw_map_batches_for_group_with_camera(
             &mut rpass,
             &spec.dest_map,
             tex_bgs,
             BatchGroup::Opaque,
             &state.pipelines.opaque_pipeline,
-            &portal_geo_bg,
-            None,
+            portal_geo_bg,
+            vis_filter,
             None,
         );
         self.draw_map_batches_for_group_with_camera(
@@ -263,8 +307,8 @@ impl RenderContext {
             tex_bgs,
             BatchGroup::Decal,
             &state.pipelines.decal_pipeline,
-            &portal_geo_bg,
-            None,
+            portal_geo_bg,
+            vis_filter,
             None,
         );
         self.draw_map_batches_for_group_with_camera(
@@ -273,8 +317,8 @@ impl RenderContext {
             tex_bgs,
             BatchGroup::Transparent,
             &state.pipelines.transparent_pipeline,
-            &portal_geo_bg,
-            None,
+            portal_geo_bg,
+            vis_filter,
             None,
         );
         true

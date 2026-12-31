@@ -23,7 +23,7 @@ fn video_tab_row_45_defaults_off_toggles_and_respects_presets_and_low_ram() {
     assert!(menu.draft_config.video.seamless_door_streaming);
     assert_eq!(
         menu.item_display(45).expect("row 45").1,
-        "ON (Native Portal)"
+        "ON (Warm Cross-Fade)"
     );
     assert_eq!(
         menu.draft_config.detect_enhanced_preset(),
@@ -60,7 +60,7 @@ fn video_tab_row_45_fits_options_columns() {
     let labels = ["Seamless Door Streaming", "* Seamless Door Streaming"];
     let values = [
         "OFF (PS2 Fade)",
-        "ON (Native Portal)",
+        "ON (Warm Cross-Fade)",
         "ON (Off in Low-RAM)",
     ];
     let help = option_help_text(OptionsTab::Video, "Seamless Door Streaming");

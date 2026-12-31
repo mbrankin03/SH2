@@ -3,7 +3,6 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::config::{AppConfig, EnhancedPreset};
-use crate::fog::{evaluate_stage_fog_with_fixes, room_id_from_stage_code, RoomFogContext};
 use crate::lighting::lookup_draw_env;
 use crate::types::EventResultKind;
 
@@ -253,31 +252,14 @@ fn draw_env_and_fog_eval_interpolate_for_ap_hp_ru_without_fcl() {
         (mid_hr.fog_far - 0.5 * (hp_a.fog_far + ru_b.fog_far)).abs() < 1e-3,
         "fog_far must blend smoothly across hp <-> ru without .fcl"
     );
-
-    let fog_ap = evaluate_stage_fog_with_fixes(
-        "ap07",
-        &RoomFogContext {
-            room_id: room_id_from_stage_code("ap07"),
-            ..Default::default()
-        },
-        false,
-    );
-    let fog_ru = evaluate_stage_fog_with_fixes(
-        "ru73",
-        &RoomFogContext {
-            room_id: room_id_from_stage_code("ru73"),
-            camera_pos_y_mm: -20_000.0,
-            ..Default::default()
-        },
-        false,
-    );
-    assert_eq!(lerp_room_fog_evaluation(&fog_ap, &fog_ru, 0.0), fog_ap);
-    assert_eq!(lerp_room_fog_evaluation(&fog_ap, &fog_ru, 1.0), fog_ru);
-    let mid_fog = lerp_room_fog_evaluation(&fog_ap, &fog_ru, 0.5);
-    assert!(
-        (mid_fog.fog_color[0] - 0.5 * (fog_ap.fog_color[0] + fog_ru.fog_color[0])).abs() < 1e-5
-    );
-    assert!((mid_fog.fog_far_mm - 0.5 * (fog_ap.fog_far_mm + fog_ru.fog_far_mm)).abs() < 1e-3);
+    // `bg_spot_mode` switches at `t < 0.5` consistently with all other discrete fields.
+    let mut env_a = *ap_b;
+    let mut env_b = *ap_b;
+    env_a.bg_spot_mode = 1;
+    env_b.bg_spot_mode = 3;
+    assert_eq!(lerp_draw_env_data(&env_a, &env_b, 0.4).bg_spot_mode, 1);
+    assert_eq!(lerp_draw_env_data(&env_a, &env_b, 0.6).bg_spot_mode, 3);
+    assert_eq!(SEAMLESS_CROSSFADE_DURATION_SECS, 1.2);
 }
 
 #[test]
@@ -334,7 +316,7 @@ fn retail_ap_hp_rr_ps_ru_door_candidates_and_exclusions() {
     {
         assert!(
             total_intra_stage_moves > 0,
-            "expected retail ap01/hp01/rr01 to expose intra-stage Move doors"
+            "expected retail ap06/hp01/rr25 to expose intra-stage Move doors"
         );
     }
 
@@ -357,4 +339,174 @@ fn retail_ap_hp_rr_ps_ru_door_candidates_and_exclusions() {
             Err(SeamlessFallbackReason::SpecialScrollOrCompanionRoom)
         );
     }
+}
+
+#[test]
+fn orchestrator_seamless_transition_preserves_resident_npcs_vis_filter_and_defers_door_se() {
+    use crate::campaign::{CampaignEffects, CampaignOrchestrator, CampaignPhase};
+    use crate::config::{ActionDifficulty, OutdoorStreamingMode, RiddleDifficulty};
+    use crate::events::engine::{EventExecMode, EventPositionalSound, StageTransitionCommand};
+    use crate::scenario::ScenarioKind;
+    use crate::simulation::SimulationCore;
+
+    // Stage 20 with `FLAG_MARIA_RESTING_ROOM_S3` (`flag(186)`) keeps resident Maria (`0x0106`)
+    // populated on frame 0 (non-empty NPC slice — zero eviction on seamless intercept).
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim.scenario.current_stage = 20;
+    sim.scenario.current_room = "hp73".to_string();
+    sim.scenario.flags.set(186, true);
+    let mut orch = CampaignOrchestrator::new_game(
+        ScenarioKind::LetterFromSilentHeaven,
+        ActionDifficulty::Normal,
+        RiddleDifficulty::Normal,
+        OutdoorStreamingMode::default(),
+        false,
+    );
+    let cmd = StageTransitionCommand {
+        dest_stage: 0,
+        stage_change_mode: 0,
+        is_connected_stage: false,
+        observation_mode: false,
+        dest_pos: [1000.0, 0.0, 2000.0],
+        dest_rot_y: 0.0,
+    };
+    orch.phase = CampaignPhase::DoorTransition {
+        command: cmd,
+        resolved_room: "hp74".to_string(),
+        connect_step: crate::campaign::ConnectStep::RoomInit,
+        fade_out_complete: false,
+        assets_ready: true,
+        loading_screen_active: false,
+    };
+    orch.event_engine.step_state.ev_m_step = EventExecMode::Move;
+    orch.event_engine.step_state.ev_e_step = 3;
+    orch.event_engine.step_state.ev_open_se = 0x1234;
+    orch.event_engine.step_state.ev_close_se = 0x5678;
+    orch.event_engine.step_state.se_pos = [1000.0, -500.0, 2000.0];
+
+    let mut effects = CampaignEffects::default();
+    effects.positional_sounds.push(EventPositionalSound {
+        se_id: 0x1234,
+        volume: 1.0,
+        pos: [0.0, -500.0, 0.0],
+        channel: 0,
+    });
+    let mut expected_npcs = Vec::new();
+    crate::campaign::npc_spawns::evaluate_stage_room_npcs_into(
+        20,
+        &sim.scenario.flags,
+        &mut expected_npcs,
+    );
+    assert!(
+        !expected_npcs.is_empty(),
+        "Stage 20 flag(186) must yield resident Maria NPC"
+    );
+
+    let pending = orch
+        .try_complete_seamless_door_transition(&mut sim, &cmd, "hp74", false, false, &mut effects)
+        .expect("seamless transition completes");
+
+    // Frame 0 must NOT stop `door_se.open` or fire `door_se.close` yet.
+    assert_eq!(pending.open_se, 0x1234);
+    assert_eq!(pending.close_se, 0x5678);
+    assert!(effects.stop_sound_effects.is_empty());
+    assert_eq!(effects.positional_sounds.len(), 1);
+    assert_eq!(effects.positional_sounds[0].se_id, 0x1234);
+    // Destination resident NPCs must be non-empty and match `evaluate_stage_room_npcs_into`.
+    assert_eq!(effects.active_npcs, expected_npcs);
+    assert!(effects.allow_gameplay_sim);
+    assert_eq!(effects.fade_alpha, 0.0);
+    assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
+    assert_eq!(orch.event_engine.step_state.ev_m_step, EventExecMode::Idle);
+    assert_eq!(orch.event_engine.step_state.ev_open_se, 0);
+    assert_eq!(orch.event_engine.step_state.ev_close_se, 0);
+
+    // Stage 36 Room `0x89` (`ps137`) verifies `map_visibility_filter` matches
+    // `evaluate_map_visibility_filter` directly (never wiped to `None` on seamless transition).
+    let mut sim36 = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim36.scenario.current_stage = 36;
+    sim36.scenario.current_room = "ps105".to_string();
+    let mut orch36 = CampaignOrchestrator::new_game(
+        ScenarioKind::LetterFromSilentHeaven,
+        ActionDifficulty::Normal,
+        RiddleDifficulty::Normal,
+        OutdoorStreamingMode::default(),
+        false,
+    );
+    orch36.phase = CampaignPhase::DoorTransition {
+        command: cmd,
+        resolved_room: "ps137".to_string(),
+        connect_step: crate::campaign::ConnectStep::RoomInit,
+        fade_out_complete: false,
+        assets_ready: true,
+        loading_screen_active: false,
+    };
+    orch36.event_engine.step_state.ev_m_step = EventExecMode::Move;
+    orch36.event_engine.step_state.ev_e_step = 3;
+    let mut expected_sp = crate::events::stageparts::StagePartsState::default();
+    let expected_filter = crate::campaign::stage_runtime::evaluate_map_visibility_filter(
+        &sim36,
+        &mut expected_sp,
+        36,
+        0x89,
+        0,
+        0.0,
+        0.0,
+        false,
+        &[],
+    );
+    let mut effects36 = CampaignEffects::default();
+    let _ = orch36
+        .try_complete_seamless_door_transition(
+            &mut sim36,
+            &cmd,
+            "ps137",
+            false,
+            false,
+            &mut effects36,
+        )
+        .expect("stage 36 seamless transition completes");
+    assert_eq!(effects36.map_visibility_filter, expected_filter);
+
+    // Stage 2 with flag 0x0020 unset triggers auto FMV/demo and must fall back without mutating.
+    let mut sim2 = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim2.scenario.current_stage = 2;
+    sim2.scenario.current_room = "er01".to_string();
+    let mut orch2 = CampaignOrchestrator::new_game(
+        ScenarioKind::LetterFromSilentHeaven,
+        ActionDifficulty::Normal,
+        RiddleDifficulty::Normal,
+        OutdoorStreamingMode::default(),
+        false,
+    );
+    orch2.phase = CampaignPhase::DoorTransition {
+        command: cmd,
+        resolved_room: "er02".to_string(),
+        connect_step: crate::campaign::ConnectStep::RoomInit,
+        fade_out_complete: false,
+        assets_ready: true,
+        loading_screen_active: false,
+    };
+    orch2.event_engine.step_state.ev_m_step = EventExecMode::Move;
+    orch2.event_engine.step_state.ev_e_step = 3;
+    let mut effects2 = CampaignEffects::default();
+    assert_eq!(
+        orch2.try_complete_seamless_door_transition(
+            &mut sim2,
+            &cmd,
+            "er02",
+            false,
+            false,
+            &mut effects2
+        ),
+        None
+    );
+    assert!(matches!(
+        orch2.phase,
+        CampaignPhase::DoorTransition {
+            fade_out_complete: false,
+            ..
+        }
+    ));
+    assert_eq!(sim2.scenario.current_room, "er01");
 }

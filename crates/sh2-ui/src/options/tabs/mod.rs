@@ -405,7 +405,7 @@ impl OptionsMenu {
                 } else if v.handheld_low_ram_mode {
                     "ON (Off in Low-RAM)"
                 } else {
-                    "ON (Native Portal)"
+                    "ON (Warm Cross-Fade)"
                 }),
             )),
             _ => None,

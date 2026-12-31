@@ -179,8 +179,10 @@ pub(crate) fn apply_prepared_room_load(
         .handheld_low_ram_mode;
     let warm_budget = warm_cache_budget_bytes(low_ram);
     let supports_bc = state.render_ctx.supports_bc_compression();
-    // Discard any stale preloaded targets from the previous room (`SH2-456`).
+    // Discard any stale preloaded targets from the previous room (`SH2-456`) and clear any
+    // interrupted seamless doorway cross-fade (`SH2-515`) so it never bleeds into a new load.
     state.async_loader.room_preloader.cancel_and_clear();
+    state.seamless_door.clear(&state.render_ctx);
 
     // Ensure warm caches align with the incoming room's policy/budget before promoting or storing.
     state.campaign_pickups.set_warm_policy_and_budget(

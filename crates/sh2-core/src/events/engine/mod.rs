@@ -7,7 +7,7 @@ pub mod progression;
 
 pub use exec_door_move::{
     event_exec_door, event_exec_flag, event_exec_move, event_exec_move_step3,
-    is_connected_stage_pair,
+    is_connected_stage_pair, PendingSeamlessDoorSe,
 };
 pub use exec_msg_item_save::{
     event_exec_common_fail_message, event_exec_item, event_exec_message, event_exec_save,
@@ -282,32 +282,6 @@ impl EventEngine {
             self.step_state.pending_prog_triggered_item = None;
             self.step_state.pending_prog_item_consumed = false;
         }
-    }
-
-    /// Executes `event_exec_move_step3` (`sh2pc.exe` `0x0048df82`) immediately for a seamless
-    /// warm-cache intra-stage `Move` transition (`SH2-515`), stopping `ev_open_se`, playing
-    /// `ev_close_se` at `se_pos`, and returning `EventEngine` to [`EventExecMode::Idle`].
-    ///
-    /// Returns `None` if not currently in [`EventExecMode::Move`] at `ev_e_step == 3` (e.g.
-    /// `MoveThenProgram`, which must always follow the fade-to-black path).
-    pub fn complete_seamless_move(&mut self) -> Option<EventEngineEffects> {
-        if self.step_state.ev_m_step != EventExecMode::Move || self.step_state.ev_e_step != 3 {
-            return None;
-        }
-        let mut effects = EventEngineEffects::default();
-        let done = event_exec_move_step3(&mut self.step_state, &mut effects);
-        if done {
-            self.step_state.ev_m_step = EventExecMode::Idle;
-            self.step_state.set_e_step(0);
-            self.step_state.ev_active = 0;
-            self.step_state.ev_cancel = false;
-            self.step_state.ev_work_no = None;
-            self.step_state.pending_move_prog_index = 0;
-            self.step_state.pending_move_prog_flag = 0;
-            self.step_state.pending_prog_triggered_item = None;
-            self.step_state.pending_prog_item_consumed = false;
-        }
-        Some(effects)
     }
 
     /// Executes one frame of `EventMainStandard` (`SLUS_202.28` `0x001a7b50`, `sh2pc.exe`

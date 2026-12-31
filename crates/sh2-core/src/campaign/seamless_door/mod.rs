@@ -9,8 +9,11 @@
 //! - `SLUS_202.28` `EventExecMove` (`0x001aa670`, `Event/event.c:1486-1575`) and retail PC
 //!   `sh2pc.exe` `FUN_0048dd70` (`0x0048df82`, `sh2pc_00480000.c:8609-8615`): stops `ev_open_se`
 //!   before playing `ev_close_se` at destination-side `se_pos`.
-//! - `SLUS_202.28` `ScreenEffectFadeStart` (`0x0020dfc0`): default transition fade rate
-//!   `PS2_DEFAULT_FADE_SPEED = 1.2 / sec` (`duration = 1.0 / 1.2 = 0.8333333 s`).
+//! - `SLUS_202.28` `ScreenEffectFadeStart` (`0x0020dfc0`, `Effect/screen_effect.c:38-40,60-63`)
+//!   and retail PC `sh2pc.exe` `FUN_004eeab0` (`sh2pc_004e0000.c:661-663`,
+//!   `sh2pc_00480000.c:9052`): default transition fade **duration** is `1.2` seconds (`_DAT_011b67cc = param_1`,
+//!   compared directly against accumulated `dt` — note the pre-existing `PS2_DEFAULT_FADE_SPEED`
+//!   constant name in `campaign/state.rs:15` misnames this `1.2` s duration as a rate).
 //! - Retail PC `sh2pc.exe` `FUN_0047d260` (`0x0047d260`, `sh2pc_00470000.c:10036-10074`):
 //!   per-room transform matrix translation override (`ps67..=ps69` elevator scroll at
 //!   `0x0058341e..0x0058344a`).
@@ -28,7 +31,7 @@
 pub mod lighting_blend;
 pub mod manifest;
 
-pub use lighting_blend::{lerp_draw_env_data, lerp_room_fog_evaluation};
+pub use lighting_blend::lerp_draw_env_data;
 pub use manifest::{
     build_door_portal_quad, extract_event_door_candidates, lookup_verified_door_portal,
     EventDoorCandidate, VerifiedDoorPortal, VERIFIED_DOOR_PORTALS,
@@ -37,11 +40,13 @@ pub use manifest::{
 use crate::types::{wrap_angle, EventResultKind};
 use crate::world::outdoor_grid::OutdoorArea;
 
-use super::state::PS2_DEFAULT_FADE_SPEED;
-
-/// Default indoor doorway lighting/fog cross-fade duration in seconds, derived directly from
-/// `SLUS_202.28` `ScreenEffectFadeStart` (`0x0020dfe0..0x0020dfe8`: `1.0 / 1.2 = 0.8333333 s`).
-pub const SEAMLESS_CROSSFADE_DURATION_SECS: f32 = 1.0 / PS2_DEFAULT_FADE_SPEED;
+/// Default indoor doorway lighting/fog cross-fade duration in seconds, matching the retail
+/// `ScreenEffectFadeStart` default fade **duration** (`SLUS_202.28` `0x0020dfc0`,
+/// `Effect/screen_effect.c:38-40,60-63`; `sh2pc.exe` `FUN_004eeab0`, `sh2pc_004e0000.c:661-663`,
+/// `sh2pc_00480000.c:9052`: `if (param_1 == 0.0) param_1 = 1.2; _DAT_011b67cc = param_1;`).
+/// Note: `campaign::state::PS2_DEFAULT_FADE_SPEED` (`state.rs:15`) holds the same `1.2` literal
+/// under a legacy misnomer; this constant is intentionally kept unchanged from unrelated fade code.
+pub const SEAMLESS_CROSSFADE_DURATION_SECS: f32 = 1.2;
 
 /// Lowercase indoor room IDs permanently excluded from seamless streaming and portal rendering:
 /// - `ps66..=ps69`: Toluca Prison / Labyrinth elevator shaft (`sh2pc.exe` `0x0058341e..0x0058344a`,
@@ -115,10 +120,12 @@ pub struct DoorPortalDescriptor {
 }
 
 impl DoorPortalDescriptor {
-    /// Returns `(source_anchor_mm, target_anchor_mm, yaw_delta_rad)` to rigidly map destination
-    /// room geometry into the source room's doorway frame:
+    /// Returns `(dest_anchor_mm, trigger_anchor_mm, yaw_delta_rad)` to rigidly map destination
+    /// room coordinates into the source room's doorway frame:
     /// `M = T(trigger_anchor_mm) * R_y(yaw_delta_rad) * T(-dest_anchor_mm)`, where
     /// `yaw_delta_rad = wrap_angle(trigger_yaw_rad - dest_yaw_rad)`.
+    ///
+    /// Pass directly to `RigidRoomTransform::align_portal_anchors(from_anchor, to_anchor, yaw_delta)`.
     #[inline]
     #[must_use]
     pub fn dest_to_source_alignment(&self) -> ([f32; 3], [f32; 3], f32) {

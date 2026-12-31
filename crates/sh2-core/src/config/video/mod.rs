@@ -84,6 +84,13 @@ pub struct VideoOptions {
     /// Outdoor `.map` tile residency mode: Classic PS2 `2x2`, Native `5x5`, or Whole-Town (`SH2-78`).
     #[serde(default)]
     pub outdoor_streaming_mode: OutdoorStreamingMode,
+    /// Opt-in seamless indoor doorway streaming, warm-cache transition cross-fade, and stencil
+    /// doorway portal preview (`native-upgrade`, `SH2-515`). No PS2/PC counterpart exists:
+    /// defaults to `false`, strictly forced `false` in `Ps2Authentic`, `Sh2ee`, and
+    /// `handheld_low_ram_mode` so strict 1:1 fade-to-black door transitions remain unchanged and
+    /// allocate zero extra VRAM when disabled.
+    #[serde(default)]
+    pub seamless_door_streaming: bool,
     /// Modern ACES filmic tonemapping (`native-upgrade`, `SH2-136`). Disabled in strict 1:1 Vanilla PS2 mode.
     #[serde(default)]
     pub aces_tonemapping: bool,
@@ -244,6 +251,7 @@ impl Default for VideoOptions {
             shadow_quality: ShadowQualityMode::default(),
             lighting_profile: LightingProfile::default(),
             outdoor_streaming_mode: OutdoorStreamingMode::default(),
+            seamless_door_streaming: false,
             aces_tonemapping: false,
             water_quality: WaterQualityMode::default(),
             enable_water_reflections: false,

@@ -38,7 +38,7 @@ pub(super) const MAP_VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 5] = [
 ];
 
 /// Returns the vertex buffer layout descriptor for `sh2_assets::formats::map::MapVertex`.
-pub(super) fn map_vertex_buffer_layout() -> [wgpu::VertexBufferLayout<'static>; 1] {
+pub(crate) fn map_vertex_buffer_layout() -> [wgpu::VertexBufferLayout<'static>; 1] {
     [wgpu::VertexBufferLayout {
         array_stride: std::mem::size_of::<sh2_assets::formats::map::MapVertex>() as u64,
         step_mode: wgpu::VertexStepMode::Vertex,
@@ -47,7 +47,7 @@ pub(super) fn map_vertex_buffer_layout() -> [wgpu::VertexBufferLayout<'static>; 
 }
 
 /// Converts a verified [`MapBatchRenderState`] into its `wgpu::PrimitiveState`.
-pub(super) fn primitive_state_for(state: MapBatchRenderState) -> wgpu::PrimitiveState {
+pub(crate) fn primitive_state_for(state: MapBatchRenderState) -> wgpu::PrimitiveState {
     wgpu::PrimitiveState {
         topology: wgpu::PrimitiveTopology::TriangleList,
         strip_index_format: None,

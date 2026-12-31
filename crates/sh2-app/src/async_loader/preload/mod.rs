@@ -266,6 +266,24 @@ impl AdjacentRoomPreloader {
         }
     }
 
+    /// Returns `true` if a preloaded room for `(stage_id, room_id)` is ready at matching policy
+    /// without removing it from `preloaded_rooms` (`SH2-515`).
+    #[must_use]
+    pub(crate) fn has_ready(
+        &self,
+        stage_id: u16,
+        room_id: &str,
+        quality: WorldTextureQuality,
+        enable_sh2ee_world_fixes: bool,
+    ) -> bool {
+        let req_policy = WarmCachePolicy::new(quality, enable_sh2ee_world_fixes);
+        if req_policy != self.policy {
+            return false;
+        }
+        let key = (stage_id, room_id.to_ascii_lowercase());
+        self.preloaded_rooms.contains_key(&key)
+    }
+
     /// Consumes a matching preloaded room for `(stage_id, room_id)` if ready at matching policy.
     pub(crate) fn take_if_ready(
         &mut self,

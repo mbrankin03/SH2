@@ -19,18 +19,21 @@ use super::super::CampaignOrchestrator;
 use crate::events::stagemdl::StageModelTickInput;
 
 /// Bundled arguments for [`CampaignOrchestrator::sync_resident_stage_assets`].
-pub(super) struct ResidentStageSyncArgs {
-    pub enable_sh2ee_world_fixes: bool,
-    pub drama_demo_frame: Option<f32>,
-    pub retract_doorway_piston: bool,
-    pub drama_demo_dt_secs: Option<f32>,
-    pub stage_runtime_ran: bool,
+pub(in crate::campaign::orchestrator) struct ResidentStageSyncArgs {
+    pub(in crate::campaign::orchestrator) enable_sh2ee_world_fixes: bool,
+    pub(in crate::campaign::orchestrator) drama_demo_frame: Option<f32>,
+    pub(in crate::campaign::orchestrator) retract_doorway_piston: bool,
+    pub(in crate::campaign::orchestrator) drama_demo_dt_secs: Option<f32>,
+    pub(in crate::campaign::orchestrator) stage_runtime_ran: bool,
 }
 
 impl CampaignOrchestrator {
     /// Runs `StageModelManager::on_room_init` (`sh2pc.exe` `0x00582a97..0x00582b66`) for the
     /// destination stage/room immediately after `connectMain` executes `ConnectStep::RoomInit`.
-    pub(super) fn sync_stage_models_for_room_init(&mut self, sim: &mut SimulationCore) {
+    pub(in crate::campaign::orchestrator) fn sync_stage_models_for_room_init(
+        &mut self,
+        sim: &mut SimulationCore,
+    ) {
         let mut numeric_room = room_name_for_stage_pos(
             sim.scenario.current_stage,
             sim.scenario.player_position.to_array(),
@@ -50,7 +53,7 @@ impl CampaignOrchestrator {
     /// stage models + `FUN_0047d260` room translations (frozen at `dt = 0.0` outside
     /// `ActiveGameplay`), and Stage 38 Toluca Lake rowboat state synchronized across active phases
     /// (`SLUS_202.28` `PlayableMain` `0x0020b3c0`).
-    pub(super) fn sync_resident_stage_assets(
+    pub(in crate::campaign::orchestrator) fn sync_resident_stage_assets(
         &mut self,
         sim: &mut SimulationCore,
         args: ResidentStageSyncArgs,

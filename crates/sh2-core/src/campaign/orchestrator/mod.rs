@@ -6,6 +6,7 @@
 //! dependencies (`AGENTS.md` §1).
 
 mod cutscene_steps;
+mod seamless_door;
 mod step_loop;
 
 use std::collections::HashSet;

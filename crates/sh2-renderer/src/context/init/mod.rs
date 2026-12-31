@@ -334,6 +334,7 @@ impl RenderContext {
             pcss_shadow_target: RwLock::new(None),
             shadow_atlas_target: RwLock::new(None),
             mirror_stencil_depth: std::sync::Mutex::new(None),
+            door_portal: std::sync::Mutex::new(None),
             shadow_mask_texture: textures.shadow_mask_texture,
             shadow_mask_view: textures.shadow_mask_view,
             shadow_mask_bind_group: textures.shadow_mask_bind_group,

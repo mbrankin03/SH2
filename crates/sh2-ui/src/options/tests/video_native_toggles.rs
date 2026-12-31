@@ -37,7 +37,7 @@ fn video_tab_exposes_rows_40_and_41_with_ps2_defaults() {
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Video;
 
-    assert_eq!(menu.item_count(), 46);
+    assert_eq!(menu.item_count(), 47);
     assert_eq!(
         menu.item_display(41),
         Some((
@@ -54,7 +54,7 @@ fn video_tab_exposes_rows_40_and_41_with_ps2_defaults() {
         OutdoorStreamingMode::ClassicPs2LoadBg2x2
     );
     assert!(!menu.draft_config.video.enable_spark_flash_lights);
-    assert!(menu.item_display(46).is_none());
+    assert!(menu.item_display(47).is_none());
 }
 
 #[test]

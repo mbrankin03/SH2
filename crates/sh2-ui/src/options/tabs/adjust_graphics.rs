@@ -186,6 +186,11 @@ impl OptionsMenu {
             45 => {
                 v.ui_aspect_layout_mode = v.ui_aspect_layout_mode.toggle();
             }
+            // Live-applied via `original_config` in `campaign_room` / `seamless_door.rs`.
+            // Strictly forced `false` in `Ps2Authentic`, `Sh2ee`, and `handheld_low_ram_mode`.
+            46 => {
+                v.seamless_door_streaming = !v.seamless_door_streaming;
+            }
             _ => return Some(OptionsSoundCue::None),
         }
         None

@@ -14,7 +14,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 46,
+            OptionsTab::Video => 47,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     14
@@ -397,6 +397,16 @@ impl OptionsMenu {
             45 => Some((
                 "UI Aspect Layout",
                 Cow::Borrowed(v.ui_aspect_layout_mode.label()),
+            )),
+            46 => Some((
+                "Seamless Door Streaming",
+                Cow::Borrowed(if !v.seamless_door_streaming {
+                    "OFF (PS2 Fade)"
+                } else if v.handheld_low_ram_mode {
+                    "ON (Off in Low-RAM)"
+                } else {
+                    "ON (Warm Cross-Fade)"
+                }),
             )),
             _ => None,
         }

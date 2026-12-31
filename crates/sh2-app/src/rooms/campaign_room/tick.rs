@@ -317,6 +317,21 @@ pub(super) fn tick_and_render_3d(
             .tick(campaign_dt_sec, voice_pos);
     }
 
+    let mut effects = effects;
+    let seamless_intercepted = if !is_paused {
+        if let Some(ref mut eff) = effects {
+            crate::seamless_door::try_intercept_seamless_door_transition(
+                state,
+                eff,
+                tick_input.prefer_sh2ee,
+                tick_input.enable_sh2ee_world_fixes,
+            )
+        } else {
+            false
+        }
+    } else {
+        false
+    };
     let (mut allow_sim, performed_sync_load) = match effects {
         Some(effects) => {
             let allow = effects.allow_gameplay_sim;
@@ -326,6 +341,29 @@ pub(super) fn tick_and_render_3d(
         }
         None => (false, false),
     };
+    if !is_paused && !seamless_intercepted {
+        if let Some(pending_se) = state.seamless_door.advance_crossfade(campaign_dt_sec) {
+            let mut se_effects = sh2_core::campaign::CampaignEffects::default();
+            if pending_se.open_se != 0 {
+                se_effects.stop_sound_effects.push(pending_se.open_se);
+            }
+            if pending_se.close_se != 0 {
+                se_effects
+                    .positional_sounds
+                    .push(sh2_core::events::engine::EventPositionalSound {
+                        se_id: pending_se.close_se,
+                        volume: 1.0,
+                        pos: pending_se.se_pos,
+                        channel: 0,
+                    });
+            }
+            crate::audio_dispatch::dispatch_campaign_stage_audio(
+                state,
+                &se_effects,
+                campaign_dt_sec,
+            );
+        }
+    }
     // Lock James while a standalone non-`ev_prog` message (e.g. `EventExecChizuFail`
     // `SLUS_202.28` `0x001aae40` -> `SCNowPlayableEventSwitch(_sh2jms, 1)`) is displayed.
     if allow_sim && state.campaign_messages.has_standalone_active() {

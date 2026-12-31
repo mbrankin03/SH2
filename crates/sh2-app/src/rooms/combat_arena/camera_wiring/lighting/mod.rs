@@ -128,6 +128,12 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
     );
     if let Some(ref mut env) = draw_env {
         stage_predraw.apply_to_draw_env(env);
+        if state.seamless_door.crossfade.is_active() {
+            *env = state.seamless_door.blend_draw_env(env);
+        }
+        state.seamless_door.last_effective_draw_env = Some(*env);
+    } else {
+        state.seamless_door.last_effective_draw_env = None;
     }
     let video = &state.menu_ctrl.options_menu.original_config.video;
     let (outer_cos, packed_map_id, world_color_rgb) = if let Some(env) = draw_env {

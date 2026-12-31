@@ -25,6 +25,7 @@ pub mod replay;
 pub mod retail_events;
 pub mod room_name;
 pub mod save;
+pub mod seamless_door;
 pub mod soak_bot;
 pub mod stage_audio;
 pub mod stage_entry;
@@ -87,6 +88,14 @@ pub use save::{
     CLEAR_DATA_FILENAME, LEGACY_SAVE_FORMAT_VERSION, MAX_DISPLAY_PLAY_TIME_SECS,
     MAX_RETAIL_STAGE_ID, PS2_MAX_FILES_PER_CARD, PS2_MEMORY_CARD_COUNT, QUICKSAVE_FILENAME,
     SAVE_FORMAT_VERSION,
+};
+pub use seamless_door::{
+    build_door_portal_quad, classify_seamless_door, classify_seamless_warm_transition,
+    extract_event_door_candidates, is_excluded_seamless_room, lerp_draw_env_data,
+    lookup_verified_door_portal, DoorPortalDescriptor, EventDoorCandidate,
+    SeamlessDoorCrossFadeState, SeamlessDoorEligibility, SeamlessDoorQuery, SeamlessFallbackReason,
+    SeamlessWarmTransitionQuery, VerifiedDoorPortal, EXCLUDED_SEAMLESS_ROOM_IDS,
+    SEAMLESS_CROSSFADE_DURATION_SECS, VERIFIED_DOOR_PORTALS,
 };
 pub use soak_bot::{
     CldWalkingBot, CombatSoakConfig, CombatSoakHarness, CombatSoakReport, CombatSoakSpeciesResult,

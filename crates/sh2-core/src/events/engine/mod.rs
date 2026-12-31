@@ -7,7 +7,7 @@ pub mod progression;
 
 pub use exec_door_move::{
     event_exec_door, event_exec_flag, event_exec_move, event_exec_move_step3,
-    is_connected_stage_pair,
+    is_connected_stage_pair, PendingSeamlessDoorSe,
 };
 pub use exec_msg_item_save::{
     event_exec_common_fail_message, event_exec_item, event_exec_message, event_exec_save,

@@ -11,8 +11,59 @@ use super::super::triggers::{
 };
 use super::super::EventFlags;
 use super::{
-    EventEngineEffects, EventExecMode, EventPositionalSound, EventStepState, StageTransitionCommand,
+    EventEngine, EventEngineEffects, EventExecMode, EventPositionalSound, EventStepState,
+    StageTransitionCommand,
 };
+
+/// Deferred trigger/destination door SE cue latched by [`EventEngine::complete_seamless_move_deferred_se`]
+/// so `door_se.open` is not stopped on frame `0` (`sh2pc.exe` `FUN_0048dd70` `0x0048df82`, `SH2-515`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PendingSeamlessDoorSe {
+    /// Trigger-side `door_se.open` ID to stop (`SeStop` `0x00515f10`) once the cross-fade ends.
+    pub open_se: u32,
+    /// Destination-side `door_se.close` ID to play (`SeCallPos` `0x00516e90`) if non-zero.
+    pub close_se: i16,
+    /// Destination-side emitter position `[x, y, z]` in PS2 mm.
+    pub se_pos: [f32; 3],
+}
+
+impl EventEngine {
+    /// Resets an active intra-stage `EventExecMove` (`rslt == 4`, `ev_e_step == 3`) back to
+    /// [`EventExecMode::Idle`] for a seamless warm-cache transition (`SH2-515`), returning the
+    /// latched `ev_open_se`/`ev_close_se` cue to dispatch once the cross-fade completes so
+    /// `door_se.open` plays uninterrupted instead of being cut off on frame `0`.
+    ///
+    /// Returns `None` if not currently in [`EventExecMode::Move`] at `ev_e_step == 3` (e.g.
+    /// `MoveThenProgram`, which must always follow the fade-to-black path).
+    pub fn complete_seamless_move_deferred_se(&mut self) -> Option<PendingSeamlessDoorSe> {
+        if self.step_state.ev_m_step != EventExecMode::Move || self.step_state.ev_e_step != 3 {
+            return None;
+        }
+        let open_se = if self.step_state.ev_open_se != 0 {
+            u32::from(self.step_state.ev_open_se as u16)
+        } else {
+            0
+        };
+        let close_se = self.step_state.ev_close_se;
+        let se_pos = self.step_state.se_pos;
+        self.step_state.ev_open_se = 0;
+        self.step_state.ev_close_se = 0;
+        self.step_state.ev_m_step = EventExecMode::Idle;
+        self.step_state.set_e_step(0);
+        self.step_state.ev_active = 0;
+        self.step_state.ev_cancel = false;
+        self.step_state.ev_work_no = None;
+        self.step_state.pending_move_prog_index = 0;
+        self.step_state.pending_move_prog_flag = 0;
+        self.step_state.pending_prog_triggered_item = None;
+        self.step_state.pending_prog_item_consumed = false;
+        Some(PendingSeamlessDoorSe {
+            open_se,
+            close_se,
+            se_pos,
+        })
+    }
+}
 
 /// Executes `EventExecFlag` (`SLUS_202.28` `0x001a9bf0`): sets (`rslt == 1`) or clears (`rslt == 2`)
 /// `entry.result_flag()` and applies `EventExecSubFlagSet`.

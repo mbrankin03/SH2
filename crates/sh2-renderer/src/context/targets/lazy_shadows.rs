@@ -316,5 +316,6 @@ impl RenderContext {
                 self.rebuild_fog_bind_group_with_atlas_view(&self.dummy_depth_view);
             }
         }
+        self.invalidate_door_portal_geo_bg();
     }
 }

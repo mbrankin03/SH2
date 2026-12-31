@@ -95,6 +95,7 @@ impl AppConfig {
         self.video.handheld_low_ram_mode = true;
         self.video.resolution = InternalResolution::Res720p;
         self.video.outdoor_streaming_mode = OutdoorStreamingMode::ClassicPs2LoadBg2x2;
+        self.video.seamless_door_streaming = false;
         self.video.texture_quality = WorldTextureQuality::Sh2eeHd;
         self.video.shadow_quality = ShadowQualityMode::EnhancedEditionSoft;
         self.video.anti_aliasing = AntiAliasingMode::SmaaHigh;

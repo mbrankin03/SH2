@@ -2,7 +2,7 @@
 //! for [`CampaignOrchestrator`].
 
 mod active_gameplay;
-mod stage_assets;
+pub(super) mod stage_assets;
 #[cfg(test)]
 mod tests;
 

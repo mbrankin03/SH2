@@ -25,6 +25,7 @@ impl RenderContext {
         vis_filter: Option<&MapPartVisibilityFilter>,
         main_frustum: Option<&Frustum>,
         active_mirror: Option<PlanarMirrorSpec>,
+        active_portal: bool,
         shadow_before_character: bool,
     ) {
         let msaa_samples = self.msaa_sample_count();
@@ -40,6 +41,7 @@ impl RenderContext {
                 vis_filter,
                 main_frustum,
                 active_mirror,
+                active_portal,
                 shadow_before_character,
                 msaa_samples,
             );
@@ -52,7 +54,7 @@ impl RenderContext {
                 view: &self.hdr_color_view,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: if active_mirror.is_some() {
+                    load: if active_mirror.is_some() || active_portal {
                         wgpu::LoadOp::Load
                     } else {
                         wgpu::LoadOp::Clear(self.room_clear_color())
@@ -112,6 +114,9 @@ impl RenderContext {
                 );
                 rpass.draw_indexed(0..6, 0, 0..1);
             }
+        }
+        if active_portal {
+            self.prime_door_portal_depth(&mut rpass, &geo_bg, 1);
         }
 
         // 1a. Render static level Opaque + Alpha-Cutout batches across all resident maps first

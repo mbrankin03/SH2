@@ -1,4 +1,5 @@
 use super::*;
+use crate::ai::creatures::EnemySpecies;
 use crate::collision::CollisionConfig;
 use sh2_assets::formats::cld::FloorTriangle;
 use std::path::Path;
@@ -217,4 +218,171 @@ fn test_empty_foot_ik_solver_is_noop() {
     let maria = FootIkSolver::for_maria();
     assert!(maria.is_configured());
     assert_eq!(maria.rig, Some(FootIkRigSpec::MARIA));
+}
+
+#[test]
+fn test_retail_enemy_mdl_foot_ik_chains_and_polarity_swaps() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2");
+    if !root.exists() {
+        return; // retail assets absent (CI)
+    }
+
+    let cases = [
+        (
+            "data/chr/jms/hll_jms.mdl",
+            FootIkRigSpec::JAMES,
+            0usize,
+            1usize,
+        ),
+        ("data/chr/mar/lll_mar.mdl", FootIkRigSpec::MARIA, 0, 1),
+        ("data/chr/nse/nse.mdl", FootIkRigSpec::NSE, 0, 1),
+        ("data/chr/xoo/xoo.mdl", FootIkRigSpec::XOO, 0, 1),
+        ("data/chr/mkn/mkn.mdl", FootIkRigSpec::MKN, 1, 0),
+        ("data/chr/scu/scu.mdl", FootIkRigSpec::SCU, 1, 0),
+    ];
+
+    for (rel, rig, expected_upper, expected_lower) in cases {
+        let bytes = std::fs::read(root.join(rel)).expect("read retail mdl");
+        let mdl = sh2_assets::formats::mdls::parse_mdl(&bytes).expect("parse retail mdl");
+        assert_eq!(rig.upper_root, expected_upper, "{rel} upper_root");
+        assert_eq!(rig.lower_root, expected_lower, "{rel} lower_root");
+        assert!(
+            rig.matches_parents(&mdl.parents),
+            "{rel} parent chain mismatch"
+        );
+    }
+
+    // Swapped-polarity MKN and 3-bone NSE must solve cleanly over a stair step.
+    let mut world = CollisionWorld::default();
+    world.floors.push(FloorTriangle::new(
+        [
+            [-300.0, -100.0, -300.0],
+            [-1.0, -100.0, -300.0],
+            [-1.0, -100.0, 300.0],
+        ],
+        0,
+    ));
+    world.floors.push(FloorTriangle::new(
+        [
+            [-300.0, -100.0, -300.0],
+            [-1.0, -100.0, 300.0],
+            [-300.0, -100.0, 300.0],
+        ],
+        0,
+    ));
+    world.floors.push(FloorTriangle::new(
+        [
+            [1.0, 60.0, -300.0],
+            [300.0, 60.0, -300.0],
+            [300.0, 60.0, 300.0],
+        ],
+        0,
+    ));
+    world.floors.push(FloorTriangle::new(
+        [
+            [1.0, 60.0, -300.0],
+            [300.0, 60.0, 300.0],
+            [1.0, 60.0, 300.0],
+        ],
+        0,
+    ));
+
+    for (rel, rig) in [
+        ("data/chr/nse/nse.mdl", FootIkRigSpec::NSE),
+        ("data/chr/mkn/mkn.mdl", FootIkRigSpec::MKN),
+    ] {
+        let bytes = std::fs::read(root.join(rel)).unwrap();
+        let mdl = sh2_assets::formats::mdls::parse_mdl(&bytes).unwrap();
+        let mut pose = mdl.initial_matrices.clone();
+        let orig_l_y = pose[rig.left.ankle][1][3];
+        let orig_r_y = pose[rig.right.ankle][1][3];
+        let mut solver = FootIkSolver::with_rig(rig);
+        solver.solve_into_world_with_bvh(
+            &world,
+            None,
+            None,
+            Vec3::ZERO,
+            0.0,
+            1.0,
+            &mdl.parents,
+            &mut pose,
+        );
+        assert!(
+            pose[rig.left.ankle][1][3] < orig_l_y,
+            "{rel} left foot should step up (-Y)"
+        );
+        assert!(
+            pose[rig.right.ankle][1][3] > orig_r_y,
+            "{rel} right foot should drop down (+Y)"
+        );
+    }
+}
+
+#[test]
+fn test_enemy_foot_ik_gating_excludes_down_dying_grapple_and_scu() {
+    assert!(is_enemy_foot_ik_active(
+        true,
+        EnemySpecies::Nurse,
+        false,
+        false,
+        false,
+        false
+    ));
+    assert!(is_enemy_foot_ik_active(
+        true,
+        EnemySpecies::Mannequin,
+        false,
+        false,
+        false,
+        false
+    ));
+    assert!(!is_enemy_foot_ik_active(
+        false,
+        EnemySpecies::Nurse,
+        false,
+        false,
+        false,
+        false
+    ));
+    assert!(!is_enemy_foot_ik_active(
+        true,
+        EnemySpecies::LyingFigure,
+        false,
+        false,
+        false,
+        false
+    ));
+    assert!(!is_enemy_foot_ik_active(
+        true,
+        EnemySpecies::Nurse,
+        true,
+        false,
+        false,
+        false
+    ));
+    assert!(!is_enemy_foot_ik_active(
+        true,
+        EnemySpecies::Nurse,
+        false,
+        true,
+        false,
+        false
+    ));
+    assert!(!is_enemy_foot_ik_active(
+        true,
+        EnemySpecies::Mannequin,
+        false,
+        false,
+        true,
+        false
+    ));
+    assert!(!is_enemy_foot_ik_active(
+        true,
+        EnemySpecies::PyramidHead,
+        false,
+        false,
+        false,
+        false
+    ));
 }

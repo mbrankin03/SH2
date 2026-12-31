@@ -139,6 +139,12 @@ pub(crate) struct AppState {
     pub static_contact_bvh: Option<sh2_core::presentation::StaticMapContactBvh>,
     /// Optional contact BVHs for resident companion indoor `2x2` `.map` rooms (`SH2-516`).
     pub companion_contact_bvhs: Vec<sh2_core::presentation::StaticMapContactBvh>,
+    /// Most recent `stageparts` visibility filter mirrored for CPU contact queries (`SH2-517`).
+    pub active_map_visibility_filter: Option<sh2_core::events::stageparts::MapPartVisibilityFilter>,
+    /// Per-enemy upright biped Foot IK solvers keyed by `enemy_id` (empty when disabled, `SH2-517`).
+    pub enemy_foot_ik_solvers: HashMap<u32, sh2_core::FootIkSolver>,
+    /// Scratch buffer holding post-writeback enemy pose matrices for presentation-only layers (`SH2-517`).
+    pub enemy_pose_ik_scratch: Vec<[[f32; 4]; 4]>,
     /// Multi-tile outdoor `.map` + `.cld` background streaming pool (`SH2-183`).
     pub outdoor_tile_pool: sh2_renderer::GpuOutdoorTilePool,
     /// Tracks which map source is currently loaded in `gpu_map` / `map_texture_bind_groups` (`SH2-181`).

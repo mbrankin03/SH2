@@ -109,7 +109,12 @@ pub(super) fn tick_and_render_combat_arena_3d(
         dt.as_secs_f32(),
         is_paused,
     );
-    skinning::evaluate_enemy_skinning(state, alpha);
+    let enemy_post_pose_dt = if !is_paused && ticks_processed > 0 {
+        1.0 / 60.0
+    } else {
+        0.0
+    };
+    skinning::evaluate_enemy_skinning_with_dt(state, alpha, enemy_post_pose_dt);
     state
         .campaign_npcs
         .evaluate_skinning(dt.as_secs_f32(), is_paused);

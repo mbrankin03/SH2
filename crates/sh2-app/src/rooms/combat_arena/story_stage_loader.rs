@@ -64,6 +64,7 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
         state.static_contact_bvh =
             build_contact_bvh.then(|| sh2_core::presentation::StaticMapContactBvh::from_map(&map));
         state.companion_contact_bvhs.clear();
+        state.enemy_foot_ik_solvers.clear();
         let assets =
             MapTierAssets::from_map_for_quality(&state.render_ctx, map, active_tex_quality);
         state.gpu_map = assets.gpu_map;

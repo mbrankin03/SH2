@@ -135,6 +135,7 @@ pub(super) fn load_test_room_into_state(state: &mut AppState, new_room: TestRoom
     state.static_contact_bvh =
         build_contact_bvh.then(|| sh2_core::presentation::StaticMapContactBvh::from_map(&new_map));
     state.companion_contact_bvhs.clear();
+    state.enemy_foot_ik_solvers.clear();
     let active_assets = crate::assets::MapTierAssets::from_map_for_quality(
         &state.render_ctx,
         new_map,

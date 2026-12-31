@@ -54,6 +54,7 @@ pub(super) fn sync_map_geo_visibility_overrides(
     if cutscene_active {
         if state.last_map_geo_vis_key != Some((true, None, 0, 0)) {
             state.last_map_geo_vis_key = Some((true, None, 0, 0));
+            state.active_map_visibility_filter = None;
             state.render_ctx.set_map_visibility_filter(None);
         }
         return;
@@ -76,6 +77,7 @@ pub(super) fn sync_map_geo_visibility_overrides(
     state.last_map_geo_vis_key = Some(key);
 
     let Some(stage) = act1_stage else {
+        state.active_map_visibility_filter = None;
         state.render_ctx.set_map_visibility_filter(None);
         return;
     };
@@ -93,6 +95,12 @@ pub(super) fn sync_map_geo_visibility_overrides(
         &mut flags_snapshot,
         &state.sim_core.scenario.puzzle_state,
     );
+    let mut list = sh2_core::events::stageparts::DisplayControlList::new();
+    for &(group_id, variant_state) in &snap.door_overrides {
+        list.entry(stage as u16, u16::from(group_id), i32::from(variant_state));
+    }
+    let filter = list.exec();
+    state.active_map_visibility_filter = (!filter.masks().is_empty()).then_some(filter);
     state
         .render_ctx
         .set_map_geo_overrides(stage as u16, &snap.door_overrides);

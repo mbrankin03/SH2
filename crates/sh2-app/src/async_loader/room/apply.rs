@@ -272,6 +272,7 @@ pub(crate) fn apply_prepared_room_load(
             state.map_texture_bind_groups = active_assets.texture_bind_groups;
             state.static_contact_bvh = primary_bvh;
             state.companion_contact_bvhs.clear();
+            state.enemy_foot_ik_solvers.clear();
             state.companion_gpu_maps = prepared
                 .companion_maps
                 .into_iter()

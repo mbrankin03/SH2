@@ -27,7 +27,7 @@ use crate::config::GameOptions;
 #[inline]
 #[must_use]
 pub const fn needs_static_contact_bvh(game: &GameOptions) -> bool {
-    game.enable_foot_ik
+    game.enable_foot_ik || game.enable_corpse_ragdoll
 }
 
 /// Compact linear SAH BVH built from a single retail `.map` file's non-degenerate

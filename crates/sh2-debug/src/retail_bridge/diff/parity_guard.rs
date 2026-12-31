@@ -273,6 +273,11 @@ pub fn validate_vanilla_parity_config(cfg: &AppConfig) -> Result<(), TraceDiffEr
         "game.enable_hit_reaction_springs"
     );
     check_eq!(
+        cfg.game.enable_corpse_ragdoll,
+        base.game.enable_corpse_ragdoll,
+        "game.enable_corpse_ragdoll"
+    );
+    check_eq!(
         cfg.game.enable_persistent_blood_decals,
         base.game.enable_persistent_blood_decals,
         "game.enable_persistent_blood_decals"

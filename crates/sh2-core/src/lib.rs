@@ -253,10 +253,11 @@ pub use modern_camera::{
 };
 pub use oled_care::OledCareState;
 pub use presentation::{
-    is_corpse_settle_eligible, is_hit_react_eligible, needs_static_contact_bvh,
-    visibility_filter_fingerprint, weapon_impulse_scale, Aabb, BvhNode, BvhStats, ContactBvhConfig,
-    ContactHit, CorpseAnchorSpec, CorpseSettleCache, CorpseSettleEntry, HitReactActorState,
-    HitReactRigSpec, HitReactSystem, StaticMapContactBvh, TriMeta,
+    is_corpse_settle_eligible, is_hit_react_eligible, is_ragdoll_eligible,
+    needs_static_contact_bvh, visibility_filter_fingerprint, weapon_impulse_scale, Aabb, BvhNode,
+    BvhStats, ContactBvhConfig, ContactHit, CorpseAnchorSpec, CorpseSettleCache, CorpseSettleEntry,
+    HitReactActorState, HitReactRigSpec, HitReactSystem, RagdollInstance, RagdollRigSpec,
+    RagdollState, RagdollSystem, StaticMapContactBvh, TriMeta,
 };
 pub use room_loader::{
     default_room_id_for_stage, resolve_room_id_for_stage_or_override, stage_room_descriptor,

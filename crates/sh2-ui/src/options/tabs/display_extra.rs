@@ -248,7 +248,15 @@ impl OptionsMenu {
                     "OFF (Original PS2)"
                 }),
             )),
-            23 if self.audio_pack_status.both_detected() => {
+            23 => Some((
+                "Corpse Ragdoll (Dead)",
+                Cow::Borrowed(if self.draft_config.game.enable_corpse_ragdoll {
+                    "ON (XPBD Opt-In)"
+                } else {
+                    "OFF (Original PS2)"
+                }),
+            )),
+            24 if self.audio_pack_status.both_detected() => {
                 Some(("Audio Pack", Cow::Borrowed(a.audio_pack_source.label())))
             }
             idx if idx == self.enhanced_credits_row_index() => {

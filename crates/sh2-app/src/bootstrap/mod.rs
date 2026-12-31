@@ -264,6 +264,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         enemy_foot_ik_solvers: std::collections::HashMap::new(),
         enemy_corpse_settle_cache: sh2_core::presentation::CorpseSettleCache::new(),
         enemy_hit_react_system: sh2_core::presentation::HitReactSystem::new(),
+        enemy_ragdoll_system: sh2_core::presentation::RagdollSystem::new(),
         enemy_pose_ik_scratch: Vec::new(),
         loaded_texture_quality: initial_tex_quality,
         loaded_sh2ee_world_fixes: initial_sh2ee_world_fixes,

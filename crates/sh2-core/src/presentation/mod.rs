@@ -9,6 +9,7 @@
 pub mod contact_bvh;
 pub mod corpse_settle;
 pub mod hit_react;
+pub mod ragdoll;
 
 pub use contact_bvh::{
     needs_static_contact_bvh, parse_base_room_id_from_map_name, Aabb, BvhNode, BvhStats,
@@ -26,4 +27,13 @@ pub use hit_react::{
     HitReactRigSpec, HitReactSystem, BASE_HIT_REACT_IMPULSE_RAD_PER_SEC, HIT_REACT_REF_AP,
     HIT_REACT_REF_SP, MAX_HIT_REACT_BONES, MAX_HIT_REACT_PITCH_RAD, MAX_HIT_REACT_SWAY_RAD,
     MAX_HIT_REACT_WEAPON_SCALE,
+};
+pub use ragdoll::{
+    is_ragdoll_eligible, RagdollConeSpec, RagdollHingeSpec, RagdollInstance, RagdollParticleSpec,
+    RagdollRigSpec, RagdollState, RagdollSystem, RagdollWeldSpec, RAGDOLL_CLD_PROBE_DOWN_MM,
+    RAGDOLL_CLD_PROBE_UP_MM, RAGDOLL_FIXED_DT_SECS, RAGDOLL_GRAVITY_MM_S2,
+    RAGDOLL_GROUND_FRICTION_KEEP, RAGDOLL_HARD_SLEEP_SECS, RAGDOLL_MAX_ACTIVE_DESKTOP,
+    RAGDOLL_MAX_ACTIVE_LOW_RAM, RAGDOLL_MAX_CLD_BVH_DELTA_MM, RAGDOLL_MAX_PARTICLES,
+    RAGDOLL_MAX_SPEED_MM_S, RAGDOLL_MAX_STEPS_PER_FRAME, RAGDOLL_SLEEP_SPEED_EPS_MM_S,
+    RAGDOLL_SLEEP_TICKS, RAGDOLL_SUBSTEPS, RAGDOLL_TELEPORT_REINIT_MM,
 };

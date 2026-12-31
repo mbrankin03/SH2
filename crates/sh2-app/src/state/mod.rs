@@ -147,6 +147,8 @@ pub(crate) struct AppState {
     pub enemy_corpse_settle_cache: sh2_core::presentation::CorpseSettleCache,
     /// Per-enemy presentation-only analytical hit-reaction springs keyed by `enemy_id` (`SH2-519`).
     pub enemy_hit_react_system: sh2_core::presentation::HitReactSystem,
+    /// Per-enemy opt-in XPBD dead-biped ragdoll solver keyed by `enemy_id` (`SH2-520`).
+    pub enemy_ragdoll_system: sh2_core::presentation::RagdollSystem,
     /// Scratch buffer holding post-writeback enemy pose matrices for presentation-only layers (`SH2-517`).
     pub enemy_pose_ik_scratch: Vec<[[f32; 4]; 4]>,
     /// Multi-tile outdoor `.map` + `.cld` background streaming pool (`SH2-183`).

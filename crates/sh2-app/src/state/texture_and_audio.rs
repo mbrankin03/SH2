@@ -105,6 +105,7 @@ impl AppState {
                 self.map_texture_bind_groups = assets.texture_bind_groups;
             }
             ActiveMapSource::Campaign => {
+                let mut clear_post_pose = false;
                 if let Some((ref manifest, ref mut loaded_q)) = self.campaign_loaded_room {
                     if *loaded_q != quality || fixes_changed {
                         // For outdoor streamed stages with resident tiles in `outdoor_tile_pool`,
@@ -144,9 +145,7 @@ impl AppState {
                                 } else {
                                     Vec::new()
                                 };
-                                self.enemy_foot_ik_solvers.clear();
-                                self.enemy_corpse_settle_cache.clear();
-                                self.enemy_pose_ik_scratch.clear();
+                                clear_post_pose = true;
                                 let assets = MapTierAssets::from_map_for_quality(
                                     &self.render_ctx,
                                     map,
@@ -169,6 +168,9 @@ impl AppState {
                         }
                         *loaded_q = quality;
                     }
+                }
+                if clear_post_pose {
+                    self.clear_enemy_post_pose_caches();
                 }
             }
         }

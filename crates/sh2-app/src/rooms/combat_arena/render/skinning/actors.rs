@@ -190,6 +190,18 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
         .original_config
         .game
         .enable_hit_reaction_springs;
+    let enable_corpse_ragdoll = state
+        .menu_ctrl
+        .options_menu
+        .original_config
+        .game
+        .enable_corpse_ragdoll;
+    let low_ram_mode = state
+        .menu_ctrl
+        .options_menu
+        .original_config
+        .video
+        .handheld_low_ram_mode;
     let cutscene_active = state
         .drama_demo_session
         .as_ref()
@@ -201,7 +213,9 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
                     | sh2_core::campaign::CampaignPhase::FmvPlayback { .. }
             )
         });
-    let post_pose_dt = if (enable_enemy_foot_ik || enable_hit_react) && !cutscene_active {
+    let post_pose_dt = if (enable_enemy_foot_ik || enable_hit_react || enable_corpse_ragdoll)
+        && !cutscene_active
+    {
         step_dt
     } else {
         0.0
@@ -209,6 +223,7 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
     let mut foot_ik_solvers = std::mem::take(&mut state.enemy_foot_ik_solvers);
     let mut corpse_settle_cache = std::mem::take(&mut state.enemy_corpse_settle_cache);
     let mut hit_react_system = std::mem::take(&mut state.enemy_hit_react_system);
+    let mut ragdoll_system = std::mem::take(&mut state.enemy_ragdoll_system);
     let mut pose_ik_scratch = std::mem::take(&mut state.enemy_pose_ik_scratch);
     let collision_world = std::mem::take(&mut state.sim_core.collision);
     let mut enemies = std::mem::take(&mut state.combat_arena.ai.enemies);
@@ -357,12 +372,14 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
                             .map(glam::Mat4::from_cols_array_2d),
                     );
                 }
-                // Presentation-only post-writeback layer (`SH2-517`..`SH2-519`): strictly updates
+                // Presentation-only post-writeback layer (`SH2-517`..`SH2-520`): strictly updates
                 // `slot` skinning & shadow matrices without touching `EnemyActor::world_bone_matrices`.
-                if enable_enemy_foot_ik || enable_hit_react {
+                if enable_enemy_foot_ik || enable_hit_react || enable_corpse_ragdoll {
                     super::post_pose::apply_enemy_post_pose_modifiers(
                         enable_enemy_foot_ik,
                         enable_hit_react,
+                        enable_corpse_ragdoll,
+                        low_ram_mode,
                         super::post_pose::EnemyPostPoseGate {
                             enemy_id,
                             species: enemy_species,
@@ -387,6 +404,7 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
                         &mut foot_ik_solvers,
                         &mut corpse_settle_cache,
                         &mut hit_react_system,
+                        &mut ragdoll_system,
                         slot,
                     );
                 }
@@ -402,6 +420,7 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
     state.enemy_foot_ik_solvers = foot_ik_solvers;
     state.enemy_corpse_settle_cache = corpse_settle_cache;
     state.enemy_hit_react_system = hit_react_system;
+    state.enemy_ragdoll_system = ragdoll_system;
     state.enemy_pose_ik_scratch = pose_ik_scratch;
     state.skinned_enemies_scratch = skinned_scratch;
     state.skinned_enemies_count = out_idx;

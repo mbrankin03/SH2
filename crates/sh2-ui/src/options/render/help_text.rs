@@ -279,6 +279,9 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Enhanced, "Hit-Reaction Springs") => {
             "Presentation-only damped hit-reaction flinch impulses (Native) vs Original PS2"
         }
+        (OptionsTab::Enhanced, "Corpse Ragdoll (Dead)") => {
+            "Opt-in XPBD ragdoll settling strictly for dead nse/xoo/scu/mkn corpses (OFF default)"
+        }
         (OptionsTab::Enhanced, "Persistent Blood Decals") => {
             "Preserve & coagulate floor blood pools/footprints across rooms (Native) vs PS2 blood_clear"
         }

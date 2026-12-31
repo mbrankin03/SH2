@@ -249,10 +249,14 @@ fn retail_ps125_meets_memory_and_build_budget() {
     let bvh = StaticMapContactBvh::from_map(&map);
     let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
     let stats = bvh.stats();
-
+    assert_eq!(stats.triangle_count, 14_059);
+    assert_eq!(stats.cutout_tris_skipped, 8_659);
+    assert_eq!(stats.degenerate_tris_skipped, 3);
     assert!(
-        stats.triangle_count > 10_000,
-        "unexpectedly small ps125 tri count"
+        bvh.max_depth() < super::types::MAX_BVH_STACK_DEPTH,
+        "ps125 BVH depth {} exceeded stack cap {}",
+        bvh.max_depth(),
+        super::types::MAX_BVH_STACK_DEPTH
     );
     assert!(
         stats.resident_bytes < 1_500_000,
@@ -319,6 +323,7 @@ fn retail_hp37_variant_0x201_filters_dynamically() {
 #[test]
 fn hybrid_ground_height_and_segment_raycast_work_with_cld_clamp() {
     use crate::collision::CollisionWorld;
+    use sh2_assets::formats::cld::FloorTriangle;
 
     let mut map = empty_map("ap01.map");
     map.materials.push(mat(0));
@@ -330,9 +335,119 @@ fn hybrid_ground_height_and_segment_raycast_work_with_cld_clamp() {
         .expect("segment raycast should hit y=120");
     assert!((seg_hit.point.y - 120.0).abs() < 1e-3);
 
+    // Empty .cld falls back cleanly to BVH.
     let empty_cld = CollisionWorld::new();
     let (h, n) = hybrid_ground_height(&empty_cld, Some(&bvh), None, (0.0, 0.0), 0.0, 300.0, 200.0)
         .expect("hybrid query should fall back to BVH when .cld has no floor");
     assert!((h - 120.0).abs() < 1e-3);
     assert!(n.y <= 0.0);
+
+    // Real .cld floor at y = 200: BVH delta = 80 mm <= 100 mm prefers BVH (y = 120);
+    // delta = 80 mm > 50 mm clamps safely back to .cld (y = 200).
+    let mut cld = CollisionWorld::new();
+    cld.floors.push(FloorTriangle::new(
+        [
+            [-600.0, 200.0, -600.0],
+            [600.0, 200.0, -600.0],
+            [600.0, 200.0, 600.0],
+        ],
+        0,
+    ));
+    cld.floors.push(FloorTriangle::new(
+        [
+            [-600.0, 200.0, -600.0],
+            [600.0, 200.0, 600.0],
+            [-600.0, 200.0, 600.0],
+        ],
+        0,
+    ));
+    let (prefer_bvh, _) =
+        hybrid_ground_height(&cld, Some(&bvh), None, (0.0, 0.0), -100.0, 400.0, 100.0)
+            .expect("hybrid hit within delta");
+    assert!((prefer_bvh - 120.0).abs() < 1e-3);
+
+    let (clamped_cld, _) =
+        hybrid_ground_height(&cld, Some(&bvh), None, (0.0, 0.0), -100.0, 400.0, 50.0)
+            .expect("hybrid hit outside delta");
+    assert!((clamped_cld - 200.0).abs() < 1e-3);
+}
+
+#[test]
+fn vertical_raycast_hits_exact_aabb_xz_boundaries_without_nan() {
+    let mut map = empty_map("ap01.map");
+    map.materials.push(mat(0));
+    map.batches
+        .push(quad_batch(BatchGroup::Opaque, 0, 0x0000, 10.0));
+    let bvh = StaticMapContactBvh::from_map(&map);
+
+    for (x, z) in [
+        (-500.0_f32, -500.0_f32),
+        (500.0, -500.0),
+        (500.0, 500.0),
+        (-500.0, 500.0),
+        (-500.0, 0.0),
+        (500.0, 0.0),
+        (0.0, -500.0),
+        (0.0, 500.0),
+    ] {
+        let hit = bvh
+            .raycast_vertical(x, -50.0, 50.0, z, None)
+            .unwrap_or_else(|| panic!("missed exact AABB boundary ({x}, {z})"));
+        assert!((hit.point.y - 10.0).abs() < 1e-3);
+    }
+}
+
+#[test]
+fn skewed_geometry_stays_within_stack_depth_with_zero_dropped_tris() {
+    let mut map = empty_map("ap01.map");
+    map.materials.push(mat(0));
+    let mut positions = Vec::new();
+    let mut indices = Vec::new();
+    let n = 160usize;
+    let mut centers = Vec::with_capacity(n);
+    for i in 0..n {
+        let x0 = (1.07_f32).powi(i as i32) * 10.0;
+        let x1 = x0 + 10.0;
+        let base = positions.len() as u32;
+        positions.push([x0, 0.0, -10.0]);
+        positions.push([x1, 0.0, -10.0]);
+        positions.push([x0, 0.0, 10.0]);
+        indices.push(base);
+        indices.push(base + 1);
+        indices.push(base + 2);
+        centers.push((x0 + 2.0, 0.0));
+    }
+    let count = positions.len();
+    map.batches.push(MapBatch {
+        group: BatchGroup::Opaque,
+        material_index: 0,
+        geo_id: 0,
+        bounds_min: [0.0, 0.0, -5.0],
+        bounds_max: [1e12, 0.0, 5.0],
+        positions,
+        uvs: vec![[0.0, 0.0]; count],
+        colors: vec![[255; 4]; count],
+        normals: vec![[0.0, -1.0, 0.0]; count],
+        indices,
+    });
+    let bvh = StaticMapContactBvh::from_map_with_config(
+        &map,
+        ContactBvhConfig {
+            max_leaf_tris: 1,
+            sah_bins: 12,
+        },
+    );
+    assert_eq!(bvh.triangle_count(), n);
+    assert!(
+        bvh.max_depth() < super::types::MAX_BVH_STACK_DEPTH,
+        "skewed tree depth {} exceeded stack cap {}",
+        bvh.max_depth(),
+        super::types::MAX_BVH_STACK_DEPTH
+    );
+    for (idx, (cx, cz)) in centers.iter().enumerate() {
+        assert!(
+            bvh.raycast_vertical(*cx, -10.0, 10.0, *cz, None).is_some(),
+            "triangle {idx} at x={cx} was dropped by BVH traversal"
+        );
+    }
 }

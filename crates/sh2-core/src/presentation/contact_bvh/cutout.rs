@@ -1,6 +1,11 @@
 //! Zero-allocation block-level binary alpha-cutout detector for `.map` `BatchGroup::Opaque`
 //! materials (`sh2pc.exe` `FUN_005b4cc0` `0x005b4cc0`: `D3DRS_ALPHATESTENABLE = 1`,
-//! `D3DCMP_GREATER`, `D3DRS_ALPHAREF = 0`; `crates/sh2-renderer/src/pipeline/msaa.rs:102`).
+//! `D3DCMP_GREATER`, `D3DRS_ALPHAREF = 0`, disabled when `FUN_005b2ce0() == 2`;
+//! `crates/sh2-renderer/src/pipeline/msaa.rs:102`).
+//!
+//! Note: `KIND_DXT4` is treated conservatively with the BC3 alpha block decoder (grime-glass
+//! roughness textures normally belong to `BatchGroup::Transparent` or carry non-zero clamped
+//! alpha).
 
 use sh2_assets::formats::map::{MapFile, MapTexture};
 

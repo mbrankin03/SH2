@@ -48,6 +48,10 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
         && sh2_core::presentation::needs_static_contact_bvh(
             &state.menu_ctrl.options_menu.original_config.game,
         );
+    if !build_contact_bvh {
+        state.static_contact_bvh = None;
+        state.companion_contact_bvhs.clear();
+    }
 
     // 1. Load ONLY the active `WorldTextureQuality` tier for the retail `.map` (`SH2-181`, `SH2-270`),
     //    falling back gracefully to `find_map_file_for_room_for_quality_with_fixes` if the retail rip is absent.

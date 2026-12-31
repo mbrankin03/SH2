@@ -30,17 +30,36 @@ fn is_tri_visible(
     }
 }
 
-/// Slab ray-AABB intersection returning entry distance `t_min >= 0.0` (clamped) when hit within
-/// `[0.0, max_t]`.
+/// Slab ray-AABB intersection handling parallel axes (`|dir[axis]| <= 1e-12`) explicitly so
+/// boundary hits (`origin == bounds_min` or `origin == bounds_max`) never produce `0.0 * inf = NaN`.
 #[inline]
-fn ray_aabb_dist(origin: Vec3, inv_dir: Vec3, node: &BvhNode, max_t: f32) -> Option<f32> {
-    let min = Vec3::from_array(node.bounds_min);
-    let max = Vec3::from_array(node.bounds_max);
-    let t1 = (min - origin) * inv_dir;
-    let t2 = (max - origin) * inv_dir;
-    let tmin = t1.min(t2).max_element().max(0.0);
-    let tmax = t1.max(t2).min_element();
-    (tmax >= tmin && tmin <= max_t).then_some(tmin)
+fn ray_aabb_dist(origin: Vec3, dir: Vec3, node: &BvhNode, max_t: f32) -> Option<f32> {
+    let mut tmin = 0.0_f32;
+    let mut tmax = max_t;
+    for axis in 0..3 {
+        let d = dir[axis];
+        let o = origin[axis];
+        let bmin = node.bounds_min[axis];
+        let bmax = node.bounds_max[axis];
+        if d.abs() <= 1e-12 {
+            if o < bmin || o > bmax {
+                return None;
+            }
+            continue;
+        }
+        let inv = 1.0 / d;
+        let mut t1 = (bmin - o) * inv;
+        let mut t2 = (bmax - o) * inv;
+        if t1 > t2 {
+            std::mem::swap(&mut t1, &mut t2);
+        }
+        tmin = tmin.max(t1);
+        tmax = tmax.min(t2);
+        if tmax < tmin {
+            return None;
+        }
+    }
+    Some(tmin)
 }
 
 /// Double-sided Möller-Trumbore ray-triangle intersection returning `(t, raw_unit_normal)`.
@@ -72,7 +91,7 @@ fn ray_triangle_intersect(
         return None;
     }
     let t = e2.dot(qvec) * inv_det;
-    if t < 0.0 || t > max_t {
+    if !(0.0..=max_t).contains(&t) {
         return None;
     }
     let normal = e1.cross(e2).normalize_or_zero();
@@ -180,24 +199,6 @@ impl StaticMapContactBvh {
         orient_normal_up: bool,
         visibility_filter: Option<&MapPartVisibilityFilter>,
     ) -> Option<ContactHit> {
-        let inv_dir = Vec3::new(
-            if dir.x.abs() > 1e-12 {
-                1.0 / dir.x
-            } else {
-                f32::INFINITY
-            },
-            if dir.y.abs() > 1e-12 {
-                1.0 / dir.y
-            } else {
-                f32::INFINITY
-            },
-            if dir.z.abs() > 1e-12 {
-                1.0 / dir.z
-            } else {
-                f32::INFINITY
-            },
-        );
-
         let mut stack = [0u32; MAX_BVH_STACK_DEPTH];
         let mut sp = 1usize;
         let mut best_hit: Option<ContactHit> = None;
@@ -205,7 +206,7 @@ impl StaticMapContactBvh {
         while sp > 0 {
             sp -= 1;
             let node = &self.nodes[stack[sp] as usize];
-            if ray_aabb_dist(origin, inv_dir, node, best_t).is_none() {
+            if ray_aabb_dist(origin, dir, node, best_t).is_none() {
                 continue;
             }
             if node.is_leaf() {
@@ -236,32 +237,35 @@ impl StaticMapContactBvh {
                         });
                     }
                 }
-            } else if sp + 2 <= MAX_BVH_STACK_DEPTH {
-                let left_idx = node.left_or_first;
-                let right_idx = left_idx + 1;
-                let d_left = ray_aabb_dist(origin, inv_dir, &self.nodes[left_idx as usize], best_t);
-                let d_right =
-                    ray_aabb_dist(origin, inv_dir, &self.nodes[right_idx as usize], best_t);
-                match (d_left, d_right) {
-                    (Some(dl), Some(dr)) => {
-                        if dl <= dr {
-                            stack[sp] = right_idx;
-                            stack[sp + 1] = left_idx;
-                        } else {
-                            stack[sp] = left_idx;
-                            stack[sp + 1] = right_idx;
+            } else {
+                debug_assert!(sp + 2 <= MAX_BVH_STACK_DEPTH);
+                if sp + 2 <= MAX_BVH_STACK_DEPTH {
+                    let left_idx = node.left_or_first;
+                    let right_idx = left_idx + 1;
+                    let d_left = ray_aabb_dist(origin, dir, &self.nodes[left_idx as usize], best_t);
+                    let d_right =
+                        ray_aabb_dist(origin, dir, &self.nodes[right_idx as usize], best_t);
+                    match (d_left, d_right) {
+                        (Some(dl), Some(dr)) => {
+                            if dl <= dr {
+                                stack[sp] = right_idx;
+                                stack[sp + 1] = left_idx;
+                            } else {
+                                stack[sp] = left_idx;
+                                stack[sp + 1] = right_idx;
+                            }
+                            sp += 2;
                         }
-                        sp += 2;
+                        (Some(_), None) => {
+                            stack[sp] = left_idx;
+                            sp += 1;
+                        }
+                        (None, Some(_)) => {
+                            stack[sp] = right_idx;
+                            sp += 1;
+                        }
+                        (None, None) => {}
                     }
-                    (Some(_), None) => {
-                        stack[sp] = left_idx;
-                        sp += 1;
-                    }
-                    (None, Some(_)) => {
-                        stack[sp] = right_idx;
-                        sp += 1;
-                    }
-                    (None, None) => {}
                 }
             }
         }
@@ -278,7 +282,7 @@ impl StaticMapContactBvh {
         visibility_filter: Option<&MapPartVisibilityFilter>,
         out: &mut Vec<ContactHit>,
     ) {
-        if self.nodes.is_empty() || radius <= 0.0 {
+        if self.nodes.is_empty() || !radius.is_finite() || radius <= 0.0 {
             return;
         }
         let radius_sq = radius * radius;

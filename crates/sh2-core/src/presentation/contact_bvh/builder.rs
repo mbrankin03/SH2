@@ -198,11 +198,15 @@ fn build_sah_bvh(
         tri_count: 0,
     });
 
-    // Stack items: (node_index, start, count).
+    // Stack items: (node_index, start, count, depth).
+    // Hard depth cap (`MAX_BVH_STACK_DEPTH - 2`) guarantees iterative traversal with `[u32; 64]`
+    // never drops child nodes, switching to balanced median splits once depth >= 40 (`native-upgrade`).
+    const BALANCED_MEDIAN_DEPTH: usize = 40;
+    let max_build_depth = super::types::MAX_BVH_STACK_DEPTH - 2;
     let mut stack = Vec::with_capacity(super::types::MAX_BVH_STACK_DEPTH);
-    stack.push((0usize, 0usize, infos.len()));
+    stack.push((0usize, 0usize, infos.len(), 0usize));
 
-    while let Some((node_idx, start, count)) = stack.pop() {
+    while let Some((node_idx, start, count, depth)) = stack.pop() {
         let mut node_bounds = Aabb::EMPTY;
         let mut centroid_bounds = Aabb::EMPTY;
         for info in &infos[start..start + count] {
@@ -213,29 +217,36 @@ fn build_sah_bvh(
         nodes[node_idx].bounds_min = node_bounds.min.to_array();
         nodes[node_idx].bounds_max = node_bounds.max.to_array();
 
-        if count <= max_leaf {
+        if count <= max_leaf || depth >= max_build_depth {
             nodes[node_idx].left_or_first = start as u32;
             nodes[node_idx].tri_count = count as u32;
             continue;
         }
 
-        let Some((best_axis, best_split_val)) = find_best_sah_split(
-            &infos[start..start + count],
-            node_bounds,
-            centroid_bounds,
-            bin_count,
-            count,
-        ) else {
-            nodes[node_idx].left_or_first = start as u32;
-            nodes[node_idx].tri_count = count as u32;
-            continue;
-        };
-
-        let mid_rel = partition_slice(&mut infos[start..start + count], best_axis, best_split_val);
-        let mid_rel = if mid_rel == 0 || mid_rel == count {
-            count / 2
+        let mid_rel = if depth >= BALANCED_MEDIAN_DEPTH {
+            let axis = centroid_bounds.longest_axis();
+            let mid = count / 2;
+            infos[start..start + count]
+                .select_nth_unstable_by(mid, |a, b| a.centroid[axis].total_cmp(&b.centroid[axis]));
+            mid
         } else {
-            mid_rel
+            let Some((best_axis, best_split_val)) = find_best_sah_split(
+                &infos[start..start + count],
+                node_bounds,
+                centroid_bounds,
+                bin_count,
+                count,
+            ) else {
+                nodes[node_idx].left_or_first = start as u32;
+                nodes[node_idx].tri_count = count as u32;
+                continue;
+            };
+            let p = partition_slice(&mut infos[start..start + count], best_axis, best_split_val);
+            if p == 0 || p == count {
+                count / 2
+            } else {
+                p
+            }
         };
 
         let left_idx = nodes.len();
@@ -251,8 +262,8 @@ fn build_sah_bvh(
         nodes[node_idx].left_or_first = left_idx as u32;
         nodes[node_idx].tri_count = 0;
 
-        stack.push((left_idx + 1, start + mid_rel, count - mid_rel));
-        stack.push((left_idx, start, mid_rel));
+        stack.push((left_idx + 1, start + mid_rel, count - mid_rel, depth + 1));
+        stack.push((left_idx, start, mid_rel, depth + 1));
     }
 
     nodes.shrink_to_fit();

@@ -106,4 +106,24 @@ impl StaticMapContactBvh {
     pub fn triangle_count(&self) -> usize {
         self.indices.len()
     }
+
+    /// Computes maximum root-to-leaf tree depth (guaranteed `< MAX_BVH_STACK_DEPTH`).
+    #[cfg(test)]
+    pub(super) fn max_depth(&self) -> usize {
+        if self.nodes.is_empty() {
+            return 0;
+        }
+        let mut stack = vec![(0usize, 1usize)];
+        let mut max_d = 0usize;
+        while let Some((idx, depth)) = stack.pop() {
+            max_d = max_d.max(depth);
+            let node = &self.nodes[idx];
+            if !node.is_leaf() {
+                let left = node.left_or_first as usize;
+                stack.push((left, depth + 1));
+                stack.push((left + 1, depth + 1));
+            }
+        }
+        max_d
+    }
 }

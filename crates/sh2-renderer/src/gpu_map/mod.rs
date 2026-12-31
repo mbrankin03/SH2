@@ -256,15 +256,7 @@ impl GpuMap {
     /// `EvRoomInit` `0x005a1350` room `0x03`).
     #[must_use]
     pub fn parse_base_room_id_from_map_name(name: &str) -> u16 {
-        let file_name = name.rsplit(['/', '\\']).next().unwrap_or(name);
-        let stem = file_name
-            .strip_suffix(".map")
-            .or_else(|| file_name.strip_suffix(".MAP"))
-            .unwrap_or(file_name);
-        let digits_start = stem
-            .rfind(|c: char| !c.is_ascii_digit())
-            .map_or(0, |idx| idx + 1);
-        stem[digits_start..].parse::<u16>().unwrap_or(0)
+        sh2_core::presentation::parse_base_room_id_from_map_name(name)
     }
 
     /// Compiles a parsed [`MapFile`] into consolidated GPU-resident vertex and index buffers,

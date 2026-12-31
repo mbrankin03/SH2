@@ -240,6 +240,10 @@ pub(crate) fn apply_prepared_room_load(
         && sh2_core::presentation::needs_static_contact_bvh(
             &state.menu_ctrl.options_menu.original_config.game,
         );
+    if manifest.is_outdoor || !build_contact_bvh {
+        state.static_contact_bvh = None;
+        state.companion_contact_bvhs.clear();
+    }
     // Defer outdoor primary tile registration into `seed_prepared_tile` below so `OutdoorTextureCache`
     // owns and deduplicates all initial `2×2` outdoor tile textures immediately (`SH2-456`).
     let mut deferred_outdoor_primary: Option<PreparedMapAssets> = None;

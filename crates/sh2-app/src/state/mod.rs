@@ -2,6 +2,7 @@
 
 mod assets_cache;
 mod bgm_routing;
+pub(crate) mod contact_bvh;
 mod hud_and_cursor;
 pub(crate) mod menu_cursor;
 mod room_exit;

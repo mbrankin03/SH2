@@ -29,6 +29,39 @@ pub(crate) fn step_prepared_texture_reload_upload(
                 _ => true,
             };
         if map_still_matches {
+            let build_contact_bvh = match state.active_map_source {
+                ActiveMapSource::TestRoom(room) => {
+                    crate::state::contact_bvh::is_indoor_test_room(room)
+                }
+                #[cfg(feature = "dev-tools")]
+                ActiveMapSource::StoryCheckpoint(cp_idx) => {
+                    let cp =
+                        &crate::rooms::combat_arena::story_progression_3d::STORY_3D_CHECKPOINTS
+                            [cp_idx
+                                % crate::rooms::combat_arena::story_progression_3d::STORY_3D_CHECKPOINT_COUNT];
+                    crate::rooms::combat_arena::story_stage_loader::is_indoor_story_checkpoint_room(
+                        cp.room_id,
+                    )
+                }
+                ActiveMapSource::Campaign => state
+                    .campaign_loaded_room
+                    .as_ref()
+                    .is_some_and(|(m, _)| !m.is_outdoor),
+                ActiveMapSource::None => false,
+            } && sh2_core::presentation::needs_static_contact_bvh(
+                &state.menu_ctrl.options_menu.original_config.game,
+            );
+            state.static_contact_bvh = build_contact_bvh
+                .then(|| sh2_core::presentation::StaticMapContactBvh::from_map(&prep_map.map_file));
+            state.companion_contact_bvhs = if build_contact_bvh {
+                prepared
+                    .indoor_companion_maps
+                    .iter()
+                    .map(|c| sh2_core::presentation::StaticMapContactBvh::from_map(&c.map_file))
+                    .collect()
+            } else {
+                Vec::new()
+            };
             let assets = prep_map.upload_to_gpu(&state.render_ctx);
             state.gpu_map = assets.gpu_map;
             state.map_texture_bind_groups = assets.texture_bind_groups;

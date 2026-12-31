@@ -13,6 +13,9 @@ pub const RAGDOLL_MAX_PARTICLES: usize = 24;
 /// Fixed simulation timestep matching SH2's 60 Hz tick (`1 / 60 s`, `math-derived`).
 pub const RAGDOLL_FIXED_DT_SECS: f32 = 1.0 / 60.0;
 
+/// Maximum fixed 60 Hz catch-up steps executed per render frame (`4`, `native-upgrade`, `SH2-520`).
+pub const RAGDOLL_MAX_STEPS_PER_FRAME: usize = 4;
+
 /// XPBD substeps per 60 Hz tick (`h = 1 / 240 s`, `native-upgrade`, `docs/13` §5.3).
 pub const RAGDOLL_SUBSTEPS: usize = 4;
 
@@ -49,8 +52,10 @@ pub const RAGDOLL_CLD_PROBE_DOWN_MM: f32 = 750.0;
 /// `PlayerSetHeight` `0x00107aa0`).
 pub const RAGDOLL_MAX_CLD_BVH_DELTA_MM: f32 = 250.0;
 
-/// Tangential velocity retained on ground contact per substep (`0.35`, `native-upgrade`, `SH2-520`).
-pub const RAGDOLL_GROUND_FRICTION_KEEP: f32 = 0.35;
+/// Tangential velocity retained **once per 60 Hz tick** on ground contact (`0.78`,
+/// `native-upgrade`, `SH2-520`) so corpses slide and drape naturally across stairs before settling
+/// rather than gluing immediately (`0.35^4 = 0.015`).
+pub const RAGDOLL_GROUND_FRICTION_KEEP: f32 = 0.78;
 
 /// Maximum particle linear speed in mm/s (`2.5 m/s`, `native-upgrade`, `SH2-520`) preventing
 /// explosive rebound impulses after resolving deep initial contact overlaps.
@@ -87,12 +92,14 @@ pub struct RagdollWeldSpec {
     pub lower_particle: u8,
     /// Upper-body root particle index (always `1`).
     pub upper_particle: u8,
-    /// Maximum swing angle between upper-root spine and lower-root reference axis (`rad`).
+    /// First spine particle attached to `upper_particle` (`b02`, particle `2` on all 4 rigs).
+    pub spine_child_particle: u8,
+    /// Maximum waist swing angle between upper spine and pelvis frame (`rad`, `docs/13` §4.3).
     pub max_swing_rad: f32,
 }
 
-/// Swing-cone limit constraining segment `(parent -> child)` around its rest direction relative to
-/// `ref_parent -> parent` (`native-upgrade`, `SH2-520`).
+/// Swing-cone limit constraining segment `(parent -> child)` around its anatomical rest direction
+/// relative to `ref_parent -> parent` (`native-upgrade`, `SH2-520`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RagdollConeSpec {
     /// Reference grandparent particle index (`255` uses world-init axis).
@@ -105,7 +112,11 @@ pub struct RagdollConeSpec {
     pub max_swing_rad: f32,
 }
 
-/// Knee/elbow flexion angle limit preventing folding past `max_bend_rad` (`0°..135°`, `docs/13` §4.3).
+/// Directional anatomical hinge limit clamping flexion to `[0°, max_bend_rad]` (`0°..135°`,
+/// no backward hyperextension, `docs/13` §4.3).
+///
+/// Flexion direction is computed live as `((pos[side_r] - pos[side_l]) × u) * bend_sign`, so the
+/// constraint stays immune to standing/prone/supine/yawed poses and left/right mirroring.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RagdollHingeSpec {
     /// Proximal segment start particle (hip / shoulder).
@@ -114,6 +125,12 @@ pub struct RagdollHingeSpec {
     pub joint: u8,
     /// Distal segment end particle (ankle / wrist).
     pub distal: u8,
+    /// Left lateral reference particle defining the actor's right axis (`hip_L` / `shoulder_L`).
+    pub side_l: u8,
+    /// Right lateral reference particle defining the actor's right axis (`hip_R` / `shoulder_R`).
+    pub side_r: u8,
+    /// Sign selecting flexion hemisphere: `-1.0` for knees (backward), `+1.0` for elbows (forward).
+    pub bend_sign: f32,
     /// Maximum anatomical bend angle from straight line in radians (`3π/4 = 135°`).
     pub max_bend_rad: f32,
 }
@@ -154,7 +171,7 @@ pub struct RagdollInstance {
     pub velocities: [Vec3; RAGDOLL_MAX_PARTICLES],
     /// Exact structural bone rest lengths captured from the unmodified `DEAD` pose (`mm`).
     pub rest_lengths: [f32; RAGDOLL_MAX_PARTICLES],
-    /// Unit world direction from each particle to its parent at initialization (swing fallback).
+    /// Unit world direction from each particle's parent to this particle at initialization.
     pub rest_parent_dirs: [Vec3; RAGDOLL_MAX_PARTICLES],
     /// Initial world-space quaternion for every bone in the `.mdl` skeleton.
     pub initial_bone_quats: Vec<Quat>,
@@ -162,12 +179,20 @@ pub struct RagdollInstance {
     pub initial_bone_rel_mats: Vec<Mat4>,
     /// Primary child particle index used to derive bone orientation (`255` = leaf).
     pub orient_child_particle: [u8; RAGDOLL_MAX_PARTICLES],
-    /// Unit world vector from particle bone to orientation child at initialization.
+    /// Secondary child particle index for orthonormal 2-child hub bases (pelvis/chest, `255` = none).
+    pub orient_sec_child_particle: [u8; RAGDOLL_MAX_PARTICLES],
+    /// Unit world vector from particle bone to primary orientation child at initialization.
     pub rest_orient_dirs: [Vec3; RAGDOLL_MAX_PARTICLES],
+    /// Unit world secondary axis vector for 2-child hubs at initialization.
+    pub rest_orient_sec_dirs: [Vec3; RAGDOLL_MAX_PARTICLES],
+    /// Rest unit direction of `spine_child_particle` relative to pelvis orthonormal basis.
+    pub rest_waist_local_dir: Vec3,
     /// Precomputed mapping from `.mdl` bone index -> particle index (`255` = rigid follower).
     pub bone_to_particle: Vec<u8>,
     /// Number of active particles in this instance (`rig.particles.len()`).
     pub particle_count: usize,
+    /// Fixed `1/60 s` step accumulator (`s`) keeping 30/60/120 Hz simulation rates identical.
+    pub step_accum_secs: f32,
     /// Total accumulated active simulation time (`s`, hard cap `3.0 s`).
     pub elapsed_secs: f32,
     /// Consecutive 60 Hz ticks below `RAGDOLL_SLEEP_SPEED_EPS_MM_S`.
@@ -176,6 +201,8 @@ pub struct RagdollInstance {
     pub substep_count: u32,
     /// Last `MapPartVisibilityFilter` fingerprint observed while active/settled.
     pub filter_fingerprint: u64,
+    /// Whether a [`super::StaticMapContactBvh`] was present at initialization (mid-room rebuild guard).
+    pub had_bvh: bool,
     /// Actor root XYZ (`mm`) at initialization for teleport invalidation.
     pub actor_pos_mm: [f32; 3],
     /// Actor yaw (`rad`) at initialization.

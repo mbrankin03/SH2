@@ -205,26 +205,38 @@ const NSE_HINGES: &[RagdollHingeSpec] = &[
         proximal: 7,
         joint: 8,
         distal: 9,
+        side_l: 7,
+        side_r: 10,
+        bend_sign: -1.0,
         max_bend_rad: MAX_HINGE_BEND_RAD,
-    }, // L knee
+    }, // L knee (backward)
     RagdollHingeSpec {
         proximal: 10,
         joint: 11,
         distal: 12,
+        side_l: 7,
+        side_r: 10,
+        bend_sign: -1.0,
         max_bend_rad: MAX_HINGE_BEND_RAD,
-    }, // R knee
+    }, // R knee (backward)
     RagdollHingeSpec {
         proximal: 14,
         joint: 15,
         distal: 16,
+        side_l: 13,
+        side_r: 18,
+        bend_sign: 1.0,
         max_bend_rad: MAX_HINGE_BEND_RAD,
-    }, // L elbow
+    }, // L elbow (forward)
     RagdollHingeSpec {
         proximal: 19,
         joint: 20,
         distal: 21,
+        side_l: 13,
+        side_r: 18,
+        bend_sign: 1.0,
         max_bend_rad: MAX_HINGE_BEND_RAD,
-    }, // R elbow
+    }, // R elbow (forward)
 ];
 
 pub(super) const NSE_RIG: RagdollRigSpec = RagdollRigSpec {
@@ -236,6 +248,7 @@ pub(super) const NSE_RIG: RagdollRigSpec = RagdollRigSpec {
     root_weld: RagdollWeldSpec {
         lower_particle: 0,
         upper_particle: 1,
+        spine_child_particle: 2,
         max_swing_rad: 0.61, // ±35° (`docs/13` §4.3)
     },
     cones: NSE_CONES,

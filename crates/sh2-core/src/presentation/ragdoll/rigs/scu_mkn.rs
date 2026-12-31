@@ -145,14 +145,20 @@ const SCU_HINGES: &[RagdollHingeSpec] = &[
         proximal: 7,
         joint: 8,
         distal: 9,
+        side_l: 11,
+        side_r: 7,
+        bend_sign: -1.0,
         max_bend_rad: MAX_HINGE_BEND_RAD,
-    },
+    }, // R knee (b06->b09->b12)
     RagdollHingeSpec {
         proximal: 11,
         joint: 12,
         distal: 13,
+        side_l: 11,
+        side_r: 7,
+        bend_sign: -1.0,
         max_bend_rad: MAX_HINGE_BEND_RAD,
-    },
+    }, // L knee (b07->b10->b13)
 ];
 
 /// Mannequin (`0x201`, `mkn.mdl`, 17 bones): every bone simulated with stiff damping.
@@ -296,26 +302,38 @@ const MKN_HINGES: &[RagdollHingeSpec] = &[
         proximal: 2,
         joint: 3,
         distal: 4,
+        side_l: 3,
+        side_r: 5,
+        bend_sign: 1.0,
         max_bend_rad: MAX_HINGE_BEND_RAD,
-    },
+    }, // Upper inverted L leg
     RagdollHingeSpec {
         proximal: 2,
         joint: 5,
         distal: 6,
+        side_l: 3,
+        side_r: 5,
+        bend_sign: 1.0,
         max_bend_rad: MAX_HINGE_BEND_RAD,
-    },
+    }, // Upper inverted R leg
     RagdollHingeSpec {
         proximal: 7,
         joint: 8,
         distal: 9,
+        side_l: 7,
+        side_r: 12,
+        bend_sign: -1.0,
         max_bend_rad: MAX_HINGE_BEND_RAD,
-    },
+    }, // Lower L knee
     RagdollHingeSpec {
         proximal: 12,
         joint: 13,
         distal: 14,
+        side_l: 7,
+        side_r: 12,
+        bend_sign: -1.0,
         max_bend_rad: MAX_HINGE_BEND_RAD,
-    },
+    }, // Lower R knee
 ];
 
 pub(super) const SCU_RIG: RagdollRigSpec = RagdollRigSpec {
@@ -327,6 +345,7 @@ pub(super) const SCU_RIG: RagdollRigSpec = RagdollRigSpec {
     root_weld: RagdollWeldSpec {
         lower_particle: 0,
         upper_particle: 1,
+        spine_child_particle: 2,
         max_swing_rad: 0.44,
     },
     cones: SCU_CONES,
@@ -342,6 +361,7 @@ pub(super) const MKN_RIG: RagdollRigSpec = RagdollRigSpec {
     root_weld: RagdollWeldSpec {
         lower_particle: 0,
         upper_particle: 1,
+        spine_child_particle: 2,
         max_swing_rad: 0.44,
     },
     cones: MKN_CONES,

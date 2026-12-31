@@ -2,7 +2,7 @@
 //!
 //! # Mandatory Ordering (`AGENTS.md` §3.4 & `docs/13` §2.4)
 //! Every function here executes **strictly AFTER** `evaluate_enemy_skinning` writes unmodified
-//! deterministic pose matrices into `EnemyActor::world_bone_matrices` (`actors.rs:352-358`). Only
+//! deterministic pose matrices into `EnemyActor::world_bone_matrices` (`actors.rs:368-375`). Only
 //! renderer-facing `SkinnedEnemyDraw::{skin_matrices, world_bone_matrices}` are modified.
 
 #[cfg(test)]

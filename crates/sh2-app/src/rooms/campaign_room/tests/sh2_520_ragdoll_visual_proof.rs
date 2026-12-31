@@ -113,7 +113,7 @@ fn sh2_520_retail_stairwell_ragdoll_motion_proof() {
     let mut light = sh2_renderer::light::build_cutscene_light_uniforms(
         &mut light_pool,
         &sh2_renderer::light::CutsceneLightInput {
-            draw_env: sh2_core::lighting::lookup_draw_env("hp", 1),
+            draw_env: sh2_core::lighting::lookup_draw_env("ap", 88),
             demo_lights: &[],
             ambient_tint: [1.0, 1.0, 1.0, 1.0],
             base_amb_scale: 3.6,
@@ -142,7 +142,7 @@ fn sh2_520_retail_stairwell_ragdoll_motion_proof() {
     let mut sys = RagdollSystem::new();
     let mut pose = base_pose.clone();
     let mut skins = Vec::new();
-    let mut out_dir = std::env::var_os("SH2_PREVIEW_OUT").map(std::path::PathBuf::from);
+    let out_dir = std::env::var_os("SH2_PREVIEW_OUT").map(std::path::PathBuf::from);
     let frames_dir = out_dir.as_ref().map(|d| d.join("_sh2_520_frames"));
     if let Some(ref fd) = frames_dir {
         let _ = std::fs::remove_dir_all(fd);
@@ -236,7 +236,7 @@ fn sh2_520_retail_stairwell_ragdoll_motion_proof() {
         frame_idx += 1;
     }
 
-    if let (Some(ref dir), Some(ref fd)) = (&mut out_dir, &frames_dir) {
+    if let (Some(ref dir), Some(ref fd)) = (&out_dir, &frames_dir) {
         let gif_path = dir.join("sh2_520_ragdoll.gif");
         let status = Command::new("ffmpeg")
             .args([

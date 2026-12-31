@@ -353,6 +353,147 @@ fn post_writeback_leaves_actor_bones_untouched_and_evicts_on_ineligible_states()
     assert!(ragdolls.get(42).is_some());
     assert_eq!(base_pose, actor_bones_before);
 
+    // Pre-seeded active ragdoll is evicted on cutscene (`SH2-520` review).
+    let mut cs_slot = make_slot(&base_pose, EnemySpecies::Nurse);
+    apply_enemy_post_pose_modifiers(
+        true,
+        true,
+        true,
+        false,
+        EnemyPostPoseGate {
+            enemy_id: 42,
+            species: EnemySpecies::Nurse,
+            is_dead: true,
+            is_downed: false,
+            is_grappling: false,
+            is_crawling: false,
+            cutscene_active: true,
+            anim_clip_finished_or_static: true,
+            last_hit_snapshot: None,
+        },
+        world_mat,
+        1.0 / 60.0,
+        &world,
+        None,
+        None,
+        &mdl.parents,
+        &mdl.inv_initial_matrices,
+        &base_pose,
+        &mut pose_scratch,
+        &mut skin_scratch,
+        &mut solvers,
+        &mut corpses,
+        &mut hit_react,
+        &mut ragdolls,
+        &mut cs_slot,
+    );
+    assert!(ragdolls.get(42).is_none());
+
+    // Dead -> alive transition evicts ragdoll cleanly (`post_pose/mod.rs`).
+    let mut reseed = make_slot(&base_pose, EnemySpecies::Nurse);
+    apply_enemy_post_pose_modifiers(
+        false,
+        false,
+        true,
+        false,
+        EnemyPostPoseGate {
+            enemy_id: 42,
+            species: EnemySpecies::Nurse,
+            is_dead: true,
+            is_downed: false,
+            is_grappling: false,
+            is_crawling: false,
+            cutscene_active: false,
+            anim_clip_finished_or_static: true,
+            last_hit_snapshot: None,
+        },
+        world_mat,
+        1.0 / 60.0,
+        &world,
+        None,
+        None,
+        &mdl.parents,
+        &mdl.inv_initial_matrices,
+        &base_pose,
+        &mut pose_scratch,
+        &mut skin_scratch,
+        &mut solvers,
+        &mut corpses,
+        &mut hit_react,
+        &mut ragdolls,
+        &mut reseed,
+    );
+    assert!(ragdolls.get(42).is_some());
+    apply_enemy_post_pose_modifiers(
+        false,
+        false,
+        true,
+        false,
+        EnemyPostPoseGate {
+            enemy_id: 42,
+            species: EnemySpecies::Nurse,
+            is_dead: false,
+            is_downed: false,
+            is_grappling: false,
+            is_crawling: false,
+            cutscene_active: false,
+            anim_clip_finished_or_static: false,
+            last_hit_snapshot: None,
+        },
+        world_mat,
+        1.0 / 60.0,
+        &world,
+        None,
+        None,
+        &mdl.parents,
+        &mdl.inv_initial_matrices,
+        &base_pose,
+        &mut pose_scratch,
+        &mut skin_scratch,
+        &mut solvers,
+        &mut corpses,
+        &mut hit_react,
+        &mut ragdolls,
+        &mut reseed,
+    );
+    assert!(ragdolls.get(42).is_none());
+
+    // Toggle-off (`enable_corpse_ragdoll = false`) falls back cleanly to `corpse_settle_cache`.
+    apply_enemy_post_pose_modifiers(
+        true,
+        false,
+        false,
+        false,
+        EnemyPostPoseGate {
+            enemy_id: 42,
+            species: EnemySpecies::Nurse,
+            is_dead: true,
+            is_downed: false,
+            is_grappling: false,
+            is_crawling: false,
+            cutscene_active: false,
+            anim_clip_finished_or_static: true,
+            last_hit_snapshot: None,
+        },
+        world_mat,
+        1.0 / 60.0,
+        &world,
+        None,
+        None,
+        &mdl.parents,
+        &mdl.inv_initial_matrices,
+        &base_pose,
+        &mut pose_scratch,
+        &mut skin_scratch,
+        &mut solvers,
+        &mut corpses,
+        &mut hit_react,
+        &mut ragdolls,
+        &mut reseed,
+    );
+    assert!(ragdolls.get(42).is_none());
+    assert!(corpses.get(42).is_some());
+
     // Re-seed corpse cache on each iteration so both `is_downed` & unfinished-clip prove eviction.
     for (is_dead, is_downed, clip_ok) in [(true, true, true), (true, false, false)] {
         let mut rejected_slot = make_slot(&base_pose, EnemySpecies::Nurse);

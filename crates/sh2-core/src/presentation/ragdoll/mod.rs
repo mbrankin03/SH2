@@ -3,7 +3,7 @@
 //!
 //! # Determinism & Stomp-Window Mandate (`AGENTS.md` §3.4)
 //! - Default **`false`** across **all** presets (`Ps2Authentic`, `Sh2ee`, and `NativeEnhanced`).
-//! - Runs strictly **after** `EnemyActor::world_bone_matrices` hitbox writeback (`actors.rs:333`),
+//! - Runs strictly **after** `EnemyActor::world_bone_matrices` hitbox writeback (`actors.rs:368-375`),
 //!   mutating only renderer-facing pose scratch (`0 B` / `0 ms` when disabled).
 //! - Engages **strictly** when `is_dead && !is_downed && anim_clip_finished_or_static` (never during
 //!   the writhing `is_downed()` stomp-to-kill window).
@@ -13,6 +13,8 @@ pub mod rigs;
 mod solver;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_invariants;
 pub mod types;
 
 use std::collections::HashMap;
@@ -33,8 +35,8 @@ pub use types::{
     RAGDOLL_FIXED_DT_SECS, RAGDOLL_GRAVITY_MM_S2, RAGDOLL_GROUND_FRICTION_KEEP,
     RAGDOLL_HARD_SLEEP_SECS, RAGDOLL_MAX_ACTIVE_DESKTOP, RAGDOLL_MAX_ACTIVE_LOW_RAM,
     RAGDOLL_MAX_CLD_BVH_DELTA_MM, RAGDOLL_MAX_PARTICLES, RAGDOLL_MAX_SPEED_MM_S,
-    RAGDOLL_SLEEP_SPEED_EPS_MM_S, RAGDOLL_SLEEP_TICKS, RAGDOLL_SUBSTEPS,
-    RAGDOLL_TELEPORT_REINIT_MM,
+    RAGDOLL_MAX_STEPS_PER_FRAME, RAGDOLL_SLEEP_SPEED_EPS_MM_S, RAGDOLL_SLEEP_TICKS,
+    RAGDOLL_SUBSTEPS, RAGDOLL_TELEPORT_REINIT_MM,
 };
 
 /// Per-room presentation-only manager of opt-in XPBD dead-biped ragdolls (`enemy_id -> state`).
@@ -156,6 +158,7 @@ impl RagdollSystem {
         }
 
         let filter_fp = visibility_filter_fingerprint(vis_filter);
+        let has_bvh = bvh.is_some();
         let world_m = solver::row_major_to_mat4(&world_mat);
         let needs_init = match self.entries.get(&enemy_id) {
             None => true,
@@ -166,6 +169,7 @@ impl RagdollSystem {
                     || teleported
                     || (existing.actor_yaw - actor_yaw).abs() > 1e-3
                     || existing.filter_fingerprint != filter_fp
+                    || (has_bvh && !existing.had_bvh)
             }
         };
 
@@ -185,6 +189,7 @@ impl RagdollSystem {
                 actor_pos,
                 actor_yaw,
                 filter_fp,
+                has_bvh,
                 self.next_activation_order,
             );
             self.entries.insert(enemy_id, inst);

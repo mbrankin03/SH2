@@ -148,6 +148,11 @@ fn test_enhanced_tab_version_presets_and_custom_detection() {
         menu.draft_config.detect_enhanced_preset(),
         EnhancedPreset::NativeEnhanced
     );
+    // When both audio packs are detected, rows 24 and 25 shift cleanly after row 23.
+    menu.audio_pack_status.sh2ee_lossless_present = true;
+    menu.audio_pack_status.ps2_original_present = true;
+    assert_eq!(menu.item_display(24).unwrap().0, "Audio Pack");
+    assert_eq!(menu.item_display(25).unwrap().0, "Credits & Attribution");
 
     // Toggling Secondary Cloth Physics (row 10) switches Version Preset to Custom (Mixed)
     menu.selected_index = 10;

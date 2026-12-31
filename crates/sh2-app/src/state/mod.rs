@@ -2,6 +2,7 @@
 
 mod assets_cache;
 mod bgm_routing;
+pub(crate) mod contact_bvh;
 mod hud_and_cursor;
 pub(crate) mod menu_cursor;
 mod room_exit;
@@ -133,6 +134,23 @@ pub(crate) struct AppState {
     /// Companion indoor `2x2` `.map` meshes loaded alongside `gpu_map` (`loadBgAll_ExecLoadRequestIndoor2x2`
     /// `SLUS_202.28` `0x002714b0`, e.g. `ru74.map` alongside `ru73.map`, `SH2-259`).
     pub companion_gpu_maps: Vec<(Arc<GpuMap>, Vec<Arc<wgpu::BindGroup>>)>,
+    /// Lazy presentation-only static SAH BVH over `gpu_map`'s opaque non-cutout geometry (`SH2-516`).
+    /// Strictly `None` (`0 B` / `0 ms`) when opt-in contact features are disabled (`Ps2Authentic` / `Sh2ee`).
+    pub static_contact_bvh: Option<sh2_core::presentation::StaticMapContactBvh>,
+    /// Optional contact BVHs for resident companion indoor `2x2` `.map` rooms (`SH2-516`).
+    pub companion_contact_bvhs: Vec<sh2_core::presentation::StaticMapContactBvh>,
+    /// Most recent `stageparts` visibility filter mirrored for CPU contact queries (`SH2-517`).
+    pub active_map_visibility_filter: Option<sh2_core::events::stageparts::MapPartVisibilityFilter>,
+    /// Per-enemy upright biped Foot IK solvers keyed by `enemy_id` (empty when disabled, `SH2-517`).
+    pub enemy_foot_ik_solvers: HashMap<u32, sh2_core::FootIkSolver>,
+    /// Per-enemy cached 3-point corpse ground-settling transforms keyed by `enemy_id` (`SH2-518`).
+    pub enemy_corpse_settle_cache: sh2_core::presentation::CorpseSettleCache,
+    /// Per-enemy presentation-only analytical hit-reaction springs keyed by `enemy_id` (`SH2-519`).
+    pub enemy_hit_react_system: sh2_core::presentation::HitReactSystem,
+    /// Per-enemy opt-in XPBD dead-biped ragdoll solver keyed by `enemy_id` (`SH2-520`).
+    pub enemy_ragdoll_system: sh2_core::presentation::RagdollSystem,
+    /// Scratch buffer holding post-writeback enemy pose matrices for presentation-only layers (`SH2-517`).
+    pub enemy_pose_ik_scratch: Vec<[[f32; 4]; 4]>,
     /// Multi-tile outdoor `.map` + `.cld` background streaming pool (`SH2-183`).
     pub outdoor_tile_pool: sh2_renderer::GpuOutdoorTilePool,
     /// Tracks which map source is currently loaded in `gpu_map` / `map_texture_bind_groups` (`SH2-181`).
@@ -191,6 +209,8 @@ pub(crate) struct AppState {
         sh2_core::campaign::RoomLoadManifest,
         sh2_core::config::WorldTextureQuality,
     )>,
+    /// Opt-in seamless indoor doorway cross-fade and lazy portal preview state (`SH2-515`).
+    pub(crate) seamless_door: crate::seamless_door::SeamlessDoorRuntime,
     /// Per-frame campaign input latch consumed by `CampaignRoomController`.
     pub campaign_pending_input: CampaignTickInput,
     /// Previous-frame gamepad left-stick directional bitmask (`PROG_KEY_*`) for rising-edge

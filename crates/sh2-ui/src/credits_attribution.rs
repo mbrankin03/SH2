@@ -49,16 +49,19 @@ pub const ATTRIBUTION_CREDITS_SECTIONS: &[(&str, &[&str])] = &[
 /// Draws the exact PS2 `look_board` (`0x002171a0`) chamfered octagon Options modal frame
 /// (`panel_pts` + bottom `box_pts` + outer `outline_pts`) in 4:3 centered 512×448 space.
 fn draw_look_board_modal_frame(rast: &mut TextRasterizer) -> (f32, f32, f32) {
-    let target_w = rast.height as f32 * (4.0 / 3.0);
-    let x_offset = ((rast.width as f32 - target_w) * 0.5).max(0.0);
-    let effective_w = target_w.min(rast.width as f32);
-    let scale_x = effective_w / 512.0;
-    let scale_y = rast.height as f32 / 448.0;
+    let vp = crate::layout::UiViewport::ps2_512x448(
+        rast.width as f32,
+        rast.height as f32,
+        crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
+    );
+    let x_offset = vp.core_x;
+    let scale_x = vp.sx;
+    let scale_y = vp.sy;
 
     let to_centered = |cx: f32, cy: f32| -> (i32, i32) {
         (
-            (x_offset + (cx + 256.0) * scale_x).round() as i32,
-            ((cy + 224.0) * scale_y).round() as i32,
+            vp.x(cx + 256.0).round() as i32,
+            vp.y(cy + 224.0).round() as i32,
         )
     };
 

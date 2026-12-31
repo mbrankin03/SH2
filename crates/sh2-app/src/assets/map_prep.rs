@@ -45,6 +45,9 @@ pub(crate) struct PreparedMapAssets {
 pub(crate) struct PreparedMapTexEntry {
     pub(crate) m_idx: usize,
     pub(crate) tex_id: u32,
+    pub(crate) wrap_u: bool,
+    pub(crate) wrap_v: bool,
+    pub(crate) uv_layout: sh2_renderer::MapUvAtlasLayout,
     pub(crate) diffuse: sh2_renderer::PreparedGpuTexture,
     pub(crate) normal: Option<sh2_renderer::PreparedGpuTexture>,
 }
@@ -53,17 +56,18 @@ impl PreparedMapAssets {
     /// Performs all `.map` texture decoding, 4K PBR normal loading, and parallel mipmap/BC prep
     /// on CPU threads without touching `wgpu` (`SH2-219`).
     pub fn prepare_cpu(map_file: MapFile, quality: WorldTextureQuality, supports_bc: bool) -> Self {
-        Self::prepare_cpu_skipping(map_file, quality, supports_bc, |_, _| false)
+        Self::prepare_cpu_skipping(map_file, quality, supports_bc, |_, _, _| false)
     }
 
     /// Variant of [`Self::prepare_cpu`] skipping CPU mip/BC/normal prep for any
-    /// `(tex_id, is_packed_atlas)` already resident in an outdoor or indoor GPU texture cache
-    /// (`SH2-456`), leaving the raw texture in `map_file.textures` for safe eviction fallback.
+    /// `(tex_id, is_packed_atlas, suppress_normal)` already resident in an outdoor or indoor GPU
+    /// texture cache (`SH2-456`, `SH2-511`), leaving the raw texture in `map_file.textures` for
+    /// safe eviction fallback.
     pub fn prepare_cpu_skipping(
         mut map_file: MapFile,
         quality: WorldTextureQuality,
         supports_bc: bool,
-        skip_pred: impl Fn(u32, bool) -> bool,
+        skip_pred: impl Fn(u32, bool, bool) -> bool,
     ) -> Self {
         let prepared_textures =
             prepare_map_textures_cpu(&mut map_file, quality, supports_bc, &skip_pred);
@@ -82,12 +86,11 @@ impl PreparedMapAssets {
         let mut tex_bg_cache: std::collections::HashMap<u32, Arc<wgpu::BindGroup>> =
             std::collections::HashMap::with_capacity(self.prepared_textures.len());
         for entry in &self.prepared_textures {
-            let (wrap_u, wrap_v) = self.map_file.texture_uv_wrap_axes(entry.tex_id);
             let bg = render_ctx.upload_prepared_texture_bind_group_with_normal(
                 &entry.diffuse,
                 entry.normal.as_ref(),
-                wrap_u,
-                wrap_v,
+                entry.wrap_u,
+                entry.wrap_v,
                 Some(&format!(
                     "Map Material {} Texture {}",
                     entry.m_idx, entry.tex_id
@@ -124,7 +127,7 @@ fn prepare_map_textures_cpu(
     map_file: &mut MapFile,
     quality: WorldTextureQuality,
     supports_bc: bool,
-    skip_pred: &dyn Fn(u32, bool) -> bool,
+    skip_pred: &dyn Fn(u32, bool, bool) -> bool,
 ) -> Vec<PreparedMapTexEntry> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
@@ -132,19 +135,38 @@ fn prepare_map_textures_cpu(
     // Drain unique textures referenced by materials so each texture is owned by a single worker
     // and dropped immediately after CPU mip/BC preparation. Compute `(wrap_u, wrap_v)` up front
     // so non-wrapping packed `.map` atlases (`!wrap_u && !wrap_v`, e.g. `ap50` carpet) cap mips
-    // at 512 and use 1x bilinear filtering (`SH2-257`).
-    let mut work_items: Vec<(usize, u32, bool, sh2_assets::formats::map::MapTexture)> = Vec::new();
+    // at 512 and use 1x bilinear filtering (`SH2-257`), while UV-island layout analysis unblocks
+    // 4K PBR normals on contiguous single-rect `[0, 1]` surfaces (`SH2-511`).
+    type MapTexWorkItem = (
+        usize,
+        u32,
+        bool,
+        bool,
+        bool,
+        sh2_renderer::MapUvAtlasLayout,
+        sh2_assets::formats::map::MapTexture,
+    );
+    let mut work_items: Vec<MapTexWorkItem> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (m_idx, mat) in map_file.materials.iter().enumerate() {
         let tex_id = mat.texture_id as u32;
         if seen.insert(tex_id) {
-            let (wrap_u, wrap_v) = map_file.texture_uv_wrap_axes(tex_id);
-            let is_packed_atlas = !wrap_u && !wrap_v;
-            if skip_pred(tex_id, is_packed_atlas) {
+            let uv_analysis = sh2_renderer::classify_map_texture_uv_layout(map_file, tex_id);
+            let is_packed_atlas = !uv_analysis.wrap_u && !uv_analysis.wrap_v;
+            let suppress_normal = uv_analysis.layout.suppresses_whole_atlas_normal();
+            if skip_pred(tex_id, is_packed_atlas, suppress_normal) {
                 continue;
             }
             if let Some(tex) = map_file.textures.remove(&tex_id) {
-                work_items.push((m_idx, tex_id, is_packed_atlas, tex));
+                work_items.push((
+                    m_idx,
+                    tex_id,
+                    uv_analysis.wrap_u,
+                    uv_analysis.wrap_v,
+                    is_packed_atlas,
+                    uv_analysis.layout,
+                    tex,
+                ));
             }
         }
     }
@@ -165,7 +187,6 @@ fn prepare_map_textures_cpu(
         .unwrap_or(1)
         .min(MAX_MAP_TEX_PREP_WORKERS)
         .min(work_items.len().max(1));
-    type MapTexWorkItem = (usize, u32, bool, sh2_assets::formats::map::MapTexture);
     let work_slots: Vec<Mutex<Option<MapTexWorkItem>>> = work_items
         .into_iter()
         .map(|it| Mutex::new(Some(it)))
@@ -184,7 +205,8 @@ fn prepare_map_textures_cpu(
                     break;
                 }
                 let item = work_slots[idx].lock().ok().and_then(|mut g| g.take());
-                if let Some((m_idx, tex_id, is_packed_atlas, tex)) = item {
+                if let Some((m_idx, tex_id, wrap_u, wrap_v, is_packed_atlas, uv_layout, tex)) = item
+                {
                     let cutout_policy =
                         sh2_renderer::MapCutoutMipPolicy::for_4k_albedo(quality.uses_4k_albedo());
                     if let Some(diffuse) =
@@ -196,18 +218,21 @@ fn prepare_map_textures_cpu(
                         )
                     {
                         let normal = pbr_loader_ref.and_then(|tl| {
-                            sh2_renderer::prepare_4k_map_normal_cpu(
+                            sh2_renderer::prepare_4k_map_normal_cpu_for_layout(
                                 tl,
                                 tex_id,
                                 prefer_neural,
                                 supports_bc,
-                                is_packed_atlas,
+                                uv_layout,
                             )
                         });
                         if let Ok(mut guard) = prepared_map.lock() {
                             guard.push(PreparedMapTexEntry {
                                 m_idx,
                                 tex_id,
+                                wrap_u,
+                                wrap_v,
+                                uv_layout,
                                 diffuse,
                                 normal,
                             });

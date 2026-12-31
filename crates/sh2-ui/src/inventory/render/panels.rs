@@ -4,15 +4,16 @@ use crate::font::TextRasterizer;
 use crate::inventory::atlas::{item_icon_rect, project_carousel_slot};
 use crate::inventory::health_ecg::{ECG_GS_ALPHA, STATUS_SNAPSHOT_H_448, STATUS_SNAPSHOT_Y_448};
 use crate::inventory::widgets::{
-    draw_item_allay, draw_look_command, draw_look_volume, draw_look_zanzo, draw_lookline,
-    draw_sprite_bar, draw_stock_line, stock_line_width_for_count, Ps2Canvas,
-    LOOK_COMMAND_ROW_PITCH, PS2_UI_HEIGHT, PS2_UI_WIDTH, SPRITE_BAR_WIDTH, SPRITE_BAR_X0,
-    SPRITE_TOP_BAR_CY, STOCK_LINE_WIDTH_ON_OFF,
+    draw_item_allay, draw_look_command, draw_look_volume, draw_look_zanzo_transition,
+    draw_lookline, draw_sprite_bar_anchored, draw_stock_line, stock_line_width_for_count,
+    Ps2Canvas, LOOK_COMMAND_ROW_PITCH, PS2_UI_HEIGHT, PS2_UI_WIDTH, SPRITE_BAR_WIDTH,
+    SPRITE_BAR_X0, SPRITE_TOP_BAR_CY, STOCK_LINE_WIDTH_ON_OFF,
 };
 use crate::inventory::{
     localized_strings, InventoryFocus, InventoryPlayerSnapshot, InventoryScreen,
     CAROUSEL_UNSELECTED_SCALE, CMD_WIN_MOUSE_Y_MIN,
 };
+use crate::layout::UiAnchor;
 use sh2_core::inventory::ITEM_ID_RADIO;
 use sh2_core::lighting::darkness::ITEM_ID_FLASHLIGHT;
 use sh2_core::{item_metadata, InventoryManager};
@@ -53,16 +54,18 @@ pub(super) fn draw_top_headers(
             cmd_active,
         ),
     ];
-    for (label, bar_x, active) in cols {
-        draw_sprite_bar(
+    for (col_idx, (label, bar_x, active)) in cols.into_iter().enumerate() {
+        let anchor = UiAnchor::for_3col(col_idx);
+        draw_sprite_bar_anchored(
             rasterizer,
             c,
+            anchor,
             bar_x,
             SPRITE_TOP_BAR_CY,
             active,
             screen.tab_pulse,
         );
-        let cx = c.xi(bar_x + SPRITE_BAR_WIDTH * 0.5);
+        let cx = c.anchor_xi(anchor, bar_x + SPRITE_BAR_WIDTH * 0.5);
         font.draw_line_centered_aspect(
             rasterizer,
             label,
@@ -144,7 +147,7 @@ pub(super) fn draw_command_column(
     // `sh2pc_00470000.c:2614` (`fontCrushOff()` -> `FontSize[0]` = `20x30` in `512x448` space).
     let font_px = ((28.0 * c.sy).round() as usize).max(12);
     let x_scale = c.sx / c.sy;
-    let text_x = c.xi(COMMAND_TEXT_X);
+    let text_x = c.anchor_xi(UiAnchor::Right, COMMAND_TEXT_X);
 
     // `command_main` case 7 (`DAT_0116e3e4 == 1`, `0x001d0790`) + `look_volume` (`0x001d9480`):
     // render `"Volume"` header at `font_print` `(0x15e = 350, 0x5a = 90)` and 16-bar green meter at `y = 104..124`.
@@ -155,7 +158,10 @@ pub(super) fn draw_command_column(
                 screen.localized_messages.as_deref(),
                 crate::inventory::ItemCommand::Volume,
             ),
-            (c.xi(350.0), c.yi(90.0).saturating_sub(font_px)),
+            (
+                c.anchor_xi(UiAnchor::Right, 350.0),
+                c.yi(90.0).saturating_sub(font_px),
+            ),
             font_px,
             x_scale,
             Sh2TextColor::White,
@@ -224,11 +230,27 @@ pub(super) fn draw_carousel_arc(
     // `lookline` (`SLUS_202.28` `0x001d6c30`, `otn_itemmain.c:386`: hidden during `0xc`/`0xd` ExamineOverlay)
     // + `look_zanzo` (`0x001daab0`) motion-trail quad while `focus_rect` glides between targets (`FUN_0046af30`).
     if screen.focus != InventoryFocus::ExamineOverlay {
-        draw_look_zanzo(rasterizer, c, screen.prev_focus_rect, screen.focus_rect);
+        draw_look_zanzo_transition(
+            rasterizer,
+            c,
+            screen.prev_focus_anchor_t,
+            screen.prev_focus_rect,
+            screen.focus_anchor_t,
+            screen.focus_rect,
+        );
         let [ret_x0_512, ret_y0_448, ret_x1_512, ret_y1_448] = screen.focus_rect;
-        let rx = c.xi(ret_x0_512);
+        let rx = c
+            .layout
+            .anchor_x_factor(screen.focus_anchor_t, ret_x0_512)
+            .round()
+            .max(0.0) as usize;
         let ry = c.yi(ret_y0_448);
-        let ret_w = c.xi(ret_x1_512).saturating_sub(rx);
+        let ret_w = (c
+            .layout
+            .anchor_x_factor(screen.focus_anchor_t, ret_x1_512)
+            .round()
+            .max(0.0) as usize)
+            .saturating_sub(rx);
         let ret_h = c.yi(ret_y1_448).saturating_sub(ry);
         // `otn_itemmain.c:2611`: outer L-brackets appear only once the reticle settles (`DAT_0116e3e6 == 0`).
         let is_settled = screen.is_focus_rect_settled();

@@ -24,6 +24,7 @@ pub mod locomotion;
 pub mod math;
 pub mod modern_camera;
 pub mod oled_care;
+pub mod presentation;
 pub mod room_loader;
 pub mod scenario;
 pub mod secondary_physics;
@@ -37,9 +38,10 @@ pub mod world;
 // Re-exports for convenience
 pub use animation::{
     arm_pitch_bones_for_weapon, compute_desired_arm_pitch, enemy_look_target_y_offset_mm,
-    select_head_look_target_with_los, AnimationClip, AnimationStateKind, BlendMode,
-    BothArmsPitchTracker, CharacterAnimationController, CharacterLocomotionClips, FootGroundSample,
-    FootIkRigSpec, FootIkSolver, HeadLookTracker, JamesBasicClips, JamesStageClips, LegChainSpec,
+    is_enemy_foot_ik_active, probe_foot_ground_hybrid, select_head_look_target_with_los,
+    AnimationClip, AnimationStateKind, BlendMode, BothArmsPitchTracker,
+    CharacterAnimationController, CharacterLocomotionClips, FootGroundSample, FootIkRigSpec,
+    FootIkSolver, HeadLookTracker, JamesBasicClips, JamesStageClips, LegChainSpec,
     LocomotionAnimCommand, LocomotionAnimationSync, LookTargetCandidate, LookTargetKind,
     MariaLocomotionClips, PlayerLookContext, PlayerSearchArea, ARM_PITCH_BONES_WEAPON1,
     ARM_PITCH_BONES_WEAPON3, ARM_PITCH_BONES_WEAPON9, ARM_PITCH_CLAMP_DEFAULT_RAD,
@@ -83,8 +85,8 @@ pub use config::{
     ControlOptions, CutawayQuality, EnhancedPreset, FilmGrainStyle, FmvCutsceneSource, FogQuality,
     FrameRateCap, GameLanguage, GameOptions, InternalResolution, LightingProfile,
     LoadingScreenStyle, ModEntryConfig, ModsConfig, OutdoorStreamingMode, RiddleDifficulty,
-    ShadowQualityMode, SpatialAudioMode, SpeakerConfiguration, VideoOptions, WindowDisplayMode,
-    WorldTextureQuality,
+    ShadowQualityMode, SpatialAudioMode, SpeakerConfiguration, UiAspectLayoutMode, VideoOptions,
+    WindowDisplayMode, WorldTextureQuality,
 };
 pub use cutaway::{
     is_cutaway_widescreen_scalable, original_sheet_dimensions, ClippedQuadUv, CutawayAspectMode,
@@ -250,13 +252,21 @@ pub use modern_camera::{
     STANDARD_NEAR_CLIP_UNITS,
 };
 pub use oled_care::OledCareState;
+pub use presentation::{
+    is_corpse_settle_eligible, is_hit_react_eligible, is_ragdoll_eligible,
+    needs_static_contact_bvh, visibility_filter_fingerprint, weapon_impulse_scale, Aabb, BvhNode,
+    BvhStats, ContactBvhConfig, ContactHit, CorpseAnchorSpec, CorpseSettleCache, CorpseSettleEntry,
+    HitReactActorState, HitReactRigSpec, HitReactSystem, RagdollInstance, RagdollRigSpec,
+    RagdollState, RagdollSystem, StaticMapContactBvh, TriMeta,
+};
 pub use room_loader::{
     default_room_id_for_stage, resolve_room_id_for_stage_or_override, stage_room_descriptor,
     StageRoomDescriptor,
 };
 pub use scenario::{GameItem, PlayableCharacter, ScenarioKind, ScenarioState, StageData};
 pub use secondary_physics::{
-    SecondaryBonePhysics, SecondaryJointConfig, SecondaryJointState, ThighCapsuleSpec,
+    step_torsional_spring_damper, SecondaryBonePhysics, SecondaryJointConfig, SecondaryJointState,
+    ThighCapsuleSpec,
 };
 pub use simulation::SimulationCore;
 pub use timing::{lerp_angle_shortest, FlashlightSweepState, RowboatController, TimingConstants};

@@ -135,6 +135,8 @@ pub struct SaveLoadScreen {
     pub glyph_style: sh2_core::config::ButtonGlyphStyle,
     /// Whether the most recent user input came from a gamepad (`SH2-335`).
     pub gamepad_active: bool,
+    /// Active UI aspect-ratio layout mode (`SH2-512`, default `Authentic4x3Pillarbox`).
+    pub ui_layout_mode: crate::layout::UiAspectLayoutMode,
 }
 
 impl SaveLoadScreen {
@@ -159,6 +161,7 @@ impl SaveLoadScreen {
             mc_messages: None,
             glyph_style: sh2_core::config::ButtonGlyphStyle::default(),
             gamepad_active: false,
+            ui_layout_mode: crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
         }
     }
 

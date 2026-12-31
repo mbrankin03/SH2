@@ -183,6 +183,17 @@ impl OptionsMenu {
                     v.fmv_sharpen_level.prev()
                 };
             }
+            45 => {
+                v.ui_aspect_layout_mode = v.ui_aspect_layout_mode.toggle();
+            }
+            // Live-applied via `original_config` in `campaign_room` / `seamless_door.rs`.
+            // Strictly forced `false` in `Ps2Authentic`, `Sh2ee`, and `handheld_low_ram_mode`.
+            46 => {
+                v.seamless_door_streaming = !v.seamless_door_streaming;
+            }
+            47 => {
+                v.decouple_baked_vertex_lighting = !v.decouple_baked_vertex_lighting;
+            }
             _ => return Some(OptionsSoundCue::None),
         }
         None
@@ -276,7 +287,15 @@ impl OptionsMenu {
                 self.draft_config.game.enable_sh2ee_world_fixes =
                     !self.draft_config.game.enable_sh2ee_world_fixes;
             }
-            22 if self.audio_pack_status.both_detected() => self.cycle_audio_pack_gated(forward),
+            22 => {
+                self.draft_config.game.enable_hit_reaction_springs =
+                    !self.draft_config.game.enable_hit_reaction_springs;
+            }
+            23 => {
+                self.draft_config.game.enable_corpse_ragdoll =
+                    !self.draft_config.game.enable_corpse_ragdoll;
+            }
+            24 if self.audio_pack_status.both_detected() => self.cycle_audio_pack_gated(forward),
             idx if idx == self.enhanced_credits_row_index() => {
                 self.open_credits_attribution();
                 return Some(OptionsSoundCue::CursorMove);

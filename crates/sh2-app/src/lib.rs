@@ -37,6 +37,7 @@ mod repro_hud;
 #[cfg(feature = "dev-tools")]
 mod retail_mirror_hud;
 mod rooms;
+mod seamless_door;
 #[cfg(feature = "dev-tools")]
 pub mod stage_sweep;
 mod startup;

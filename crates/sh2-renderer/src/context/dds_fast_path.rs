@@ -50,6 +50,30 @@ pub fn prepare_4k_map_normal_cpu(
         })
 }
 
+/// UV-island-aware variant of [`prepare_4k_map_normal_cpu`] (`SH2-511`).
+///
+/// Unblocks 4K PBR normal+roughness maps on contiguous single-rect `[0, 1]` `.map` surfaces
+/// ([`crate::pbr::MapUvAtlasLayout::SingleRect`]) and wrapping surfaces
+/// ([`crate::pbr::MapUvAtlasLayout::Wrapping`]), while continuing to suppress whole-atlas 4K
+/// normals on true multi-sub-rect packed atlases
+/// ([`crate::pbr::MapUvAtlasLayout::MultiSubRectPacked`]) to prevent `SH2-361` bevel seams.
+#[must_use]
+pub fn prepare_4k_map_normal_cpu_for_layout(
+    loader: &TextureLoader,
+    tid: u32,
+    prefer_neural: bool,
+    supports_bc: bool,
+    uv_layout: crate::pbr::MapUvAtlasLayout,
+) -> Option<PreparedGpuTexture> {
+    prepare_4k_map_normal_cpu(
+        loader,
+        tid,
+        prefer_neural,
+        supports_bc,
+        uv_layout.suppresses_whole_atlas_normal(),
+    )
+}
+
 /// Prepares a pre-compressed `.dds` surface (`BC1`, `BC3`, or `BC7`) for GPU upload (`SH2-219`):
 ///
 /// - **Tier 1 (`mip_levels.len() > 1 && supports_bc`)**: Direct passthrough of all pre-baked

@@ -4,7 +4,7 @@ mod buffers;
 mod dds_fast_path;
 mod init;
 mod initial_textures;
-mod targets;
+pub(crate) mod targets;
 mod textures;
 mod uniforms;
 
@@ -13,9 +13,10 @@ use std::sync::{Arc, RwLock};
 use crate::{effects, fog, pipeline, post, shadow, skeletal, water, GpuSkeletalMesh};
 
 pub use dds_fast_path::{
-    prepare_4k_map_normal_cpu, prepare_map_texture_from_map_tex,
-    prepare_map_texture_from_map_tex_with_atlas_mode, prepare_map_texture_from_map_tex_with_policy,
-    prepare_precompressed_dds_cpu, prepare_precompressed_dds_cpu_with_atlas_mode,
+    prepare_4k_map_normal_cpu, prepare_4k_map_normal_cpu_for_layout,
+    prepare_map_texture_from_map_tex, prepare_map_texture_from_map_tex_with_atlas_mode,
+    prepare_map_texture_from_map_tex_with_policy, prepare_precompressed_dds_cpu,
+    prepare_precompressed_dds_cpu_with_atlas_mode,
 };
 pub use init::{
     compute_adapter_fingerprint, compute_shader_fingerprint, decode_validated_cache,
@@ -33,8 +34,8 @@ pub use textures::{
     prepare_normal_roughness_texture_cpu_with_atlas_mode, MapCutoutMipPolicy, PreparedGpuTexture,
     TextureCompressionLayout, RGBA8_FALLBACK_MAX_DIM,
 };
-pub use uniforms::perspective_rh_reverse_z;
 pub(crate) use uniforms::select_map_bind_group_and_frustum;
+pub use uniforms::{perspective_rh_reverse_z, RigidRoomTransform};
 
 #[derive(Debug, Clone, Copy)]
 pub struct RendererConfig {
@@ -222,6 +223,11 @@ pub struct RenderContext {
     /// Lazily allocated `Depth24PlusStencil8` target used exclusively by Pass 0d (Stenciled
     /// Planar Mirror Pass in `er01`/`ap84`/`th09`; `native-upgrade`, `SH2-510`).
     pub mirror_stencil_depth: std::sync::Mutex<Option<targets::MirrorStencilDepthTarget>>,
+    /// Lazily allocated doorway portal GPU pipelines, uniform buffers, and stencil-depth target
+    /// (`native-upgrade`, `SH2-515`). Remains strictly `None` (0 extra VRAM) unless
+    /// `seamless_door_streaming` is enabled and a verified portal opening is active.
+    pub(crate) door_portal:
+        std::sync::Mutex<Option<crate::scene::door_portal::DoorPortalLazyResources>>,
     pub shadow_mask_texture: wgpu::Texture,
     pub shadow_mask_view: wgpu::TextureView,
     pub shadow_mask_bind_group: wgpu::BindGroup,
@@ -283,10 +289,21 @@ pub struct RenderContext {
     pub post_bind_group_fog: wgpu::BindGroup,
     pub post_bind_group_direct: wgpu::BindGroup,
 
-    /// Per-character `SpotlightUniforms` buffers and bind groups for `Model3UpdateLightEnv`
-    /// (`SLUS_202.28` `0x00128e00`) gameplay lighting in `skeletal_pass.rs`.
-    pub(crate) skeletal_light_buffers: Vec<wgpu::Buffer>,
-    pub(crate) skeletal_light_bind_groups: RwLock<Vec<Arc<wgpu::BindGroup>>>,
+    /// Byte stride between adjacent [`crate::light::SpotlightUniforms`] slots in
+    /// [`Self::skeletal_light_buffer`] (`>= 512`, aligned to
+    /// `device.limits().min_uniform_buffer_offset_alignment`; `SH2-513`).
+    pub(crate) skeletal_light_stride: u32,
+    /// Current slot capacity of [`Self::skeletal_light_buffer`] (`SH2-513`).
+    pub(crate) skeletal_light_capacity: std::sync::atomic::AtomicUsize,
+    /// Single growable dynamic-offset uniform buffer holding per-character
+    /// `Model3UpdateLightEnv` (`SLUS_202.28` `0x00128e00`) light slots (`SH2-513`).
+    pub(crate) skeletal_light_buffer: RwLock<wgpu::Buffer>,
+    /// Single Group-0 bind group binding [`Self::skeletal_light_buffer`] at `@binding(1)`
+    /// with `has_dynamic_offset: true` (`SH2-513`).
+    pub(crate) skeletal_light_bind_group: RwLock<Arc<wgpu::BindGroup>>,
+    /// Reusable CPU staging buffer for uploading all active skeletal light slots in a single
+    /// `queue.write_buffer` call (`SH2-513`).
+    pub(crate) skeletal_light_upload_scratch: std::sync::Mutex<Vec<u8>>,
     pub(crate) skeletal_light_active_slots: std::sync::atomic::AtomicUsize,
     /// Per-draw-item skeletal bone matrix buffers and bind groups (`SH2-228`) so multiple
     /// concurrent enemies/props sharing one `GpuSkeletalMesh` (e.g. multiple Lying Figures
@@ -405,9 +422,9 @@ pub struct RenderContext {
     /// `SLUS_202.28` `0x001ad560` / `sh2pc.exe` `0x004a2f10`, `SetDispOnOffMask` `0x005b4760`).
     pub(crate) map_visibility_filter:
         std::sync::Mutex<Option<sh2_core::events::stageparts::MapPartVisibilityFilter>>,
-    /// Per-room world-space translation overrides (`FUN_0047d260`, e.g. `ps67..=ps69` elevator shaft).
-    pub(crate) room_translations:
-        std::sync::Mutex<Vec<sh2_core::events::stagemdl::RoomTranslationOverride>>,
+    /// Per-room world-space rigid `Mat4` overrides (`FUN_0047d260`, e.g. `ps67..=ps69` elevator
+    /// shaft, and `SH2-515` doorway portal transforms).
+    pub(crate) room_translations: std::sync::Mutex<Vec<(u16, uniforms::RigidRoomTransform)>>,
     /// Lazy extra uniform/bind-group slots when multiple rooms carry distinct offsets in one frame.
     pub(crate) shifted_map_extra_slots: RwLock<Vec<uniforms::room_translations::ShiftedMapSlot>>,
     /// Per-frame mapping of `base_room_id -> shifted bind group` prepared by `prepare_shifted_map_camera`.
@@ -447,8 +464,9 @@ impl RenderContext {
     pub const OUTPUT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
     /// Capacity of the reusable GPU vertex buffer for 3D debug line overlays (65,536 vertices = ~2 MB).
     pub const MAX_DEBUG_LINE_VERTICES: usize = 65_536;
-    /// Maximum number of per-character `Model3UpdateLightEnv` (`0x00128e00`) light uniform slots.
-    pub const MAX_SKELETAL_LIGHT_SLOTS: usize = 16;
+    /// Initial slot capacity of the growable dynamic-offset per-character `Model3UpdateLightEnv`
+    /// (`0x00128e00`) light uniform buffer (`SH2-513`, matches [`Self::MAX_SKELETAL_BONE_SLOTS`]).
+    pub const INITIAL_SKELETAL_LIGHT_SLOTS: usize = 64;
     /// Maximum number of per-draw-item skeletal bone uniform slots (`SH2-228`, 64 × 8 KB = 512 KB).
     pub const MAX_SKELETAL_BONE_SLOTS: usize = 64;
     /// Maximum sorted transparent skeletal indices per pass in the shared per-frame pool (`SH2-228`,

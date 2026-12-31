@@ -3,6 +3,7 @@
 //! and compute fog/post-processing dispatch.
 
 mod compute_pass;
+pub mod door_portal;
 mod main_pass;
 mod mirror_pass;
 mod msaa_pass;
@@ -346,6 +347,9 @@ impl RenderContext {
             vis_filter.as_ref(),
         );
 
+        // 0e. Opt-in Stenciled Doorway Portal Pass (`SH2-515`, allocates 0 VRAM when inactive).
+        let active_portal = self.encode_door_portal_pass(encoder, active_mirror.is_some());
+
         // Determine PS2 `Check_DrawOrder` (`0x001a08a0`): on maps `0x000a007d` / `0x00090016`
         // during gameplay, stencil shadows are composited onto the static room BEFORE characters.
         let stencil_verts = self
@@ -376,6 +380,7 @@ impl RenderContext {
             vis_filter.as_ref(),
             main_frustum.as_ref(),
             active_mirror,
+            active_portal,
             shadow_before_character,
         );
 

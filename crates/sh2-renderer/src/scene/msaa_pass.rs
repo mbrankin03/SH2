@@ -33,6 +33,7 @@ impl RenderContext {
         vis_filter: Option<&MapPartVisibilityFilter>,
         main_frustum: Option<&Frustum>,
         active_mirror: Option<PlanarMirrorSpec>,
+        active_portal: bool,
         shadow_before_character: bool,
         sample_count: u32,
     ) {
@@ -73,7 +74,7 @@ impl RenderContext {
             // If Pass 0d wrote a stenciled planar mirror reflection into `hdr_color_view`, seed
             // the Nx MSAA color buffer from `hdr_color_view` before Pass 1A loads it and resolves
             // back to `hdr_color_view` (avoids aliasing `hdr_color_view` as both texture & resolve).
-            if active_mirror.is_some() {
+            if active_mirror.is_some() || active_portal {
                 let mut seed_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("MSAA Mirror Color Seed Pass (SH2-433)"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -103,7 +104,7 @@ impl RenderContext {
                         view: &msaa.color_view,
                         resolve_target: Some(&self.hdr_color_view),
                         ops: wgpu::Operations {
-                            load: if active_mirror.is_some() {
+                            load: if active_mirror.is_some() || active_portal {
                                 wgpu::LoadOp::Load
                             } else {
                                 wgpu::LoadOp::Clear(self.room_clear_color())
@@ -145,7 +146,7 @@ impl RenderContext {
                             if map.is_batch_visible_with(batch, vis_filter) {
                                 if let Some(index_range) = batch.index_range() {
                                     rpass.set_pipeline(map_pipe);
-                                    rpass.set_bind_group(0, &*geo_bg, &[]);
+                                    rpass.set_bind_group(0, &*geo_bg, &[0]);
                                     rpass.set_vertex_buffer(0, vbuf.slice(..));
                                     rpass.set_index_buffer(
                                         ibuf.slice(..),
@@ -160,7 +161,7 @@ impl RenderContext {
                     if !wrote_decal_depth {
                         if let Some(quad_pipe) = quad_pipe_opt {
                             rpass.set_pipeline(quad_pipe);
-                            rpass.set_bind_group(0, &*geo_bg, &[]);
+                            rpass.set_bind_group(0, &*geo_bg, &[0]);
                             rpass.set_vertex_buffer(
                                 0,
                                 self.mirror_pipeline.quad_vertex_buffer.slice(..),
@@ -172,6 +173,9 @@ impl RenderContext {
                             rpass.draw_indexed(0..6, 0, 0..1);
                         }
                     }
+                }
+                if active_portal {
+                    self.prime_door_portal_depth(&mut rpass, &geo_bg, sample_count);
                 }
 
                 // 1a. Static level Opaque + Alpha-Cutout batches with Nx MSAA + Alpha-to-Coverage.

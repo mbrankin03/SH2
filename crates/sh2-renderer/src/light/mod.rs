@@ -35,8 +35,8 @@ pub use clustered::{
     pack_clustered_lights_and_atlas_into, ClusterAabbGpu, ClusterGridCellGpu, ClusterGridUniforms,
     ClusterLightKind, ClusteredLightInput, ClusteredLightPipeline, GpuClusterLight,
     PackedClusteredFrame, CLUSTER_GRID_X, CLUSTER_GRID_Y, CLUSTER_GRID_Z, CLUSTER_INDEX_BUFFER_LEN,
-    CLUSTER_TOTAL_COUNT, MAX_CLUSTER_LIGHTS, MAX_LIGHTS_PER_CLUSTER, SHADOW_SLOT_NONE,
-    WGSL_CLUSTERED_LIGHT_FUNCTIONS,
+    CLUSTER_LIGHT_FLAG_CHARACTER_ONLY, CLUSTER_LIGHT_FLAG_PRIMARY_FLASHLIGHT, CLUSTER_TOTAL_COUNT,
+    MAX_CLUSTER_LIGHTS, MAX_LIGHTS_PER_CLUSTER, SHADOW_SLOT_NONE, WGSL_CLUSTERED_LIGHT_FUNCTIONS,
 };
 pub use cutscene::{
     build_cutscene_light_uniforms, build_cutscene_light_uniforms_with_extras,

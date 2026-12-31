@@ -37,7 +37,7 @@ fn video_tab_exposes_rows_40_and_41_with_ps2_defaults() {
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Video;
 
-    assert_eq!(menu.item_count(), 45);
+    assert_eq!(menu.item_count(), 48);
     assert_eq!(
         menu.item_display(41),
         Some((
@@ -54,7 +54,14 @@ fn video_tab_exposes_rows_40_and_41_with_ps2_defaults() {
         OutdoorStreamingMode::ClassicPs2LoadBg2x2
     );
     assert!(!menu.draft_config.video.enable_spark_flash_lights);
-    assert!(menu.item_display(45).is_none());
+    assert_eq!(
+        menu.item_display(47),
+        Some((
+            "Decouple Baked Map Lighting",
+            Cow::Borrowed("OFF (PS2 1:1)")
+        ))
+    );
+    assert!(menu.item_display(48).is_none());
 }
 
 #[test]

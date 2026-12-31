@@ -128,6 +128,16 @@ pub(super) fn load_test_room_into_state(state: &mut AppState, new_room: TestRoom
         active_tex_quality,
         enable_sh2ee_world_fixes,
     );
+    let build_contact_bvh = crate::state::contact_bvh::is_indoor_test_room(new_room)
+        && sh2_core::presentation::needs_static_contact_bvh(
+            &state.menu_ctrl.options_menu.original_config.game,
+        );
+    state.static_contact_bvh =
+        build_contact_bvh.then(|| sh2_core::presentation::StaticMapContactBvh::from_map(&new_map));
+    state.companion_contact_bvhs.clear();
+    state.active_map_visibility_filter = None;
+    state.last_map_geo_vis_key = None;
+    state.clear_enemy_post_pose_caches();
     let active_assets = crate::assets::MapTierAssets::from_map_for_quality(
         &state.render_ctx,
         new_map,

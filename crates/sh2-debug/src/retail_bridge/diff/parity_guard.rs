@@ -161,6 +161,11 @@ pub fn validate_vanilla_parity_config(cfg: &AppConfig) -> Result<(), TraceDiffEr
         base.video.cutscene_border_mode,
         "video.cutscene_border_mode"
     );
+    check_eq!(
+        cfg.video.ui_aspect_layout_mode,
+        base.video.ui_aspect_layout_mode,
+        "video.ui_aspect_layout_mode"
+    );
 
     // Audio
     check_eq!(
@@ -261,6 +266,16 @@ pub fn validate_vanilla_parity_config(cfg: &AppConfig) -> Result<(), TraceDiffEr
         cfg.game.enable_foot_ik,
         base.game.enable_foot_ik,
         "game.enable_foot_ik"
+    );
+    check_eq!(
+        cfg.game.enable_hit_reaction_springs,
+        base.game.enable_hit_reaction_springs,
+        "game.enable_hit_reaction_springs"
+    );
+    check_eq!(
+        cfg.game.enable_corpse_ragdoll,
+        base.game.enable_corpse_ragdoll,
+        "game.enable_corpse_ragdoll"
     );
     check_eq!(
         cfg.game.enable_persistent_blood_decals,

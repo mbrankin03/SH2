@@ -80,6 +80,8 @@ mod renderer_suite {
     mod sh2_483_water_parity_test;
     mod sh2_504_zero_copy_gtao_smaa_test;
     mod sh2_510_lazy_mirror_and_bilateral_test;
+    mod sh2_513_cutscene_fog_test;
+    mod sh2_513_skeletal_clustered_test;
     mod sh2_78_world_streaming_test;
     mod sh2_79_blood_effects_test;
     mod sh2_80_lake_water_test;

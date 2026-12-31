@@ -93,6 +93,7 @@ pub(super) fn try_receive_boss_hit(
             e.receive_hit(atk.ap, proto_atk, false, 0);
             if atk.ap > 0.0 {
                 actor.pending_player_hit_applied = true;
+                actor.record_hit_snapshot(atk.id, attack_dir_xz);
             }
             return Some(None);
         }
@@ -111,6 +112,7 @@ pub(super) fn try_receive_boss_hit(
     // even when non-boss Pyramid Head only drains endurance (`enREDSetDamage` `0x0015f480`).
     if scaled_ap > 0.0 {
         actor.pending_player_hit_applied = true;
+        actor.record_hit_snapshot(atk.id, attack_dir_xz);
     }
 
     let regular_down_secs = actor.down_time_seconds(difficulty);

@@ -92,8 +92,14 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Video, "Font Renderer") => {
             "1:1 PS2/SH2:EE bitmap atlas (font000) vs crisp 4K vector Palatino"
         }
+        (OptionsTab::Video, "UI Aspect Layout") => {
+            "4:3 pillarboxed PS2 UI or responsive anchor-aware widescreen layout"
+        }
         (OptionsTab::Video, "Outdoor Tile Streaming") => {
             "Outdoor .map streaming: PS2 2x2 LoadBg, Native 5x5, or Whole-Town"
+        }
+        (OptionsTab::Video, "Seamless Door Streaming") => {
+            "Preloaded indoor door warm transition & fog/light cross-fade (OFF = PS2 1:1)"
         }
         (OptionsTab::Video, "Bullet Spark Flash Lights") => {
             "Bullet spark micro-light flash (needs Clustered Multi-Light) vs PS2 1:1"
@@ -103,6 +109,9 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         }
         (OptionsTab::Video, "FMV Sharpening") => {
             "CAS sharpening over enhanced FMVs (OFF on 2001 PC / PS2 1:1)"
+        }
+        (OptionsTab::Video, "Decouple Baked Map Lighting") => {
+            "Bypass baked PS2 v5 radiance on modes 4/5/7 (PT prep) vs PS2 1:1"
         }
         (OptionsTab::Video, "Cutscene Framing") => {
             "Cutscene framing: 4:3 Pillarbox (PS2 1:1), SH2:EE Zoom, or Hor+ Cull"
@@ -266,6 +275,12 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         }
         (OptionsTab::Enhanced, "Foot IK (Stairs)") => {
             "Analytical 2-bone Foot IK on .cld stairs & slopes (Native) vs Original PS2"
+        }
+        (OptionsTab::Enhanced, "Hit-Reaction Springs") => {
+            "Presentation-only damped hit-reaction flinch impulses (Native) vs Original PS2"
+        }
+        (OptionsTab::Enhanced, "Corpse Ragdoll (Dead)") => {
+            "Opt-in XPBD ragdoll settling strictly for dead nse/xoo/scu/mkn corpses (OFF default)"
         }
         (OptionsTab::Enhanced, "Persistent Blood Decals") => {
             "Preserve & coagulate floor blood pools/footprints across rooms (Native) vs PS2 blood_clear"

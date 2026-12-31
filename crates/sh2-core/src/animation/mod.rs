@@ -23,10 +23,10 @@ pub use clip::{
 };
 pub use controller::CharacterAnimationController;
 pub use foot_ik::{
-    clamped_normal_alignment, model_to_world_pos, probe_foot_ground, solve_two_bone_ik_angles,
-    world_to_model_dir, FootGroundSample, FootIkRigSpec, FootIkSolver, LegChainSpec,
-    FOOT_IK_SMOOTH_SPEED, FOOT_PROBE_DOWN_MM, FOOT_PROBE_UP_MM, MAX_ANKLE_TILT_RAD,
-    MAX_FOOT_IK_STEP_MM,
+    clamped_normal_alignment, is_enemy_foot_ik_active, model_to_world_pos, probe_foot_ground,
+    probe_foot_ground_hybrid, solve_two_bone_ik_angles, world_to_model_dir, FootGroundSample,
+    FootIkRigSpec, FootIkSolver, LegChainSpec, FOOT_IK_SMOOTH_SPEED, FOOT_PROBE_DOWN_MM,
+    FOOT_PROBE_UP_MM, MAX_ANKLE_TILT_RAD, MAX_FOOT_IK_STEP_MM,
 };
 pub use gait_sync::{
     LocomotionAnimCommand, LocomotionAnimationSync, BASE_SPOT_TURN_RAD_PER_SEC,

@@ -14,7 +14,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 45,
+            OptionsTab::Video => 48,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     14
@@ -393,6 +393,28 @@ impl OptionsMenu {
                         v.fmv_sharpen_level.label()
                     },
                 ),
+            )),
+            45 => Some((
+                "UI Aspect Layout",
+                Cow::Borrowed(v.ui_aspect_layout_mode.label()),
+            )),
+            46 => Some((
+                "Seamless Door Streaming",
+                Cow::Borrowed(if !v.seamless_door_streaming {
+                    "OFF (PS2 Fade)"
+                } else if v.handheld_low_ram_mode {
+                    "ON (Off in Low-RAM)"
+                } else {
+                    "ON (Warm Cross-Fade)"
+                }),
+            )),
+            47 => Some((
+                "Decouple Baked Map Lighting",
+                Cow::Borrowed(if v.decouple_baked_vertex_lighting {
+                    "ON (Dynamic / PT Prep)"
+                } else {
+                    "OFF (PS2 1:1)"
+                }),
             )),
             _ => None,
         }

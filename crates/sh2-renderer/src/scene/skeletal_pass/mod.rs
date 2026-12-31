@@ -40,8 +40,9 @@ pub(super) fn should_rebind_material_offset(
 impl RenderContext {
     /// Evaluates `Model3UpdateLightEnv` (`SLUS_202.28` `0x00128e00`) per skeletal character using
     /// the active gameplay [`crate::light::CharacterLightPool`] (`UpdateFake_DirandColor`
-    /// `0x0012f450`, `UpdateParallels` `0x00126d30`, `UpdateExtras` `0x00127360`), populating
-    /// `self.skeletal_light_buffers[i]` prior to the main render pass.
+    /// `0x0012f450`, `UpdateParallels` `0x00126d30`, `UpdateExtras` `0x00127360`), packing all
+    /// actors into the unified dynamic-offset [`Self::skeletal_light_buffer`] prior to the main
+    /// render pass (`SH2-513`).
     pub(super) fn prepare_skeletal_light_slots(&self, skeletal_meshes: &[SkeletalDrawItem<'_>]) {
         let pool_snapshot = self
             .gameplay_char_light_pool
@@ -54,7 +55,7 @@ impl RenderContext {
         );
         let has_active_gun = jms_gun_light - crate::light::GUN_LIGHT_JMS_BASE_OFFSET
             > helpers::GUN_LIGHT_ACTIVE_EPSILON;
-        if pool_snapshot.is_none() && !has_active_gun {
+        if (pool_snapshot.is_none() && !has_active_gun) || skeletal_meshes.is_empty() {
             self.skeletal_light_active_slots
                 .store(0, std::sync::atomic::Ordering::Relaxed);
             return;
@@ -65,10 +66,25 @@ impl RenderContext {
             .map(|g| *g)
             .unwrap_or_default();
 
-        let count = skeletal_meshes.len().min(Self::MAX_SKELETAL_LIGHT_SLOTS);
+        let cap = self.ensure_skeletal_light_capacity(skeletal_meshes.len());
+        let count = skeletal_meshes.len().min(cap);
+        let clustered_lighting_enabled = self.is_clustered_lighting_enabled();
+        let stride = self.skeletal_light_stride as usize;
+        let total_bytes = count * stride;
         let mut scratch_pool = pool_snapshot
             .as_ref()
             .map(|(base_pool, _, _)| base_pool.clone());
+        let mut fallback_scratch;
+        let mut staging_guard = self.skeletal_light_upload_scratch.lock().ok();
+        let staging: &mut Vec<u8> = match staging_guard.as_mut() {
+            Some(g) => g,
+            None => {
+                fallback_scratch = Vec::new();
+                &mut fallback_scratch
+            }
+        };
+        staging.resize(total_bytes, 0);
+
         for (i, (mesh, matrices, _)) in skeletal_meshes.iter().take(count).enumerate() {
             let u = if let (Some((ref base_pool, is_night, is_cutscene)), Some(ref mut scratch)) =
                 (&pool_snapshot, &mut scratch_pool)
@@ -95,6 +111,7 @@ impl RenderContext {
                     actor_kind,
                     is_reflected,
                     jms_gun_light,
+                    clustered_lighting_enabled,
                 )
             } else {
                 helpers::apply_directional_gun_flash_without_pool(
@@ -104,8 +121,12 @@ impl RenderContext {
                 )
             };
 
-            self.queue
-                .write_buffer(&self.skeletal_light_buffers[i], 0, bytemuck::bytes_of(&u));
+            let dst = &mut staging[i * stride..i * stride + std::mem::size_of_val(&u)];
+            dst.copy_from_slice(bytemuck::bytes_of(&u));
+        }
+
+        if let Ok(buf) = self.skeletal_light_buffer.read() {
+            self.queue.write_buffer(&buf, 0, &staging[..total_bytes]);
         }
         self.skeletal_light_active_slots
             .store(count, std::sync::atomic::Ordering::Relaxed);
@@ -281,8 +302,9 @@ impl RenderContext {
             } else {
                 0
             };
+            let skel_light_bg = (active_light_slots > 0).then(|| self.skeletal_light_bind_group());
             let mut active_pipeline_key: Option<(bool, bool)> = None;
-            rpass.set_bind_group(0, common_bind_group, &[]);
+            rpass.set_bind_group(0, common_bind_group, &[0]);
             // Lock `skeletal_transparent_sort_pool` ONCE per transparent stage and borrow
             // `&[SortedTransparentRun]` directly (0 alloc, 0 copy, 1 lock; `SH2-296`).
             let sort_pool_guard = want_transparent
@@ -291,13 +313,14 @@ impl RenderContext {
 
             for (i, (mesh, matrices, texture_groups)) in skeletal_meshes.iter().enumerate() {
                 if i < active_light_slots {
-                    if let Some(slot_bg) = self.skeletal_light_bind_group(i) {
-                        rpass.set_bind_group(0, &*slot_bg, &[]);
+                    if let Some(ref bg) = skel_light_bg {
+                        let dyn_offset = (i as u32) * self.skeletal_light_stride;
+                        rpass.set_bind_group(0, &**bg, &[dyn_offset]);
                     } else {
-                        rpass.set_bind_group(0, common_bind_group, &[]);
+                        rpass.set_bind_group(0, common_bind_group, &[0]);
                     }
                 } else {
-                    rpass.set_bind_group(0, common_bind_group, &[]);
+                    rpass.set_bind_group(0, common_bind_group, &[0]);
                 }
                 let is_reflected = is_reflected_skin_matrices(matrices);
                 let bone_bg = self.skeletal_bone_bind_group(i, mesh, is_reflected);
@@ -440,5 +463,7 @@ impl RenderContext {
 mod sh2_446_tests;
 #[cfg(test)]
 mod sh2_505_tests;
+#[cfg(test)]
+mod sh2_513_tests;
 #[cfg(test)]
 mod tests;

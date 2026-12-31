@@ -307,3 +307,43 @@ impl UiFontRenderer {
         matches!(self, Self::HdVectorPalatino)
     }
 }
+
+/// Aspect-ratio layout mode for 2D UI screens and HUD overlays (`native-upgrade`, `SH2-512`).
+///
+/// Strict `EnhancedPreset::Ps2Authentic` and `EnhancedPreset::Sh2ee` always force-coerce to
+/// [`Self::Authentic4x3Pillarbox`] so original `4:3` `512x448` / `512x480` framing stays 100%
+/// bit-identical. No PS2 binary counterpart; user-toggleable in Options.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum UiAspectLayoutMode {
+    /// Authentic `4:3` pillarboxed `512x448` / `512x480` PS2/PC framing (default, strict 1:1).
+    #[default]
+    Authentic4x3Pillarbox,
+    /// Unstretched anchor-aware widescreen layout (`16:9` / `21:9` / `32:9` safe frame).
+    ResponsiveWidescreen,
+}
+
+impl UiAspectLayoutMode {
+    /// User-facing Options label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Authentic4x3Pillarbox => "4:3 Pillarbox (PS2 1:1)",
+            Self::ResponsiveWidescreen => "Responsive Widescreen",
+        }
+    }
+
+    /// Toggles between `Authentic4x3Pillarbox` and `ResponsiveWidescreen`.
+    #[must_use]
+    pub const fn toggle(self) -> Self {
+        match self {
+            Self::Authentic4x3Pillarbox => Self::ResponsiveWidescreen,
+            Self::ResponsiveWidescreen => Self::Authentic4x3Pillarbox,
+        }
+    }
+
+    /// Returns `true` when anchor-aware widescreen layout is active.
+    #[must_use]
+    pub const fn is_responsive_widescreen(self) -> bool {
+        matches!(self, Self::ResponsiveWidescreen)
+    }
+}

@@ -25,6 +25,7 @@ impl RenderContext {
         vis_filter: Option<&MapPartVisibilityFilter>,
         main_frustum: Option<&Frustum>,
         active_mirror: Option<PlanarMirrorSpec>,
+        active_portal: bool,
         shadow_before_character: bool,
     ) {
         let msaa_samples = self.msaa_sample_count();
@@ -40,6 +41,7 @@ impl RenderContext {
                 vis_filter,
                 main_frustum,
                 active_mirror,
+                active_portal,
                 shadow_before_character,
                 msaa_samples,
             );
@@ -53,7 +55,7 @@ impl RenderContext {
                 view: &self.hdr_color_view,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: if active_mirror.is_some() {
+                    load: if active_mirror.is_some() || active_portal {
                         wgpu::LoadOp::Load
                     } else {
                         wgpu::LoadOp::Clear(self.room_clear_color())
@@ -95,7 +97,7 @@ impl RenderContext {
                     if map.is_batch_visible_with(batch, vis_filter) {
                         if let Some(index_range) = batch.index_range() {
                             rpass.set_pipeline(&self.mirror_pipeline.map_depth_write_pipeline);
-                            rpass.set_bind_group(0, &*geo_bg, &[]);
+                            rpass.set_bind_group(0, &*geo_bg, &[0]);
                             rpass.set_vertex_buffer(0, vbuf.slice(..));
                             rpass.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
                             rpass.draw_indexed(index_range, batch.base_vertex, 0..1);
@@ -106,7 +108,7 @@ impl RenderContext {
             }
             if !wrote_decal_depth {
                 rpass.set_pipeline(&self.mirror_pipeline.depth_write_pipeline);
-                rpass.set_bind_group(0, &*geo_bg, &[]);
+                rpass.set_bind_group(0, &*geo_bg, &[0]);
                 rpass.set_vertex_buffer(0, self.mirror_pipeline.quad_vertex_buffer.slice(..));
                 rpass.set_index_buffer(
                     self.mirror_pipeline.quad_index_buffer.slice(..),
@@ -114,6 +116,9 @@ impl RenderContext {
                 );
                 rpass.draw_indexed(0..6, 0, 0..1);
             }
+        }
+        if active_portal {
+            self.prime_door_portal_depth(&mut rpass, &geo_bg, 1);
         }
 
         // 1a. Render static level Opaque + Alpha-Cutout batches across all resident maps first
@@ -210,7 +215,7 @@ impl RenderContext {
                 .load(std::sync::atomic::Ordering::Relaxed)
         {
             rpass.set_pipeline(&self.mirror_pipeline.glass_overlay_pipeline);
-            rpass.set_bind_group(0, &**geo_bg, &[]);
+            rpass.set_bind_group(0, &**geo_bg, &[0]);
             rpass.set_bind_group(1, &self.mirror_pipeline.glass_bind_group, &[]);
             rpass.set_vertex_buffer(0, self.mirror_pipeline.quad_vertex_buffer.slice(..));
             rpass.set_index_buffer(
@@ -321,7 +326,7 @@ impl RenderContext {
             let line_buf = overflow_debug_line_buffer.unwrap_or(&self.debug_line_buffer);
             let byte_len = std::mem::size_of_val(debug_lines) as wgpu::BufferAddress;
             rpass.set_pipeline(&self.debug_line_pipeline.pipeline);
-            rpass.set_bind_group(0, &**geo_bg, &[]);
+            rpass.set_bind_group(0, &**geo_bg, &[0]);
             rpass.set_vertex_buffer(0, line_buf.slice(0..byte_len));
             rpass.draw(0..(debug_lines.len() as u32), 0..1);
         }
@@ -357,7 +362,7 @@ impl RenderContext {
         };
 
         rpass.set_pipeline(pipeline);
-        rpass.set_bind_group(0, common_bind_group, &[]);
+        rpass.set_bind_group(0, common_bind_group, &[0]);
         rpass.set_vertex_buffer(0, vbuf.slice(..));
         rpass.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
         let mut current_bg: Option<usize> = None;

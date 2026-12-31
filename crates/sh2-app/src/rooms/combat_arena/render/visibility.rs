@@ -25,6 +25,19 @@ fn event_flags_fingerprint(flags: &sh2_core::EventFlags) -> u64 {
     h
 }
 
+/// Returns `true` when an active `DramaDemo` cutscene owns rendering with loaded actor assets.
+#[inline]
+pub(super) fn is_render_cutscene_active(state: &AppState) -> bool {
+    let campaign_in_demo = matches!(
+        state.campaign_orchestrator.as_ref().map(|o| &o.phase),
+        Some(sh2_core::campaign::CampaignPhase::DramaDemo { .. })
+    );
+    state.drama_demo_session.as_ref().is_some_and(|s| {
+        (s.player.locks_gameplay_input() || campaign_in_demo)
+            && s.actor_assets.iter().any(|a| a.is_some())
+    })
+}
+
 /// Syncs `.map` sub-mesh visibility overrides to [`sh2_renderer::RenderContext`].
 ///
 /// - In live campaign mode (`state.campaign_orchestrator.is_some()`): forwards the unified
@@ -54,6 +67,7 @@ pub(super) fn sync_map_geo_visibility_overrides(
     if cutscene_active {
         if state.last_map_geo_vis_key != Some((true, None, 0, 0)) {
             state.last_map_geo_vis_key = Some((true, None, 0, 0));
+            state.active_map_visibility_filter = None;
             state.render_ctx.set_map_visibility_filter(None);
         }
         return;
@@ -76,6 +90,7 @@ pub(super) fn sync_map_geo_visibility_overrides(
     state.last_map_geo_vis_key = Some(key);
 
     let Some(stage) = act1_stage else {
+        state.active_map_visibility_filter = None;
         state.render_ctx.set_map_visibility_filter(None);
         return;
     };
@@ -93,6 +108,12 @@ pub(super) fn sync_map_geo_visibility_overrides(
         &mut flags_snapshot,
         &state.sim_core.scenario.puzzle_state,
     );
+    let mut list = sh2_core::events::stageparts::DisplayControlList::new();
+    for &(group_id, variant_state) in &snap.door_overrides {
+        list.entry(stage as u16, u16::from(group_id), i32::from(variant_state));
+    }
+    let filter = list.exec();
+    state.active_map_visibility_filter = (!filter.masks().is_empty()).then_some(filter);
     state
         .render_ctx
         .set_map_geo_overrides(stage as u16, &snap.door_overrides);

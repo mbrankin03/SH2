@@ -106,6 +106,8 @@ pub struct TitleStateMachine {
     pub vsr_4k_credits_available: bool,
     /// Last audio cue emitted by state change.
     pub pending_audio_cue: MenuSoundCue,
+    /// Active UI aspect-ratio layout mode (`SH2-512`, default `Authentic4x3Pillarbox`).
+    pub ui_layout_mode: crate::layout::UiAspectLayoutMode,
 }
 
 impl Default for TitleStateMachine {
@@ -151,6 +153,7 @@ impl TitleStateMachine {
             sh2ee_credits_available: false,
             vsr_4k_credits_available: false,
             pending_audio_cue: MenuSoundCue::None,
+            ui_layout_mode: crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
         }
     }
 

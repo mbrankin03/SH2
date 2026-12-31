@@ -7,9 +7,9 @@ use sh2_core::collision::CollisionWorld;
 use sh2_core::config::WorldTextureQuality;
 use sh2_core::scenario::PlayableCharacter;
 use sh2_renderer::{
-    extract_indoor_area_prefix, prepare_4k_map_normal_cpu,
-    prepare_map_texture_from_map_tex_with_policy, GpuMap, IndoorMapTextureCache,
-    IndoorMapTextureKey, MapCutoutMipPolicy, RenderContext, SeedTileTexture,
+    classify_map_texture_uv_layout, extract_indoor_area_prefix,
+    prepare_4k_map_normal_cpu_for_layout, prepare_map_texture_from_map_tex_with_policy, GpuMap,
+    IndoorMapTextureCache, IndoorMapTextureKey, MapCutoutMipPolicy, RenderContext, SeedTileTexture,
 };
 
 use crate::assets::{find_cld_file_for_room, MapTierAssets, PreparedMapAssets};
@@ -27,36 +27,51 @@ fn into_seed_tile_textures(
     let seed_textures = prep
         .prepared_textures
         .into_iter()
-        .map(|entry| {
-            let (wrap_u, wrap_v) = map.texture_uv_wrap_axes(entry.tex_id);
-            SeedTileTexture {
-                tex_id: entry.tex_id,
-                wrap_u,
-                wrap_v,
-                diffuse: entry.diffuse,
-                normal: entry.normal,
-            }
+        .map(|entry| SeedTileTexture {
+            tex_id: entry.tex_id,
+            wrap_u: entry.wrap_u,
+            wrap_v: entry.wrap_v,
+            suppress_normal: entry.uv_layout.suppresses_whole_atlas_normal(),
+            diffuse: entry.diffuse,
+            normal: entry.normal,
         })
         .collect();
     (map, seed_textures)
+}
+
+struct IndoorUploadParams<'a> {
+    area_prefix: &'a str,
+    quality: WorldTextureQuality,
+    enable_sh2ee_world_fixes: bool,
+    supports_bc: bool,
+    build_contact_bvh: bool,
 }
 
 fn upload_prepared_map_with_indoor_cache(
     render_ctx: &RenderContext,
     cache: &mut IndoorMapTextureCache,
     mut prep: PreparedMapAssets,
-    area_prefix: &str,
-    quality: WorldTextureQuality,
-    enable_sh2ee_world_fixes: bool,
-    supports_bc: bool,
-) -> MapTierAssets {
+    params: &IndoorUploadParams<'_>,
+) -> (
+    MapTierAssets,
+    Option<sh2_core::presentation::StaticMapContactBvh>,
+) {
+    let IndoorUploadParams {
+        area_prefix,
+        quality,
+        enable_sh2ee_world_fixes,
+        supports_bc,
+        build_contact_bvh,
+    } = *params;
+    let contact_bvh = build_contact_bvh
+        .then(|| sh2_core::presentation::StaticMapContactBvh::from_map(&prep.map_file));
     let gpu_map = Arc::new(GpuMap::from_map(&render_ctx.device, &prep.map_file));
     let mut tex_bg_cache: HashMap<u32, Arc<wgpu::BindGroup>> =
         HashMap::with_capacity(prep.map_file.materials.len());
 
-    // Upload freshly CPU-prepared textures into the bounded indoor cache.
+    // Upload freshly CPU-prepared textures into the bounded indoor cache using precomputed UV layout.
     for entry in &prep.prepared_textures {
-        let (wrap_u, wrap_v) = prep.map_file.texture_uv_wrap_axes(entry.tex_id);
+        let (wrap_u, wrap_v) = (entry.wrap_u, entry.wrap_v);
         let is_packed_atlas = !wrap_u && !wrap_v;
         let key = IndoorMapTextureKey::new(
             area_prefix,
@@ -64,7 +79,8 @@ fn upload_prepared_map_with_indoor_cache(
             quality,
             enable_sh2ee_world_fixes,
             is_packed_atlas,
-        );
+        )
+        .with_suppress_normal(entry.uv_layout.suppresses_whole_atlas_normal());
         let label = format!(
             "Indoor {} Material {} Texture {}",
             prep.map_file.name, entry.m_idx, entry.tex_id
@@ -94,7 +110,8 @@ fn upload_prepared_map_with_indoor_cache(
             .collect()
     };
     for tid in unique_tids {
-        let (wrap_u, wrap_v) = prep.map_file.texture_uv_wrap_axes(tid);
+        let uv_analysis = classify_map_texture_uv_layout(&prep.map_file, tid);
+        let (wrap_u, wrap_v) = (uv_analysis.wrap_u, uv_analysis.wrap_v);
         let is_packed_atlas = !wrap_u && !wrap_v;
         let key = IndoorMapTextureKey::new(
             area_prefix,
@@ -102,7 +119,8 @@ fn upload_prepared_map_with_indoor_cache(
             quality,
             enable_sh2ee_world_fixes,
             is_packed_atlas,
-        );
+        )
+        .with_suppress_normal(uv_analysis.layout.suppresses_whole_atlas_normal());
         let label = format!("Indoor {} Texture {tid}", prep.map_file.name);
         if let Some((_, bg)) = cache.get_if_cached(render_ctx, &key, wrap_u, wrap_v, Some(&label)) {
             tex_bg_cache.insert(tid, bg);
@@ -124,12 +142,12 @@ fn upload_prepared_map_with_indoor_cache(
                             resolver.sh2e_dir,
                         )
                     });
-                    prepare_4k_map_normal_cpu(
+                    prepare_4k_map_normal_cpu_for_layout(
                         tl,
                         tid,
                         quality.prefers_neural_pbr(),
                         supports_bc,
-                        is_packed_atlas,
+                        uv_analysis.layout,
                     )
                 } else {
                     None
@@ -157,10 +175,13 @@ fn upload_prepared_map_with_indoor_cache(
             texture_bind_groups.push(Arc::clone(&render_ctx.default_texture_bind_group));
         }
     }
-    MapTierAssets {
-        gpu_map,
-        texture_bind_groups,
-    }
+    (
+        MapTierAssets {
+            gpu_map,
+            texture_bind_groups,
+        },
+        contact_bvh,
+    )
 }
 
 /// Applies a completed [`PreparedRoomLoad`] to [`AppState`] on the main thread (`SH2-219`, `SH2-456`).
@@ -179,8 +200,10 @@ pub(crate) fn apply_prepared_room_load(
         .handheld_low_ram_mode;
     let warm_budget = warm_cache_budget_bytes(low_ram);
     let supports_bc = state.render_ctx.supports_bc_compression();
-    // Discard any stale preloaded targets from the previous room (`SH2-456`).
+    // Discard any stale preloaded targets from the previous room (`SH2-456`) and clear any
+    // interrupted seamless doorway cross-fade (`SH2-515`) so it never bleeds into a new load.
     state.async_loader.room_preloader.cancel_and_clear();
+    state.seamless_door.clear(&state.render_ctx);
 
     // Ensure warm caches align with the incoming room's policy/budget before promoting or storing.
     state.campaign_pickups.set_warm_policy_and_budget(
@@ -213,39 +236,58 @@ pub(crate) fn apply_prepared_room_load(
         state.sync_james_stage_gameplay_model(manifest.stage_id);
     }
 
+    let build_contact_bvh = !manifest.is_outdoor
+        && sh2_core::presentation::needs_static_contact_bvh(
+            &state.menu_ctrl.options_menu.original_config.game,
+        );
+    if manifest.is_outdoor || !build_contact_bvh {
+        state.static_contact_bvh = None;
+        state.companion_contact_bvhs.clear();
+    }
+    state.active_map_visibility_filter = None;
+    state.last_map_geo_vis_key = None;
+    state.clear_enemy_post_pose_caches();
     // Defer outdoor primary tile registration into `seed_prepared_tile` below so `OutdoorTextureCache`
     // owns and deduplicates all initial `2×2` outdoor tile textures immediately (`SH2-456`).
     let mut deferred_outdoor_primary: Option<PreparedMapAssets> = None;
     if let Some(prep_map) = prepared.prepared_map {
         if manifest.is_outdoor {
             state.companion_gpu_maps.clear();
+            state.static_contact_bvh = None;
+            state.companion_contact_bvhs.clear();
             deferred_outdoor_primary = Some(prep_map);
         } else {
             let area_prefix = extract_indoor_area_prefix(&manifest.room_id);
-            let active_assets = upload_prepared_map_with_indoor_cache(
+            let upload_params = IndoorUploadParams {
+                area_prefix: &area_prefix,
+                quality: active_tex_quality,
+                enable_sh2ee_world_fixes: prepared.enable_sh2ee_world_fixes,
+                supports_bc,
+                build_contact_bvh,
+            };
+            let (active_assets, primary_bvh) = upload_prepared_map_with_indoor_cache(
                 &state.render_ctx,
                 &mut state.async_loader.indoor_tex_cache,
                 prep_map,
-                &area_prefix,
-                active_tex_quality,
-                prepared.enable_sh2ee_world_fixes,
-                supports_bc,
+                &upload_params,
             );
             state.gpu_map = active_assets.gpu_map;
             state.map_texture_bind_groups = active_assets.texture_bind_groups;
+            state.static_contact_bvh = primary_bvh;
+            state.companion_contact_bvhs.clear();
             state.companion_gpu_maps = prepared
                 .companion_maps
                 .into_iter()
                 .map(|c| {
-                    let uploaded = upload_prepared_map_with_indoor_cache(
+                    let (uploaded, comp_bvh) = upload_prepared_map_with_indoor_cache(
                         &state.render_ctx,
                         &mut state.async_loader.indoor_tex_cache,
                         c,
-                        &area_prefix,
-                        active_tex_quality,
-                        prepared.enable_sh2ee_world_fixes,
-                        supports_bc,
+                        &upload_params,
                     );
+                    if let Some(bvh) = comp_bvh {
+                        state.companion_contact_bvhs.push(bvh);
+                    }
                     (uploaded.gpu_map, uploaded.texture_bind_groups)
                 })
                 .collect();
@@ -278,10 +320,13 @@ pub(crate) fn apply_prepared_room_load(
             prepared.prepared_stage_models.len(),
         );
     } else if let Some((fb_prep, fb_fog)) = prepared.fallback_map {
+        state.static_contact_bvh = build_contact_bvh
+            .then(|| sh2_core::presentation::StaticMapContactBvh::from_map(&fb_prep.map_file));
         let fb_assets = fb_prep.upload_to_gpu(&state.render_ctx);
         state.gpu_map = fb_assets.gpu_map;
         state.map_texture_bind_groups = fb_assets.texture_bind_groups;
         state.companion_gpu_maps.clear();
+        state.companion_contact_bvhs.clear();
         state.fog_uniforms = fb_fog;
     }
 

@@ -16,16 +16,22 @@
 //!     when disabled.
 
 mod math;
+mod rigs;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use math::rotate_subtree_around;
 pub use math::{
     clamped_normal_alignment, model_to_world_pos, solve_two_bone_ik_angles, world_to_model_dir,
 };
+pub use rigs::{is_enemy_foot_ik_active, FootIkRigSpec, LegChainSpec};
 
 use glam::Vec3;
 
 use crate::collision::{CollisionController, CollisionWorld};
+use crate::events::stageparts::MapPartVisibilityFilter;
+use crate::presentation::contact_bvh::hybrid_ground_height;
+use crate::presentation::StaticMapContactBvh;
 use math::{bone_translation, solve_single_leg};
 
 /// Upward floor-probe offset in SH2 world mm (`-250.0` along `+Y`-down,
@@ -46,97 +52,6 @@ pub const MAX_ANKLE_TILT_RAD: f32 = std::f32::consts::FRAC_PI_4;
 /// Exponential smoothing slew rate (`20.0` s^-1, `0x41a00000`, matching
 /// `PlayerCheckNeckAngle` `0x00108e10`).
 pub const FOOT_IK_SMOOTH_SPEED: f32 = 20.0;
-
-/// Bone index chain for one character leg in `.mdl` skeleton hierarchy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LegChainSpec {
-    /// Upper-leg hip/thigh bone index (`parent == lower_root`).
-    pub hip: usize,
-    /// Upper-knee bone index (`parent == hip`).
-    pub knee: usize,
-    /// Lower-knee/shin bone index (`parent == knee`, probed by `PlayerCheckFootLine`).
-    pub shin: usize,
-    /// Ankle joint bone index (`parent == shin`).
-    pub ankle: usize,
-    /// Toe/sole tip bone index (`parent == ankle`).
-    pub toe: usize,
-}
-
-/// Complete two-leg IK rig specification for a character skeleton.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FootIkRigSpec {
-    /// Upper-body root bone (`parent == 255`, `0` in `hll_jms.mdl` & `lll_mar.mdl`).
-    pub upper_root: usize,
-    /// Lower-body pelvis root bone (`parent == 255`, `1` in `hll_jms.mdl` & `lll_mar.mdl`).
-    pub lower_root: usize,
-    /// Left leg bone chain.
-    pub left: LegChainSpec,
-    /// Right leg bone chain.
-    pub right: LegChainSpec,
-}
-
-impl FootIkRigSpec {
-    /// James Sunderland rig verified from `hll_jms.mdl` (41 bones) & `hhh_jms.mdl` (71 bones),
-    /// matching `PlayerCheckFootLine` (`0x001078f0`) and `shGetJamesFootPos` (`0x00110b60`).
-    pub const JAMES: Self = Self {
-        upper_root: 0,
-        lower_root: 1,
-        left: LegChainSpec {
-            hip: 4,
-            knee: 6,
-            shin: 13,
-            ankle: 25,
-            toe: 29,
-        },
-        right: LegChainSpec {
-            hip: 5,
-            knee: 7,
-            shin: 14,
-            ankle: 26,
-            toe: 30,
-        },
-    };
-
-    /// Maria rig verified from `lll_mar.mdl` (36 bones), matching `MariaCheckFootLine` (`0x002262f0`).
-    pub const MARIA: Self = Self {
-        upper_root: 0,
-        lower_root: 1,
-        left: LegChainSpec {
-            hip: 3,
-            knee: 7,
-            shin: 10,
-            ankle: 20,
-            toe: 24,
-        },
-        right: LegChainSpec {
-            hip: 5,
-            knee: 8,
-            shin: 15,
-            ankle: 22,
-            toe: 26,
-        },
-    };
-
-    /// Returns `true` if `parents` matches both left and right leg chains of this rig.
-    #[must_use]
-    pub fn matches_parents(&self, parents: &[u8]) -> bool {
-        let chain_ok = |c: LegChainSpec| {
-            let max_b = c.hip.max(c.knee).max(c.shin).max(c.ankle).max(c.toe);
-            if max_b >= parents.len() {
-                return false;
-            }
-            parents[c.hip] as usize == self.lower_root
-                && parents[c.knee] as usize == c.hip
-                && parents[c.shin] as usize == c.knee
-                && parents[c.ankle] as usize == c.shin
-                && parents[c.toe] as usize == c.ankle
-        };
-        self.upper_root < parents.len()
-            && self.lower_root < parents.len()
-            && chain_ok(self.left)
-            && chain_ok(self.right)
-    }
-}
 
 /// Output of a single floor probe at a foot's world XZ position.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -169,6 +84,37 @@ pub fn probe_foot_ground(
     let hit = world.check_hit_eyes_only_floor(origin, target)?;
     let delta_y_mm = (hit.point.y - player_pos_y).clamp(-MAX_FOOT_IK_STEP_MM, MAX_FOOT_IK_STEP_MM);
     let mut normal = hit.normal.normalize_or_zero();
+    if normal.length_squared() < 1e-6 {
+        normal = Vec3::NEG_Y;
+    } else if normal.y > 0.0 {
+        normal = -normal;
+    }
+    Some(FootGroundSample {
+        delta_y_mm,
+        world_normal: normal,
+    })
+}
+
+/// Probes the floor using `.cld` (`clCheckHitEyesOnlyFloor` `0x00138f10`) refined by an optional
+/// [`StaticMapContactBvh`] respecting `visibility_filter` (`SetDispOnOffMask` `0x005b4760`).
+#[must_use]
+pub fn probe_foot_ground_hybrid(
+    world: &CollisionWorld,
+    bvh: Option<&StaticMapContactBvh>,
+    visibility_filter: Option<&MapPartVisibilityFilter>,
+    foot_world_xz: Vec3,
+    actor_pos_y: f32,
+) -> Option<FootGroundSample> {
+    let (hit_y, mut normal) = hybrid_ground_height(
+        world,
+        bvh,
+        visibility_filter,
+        (foot_world_xz.x, foot_world_xz.z),
+        actor_pos_y - FOOT_PROBE_UP_MM,
+        actor_pos_y + FOOT_PROBE_DOWN_MM,
+        MAX_FOOT_IK_STEP_MM,
+    )?;
+    let delta_y_mm = (hit_y - actor_pos_y).clamp(-MAX_FOOT_IK_STEP_MM, MAX_FOOT_IK_STEP_MM);
     if normal.length_squared() < 1e-6 {
         normal = Vec3::NEG_Y;
     } else if normal.y > 0.0 {
@@ -313,6 +259,25 @@ impl FootIkSolver {
         parents: &[u8],
         pose_world: &mut [[[f32; 4]; 4]],
     ) {
+        self.solve_into_world_with_bvh(
+            world, None, None, player_pos, player_yaw, dt, parents, pose_world,
+        );
+    }
+
+    /// Solves analytical 2-bone Foot IK using `.cld` refined by an optional
+    /// [`StaticMapContactBvh`] and live [`MapPartVisibilityFilter`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn solve_into_world_with_bvh(
+        &mut self,
+        world: &CollisionWorld,
+        bvh: Option<&StaticMapContactBvh>,
+        visibility_filter: Option<&MapPartVisibilityFilter>,
+        actor_pos: Vec3,
+        actor_yaw: f32,
+        dt: f32,
+        parents: &[u8],
+        pose_world: &mut [[[f32; 4]; 4]],
+    ) {
         let Some(rig) = self.rig else {
             return;
         };
@@ -324,11 +289,32 @@ impl FootIkSolver {
         let right_ankle_orig = bone_translation(&pose_world[rig.right.ankle]);
 
         if dt > 0.0 {
-            let left_world = model_to_world_pos(left_ankle_orig, player_pos, player_yaw);
-            let right_world = model_to_world_pos(right_ankle_orig, player_pos, player_yaw);
+            let left_world = model_to_world_pos(left_ankle_orig, actor_pos, actor_yaw);
+            let right_world = model_to_world_pos(right_ankle_orig, actor_pos, actor_yaw);
 
-            let left_hit = probe_foot_ground(world, left_world, player_pos.y);
-            let right_hit = probe_foot_ground(world, right_world, player_pos.y);
+            let (left_hit, right_hit) = if bvh.is_some() {
+                (
+                    probe_foot_ground_hybrid(
+                        world,
+                        bvh,
+                        visibility_filter,
+                        left_world,
+                        actor_pos.y,
+                    ),
+                    probe_foot_ground_hybrid(
+                        world,
+                        bvh,
+                        visibility_filter,
+                        right_world,
+                        actor_pos.y,
+                    ),
+                )
+            } else {
+                (
+                    probe_foot_ground(world, left_world, actor_pos.y),
+                    probe_foot_ground(world, right_world, actor_pos.y),
+                )
+            };
 
             let target_left_y = left_hit.map_or(0.0, |h| h.delta_y_mm);
             let target_right_y = right_hit.map_or(0.0, |h| h.delta_y_mm);
@@ -357,8 +343,8 @@ impl FootIkSolver {
             }
         }
 
-        let left_model_n = world_to_model_dir(self.smoothed_left_normal, player_yaw);
-        let right_model_n = world_to_model_dir(self.smoothed_right_normal, player_yaw);
+        let left_model_n = world_to_model_dir(self.smoothed_left_normal, actor_yaw);
+        let right_model_n = world_to_model_dir(self.smoothed_right_normal, actor_yaw);
 
         solve_single_leg(
             pose_world,

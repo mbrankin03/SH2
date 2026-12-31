@@ -3,9 +3,10 @@
 
 mod actors;
 mod cutscene_actors;
+mod post_pose;
 mod sockets;
 
-pub(super) use actors::{evaluate_companion_maria_skinning, evaluate_enemy_skinning};
+pub(super) use actors::{evaluate_companion_maria_skinning, evaluate_enemy_skinning_with_dt};
 pub(crate) use actors::{EnemySkinSnapshot, SkinnedEnemyDraw};
 pub(super) use cutscene_actors::evaluate_cutscene_actors_skinning;
 

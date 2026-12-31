@@ -59,6 +59,14 @@ impl AppState {
                     quality,
                     enable_sh2ee_world_fixes,
                 );
+                let build_contact_bvh = crate::state::contact_bvh::is_indoor_test_room(room)
+                    && sh2_core::presentation::needs_static_contact_bvh(
+                        &self.menu_ctrl.options_menu.original_config.game,
+                    );
+                self.static_contact_bvh = build_contact_bvh
+                    .then(|| sh2_core::presentation::StaticMapContactBvh::from_map(&map));
+                self.companion_contact_bvhs.clear();
+                self.clear_enemy_post_pose_caches();
                 let assets = MapTierAssets::from_map_for_quality(&self.render_ctx, map, quality);
                 self.gpu_map = assets.gpu_map;
                 self.map_texture_bind_groups = assets.texture_bind_groups;
@@ -82,11 +90,22 @@ impl AppState {
                     )
                     .0
                 });
+                let build_contact_bvh =
+                    crate::rooms::combat_arena::story_stage_loader::is_indoor_story_checkpoint_room(
+                        cp.room_id,
+                    ) && sh2_core::presentation::needs_static_contact_bvh(
+                        &self.menu_ctrl.options_menu.original_config.game,
+                    );
+                self.static_contact_bvh = build_contact_bvh
+                    .then(|| sh2_core::presentation::StaticMapContactBvh::from_map(&map));
+                self.companion_contact_bvhs.clear();
+                self.clear_enemy_post_pose_caches();
                 let assets = MapTierAssets::from_map_for_quality(&self.render_ctx, map, quality);
                 self.gpu_map = assets.gpu_map;
                 self.map_texture_bind_groups = assets.texture_bind_groups;
             }
             ActiveMapSource::Campaign => {
+                let mut clear_post_pose = false;
                 if let Some((ref manifest, ref mut loaded_q)) = self.campaign_loaded_room {
                     if *loaded_q != quality || fixes_changed {
                         // For outdoor streamed stages with resident tiles in `outdoor_tile_pool`,
@@ -111,6 +130,22 @@ impl AppState {
                                     quality,
                                     enable_sh2ee_world_fixes,
                                 );
+                                let build_contact_bvh = !manifest.is_outdoor
+                                    && sh2_core::presentation::needs_static_contact_bvh(
+                                        &self.menu_ctrl.options_menu.original_config.game,
+                                    );
+                                self.static_contact_bvh = build_contact_bvh.then(|| {
+                                    sh2_core::presentation::StaticMapContactBvh::from_map(&map)
+                                });
+                                self.companion_contact_bvhs = if build_contact_bvh {
+                                    companions
+                                        .iter()
+                                        .map(sh2_core::presentation::StaticMapContactBvh::from_map)
+                                        .collect()
+                                } else {
+                                    Vec::new()
+                                };
+                                clear_post_pose = true;
                                 let assets = MapTierAssets::from_map_for_quality(
                                     &self.render_ctx,
                                     map,
@@ -133,6 +168,9 @@ impl AppState {
                         }
                         *loaded_q = quality;
                     }
+                }
+                if clear_post_pose {
+                    self.clear_enemy_post_pose_caches();
                 }
             }
         }

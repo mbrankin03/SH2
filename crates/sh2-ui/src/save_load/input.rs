@@ -9,6 +9,7 @@ impl SaveLoadScreen {
     /// coordinate space used by `MC/mc_menu.c` and [`super::render::draw_save_load_screen`]
     /// by inverting [`McCanvas::from_viewport_f32`].
     fn window_to_save_load_virtual(
+        &self,
         mouse_x: f32,
         mouse_y: f32,
         win_w: f32,
@@ -17,7 +18,7 @@ impl SaveLoadScreen {
         if win_w <= 0.0 || win_h <= 0.0 {
             return None;
         }
-        let canvas = McCanvas::from_viewport_f32(win_w, win_h);
+        let canvas = McCanvas::from_viewport_f32_with_mode(win_w, win_h, self.ui_layout_mode);
         Some(canvas.window_to_virtual(mouse_x, mouse_y))
     }
 
@@ -70,7 +71,7 @@ impl SaveLoadScreen {
         win_w: f32,
         win_h: f32,
     ) -> bool {
-        let Some((vx, vy)) = Self::window_to_save_load_virtual(mouse_x, mouse_y, win_w, win_h)
+        let Some((vx, vy)) = self.window_to_save_load_virtual(mouse_x, mouse_y, win_w, win_h)
         else {
             return false;
         };
@@ -106,7 +107,7 @@ impl SaveLoadScreen {
         win_w: f32,
         win_h: f32,
     ) -> (bool, SaveLoadAction) {
-        let Some((vx, vy)) = Self::window_to_save_load_virtual(mouse_x, mouse_y, win_w, win_h)
+        let Some((vx, vy)) = self.window_to_save_load_virtual(mouse_x, mouse_y, win_w, win_h)
         else {
             return (false, SaveLoadAction::None);
         };

@@ -175,7 +175,13 @@ impl TitleStateMachine {
             return false;
         }
         if let Some(super::super::test_rooms::TestRoomsHitTarget::Row(idx)) =
-            super::super::test_rooms::hit_test_test_rooms(mouse_x, mouse_y, win_w, win_h)
+            super::super::test_rooms::hit_test_test_rooms_with_mode(
+                mouse_x,
+                mouse_y,
+                win_w,
+                win_h,
+                self.ui_layout_mode,
+            )
         {
             if self.test_room_index != idx {
                 self.test_room_index = idx;
@@ -201,7 +207,13 @@ impl TitleStateMachine {
         if self.phase != TitlePhase::TestRoomsSelect || self.is_fading_out {
             return MenuSoundCue::None;
         }
-        match super::super::test_rooms::hit_test_test_rooms(mouse_x, mouse_y, win_w, win_h) {
+        match super::super::test_rooms::hit_test_test_rooms_with_mode(
+            mouse_x,
+            mouse_y,
+            win_w,
+            win_h,
+            self.ui_layout_mode,
+        ) {
             Some(super::super::test_rooms::TestRoomsHitTarget::Row(idx)) => {
                 self.test_room_index = idx;
                 self.handle_input(MenuNavAction::Confirm)

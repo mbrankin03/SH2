@@ -112,6 +112,27 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     }
     state.menu_ctrl.title_sm.action_difficulty = cfg.game.action_difficulty;
     state.menu_ctrl.title_sm.riddle_difficulty = cfg.game.riddle_difficulty;
+    let ui_layout_mode = cfg.effective_ui_aspect_layout_mode();
+    let ui_layout_changed = state.menu_ctrl.title_sm.ui_layout_mode != ui_layout_mode
+        || state.menu_ctrl.pause_menu.ui_layout_mode != ui_layout_mode
+        || state.ingame_menus.inventory.ui_layout_mode != ui_layout_mode
+        || state.ingame_menus.gameover.ui_layout_mode != ui_layout_mode
+        || state
+            .ingame_menus
+            .save_load
+            .as_ref()
+            .is_some_and(|sl| sl.ui_layout_mode != ui_layout_mode);
+    state.menu_ctrl.title_sm.ui_layout_mode = ui_layout_mode;
+    state.menu_ctrl.pause_menu.ui_layout_mode = ui_layout_mode;
+    state.ingame_menus.inventory.ui_layout_mode = ui_layout_mode;
+    state.ingame_menus.gameover.ui_layout_mode = ui_layout_mode;
+    if let Some(ref mut sl) = state.ingame_menus.save_load {
+        sl.ui_layout_mode = ui_layout_mode;
+    }
+    if ui_layout_changed {
+        state.menu_overlay_fingerprint = None;
+        state.inventory_overlay_fingerprint = None;
+    }
     if !state.menu_ctrl.in_game_active {
         state.sim_core.scenario.action_difficulty = cfg.game.action_difficulty;
         state.sim_core.scenario.riddle_difficulty = cfg.game.riddle_difficulty;
@@ -204,6 +225,27 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     let prev_sh2ee_world_fixes = state.loaded_sh2ee_world_fixes;
     state.apply_texture_quality_async(cfg.video.texture_quality);
     state.sync_warm_cache_budget(cfg.video.handheld_low_ram_mode);
+    if !cfg.video.seamless_door_streaming || cfg.video.handheld_low_ram_mode {
+        state.seamless_door.clear(&state.render_ctx);
+    }
+    state.sync_static_contact_bvh_for_active_room();
+    if !cfg.game.enable_foot_ik {
+        state.enemy_foot_ik_solvers.clear();
+        state.enemy_corpse_settle_cache.clear();
+        state.enemy_pose_ik_scratch.clear();
+    }
+    if !cfg.game.enable_hit_reaction_springs {
+        state.enemy_hit_react_system.clear();
+    } else {
+        for enemy in &state.combat_arena.ai.enemies {
+            state
+                .enemy_hit_react_system
+                .acknowledge_if_unseen(enemy.id(), enemy.last_hit_snapshot);
+        }
+    }
+    if !cfg.game.enable_corpse_ragdoll {
+        state.enemy_ragdoll_system.clear();
+    }
 
     // 3. Control, Extra Gameplay & Modern Camera settings dispatch (`SH2-93`, `SH2-253`)
     let viewport_aspect =

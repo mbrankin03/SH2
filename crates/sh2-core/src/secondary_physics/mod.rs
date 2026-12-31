@@ -133,6 +133,27 @@ pub struct SecondaryBonePhysics {
     filtered_yaw_rate: f32,
 }
 
+/// Steps a single damped torsional spring-damper joint (`I θ̈ + c θ̇ + k θ = τ`) using semi-implicit
+/// Euler integration and strict pitch/sway angle clamping (`native-upgrade`, shared by
+/// [`SecondaryBonePhysics`] and `presentation::hit_react`).
+#[inline]
+pub fn step_torsional_spring_damper(
+    state: &mut SecondaryJointState,
+    config: &SecondaryJointConfig,
+    driving_torque: Vec3,
+    dt: f32,
+) {
+    state.prev_deflection = state.deflection;
+    let spring_force =
+        -config.stiffness * state.deflection - config.damping * state.angular_velocity;
+    let total_accel = spring_force + driving_torque;
+    state.angular_velocity += total_accel * dt;
+    state.deflection += state.angular_velocity * dt;
+    state.deflection.x = state.deflection.x.clamp(config.min_pitch, config.max_pitch);
+    state.deflection.z = state.deflection.z.clamp(-config.max_sway, config.max_sway);
+    state.deflection.y = state.deflection.y.clamp(-config.max_sway, config.max_sway);
+}
+
 impl Default for SecondaryBonePhysics {
     fn default() -> Self {
         Self::new()
@@ -258,23 +279,13 @@ impl SecondaryBonePhysics {
         for joint in &mut self.joints {
             let config = &joint.config;
             let state = &mut joint.state;
-            state.prev_deflection = state.deflection;
 
             let driving_pitch = self.filtered_local_velocity.z * config.linear_coupling;
             let driving_roll = self.filtered_yaw_rate * config.angular_coupling
                 + self.filtered_local_velocity.x * config.linear_coupling;
 
             let target_torque = Vec3::new(driving_pitch, 0.0, driving_roll);
-            let spring_force =
-                -config.stiffness * state.deflection - config.damping * state.angular_velocity;
-            let total_accel = spring_force + target_torque;
-
-            state.angular_velocity += total_accel * dt;
-            state.deflection += state.angular_velocity * dt;
-
-            state.deflection.x = state.deflection.x.clamp(config.min_pitch, config.max_pitch);
-            state.deflection.z = state.deflection.z.clamp(-config.max_sway, config.max_sway);
-            state.deflection.y = state.deflection.y.clamp(-config.max_sway, config.max_sway);
+            step_torsional_spring_damper(state, config, target_torque, dt);
         }
     }
 

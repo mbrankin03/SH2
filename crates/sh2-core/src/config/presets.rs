@@ -4,7 +4,8 @@ use super::{
     AntiAliasingMode, AppConfig, AudioPackPreference, CameraCyclePreset, CombatInputMode,
     CutawayQuality, EnhancedPreset, FilmGrainStyle, FmvCutsceneSource, FmvSharpenLevel, FogQuality,
     GameplayCameraMode, LightingProfile, LoadingScreenStyle, OutdoorStreamingMode,
-    ShadowQualityMode, SpatialAudioMode, UiFontRenderer, WaterQualityMode, WorldTextureQuality,
+    ShadowQualityMode, SpatialAudioMode, UiAspectLayoutMode, UiFontRenderer, WaterQualityMode,
+    WorldTextureQuality,
 };
 
 impl AppConfig {
@@ -23,6 +24,7 @@ impl AppConfig {
                 self.video.shadow_quality = ShadowQualityMode::ClassicPs2Stencil;
                 self.video.lighting_profile = LightingProfile::Ps2Authentic;
                 self.video.outdoor_streaming_mode = OutdoorStreamingMode::ClassicPs2LoadBg2x2;
+                self.video.seamless_door_streaming = false;
                 self.video.aces_tonemapping = false;
                 self.video.water_quality = WaterQualityMode::ClassicPs2;
                 self.video.enable_water_reflections = false;
@@ -34,6 +36,7 @@ impl AppConfig {
                 self.video.modern_camera_fog_compensation = false;
                 self.video.contact_gtao = false;
                 self.video.clustered_lighting = false;
+                self.video.decouple_baked_vertex_lighting = false;
                 self.video.anti_aliasing = AntiAliasingMode::Off;
                 self.video.film_grain_style = FilmGrainStyle::Ps2Classic448p;
                 self.video.hdr_output = false;
@@ -43,6 +46,7 @@ impl AppConfig {
                 self.video.fmv_film_grain_enabled = false;
                 self.video.fmv_sharpen_level = FmvSharpenLevel::Off;
                 self.video.font_renderer = UiFontRenderer::AuthenticBitmap;
+                self.video.ui_aspect_layout_mode = UiAspectLayoutMode::Authentic4x3Pillarbox;
                 self.video.cutscene_widescreen_mode =
                     crate::cutscene::CutsceneWidescreenMode::Pillarbox4x3;
                 self.video.cutscene_border_mode = crate::cutscene::CutsceneBorderMode::Enabled;
@@ -71,6 +75,8 @@ impl AppConfig {
                 self.game.enable_free_item_orbit = false;
                 self.game.enable_cutscene_unequip = false;
                 self.game.enable_foot_ik = false;
+                self.game.enable_hit_reaction_springs = false;
+                self.game.enable_corpse_ragdoll = false;
                 self.game.enable_persistent_blood_decals = false;
                 self.game.show_low_health_cross = false;
                 self.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsOriginal;
@@ -92,6 +98,7 @@ impl AppConfig {
                 self.video.shadow_quality = ShadowQualityMode::EnhancedEditionSoft;
                 self.video.lighting_profile = LightingProfile::EnhancedEdition;
                 self.video.outdoor_streaming_mode = OutdoorStreamingMode::ClassicPs2LoadBg2x2;
+                self.video.seamless_door_streaming = false;
                 self.video.aces_tonemapping = false;
                 self.video.water_quality = WaterQualityMode::EnhancedEdition;
                 self.video.enable_water_reflections = false;
@@ -103,12 +110,14 @@ impl AppConfig {
                 self.video.modern_camera_fog_compensation = false;
                 self.video.contact_gtao = false;
                 self.video.clustered_lighting = false;
+                self.video.decouple_baked_vertex_lighting = false;
                 self.video.anti_aliasing = AntiAliasingMode::Off;
                 self.video.film_grain_style = FilmGrainStyle::Sh2EeNative128px;
                 self.video.fmv_source = FmvCutsceneSource::Enhanced1080p60;
                 self.video.fmv_film_grain_enabled = false;
                 self.video.fmv_sharpen_level = FmvSharpenLevel::Off;
                 self.video.font_renderer = UiFontRenderer::AuthenticBitmap;
+                self.video.ui_aspect_layout_mode = UiAspectLayoutMode::Authentic4x3Pillarbox;
                 self.video.cutscene_widescreen_mode =
                     crate::cutscene::CutsceneWidescreenMode::Sh2eeZoom16x9;
                 self.video.cutscene_border_mode = crate::cutscene::CutsceneBorderMode::Auto;
@@ -136,6 +145,8 @@ impl AppConfig {
                 self.game.enable_free_item_orbit = false;
                 self.game.enable_cutscene_unequip = true;
                 self.game.enable_foot_ik = false;
+                self.game.enable_hit_reaction_springs = false;
+                self.game.enable_corpse_ragdoll = false;
                 self.game.enable_persistent_blood_decals = false;
                 self.game.show_low_health_cross = true;
                 self.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsSh2eeHd;
@@ -157,6 +168,7 @@ impl AppConfig {
                 self.video.shadow_quality = ShadowQualityMode::NativePcss;
                 self.video.lighting_profile = LightingProfile::NativeEnhanced;
                 self.video.outdoor_streaming_mode = OutdoorStreamingMode::NativeWholeTown;
+                self.video.seamless_door_streaming = false;
                 self.video.aces_tonemapping = false;
                 self.video.water_quality = WaterQualityMode::NativeEnhanced;
                 self.video.enable_water_reflections = true;
@@ -168,12 +180,14 @@ impl AppConfig {
                 self.video.modern_camera_fog_compensation = true;
                 self.video.contact_gtao = false;
                 self.video.clustered_lighting = true;
+                self.video.decouple_baked_vertex_lighting = false;
                 self.video.anti_aliasing = AntiAliasingMode::Msaa4x;
                 self.video.film_grain_style = FilmGrainStyle::Sh2EeVirtualScaled;
                 self.video.fmv_source = FmvCutsceneSource::Auto;
                 self.video.fmv_film_grain_enabled = true;
                 self.video.fmv_sharpen_level = FmvSharpenLevel::Soft;
                 self.video.font_renderer = UiFontRenderer::HdVectorPalatino;
+                self.video.ui_aspect_layout_mode = UiAspectLayoutMode::ResponsiveWidescreen;
                 self.video.cutscene_widescreen_mode =
                     crate::cutscene::CutsceneWidescreenMode::UltrawideHorPlusSmartCull;
                 self.video.cutscene_border_mode = crate::cutscene::CutsceneBorderMode::Auto;
@@ -201,6 +215,8 @@ impl AppConfig {
                 self.game.enable_free_item_orbit = true;
                 self.game.enable_cutscene_unequip = true;
                 self.game.enable_foot_ik = true;
+                self.game.enable_hit_reaction_springs = false;
+                self.game.enable_corpse_ragdoll = false;
                 self.game.enable_persistent_blood_decals = true;
                 self.game.show_low_health_cross = true;
                 self.game.loading_screen_style = LoadingScreenStyle::RetailFootstepsSh2eeHd;
@@ -223,6 +239,7 @@ impl AppConfig {
             && self.video.shadow_quality == ShadowQualityMode::ClassicPs2Stencil
             && self.video.lighting_profile == LightingProfile::Ps2Authentic
             && self.video.outdoor_streaming_mode == OutdoorStreamingMode::ClassicPs2LoadBg2x2
+            && !self.video.seamless_door_streaming
             && !self.video.aces_tonemapping
             && self.video.water_quality == WaterQualityMode::ClassicPs2
             && !self.video.enable_water_reflections
@@ -234,12 +251,14 @@ impl AppConfig {
             && !self.video.modern_camera_fog_compensation
             && !self.video.contact_gtao
             && !self.video.clustered_lighting
+            && !self.video.decouple_baked_vertex_lighting
             && self.video.anti_aliasing == AntiAliasingMode::Off
             && self.video.film_grain_style == FilmGrainStyle::Ps2Classic448p
             && self.video.fmv_source == FmvCutsceneSource::VanillaPc
             && !self.video.fmv_film_grain_enabled
             && self.video.fmv_sharpen_level == FmvSharpenLevel::Off
             && self.video.font_renderer == UiFontRenderer::AuthenticBitmap
+            && self.video.ui_aspect_layout_mode == UiAspectLayoutMode::Authentic4x3Pillarbox
             && self.video.cutscene_widescreen_mode
                 == crate::cutscene::CutsceneWidescreenMode::Pillarbox4x3
             && self.video.cutscene_border_mode == crate::cutscene::CutsceneBorderMode::Enabled
@@ -263,6 +282,8 @@ impl AppConfig {
             && !self.game.enable_free_item_orbit
             && !self.game.enable_cutscene_unequip
             && !self.game.enable_foot_ik
+            && !self.game.enable_hit_reaction_springs
+            && !self.game.enable_corpse_ragdoll
             && !self.game.enable_persistent_blood_decals
             && !self.game.show_low_health_cross
             && self.effective_loading_screen_style() == LoadingScreenStyle::RetailFootstepsOriginal;
@@ -280,6 +301,7 @@ impl AppConfig {
             && self.video.shadow_quality == ShadowQualityMode::EnhancedEditionSoft
             && self.video.lighting_profile == LightingProfile::EnhancedEdition
             && self.video.outdoor_streaming_mode == OutdoorStreamingMode::ClassicPs2LoadBg2x2
+            && !self.video.seamless_door_streaming
             && !self.video.aces_tonemapping
             && self.video.water_quality == WaterQualityMode::EnhancedEdition
             && !self.video.enable_water_reflections
@@ -290,12 +312,14 @@ impl AppConfig {
             && !self.video.modern_camera_fog_compensation
             && !self.video.contact_gtao
             && !self.video.clustered_lighting
+            && !self.video.decouple_baked_vertex_lighting
             && self.video.anti_aliasing == AntiAliasingMode::Off
             && self.video.film_grain_style == FilmGrainStyle::Sh2EeNative128px
             && self.video.fmv_source == FmvCutsceneSource::Enhanced1080p60
             && !self.video.fmv_film_grain_enabled
             && self.video.fmv_sharpen_level == FmvSharpenLevel::Off
             && self.video.font_renderer == UiFontRenderer::AuthenticBitmap
+            && self.video.ui_aspect_layout_mode == UiAspectLayoutMode::Authentic4x3Pillarbox
             && self.video.cutscene_widescreen_mode
                 == crate::cutscene::CutsceneWidescreenMode::Sh2eeZoom16x9
             && self.video.cutscene_border_mode == crate::cutscene::CutsceneBorderMode::Auto
@@ -319,6 +343,8 @@ impl AppConfig {
             && !self.game.enable_free_item_orbit
             && self.game.enable_cutscene_unequip
             && !self.game.enable_foot_ik
+            && !self.game.enable_hit_reaction_springs
+            && !self.game.enable_corpse_ragdoll
             && !self.game.enable_persistent_blood_decals
             && self.game.show_low_health_cross
             && self.effective_loading_screen_style() == LoadingScreenStyle::RetailFootstepsSh2eeHd;
@@ -336,6 +362,7 @@ impl AppConfig {
             && self.video.shadow_quality == ShadowQualityMode::NativePcss
             && self.video.lighting_profile == LightingProfile::NativeEnhanced
             && self.video.outdoor_streaming_mode == OutdoorStreamingMode::NativeWholeTown
+            && !self.video.seamless_door_streaming
             && !self.video.aces_tonemapping
             && self.video.water_quality == WaterQualityMode::NativeEnhanced
             && self.video.enable_water_reflections
@@ -346,12 +373,14 @@ impl AppConfig {
             && self.video.modern_camera_fog_compensation
             && !self.video.contact_gtao
             && self.video.clustered_lighting
+            && !self.video.decouple_baked_vertex_lighting
             && self.video.anti_aliasing == AntiAliasingMode::Msaa4x
             && self.video.film_grain_style == FilmGrainStyle::Sh2EeVirtualScaled
             && self.video.fmv_source == FmvCutsceneSource::Auto
             && self.video.fmv_film_grain_enabled
             && self.video.fmv_sharpen_level == FmvSharpenLevel::Soft
             && self.video.font_renderer == UiFontRenderer::HdVectorPalatino
+            && self.video.ui_aspect_layout_mode == UiAspectLayoutMode::ResponsiveWidescreen
             && self.video.cutscene_widescreen_mode
                 == crate::cutscene::CutsceneWidescreenMode::UltrawideHorPlusSmartCull
             && self.video.cutscene_border_mode == crate::cutscene::CutsceneBorderMode::Auto
@@ -375,6 +404,8 @@ impl AppConfig {
             && self.game.enable_free_item_orbit
             && self.game.enable_cutscene_unequip
             && self.game.enable_foot_ik
+            && !self.game.enable_hit_reaction_springs
+            && !self.game.enable_corpse_ragdoll
             && self.game.enable_persistent_blood_decals
             && self.game.show_low_health_cross
             && self.effective_loading_screen_style() == LoadingScreenStyle::RetailFootstepsSh2eeHd;

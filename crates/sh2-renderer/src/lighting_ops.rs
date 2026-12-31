@@ -445,6 +445,11 @@ impl RenderContext {
         let prev = self
             .clustered_lighting_enabled
             .swap(enabled, std::sync::atomic::Ordering::Relaxed);
+        if prev != enabled {
+            if let Ok(last_spot) = self.last_spotlight_uniforms.lock() {
+                self.write_spotlight_buffer(&last_spot);
+            }
+        }
         if enabled {
             self.ensure_shadow_atlas_allocated();
             if !prev {

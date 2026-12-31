@@ -33,6 +33,12 @@ pub const EXAMINE_POPUP_DISMISS_SLIT_RECT: [f32; 4] = [201.0, 172.0, 311.0, 176.
 /// `(336, 21) .. (496, 144)`), used as the starting quad when opening an inline examine popup.
 pub const EXAMINE_POPUP_CMD_START_RECT: [f32; 4] = [336.0, 21.0, 496.0, 144.0];
 
+/// Column center spacing in `512x448` PS2 space (`sprite` `0x001d8c80..0x001d8c84`:
+/// `186.0 - 26.0 = 160.0`), matching the exact `FUN_0046af30` reticle center delta between
+/// `Center` (`256`) and `Option` (`96`) / `Map` (`416`) so cross-anchor easing shares the
+/// identical `move_near(2.0, 1.0)` curve (`SH2-512`).
+pub const FOCUS_ANCHOR_COL_STEP_512: f32 = 160.0;
+
 /// Authentic PS2 / SH2:EE Single-Screen Status & Inventory state machine (`Item/otn_itemmain.c`).
 #[derive(Debug, Clone)]
 pub struct InventoryScreen {
@@ -133,6 +139,11 @@ pub struct InventoryScreen {
     pub focus_rect: [f32; 4],
     /// Previous frame's `focus_rect` for `look_zanzo` (`0x001daab0`) motion-trail rendering.
     pub prev_focus_rect: [f32; 4],
+    /// Continuous horizontal anchor factor (`-1.0` = `Left`, `0.0` = `Center`, `+1.0` = `Right`)
+    /// easing in lockstep with `focus_rect` so cross-anchor transitions never teleport (`SH2-512`).
+    pub focus_anchor_t: f32,
+    /// Previous frame's `focus_anchor_t` for origin-anchored `look_zanzo` motion trails (`SH2-512`).
+    pub prev_focus_anchor_t: f32,
     /// Inventory screen fade-to-black alpha (`1.0` = solid black, `0.0` = fully visible;
     /// `SLUS_202.28` `itemmain` `0x001cdb40:86` & `item_fade_out` `0x001db0e0:3740`: `0.5` s).
     pub screen_fade_alpha: f32,
@@ -140,6 +151,8 @@ pub struct InventoryScreen {
     pub fade_transition: InventoryFadeTransition,
     /// Optional localized `item_x_msg_<lang>.mes` / `item_msg_<lang>.mes` message table (`SH2-263`).
     pub localized_messages: Option<std::sync::Arc<sh2_assets::formats::mes::MessageTable>>,
+    /// Active UI aspect-ratio layout mode (`SH2-512`, default `Authentic4x3Pillarbox`).
+    pub ui_layout_mode: crate::layout::UiAspectLayoutMode,
 }
 
 impl Default for InventoryScreen {
@@ -189,9 +202,12 @@ impl InventoryScreen {
             carousel_scroll_locked: false,
             focus_rect: [201.0, 159.0, 311.0, 289.0],
             prev_focus_rect: [201.0, 159.0, 311.0, 289.0],
+            focus_anchor_t: 0.0,
+            prev_focus_anchor_t: 0.0,
             screen_fade_alpha: 0.0,
             fade_transition: InventoryFadeTransition::None,
             localized_messages: None,
+            ui_layout_mode: crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
         }
     }
 
@@ -218,6 +234,8 @@ impl InventoryScreen {
         self.carousel_scroll_locked = false;
         self.focus_rect = [201.0, 159.0, 311.0, 289.0];
         self.prev_focus_rect = self.focus_rect;
+        self.focus_anchor_t = 0.0;
+        self.prev_focus_anchor_t = 0.0;
         self.focus = InventoryFocus::Carousel;
         self.active_commands.clear();
         self.command_index = 0;
@@ -298,15 +316,20 @@ impl InventoryScreen {
         }
     }
 
-    /// Returns `true` when `focus_rect` has settled on `target_focus_rect()` (`DAT_0116e3e6 == 0`
-    /// in `otn_itemmain.c:2611`), controlling visibility of the outer L-bracket corners.
+    /// Returns `true` when `focus_rect` and `focus_anchor_t` have settled on the active focus
+    /// target (`DAT_0116e3e6 == 0` in `otn_itemmain.c:2611`), controlling outer L-bracket corners.
     #[must_use]
     pub fn is_focus_rect_settled(&self) -> bool {
         let tgt = self.target_focus_rect();
-        self.focus_rect
+        let rect_settled = self
+            .focus_rect
             .iter()
             .zip(tgt.iter())
-            .all(|(cur, t)| (cur - t).abs() <= 0.5)
+            .all(|(cur, t)| (cur - t).abs() <= 0.5);
+        let tgt_anchor = crate::inventory::inventory_focus_anchor(self.focus).horiz_factor();
+        let anchor_settled =
+            (self.focus_anchor_t - tgt_anchor).abs() * FOCUS_ANCHOR_COL_STEP_512 <= 0.5;
+        rect_settled && anchor_settled
     }
 
     /// Displays a transient status message in the inventory footer.

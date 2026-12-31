@@ -206,8 +206,8 @@ fn evaluate_skeletal_extra_lights(
     }
     // 2nd Parallel Light Matrix (`SLUS_202.28` `UpdateParallels` `0x00126d30`,
     // `MakeLambertShadingPacket` `0x00129a50`: up to 4 additional parallel lights, indices 3..7),
-    // forwarded exclusively in per-character `skeletal_light_buffers` via dedicated
-    // `spotlight.parallel_matrix1[0..4]` gated on `spotlight.char_light_flags.x > 0.5` (`SH2-443`),
+    // forwarded exclusively in the unified dynamic-offset `skeletal_light_buffer` via dedicated
+    // `spotlight.parallel_matrix1[0..4]` gated on `spotlight.char_light_flags.x > 0.5` (`SH2-443`, `SH2-513`),
     // completely decoupled from `SH2-439`'s 6-extra-lights `map_ambient_c19..c22` packing.
     let m1_count = u32(round(max(spotlight.char_light_flags.x, 0.0)));
     if m1_count > 0u {
@@ -233,6 +233,9 @@ fn evaluate_skeletal_extra_lights(
         }
     }
     if (cluster_u.counts.y != 0u) {
+        // Skip unmirrored `CHARACTER_ONLY` (`2u`) clustered lights on `Reverse_Light` (`0x0012ff30`)
+        // reflected actors (`char_light_flags.z > 0.5`); those consume mirrored `point_positions` below (`SH2-513`).
+        let include_char_only = spotlight.char_light_flags.z < 0.5;
         let cl_res = evaluate_clustered_extra_lights_with_spec(
             clip_xy,
             view_z,
@@ -243,16 +246,18 @@ fn evaluate_skeletal_extra_lights(
             view_dir,
             pbr_shininess,
             compute_pbr_spec,
+            include_char_only,
         );
         spot_diffuse = spot_diffuse + cl_res.diffuse;
         pbr_extra_spec = pbr_extra_spec + clamp(cl_res.specular, vec3<f32>(0.0), vec3<f32>(1.0));
     }
-    // Always evaluate character-only `CharacterLightPool` / `.dds` `DemoPointLight` slots
+    // Evaluate character-only `CharacterLightPool` / `.dds` `DemoPointLight` slots
     // (`SLUS_202.28` `sh2gfw_Get_DemoPointLight` `0x0017d680`, `sh2gfw_model_light.c:1116`).
-    // `prepare_skeletal_light_slots` leaves `point_positions` zeroed during gameplay when
-    // `clustered_lighting` is enabled (since `sync_clustered_lights` uploads room `draw_env`
-    // point lights into `cluster_lights`), while cutscenes exclude `.dds` `DemoLightKind::Point`
-    // and `draw_env` points from `cluster_lights` so there is zero double-counting (`SH2-356`).
+    // In `NativeEnhanced` (`clustered_lighting` ON), `sync_clustered_lights` uploads room `draw_env`
+    // and `.dds` point lights into `cluster_lights` with `CLUSTER_LIGHT_FLAG_CHARACTER_ONLY` (`2u`),
+    // so `prepare_skeletal_light_slots` leaves `point_positions` zeroed and does not alias
+    // `map_ambient_c19..c22` on non-reflected actors (`SH2-513`). In `Ps2Authentic` / `Sh2ee`
+    // (`cluster_u.counts.y == 0u`) and for `Reverse_Light` mirrored actors, all points flow here.
     for (var pti: u32 = 0u; pti < 3u; pti = pti + 1u) {
         let pt_res = evaluate_skeletal_point_light(
             spotlight.point_positions[pti],

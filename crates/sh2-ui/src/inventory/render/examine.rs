@@ -78,7 +78,11 @@ pub fn draw_fullscreen_examine_foreground(
     {
         return;
     }
-    let c = Ps2Canvas::from_viewport(rasterizer.width, rasterizer.height);
+    let c = Ps2Canvas::from_viewport_with_mode(
+        rasterizer.width,
+        rasterizer.height,
+        screen.ui_layout_mode,
+    );
     draw_fullscreen_examine_text(screen, font, rasterizer, c);
 }
 
@@ -162,19 +166,15 @@ pub(super) fn draw_examine_overlay(
     rasterizer.fill_rect(0, 0, w, h, [0, 0, 0, 255]);
 
     if let Some((rgba, tw, th)) = examine_tex_rgba {
-        // Fullscreen `PictureDraw` (`otn_itemmain.c:1699, 1729`): fill viewport height preserving aspect
-        let aspect = tw as f32 / th.max(1) as f32;
-        let mut dh = h as f32;
-        let mut dw = c.width_for_height(dh, aspect);
-        if dw > w as f32 {
-            let scale = w as f32 / dw.max(1.0);
-            dw *= scale;
-            dh *= scale;
-        }
-        let dst_w = dw.round().max(1.0) as usize;
-        let dst_h = dh.round().max(1.0) as usize;
-        let dx = w.saturating_sub(dst_w) / 2;
-        let dy = h.saturating_sub(dst_h) / 2;
+        // Fullscreen `PictureDraw` (`otn_itemmain.c:1699, 1729`): keep `IsScaled == false`
+        // examine still uncropped inside the centered 4:3 core canvas (`c.layout.rect()`).
+        let (cx, cy, cw, ch) = c.layout.rect();
+        let (dx_f, dy_f, dw_f, dh_f) =
+            fullscreen_examine_backdrop_viewport((cx, cy, cw, ch), tw, th);
+        let dx = dx_f.round().max(0.0) as usize;
+        let dy = dy_f.round().max(0.0) as usize;
+        let dst_w = dw_f.round().max(1.0) as usize;
+        let dst_h = dh_f.round().max(1.0) as usize;
         rasterizer.blit_rgba_scaled(dx, dy, dst_w, dst_h, rgba, tw, th, 1.0);
 
         // Dim image smoothly from `0x80` (128) -> `0x45` (69) during Phase 1 (`otn_itemmain.c:1678-1699`)

@@ -70,6 +70,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     );
     let gpu_map = scene.gpu_map;
     let map_texture_bind_groups = scene.map_texture_bind_groups;
+    let static_contact_bvh = scene.static_contact_bvh;
     let character = scene.character;
     let maria = scene.maria;
     let james_anm_cache = scene.james_anm_cache;
@@ -257,6 +258,14 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         companion_gpu_maps: Vec::new(),
         outdoor_tile_pool,
         active_map_source: ActiveMapSource::TestRoom(initial_room),
+        static_contact_bvh,
+        companion_contact_bvhs: Vec::new(),
+        active_map_visibility_filter: None,
+        enemy_foot_ik_solvers: std::collections::HashMap::new(),
+        enemy_corpse_settle_cache: sh2_core::presentation::CorpseSettleCache::new(),
+        enemy_hit_react_system: sh2_core::presentation::HitReactSystem::new(),
+        enemy_ragdoll_system: sh2_core::presentation::RagdollSystem::new(),
+        enemy_pose_ik_scratch: Vec::new(),
         loaded_texture_quality: initial_tex_quality,
         loaded_sh2ee_world_fixes: initial_sh2ee_world_fixes,
         async_loader: crate::async_loader::AsyncLoadCoordinator::default(),
@@ -279,6 +288,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         active_launch_target: sh2_ui::menu::LaunchTarget::TestRoom(initial_room),
         campaign_orchestrator: None,
         campaign_loaded_room: None,
+        seamless_door: Default::default(),
         campaign_pending_input: sh2_core::campaign::CampaignTickInput::default(),
         campaign_gamepad_stick_mask: 0,
         campaign_messages: Default::default(),

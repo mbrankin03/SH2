@@ -156,8 +156,14 @@ pub(super) fn present_to_surface(
             } else {
                 let sw = state.surface_config.width;
                 let sh = state.surface_config.height;
-                let vp =
-                    sh2_ui::inventory::HealthEcgState::snapshot_viewport_rect(sw as f32, sh as f32);
+                let ui_mode = state
+                    .menu_ctrl
+                    .committed_config()
+                    .effective_ui_aspect_layout_mode();
+                state.ingame_menus.inventory.ui_layout_mode = ui_mode;
+                let vp = sh2_ui::inventory::HealthEcgState::snapshot_viewport_rect_with_mode(
+                    sw as f32, sh as f32, ui_mode,
+                );
                 let hp = state.sim_core.scenario.health;
                 let max_hp = state.sim_core.scenario.max_health;
                 let sx = vp.2 / sh2_ui::inventory::health_ecg::STATUS_SNAPSHOT_W_512;
@@ -261,6 +267,10 @@ pub(super) fn present_to_surface(
         // black `look_scr` `0x0021bb90` backdrop when inside Pause -> Options), then render the
         // crisp 1920x1440 4:3 Pause/Options UI centered on top with 1:1 square pixels.
         if state.menu_ctrl.pause_menu.is_open {
+            state.menu_ctrl.pause_menu.ui_layout_mode = state
+                .menu_ctrl
+                .committed_config()
+                .effective_ui_aspect_layout_mode();
             let in_options = state.menu_ctrl.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu;
             let in_hdr_wizard = in_options
                 && state.menu_ctrl.options_menu.sub_screen

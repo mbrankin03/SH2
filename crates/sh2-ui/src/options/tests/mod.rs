@@ -4,6 +4,7 @@ mod extra_options_and_remap;
 mod fmv_post_filters;
 mod handheld_profile;
 mod loading_screen;
+mod seamless_door;
 mod sh2_312_controls_ui;
 mod video_native_toggles;
 
@@ -22,7 +23,7 @@ fn test_options_tab_switching_and_editing() {
     menu.navigate_vertical(1); // Advanced Options
     assert!(menu.enter_submenu());
     assert_eq!(menu.active_tab, OptionsTab::Video);
-    assert_eq!(menu.item_count(), 45);
+    assert_eq!(menu.item_count(), 48);
 
     // Verify Low-Latency Pacing toggle (index 4, `SH2-329`: default OFF)
     menu.selected_index = 4;

@@ -251,6 +251,7 @@ fn in_place_tile_replacement_immediately_purges_old_tier_keys_from_cache() {
                 tex_id: 777,
                 wrap_u: true,
                 wrap_v: true,
+                suppress_normal: false,
                 payload: super::loader::TileTexturePayload::Prepared {
                     diffuse: solid_prepared([128, 128, 128, 255]),
                     normal: None,
@@ -465,5 +466,44 @@ fn prepare_single_tile_texture_cpu_propagates_packed_atlas_mode_for_diffuse_and_
         assert!(diff_ps2.use_bilinear_1x);
         assert!(diff_ps2.mip_levels.iter().all(|m| m.0 >= 512 || m.1 >= 512));
         assert!(norm_ps2.is_none());
+    }
+}
+
+#[test]
+fn sh2_511_outdoor_key_suppress_normal_isolation_and_non_pbr_normalization() {
+    let ai_single = OutdoorTextureKey::new(
+        OutdoorArea::Cb,
+        2497,
+        WorldTextureQuality::Ai4kMaster,
+        false,
+        true,
+    )
+    .with_suppress_normal(false);
+    let ai_multi = OutdoorTextureKey::new(
+        OutdoorArea::Cb,
+        2497,
+        WorldTextureQuality::Ai4kMaster,
+        false,
+        true,
+    )
+    .with_suppress_normal(true);
+    assert_ne!(
+        ai_single, ai_multi,
+        "SingleRect (normal enabled) and MultiSubRectPacked (normal suppressed) must isolate in Ai4kMaster"
+    );
+    assert!(!ai_single.suppress_normal);
+    assert!(ai_multi.suppress_normal);
+
+    for tier in [
+        WorldTextureQuality::OriginalPs2,
+        WorldTextureQuality::Sh2eeHd,
+    ] {
+        let a = OutdoorTextureKey::new(OutdoorArea::Cb, 2497, tier, false, true)
+            .with_suppress_normal(false);
+        let b = OutdoorTextureKey::new(OutdoorArea::Cb, 2497, tier, false, true)
+            .with_suppress_normal(true);
+        assert_eq!(a, b);
+        assert!(!a.suppress_normal);
+        assert!(!b.suppress_normal);
     }
 }

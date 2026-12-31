@@ -7,8 +7,8 @@ mod fmv;
 use serde::{Deserialize, Serialize};
 
 pub use display::{
-    FogQuality, FrameRateCap, InternalResolution, UiFontRenderer, WindowDisplayMode,
-    WorldTextureQuality,
+    FogQuality, FrameRateCap, InternalResolution, UiAspectLayoutMode, UiFontRenderer,
+    WindowDisplayMode, WorldTextureQuality,
 };
 pub use effects::{
     AntiAliasingMode, CutawayQuality, FilmGrainStyle, FmvCutsceneSource, LightingProfile,
@@ -84,6 +84,13 @@ pub struct VideoOptions {
     /// Outdoor `.map` tile residency mode: Classic PS2 `2x2`, Native `5x5`, or Whole-Town (`SH2-78`).
     #[serde(default)]
     pub outdoor_streaming_mode: OutdoorStreamingMode,
+    /// Opt-in seamless indoor doorway streaming, warm-cache transition cross-fade, and stencil
+    /// doorway portal preview (`native-upgrade`, `SH2-515`). No PS2/PC counterpart exists:
+    /// defaults to `false`, strictly forced `false` in `Ps2Authentic`, `Sh2ee`, and
+    /// `handheld_low_ram_mode` so strict 1:1 fade-to-black door transitions remain unchanged and
+    /// allocate zero extra VRAM when disabled.
+    #[serde(default)]
+    pub seamless_door_streaming: bool,
     /// Modern ACES filmic tonemapping (`native-upgrade`, `SH2-136`). Disabled in strict 1:1 Vanilla PS2 mode.
     #[serde(default)]
     pub aces_tonemapping: bool,
@@ -128,6 +135,12 @@ pub struct VideoOptions {
     /// Disabled (`false`) in `Ps2Authentic` and `Sh2ee`; enabled (`true`) in `NativeEnhanced`.
     #[serde(default)]
     pub clustered_lighting: bool,
+    /// Decouple baked PS2 per-vertex radiance (`v5 * c22`) on `.map` modes `{4, 5, 7}` while
+    /// keeping `c26` intact on modes `{1, 2, 6}` (`native-upgrade`, `SH2-511`; `SH2-231` Path
+    /// Tracing foundation). Strictly `false` by default and in `Ps2Authentic`, `Sh2ee`, and
+    /// `NativeEnhanced`.
+    #[serde(default)]
+    pub decouple_baked_vertex_lighting: bool,
     /// Pre-grain morphological SMAA 1x (`SH2-86`) or hardware 4x/8x MSAA + A2C (`SH2-433`).
     /// `Off` in `Ps2Authentic` and `Sh2ee`; `Msaa4x` in `NativeEnhanced` (`SH2-486`).
     #[serde(default)]
@@ -180,6 +193,10 @@ pub struct VideoOptions {
     /// UI text font rendering backend (`AuthenticBitmap` vs `HdVectorPalatino`, `SH2-124`).
     #[serde(default)]
     pub font_renderer: UiFontRenderer,
+    /// Aspect-ratio layout mode for 2D UI screens and HUD overlays (`native-upgrade`, `SH2-512`).
+    /// Always forced to [`UiAspectLayoutMode::Authentic4x3Pillarbox`] in `Ps2Authentic`/`Sh2ee`.
+    #[serde(default)]
+    pub ui_aspect_layout_mode: UiAspectLayoutMode,
     /// In-engine 3D cutscene aspect framing mode (`SH2-77`, `SH2-286`).
     /// Defaults strictly to [`crate::cutscene::CutsceneWidescreenMode::Pillarbox4x3`] in Vanilla PS2 mode.
     #[serde(default)]
@@ -240,6 +257,7 @@ impl Default for VideoOptions {
             shadow_quality: ShadowQualityMode::default(),
             lighting_profile: LightingProfile::default(),
             outdoor_streaming_mode: OutdoorStreamingMode::default(),
+            seamless_door_streaming: false,
             aces_tonemapping: false,
             water_quality: WaterQualityMode::default(),
             enable_water_reflections: false,
@@ -250,6 +268,7 @@ impl Default for VideoOptions {
             modern_camera_fog_compensation: false,
             contact_gtao: false,
             clustered_lighting: false,
+            decouple_baked_vertex_lighting: false,
             anti_aliasing: AntiAliasingMode::default(),
             film_grain_style: FilmGrainStyle::default(),
             hdr_output: false,
@@ -263,6 +282,7 @@ impl Default for VideoOptions {
             fmv_film_grain_enabled: false,
             fmv_sharpen_level: FmvSharpenLevel::default(),
             font_renderer: UiFontRenderer::default(),
+            ui_aspect_layout_mode: UiAspectLayoutMode::default(),
             cutscene_widescreen_mode: crate::cutscene::CutsceneWidescreenMode::default(),
             cutscene_border_mode: crate::cutscene::CutsceneBorderMode::default(),
             custom_vulkan_driver_path: None,

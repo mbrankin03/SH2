@@ -36,7 +36,13 @@ impl RenderContext {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: spotlight_buf.as_entire_binding(),
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: spotlight_buf,
+                        offset: 0,
+                        size: std::num::NonZeroU64::new(std::mem::size_of::<
+                            crate::light::SpotlightUniforms,
+                        >() as u64),
+                    }),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,

@@ -4253,6 +4253,8 @@ dependencies = [
  "log",
  "naga 23.1.0",
  "pollster 1.0.1",
+ "serde",
+ "serde_json",
  "sh2-assets",
  "sh2-core",
  "sh2-debug",

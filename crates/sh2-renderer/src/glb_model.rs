@@ -391,7 +391,7 @@ impl GlbGpuModel {
         };
         let pipeline = ctx.skeletal_pipeline.select_pipeline(stage, true, false);
         rpass.set_pipeline(pipeline);
-        rpass.set_bind_group(0, common_bind_group, &[]);
+        rpass.set_bind_group(0, common_bind_group, &[0]);
         rpass.set_bind_group(1, &self.bone_bind_group, &[]);
         rpass.set_bind_group(3, &self.material_bind_group, &[0]);
 

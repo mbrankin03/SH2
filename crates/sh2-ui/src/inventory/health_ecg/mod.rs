@@ -249,14 +249,27 @@ impl HealthEcgState {
     /// (`sh2pc_00460000.c:7524-7578`: `X = 26..166 / 512`, `Y = 65..170 / 480` = `(49 + 16) / 480`)
     /// inside the centered 4:3 UI canvas (`ps2_ui_canvas_rect`).
     pub fn snapshot_viewport_rect(viewport_w: f32, viewport_h: f32) -> (f32, f32, f32, f32) {
-        let (ox, oy, cw, ch) = crate::inventory::ps2_ui_canvas_rect(viewport_w, viewport_h);
-        let sx = cw / 512.0;
-        let sy = ch / 480.0;
+        Self::snapshot_viewport_rect_with_mode(
+            viewport_w,
+            viewport_h,
+            crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
+        )
+    }
+
+    /// Anchor-aware variant of [`Self::snapshot_viewport_rect`] honoring [`crate::layout::UiAspectLayoutMode`]
+    /// (`UiAnchor::Left`, `SH2-512`).
+    #[must_use]
+    pub fn snapshot_viewport_rect_with_mode(
+        viewport_w: f32,
+        viewport_h: f32,
+        mode: crate::layout::UiAspectLayoutMode,
+    ) -> (f32, f32, f32, f32) {
+        let vp = crate::layout::UiViewport::ps2_512x480(viewport_w, viewport_h, mode);
         (
-            ox + STATUS_SNAPSHOT_X_512 * sx,
-            oy + (STATUS_SNAPSHOT_Y_448 + 16.0) * sy,
-            STATUS_SNAPSHOT_W_512 * sx,
-            STATUS_SNAPSHOT_H_448 * sy,
+            vp.anchor_x(crate::layout::UiAnchor::Left, STATUS_SNAPSHOT_X_512),
+            vp.y(STATUS_SNAPSHOT_Y_448),
+            vp.w(STATUS_SNAPSHOT_W_512),
+            vp.h(STATUS_SNAPSHOT_H_448),
         )
     }
 
@@ -311,12 +324,45 @@ impl HealthEcgState {
     /// [`Self::glitch_strips`] and blitted from the 3D snapshot texture on the GPU rather than
     /// painted as solid opaque bars.
     pub fn draw_snapshot_tint(&self, hp: f32, max_hp: f32, rasterizer: &mut TextRasterizer) {
-        let sx = rasterizer.width as f32 / 512.0;
-        let sy = rasterizer.height as f32 / 480.0;
-        let x0 = (STATUS_SNAPSHOT_X_512 * sx).round() as usize;
-        let y0 = ((STATUS_SNAPSHOT_Y_448 + 16.0) * sy).round() as usize;
-        let w = (STATUS_SNAPSHOT_W_512 * sx).round().max(1.0) as usize;
-        let h = (STATUS_SNAPSHOT_H_448 * sy).round().max(1.0) as usize;
+        self.draw_snapshot_tint_with_mode(
+            hp,
+            max_hp,
+            crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
+            rasterizer,
+        );
+    }
+
+    /// Anchor-aware variant of [`Self::draw_snapshot_tint`] honoring [`crate::layout::UiAspectLayoutMode`]
+    /// (`UiAnchor::Left`, `SH2-512`).
+    pub fn draw_snapshot_tint_with_mode(
+        &self,
+        hp: f32,
+        max_hp: f32,
+        mode: crate::layout::UiAspectLayoutMode,
+        rasterizer: &mut TextRasterizer,
+    ) {
+        let (x0, y0, w, h) = if mode.is_responsive_widescreen() {
+            let (fx, fy, fw, fh) = Self::snapshot_viewport_rect_with_mode(
+                rasterizer.width as f32,
+                rasterizer.height as f32,
+                mode,
+            );
+            (
+                fx.round().max(0.0) as usize,
+                fy.round().max(0.0) as usize,
+                fw.round().max(1.0) as usize,
+                fh.round().max(1.0) as usize,
+            )
+        } else {
+            let sx = rasterizer.width as f32 / 512.0;
+            let sy = rasterizer.height as f32 / 480.0;
+            (
+                (STATUS_SNAPSHOT_X_512 * sx).round() as usize,
+                ((STATUS_SNAPSHOT_Y_448 + 16.0) * sy).round() as usize,
+                (STATUS_SNAPSHOT_W_512 * sx).round().max(1.0) as usize,
+                (STATUS_SNAPSHOT_H_448 * sy).round().max(1.0) as usize,
+            )
+        };
 
         let ratio = if max_hp > 0.0 {
             (hp / max_hp).clamp(0.0, 1.0)

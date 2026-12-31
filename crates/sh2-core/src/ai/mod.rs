@@ -27,7 +27,9 @@ mod update;
 
 pub use active_enemy::{ActiveEnemy, EnemyUpdateContext};
 pub use boss_events::AiBossEvents;
-pub use enemy_actor::{EnemyActor, MANDARIN_COL_Y_BOTTOM_OFFSET_MM, MANDARIN_COL_Y_TOP_OFFSET_MM};
+pub use enemy_actor::{
+    EnemyActor, EnemyHitSnapshot, MANDARIN_COL_Y_BOTTOM_OFFSET_MM, MANDARIN_COL_Y_TOP_OFFSET_MM,
+};
 pub use sfx::{
     assign_3d_sound_priority, en_check_water, en_water_threshold_y_mm, EnemySfxEvent, EnemySfxKind,
     EnemySoundState, EN_MAX_3D_SOUND_PRIORITY, SE_ENEMY_WATER_STEP,

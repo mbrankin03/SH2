@@ -416,6 +416,10 @@ pub(crate) fn update_atmosphere_fog_uniforms(
             effective_fog.fog_color[2] = b;
         }
     }
+    if state.seamless_door.crossfade.is_active() {
+        effective_fog = state.seamless_door.blend_fog_uniforms(&effective_fog);
+    }
+    state.seamless_door.last_effective_fog = Some(effective_fog);
     state.render_ctx.update_fog(&effective_fog);
     #[cfg(feature = "dev-tools")]
     {

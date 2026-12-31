@@ -93,6 +93,7 @@ pub(super) fn submit_scene_draw(state: &mut AppState, is_in_game: bool, player_p
         (mirror_id, is_ob01, room_id)
     };
     sync_map_geo_visibility_overrides(state, is_ob01, room_id, cutscene_active, player_pos);
+    crate::seamless_door::sync_door_portal_preview(state, cutscene_active);
 
     let mut frame_encoder = state.frame_encoder.take();
 

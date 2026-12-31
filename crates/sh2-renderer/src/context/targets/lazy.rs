@@ -65,13 +65,14 @@ impl RenderContext {
             .clone()
     }
 
-    /// Returns a cloned `Arc` handle to per-character skeletal light bind group `slot`.
+    /// Returns a cloned `Arc` handle to the unified dynamic-offset skeletal light bind group
+    /// (`SH2-513`).
     #[must_use]
-    pub(crate) fn skeletal_light_bind_group(&self, slot: usize) -> Option<Arc<wgpu::BindGroup>> {
-        self.skeletal_light_bind_groups
+    pub(crate) fn skeletal_light_bind_group(&self) -> Arc<wgpu::BindGroup> {
+        self.skeletal_light_bind_group
             .read()
-            .ok()
-            .and_then(|g| g.get(slot).cloned())
+            .expect("skeletal_light_bind_group lock poisoned")
+            .clone()
     }
 
     // ── Allocation inspection helpers (tests & telemetry) ───────────────────────────────────────

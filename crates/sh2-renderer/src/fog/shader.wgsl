@@ -270,8 +270,8 @@ fn eval_clustered_volumetric_scatter(
     for (var i = 0u; i < count; i = i + 1u) {
         let li = cluster_light_indices[cell.offset + i];
         let l = cluster_lights[li];
-        // Secondary volumetric spotlights only (skip primary flashlight handled above and point lights).
-        if (l.info.x != 1u || l.info.z == 0u || (l.info.w & 1u) != 0u) {
+        // Secondary volumetric spotlights only (skip primary flashlight handled above, character-only lights `2u`, and point lights).
+        if (l.info.x != 1u || l.info.z == 0u || (l.info.w & 3u) != 0u) {
             continue;
         }
         let light_to_sample = sample_world - l.position_near.xyz;

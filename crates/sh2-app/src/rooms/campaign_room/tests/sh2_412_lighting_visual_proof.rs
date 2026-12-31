@@ -397,6 +397,7 @@ fn render_ob01_ap30_cc68(ctx: &RenderContext) {
                 casts_volumetric: true,
                 volumetric_gain: 1.0,
                 is_primary_flashlight: true,
+                character_only: false,
             }]);
         } else {
             ctx.update_clustered_lights(&[]);

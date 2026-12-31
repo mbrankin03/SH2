@@ -28,8 +28,12 @@ pub(super) fn create_geometry_layouts(device: &wgpu::Device) -> GeometryLayouts 
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+                    // Dynamic offset enables a single growable skeletal light buffer + single
+                    // Group-0 bind group across all actors (`SH2-513`).
+                    has_dynamic_offset: true,
+                    min_binding_size: std::num::NonZeroU64::new(std::mem::size_of::<
+                        crate::light::SpotlightUniforms,
+                    >() as u64),
                 },
                 count: None,
             },

@@ -8,7 +8,7 @@ pub use types::*;
 pub struct ClusteredLightPipeline {
     /// Builds view-space AABBs for the `16 x 9 x 24` frustum clusters (`cs_build_aabbs`).
     pub aabb_pipeline: wgpu::ComputePipeline,
-    /// Culls up to `64` active lights against cluster AABBs (`cs_cull_lights`).
+    /// Culls active lights against cluster AABBs up to `arrayLength(&cluster_lights)` (`MAX_CLUSTER_LIGHTS`, `cs_cull_lights`).
     pub cull_pipeline: wgpu::ComputePipeline,
     /// Shared group 0 bind group layout for both compute entry points.
     pub bind_group_layout: wgpu::BindGroupLayout,
@@ -204,6 +204,7 @@ fn evaluate_clustered_extra_lights_with_spec(
     view_dir: vec3<f32>,
     shininess: f32,
     compute_spec: bool,
+    include_character_only: bool,
 ) -> ClusteredLightResult {
     if (cluster_u.counts.y == 0u || cluster_u.counts.x == 0u) {
         return ClusteredLightResult(vec3<f32>(0.0), vec3<f32>(0.0));
@@ -219,6 +220,12 @@ fn evaluate_clustered_extra_lights_with_spec(
         let l = cluster_lights[li];
         // Skip primary flashlight (already evaluated in the primary spotlight path so lighting is never doubled).
         if ((l.info.w & 1u) != 0u) {
+            continue;
+        }
+        // Skip character-only lights (`DrawEnvData::point_lights` / `.dds` `DemoLightKind::Point`)
+        // on `.map` BG geometry (`SLUS_202.28` `sh2gfw_LightSet_ForBG` `0x0017daf0`,
+        // `sh2pc.exe` `FUN_0047b3c0` `0x0047b3c0`, `SH2-513`).
+        if (!include_character_only && (l.info.w & 2u) != 0u) {
             continue;
         }
         let to_frag = world_pos - l.position_near.xyz;
@@ -283,6 +290,7 @@ fn evaluate_clustered_extra_lights(
         has_normal,
         vec3<f32>(0.0, 0.0, 1.0),
         16.0,
+        false,
         false,
     ).diffuse;
 }

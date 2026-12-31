@@ -195,9 +195,9 @@ fn sh2_356_clustered_gameplay_zeroes_character_point_slots_but_cutscene_and_vani
         "Vanilla gameplay must populate per-character room point light"
     );
 
-    // 2. NativeEnhanced gameplay (`clustered = true, is_cutscene = false`): STILL populates
-    //    `point_positions` because `sync_clustered_lights` no longer uploads `draw_env` point lights
-    //    to BG geometry (`sh2gfw_LightSet_ForBG` `0x0017daf0`, `SH2-412`).
+    // 2. NativeEnhanced gameplay (`clustered = true, is_cutscene = false`): skips Point entries
+    //    (now unified via `CLUSTER_LIGHT_FLAG_CHARACTER_ONLY` in `cluster_lights`, `SH2-513`)
+    //    to avoid double-counting and retires `map_ambient_c19..c22` overflow aliasing.
     let clustered_gp = apply_character_light_pool_to_uniforms_with_scratch(
         base_u,
         &base_pool,
@@ -207,15 +207,14 @@ fn sh2_356_clustered_gameplay_zeroes_character_point_slots_but_cutscene_and_vani
         false,
         true,
     );
-    assert!(
-        clustered_gp.point_colors[0][3] > clustered_gp.point_positions[0][3],
-        "Clustered gameplay must preserve character-only point lights"
+    assert_eq!(
+        clustered_gp.point_colors[0][3], 0.0,
+        "Clustered gameplay must route point lights via CLUSTER_LIGHT_FLAG_CHARACTER_ONLY"
     );
-    assert_eq!(clustered_gp.point_positions, vanilla_gp.point_positions);
-    assert_eq!(clustered_gp.point_colors, vanilla_gp.point_colors);
+    assert_eq!(clustered_gp.char_light_flags[2], 0.0);
 
-    // 3. NativeEnhanced cutscene (`clustered = true, is_cutscene = true`): preserves character-only
-    //    `.dds`/room point lights since `sync_clustered_lights` excludes them during cutscenes.
+    // 3. NativeEnhanced cutscene (`clustered = true, is_cutscene = true`): likewise routes `.dds`
+    //    and `draw_env` point lights through `CLUSTER_LIGHT_FLAG_CHARACTER_ONLY`.
     let clustered_cs = apply_character_light_pool_to_uniforms_with_scratch(
         base_u,
         &base_pool,
@@ -225,9 +224,9 @@ fn sh2_356_clustered_gameplay_zeroes_character_point_slots_but_cutscene_and_vani
         true,
         true,
     );
-    assert!(
-        clustered_cs.point_colors[0][3] > clustered_cs.point_positions[0][3],
-        "Clustered cutscene must preserve character-only point lights"
+    assert_eq!(
+        clustered_cs.point_colors[0][3], 0.0,
+        "Clustered cutscene must route point lights via CLUSTER_LIGHT_FLAG_CHARACTER_ONLY"
     );
 }
 
@@ -374,6 +373,7 @@ fn sh2_439_jms_light_vs_other_light_and_0516_and_directional_gun_flash() {
         CharacterLightActorKind::FlashlightCarrier,
         false,
         crate::light::GUN_LIGHT_JMS_BASE_OFFSET,
+        false,
     );
     assert_eq!(
         u_jms.color_outer[0], 0.0,
@@ -403,6 +403,7 @@ fn sh2_439_jms_light_vs_other_light_and_0516_and_directional_gun_flash() {
         CharacterLightActorKind::FlashlightCarrier,
         false,
         0.75 + crate::light::GUN_LIGHT_JMS_BASE_OFFSET,
+        false,
     );
     assert_eq!(u_jms_gun.gun_and_dark_trim[0], 0.0);
     assert!((u_jms_gun.parallel_colors[0][0] - 5.775).abs() < 1e-4);
@@ -418,6 +419,7 @@ fn sh2_439_jms_light_vs_other_light_and_0516_and_directional_gun_flash() {
         CharacterLightActorKind::Other,
         false,
         0.75 + crate::light::GUN_LIGHT_JMS_BASE_OFFSET,
+        false,
     );
     assert!((u_other.color_outer[0] - 12.25).abs() < 1e-4);
     assert_eq!(u_other.gun_and_dark_trim[0], 0.0);
@@ -433,6 +435,7 @@ fn sh2_439_jms_light_vs_other_light_and_0516_and_directional_gun_flash() {
         CharacterLightActorKind::UncollectedFlashlightProp,
         false,
         0.0,
+        false,
     );
     assert!((u_0516.parallel_dirs[0][1] - (-0.1788)).abs() < 1e-3);
     assert!((u_0516.parallel_dirs[0][2] - (-0.9839)).abs() < 1e-3);
@@ -473,6 +476,7 @@ fn sh2_439_er01_indoor_gates_dir0_wires_fake_spot_and_reverse_light_mirrors_x_an
         CharacterLightActorKind::FlashlightCarrier,
         false,
         0.0,
+        false,
     );
     // `dir[0]` (0.5) must NOT leak onto indoor daytime characters (`color_outer == 0`).
     assert_eq!(u_day.color_outer[0], 0.0);
@@ -493,6 +497,7 @@ fn sh2_439_er01_indoor_gates_dir0_wires_fake_spot_and_reverse_light_mirrors_x_an
         CharacterLightActorKind::FlashlightCarrier,
         true,
         0.0,
+        false,
     );
     assert!((u_refl.point_positions[0][0] - (-20_750.0)).abs() < 1.0);
 }
@@ -518,6 +523,7 @@ fn sh2_439_ap84_para_num_bypass_and_six_extras_forwarded() {
         CharacterLightActorKind::Other,
         false,
         0.0,
+        false,
     );
     assert!(
         (u_ap84.parallel_colors[1][0] - ap84.directional_lights[2].color[0]).abs() < 1e-4,
@@ -555,6 +561,7 @@ fn sh2_439_ap84_para_num_bypass_and_six_extras_forwarded() {
         CharacterLightActorKind::Other,
         false,
         0.0,
+        false,
     );
     assert_eq!(u5.char_global_ambient[3], 2.0);
     assert!(u5.point_colors[0][3] > 0.0);

@@ -246,11 +246,14 @@ pub struct SpotlightUniforms {
     /// `[r, g, b, encode_oct24_f32(dir)]` (`SH2-443`). Stored separately from `map_ambient_c19..c22`
     /// so `SH2-439`'s 6-extra-lights packing and Matrix 1 operate simultaneously without collision.
     pub parallel_matrix1: [[f32; 4]; 4],
-    /// Per-character lighting flags (`SH2-443`):
+    /// Per-character lighting flags (`SH2-443`, `SH2-513`):
     /// - `x`: `m1_count` (`0.0..=4.0`), active Matrix 1 parallel light count set by `skeletal_pass`.
     /// - `y`: `mat1_ee_flag` (`1.0` for retail PC `LightingProfile::EnhancedEdition`
     ///   `FUN_00501540:1024-1027`, `0.0` for PS2 `Ps2Authentic`/`NativeEnhanced` `0x0012a130:488-496`).
-    /// - `z`, `w`: reserved `0.0`.
+    /// - `z`: `is_reflected_clustered` (`1.0` when a `Reverse_Light` `0x0012ff30` reflected actor
+    ///   runs under Clustered Forward+ so `skinning_helpers.wgsl` skips unmirrored
+    ///   `CHARACTER_ONLY` cluster lights and consumes mirrored `point_positions` instead; `0.0` otherwise).
+    /// - `w`: reserved `0.0`.
     pub char_light_flags: [f32; 4],
 }
 

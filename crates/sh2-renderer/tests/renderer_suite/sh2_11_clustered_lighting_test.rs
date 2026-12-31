@@ -154,6 +154,7 @@ fn sh2_11_ap30_room205_vanilla_parity_and_clustered_atlas_god_rays() {
             casts_volumetric: true,
             volumetric_gain: 1.0,
             is_primary_flashlight: true,
+            character_only: false,
         },
         // Secondary Slot 1 (1024x1024): verbatim `ap30` BG spotlight (Mary's dress flashlight beam)
         ClusteredLightInput {
@@ -178,6 +179,7 @@ fn sh2_11_ap30_room205_vanilla_parity_and_clustered_atlas_god_rays() {
             casts_volumetric: true,
             volumetric_gain: 1.0,
             is_primary_flashlight: false,
+            character_only: false,
         },
         // Unshadowed warm room point light (demonstrating clustered point light evaluation)
         ClusteredLightInput {

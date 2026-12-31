@@ -279,6 +279,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         active_launch_target: sh2_ui::menu::LaunchTarget::TestRoom(initial_room),
         campaign_orchestrator: None,
         campaign_loaded_room: None,
+        seamless_door: Default::default(),
         campaign_pending_input: sh2_core::campaign::CampaignTickInput::default(),
         campaign_gamepad_stick_mask: 0,
         campaign_messages: Default::default(),

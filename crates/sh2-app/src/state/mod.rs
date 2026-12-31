@@ -191,6 +191,8 @@ pub(crate) struct AppState {
         sh2_core::campaign::RoomLoadManifest,
         sh2_core::config::WorldTextureQuality,
     )>,
+    /// Opt-in seamless indoor doorway cross-fade and lazy portal preview state (`SH2-515`).
+    pub(crate) seamless_door: crate::seamless_door::SeamlessDoorRuntime,
     /// Per-frame campaign input latch consumed by `CampaignRoomController`.
     pub campaign_pending_input: CampaignTickInput,
     /// Previous-frame gamepad left-stick directional bitmask (`PROG_KEY_*`) for rising-edge

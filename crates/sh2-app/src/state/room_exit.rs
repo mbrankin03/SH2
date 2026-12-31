@@ -89,6 +89,7 @@ impl AppState {
         self.active_map_source = super::ActiveMapSource::None;
         self.companion_gpu_maps.clear();
         self.render_ctx.set_room_translations(&[]);
+        self.seamless_door.clear(&self.render_ctx);
         self.enemy_assets.evict_all();
         self.james_anm_cache.clear();
         self.weapon_assets.clear();

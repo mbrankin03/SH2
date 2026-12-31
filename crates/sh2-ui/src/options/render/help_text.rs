@@ -98,6 +98,9 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Video, "Outdoor Tile Streaming") => {
             "Outdoor .map streaming: PS2 2x2 LoadBg, Native 5x5, or Whole-Town"
         }
+        (OptionsTab::Video, "Seamless Door Streaming") => {
+            "Preloaded indoor door cross-fade & portal (OFF = PS2 1:1)"
+        }
         (OptionsTab::Video, "Bullet Spark Flash Lights") => {
             "Bullet spark micro-light flash (needs Clustered Multi-Light) vs PS2 1:1"
         }

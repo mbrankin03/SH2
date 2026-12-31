@@ -24,6 +24,7 @@ impl AppConfig {
                 self.video.shadow_quality = ShadowQualityMode::ClassicPs2Stencil;
                 self.video.lighting_profile = LightingProfile::Ps2Authentic;
                 self.video.outdoor_streaming_mode = OutdoorStreamingMode::ClassicPs2LoadBg2x2;
+                self.video.seamless_door_streaming = false;
                 self.video.aces_tonemapping = false;
                 self.video.water_quality = WaterQualityMode::ClassicPs2;
                 self.video.enable_water_reflections = false;
@@ -94,6 +95,7 @@ impl AppConfig {
                 self.video.shadow_quality = ShadowQualityMode::EnhancedEditionSoft;
                 self.video.lighting_profile = LightingProfile::EnhancedEdition;
                 self.video.outdoor_streaming_mode = OutdoorStreamingMode::ClassicPs2LoadBg2x2;
+                self.video.seamless_door_streaming = false;
                 self.video.aces_tonemapping = false;
                 self.video.water_quality = WaterQualityMode::EnhancedEdition;
                 self.video.enable_water_reflections = false;
@@ -160,6 +162,7 @@ impl AppConfig {
                 self.video.shadow_quality = ShadowQualityMode::NativePcss;
                 self.video.lighting_profile = LightingProfile::NativeEnhanced;
                 self.video.outdoor_streaming_mode = OutdoorStreamingMode::NativeWholeTown;
+                self.video.seamless_door_streaming = false;
                 self.video.aces_tonemapping = false;
                 self.video.water_quality = WaterQualityMode::NativeEnhanced;
                 self.video.enable_water_reflections = true;
@@ -227,6 +230,7 @@ impl AppConfig {
             && self.video.shadow_quality == ShadowQualityMode::ClassicPs2Stencil
             && self.video.lighting_profile == LightingProfile::Ps2Authentic
             && self.video.outdoor_streaming_mode == OutdoorStreamingMode::ClassicPs2LoadBg2x2
+            && !self.video.seamless_door_streaming
             && !self.video.aces_tonemapping
             && self.video.water_quality == WaterQualityMode::ClassicPs2
             && !self.video.enable_water_reflections
@@ -285,6 +289,7 @@ impl AppConfig {
             && self.video.shadow_quality == ShadowQualityMode::EnhancedEditionSoft
             && self.video.lighting_profile == LightingProfile::EnhancedEdition
             && self.video.outdoor_streaming_mode == OutdoorStreamingMode::ClassicPs2LoadBg2x2
+            && !self.video.seamless_door_streaming
             && !self.video.aces_tonemapping
             && self.video.water_quality == WaterQualityMode::EnhancedEdition
             && !self.video.enable_water_reflections
@@ -342,6 +347,7 @@ impl AppConfig {
             && self.video.shadow_quality == ShadowQualityMode::NativePcss
             && self.video.lighting_profile == LightingProfile::NativeEnhanced
             && self.video.outdoor_streaming_mode == OutdoorStreamingMode::NativeWholeTown
+            && !self.video.seamless_door_streaming
             && !self.video.aces_tonemapping
             && self.video.water_quality == WaterQualityMode::NativeEnhanced
             && self.video.enable_water_reflections

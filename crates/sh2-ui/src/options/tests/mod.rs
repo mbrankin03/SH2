@@ -4,6 +4,7 @@ mod extra_options_and_remap;
 mod fmv_post_filters;
 mod handheld_profile;
 mod loading_screen;
+mod seamless_door;
 mod sh2_312_controls_ui;
 mod video_native_toggles;
 

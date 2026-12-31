@@ -6,6 +6,7 @@ mod layouts;
 mod msaa;
 mod reflected;
 mod state;
+pub(crate) use builders::{map_vertex_buffer_layout, primitive_state_for};
 pub use debug_line::DebugLinePipeline;
 pub use msaa::{supports_msaa4x, supports_msaa8x, MsaaResolvePipeline, MsaaTargetResources};
 pub use state::{

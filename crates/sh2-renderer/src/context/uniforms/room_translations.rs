@@ -1,16 +1,18 @@
-//! Per-room world-space translation overrides for static `.map` geometry (`sh2pc.exe`
-//! `FUN_0047d260`, e.g. `ps67..=ps69` Labyrinth elevator shaft scroll in `0x0058341e..0x0058344a`).
+//! Per-room world-space rigid `Mat4` (Y-yaw + translation) overrides for static `.map` geometry
+//! (`sh2pc.exe` `FUN_0047d260` `0x0047d260`, e.g. `ps67..=ps69` Labyrinth elevator shaft scroll in
+//! `0x0058341e..0x0058344a`, and `SH2-515` doorway portal alignment).
 
 use std::sync::Arc;
 
 use wgpu::util::DeviceExt;
 
 use super::super::RenderContext;
+use super::rigid_transform::RigidRoomTransform;
 use crate::frustum::Frustum;
-use crate::{pipeline, shadow};
+use crate::shadow;
 
-/// Extra GPU uniform/bind-group slot allocated lazily when more than one distinct non-zero room
-/// translation offset is active in the same frame.
+/// Extra GPU uniform/bind-group slot allocated lazily when more than one distinct non-identity
+/// rigid room transform is active in the same frame.
 pub(crate) struct ShiftedMapSlot {
     pub(crate) camera_buffer: wgpu::Buffer,
     pub(crate) spotlight_buffer: wgpu::Buffer,
@@ -18,8 +20,8 @@ pub(crate) struct ShiftedMapSlot {
     pub(crate) bind_group: Arc<wgpu::BindGroup>,
 }
 
-/// Resolves `(bind_group, frustum)` for a static `.map` draw item, swapping in its pre-shifted
-/// bind group (with `frustum = None`) when `room_id` matches an active translation override.
+/// Resolves `(bind_group, frustum)` for a static `.map` draw item, swapping in its pre-transformed
+/// bind group (with `frustum = None`) when `room_id` matches an active override.
 #[inline]
 pub(crate) fn select_map_bind_group_and_frustum<'a>(
     room_id: u16,
@@ -35,17 +37,37 @@ pub(crate) fn select_map_bind_group_and_frustum<'a>(
 }
 
 impl RenderContext {
-    /// Installs or clears per-room world-space translation overrides (`FUN_0047d260`, e.g.
-    /// `ps67..=ps69` Labyrinth elevator shaft scroll in `sh2pc.exe` `0x0058341e..0x0058344a`).
+    /// Installs or clears per-room pure translation overrides (`FUN_0047d260`, e.g. `ps67..=ps69`
+    /// Labyrinth elevator shaft scroll in `sh2pc.exe` `0x0058341e..0x0058344a`).
+    ///
+    /// Backwards-compatible wrapper over [`Self::set_room_rigid_transforms`].
     pub fn set_room_translations(
         &self,
         translations: &[sh2_core::events::stagemdl::RoomTranslationOverride],
     ) {
         if let Ok(mut guard) = self.room_translations.lock() {
             guard.clear();
-            guard.extend_from_slice(translations);
+            guard.extend(
+                translations
+                    .iter()
+                    .map(|t| (t.room_id, RigidRoomTransform::from_translation(t.offset_mm))),
+            );
         }
         if translations.is_empty() {
+            if let Ok(mut active) = self.active_shifted_map_bgs.write() {
+                active.clear();
+            }
+        }
+    }
+
+    /// Installs or clears per-room generalized rigid `Mat4` (Y-yaw rotation + translation)
+    /// overrides (`SH2-515`).
+    pub fn set_room_rigid_transforms(&self, transforms: &[(u16, RigidRoomTransform)]) {
+        if let Ok(mut guard) = self.room_translations.lock() {
+            guard.clear();
+            guard.extend_from_slice(transforms);
+        }
+        if transforms.is_empty() {
             if let Ok(mut active) = self.active_shifted_map_bgs.write() {
                 active.clear();
             }
@@ -58,8 +80,18 @@ impl RenderContext {
         let guard = self.room_translations.lock().ok()?;
         guard
             .iter()
-            .find(|t| t.room_id == room_id && t.offset_mm != [0.0, 0.0, 0.0])
-            .map(|t| t.offset_mm)
+            .find(|(id, t)| *id == room_id && !t.is_identity())
+            .map(|(_, t)| t.offset_mm)
+    }
+
+    /// Returns the active rigid `Mat4` override for `room_id`, if any.
+    #[must_use]
+    pub fn room_rigid_transform_for(&self, room_id: u16) -> Option<RigidRoomTransform> {
+        let guard = self.room_translations.lock().ok()?;
+        guard
+            .iter()
+            .find(|(id, t)| *id == room_id && !t.is_identity())
+            .map(|(_, t)| *t)
     }
 
     /// Returns a cloned snapshot of `(base_room_id, shifted_bind_group)` entries prepared by
@@ -73,12 +105,10 @@ impl RenderContext {
             .unwrap_or_default()
     }
 
-    /// Uploads shifted [`pipeline::CameraUniforms`], [`crate::light::SpotlightUniforms`], and
-    /// [`shadow::PcssShadowUniforms`] for every distinct non-zero room translation offset in
-    /// `maps` so translated companion rooms (`ps67..=ps69`) stay lit identically to unshifted
-    /// rooms regardless of scroll distance.
+    /// Uploads rigidly transformed `CameraUniforms`, `SpotlightUniforms`, and `PcssShadowUniforms`
+    /// for every distinct non-identity room transform override in `maps`.
     pub(crate) fn prepare_shifted_map_camera(&self, maps: &[crate::MapDrawItem<'_>]) -> bool {
-        let matched_rooms: Vec<(u16, [f32; 3])> = {
+        let matched_rooms: Vec<(u16, RigidRoomTransform)> = {
             let Ok(guard) = self.room_translations.lock() else {
                 return false;
             };
@@ -92,10 +122,8 @@ impl RenderContext {
                 .filter_map(|item| {
                     guard
                         .iter()
-                        .find(|t| {
-                            t.room_id == item.gpu_map.base_room_id && t.offset_mm != [0.0, 0.0, 0.0]
-                        })
-                        .map(|t| (item.gpu_map.base_room_id, t.offset_mm))
+                        .find(|(id, t)| *id == item.gpu_map.base_room_id && !t.is_identity())
+                        .map(|(_, t)| (item.gpu_map.base_room_id, *t))
                 })
                 .collect()
         };
@@ -118,18 +146,16 @@ impl RenderContext {
         let spot = *spot;
         let pcss_vp = glam::Mat4::from_cols_array_2d(&pcss_vp_arr);
         let pcss_params = *pcss_params;
-        let vp = glam::Mat4::from_cols_array_2d(&cam.view_proj);
 
-        let mut unique_offsets: Vec<[f32; 3]> = Vec::new();
-        for &(_, off) in &matched_rooms {
-            if !unique_offsets.contains(&off) {
-                unique_offsets.push(off);
+        let mut unique_transforms: Vec<RigidRoomTransform> = Vec::new();
+        for &(_, tf) in &matched_rooms {
+            if !unique_transforms.contains(&tf) {
+                unique_transforms.push(tf);
             }
         }
 
-        // Ensure extra slots exist if more than one distinct offset is active simultaneously.
-        if unique_offsets.len() > 1 {
-            let need_extra = unique_offsets.len() - 1;
+        if unique_transforms.len() > 1 {
+            let need_extra = unique_transforms.len() - 1;
             if let Ok(mut extra) = self.shifted_map_extra_slots.write() {
                 let shadow_guard = self.shadow_atlas_target.read().ok();
                 let atlas_view = shadow_guard
@@ -193,32 +219,12 @@ impl RenderContext {
 
         let slot0_bg = self.shifted_map_geometry_bind_group();
         let extra_guard = self.shifted_map_extra_slots.read().ok();
-        let mut slot_bgs: Vec<Arc<wgpu::BindGroup>> = Vec::with_capacity(unique_offsets.len());
+        let mut slot_bgs: Vec<Arc<wgpu::BindGroup>> = Vec::with_capacity(unique_transforms.len());
 
-        for (slot_idx, &offset_arr) in unique_offsets.iter().enumerate() {
-            let offset = glam::Vec3::from_array(offset_arr);
-            let shifted_vp = vp * glam::Mat4::from_translation(offset);
-            let shifted_cam = pipeline::CameraUniforms {
-                view_proj: shifted_vp.to_cols_array_2d(),
-                inv_proj: cam.inv_proj,
-                cam_pos: [
-                    cam.cam_pos[0] - offset.x,
-                    cam.cam_pos[1] - offset.y,
-                    cam.cam_pos[2] - offset.z,
-                    cam.cam_pos[3],
-                ],
-                inv_view_proj: shifted_vp.inverse().to_cols_array_2d(),
-                clip_plane: cam.clip_plane,
-            };
-            let mut shifted_spot = spot;
-            shifted_spot.position[0] -= offset.x;
-            shifted_spot.position[1] -= offset.y;
-            shifted_spot.position[2] -= offset.z;
-            let shifted_pcss = shadow::PcssShadowUniforms {
-                light_view_proj: (pcss_vp * glam::Mat4::from_translation(offset))
-                    .to_cols_array_2d(),
-                params: pcss_params,
-            };
+        for (slot_idx, tf) in unique_transforms.iter().enumerate() {
+            let shifted_cam = tf.apply_to_camera(&cam);
+            let shifted_spot = tf.apply_to_spotlight(&spot);
+            let shifted_pcss = tf.apply_to_pcss(pcss_vp, pcss_params);
 
             if slot_idx == 0 {
                 self.queue.write_buffer(
@@ -256,8 +262,8 @@ impl RenderContext {
 
         if let Ok(mut active) = self.active_shifted_map_bgs.write() {
             active.clear();
-            for (room_id, off) in matched_rooms {
-                if let Some(pos) = unique_offsets.iter().position(|o| *o == off) {
+            for (room_id, tf) in matched_rooms {
+                if let Some(pos) = unique_transforms.iter().position(|t| *t == tf) {
                     if let Some(bg) = slot_bgs.get(pos) {
                         active.push((room_id, Arc::clone(bg)));
                     }

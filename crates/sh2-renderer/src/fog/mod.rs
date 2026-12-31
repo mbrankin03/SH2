@@ -11,11 +11,14 @@
 //! - [`particles::FogParticlePipeline`]: Instanced camera-facing billboards for localized 3D
 //!   proximity fog sprites (`fogMakePacket` @ `0x0016bb70`, `ObservationDeckFogFix.cpp`).
 
+pub mod blend;
 pub mod blow;
 pub mod depth_fog;
 pub mod particles;
 pub mod screen_fog;
 pub mod shadow;
+
+pub use blend::lerp_fog_uniforms;
 
 pub use blow::{
     FogBlowEmitter, FogBlowParticle, FogBlowSystem, BLOW_POINT_PS185, BLOW_POINT_PS189,

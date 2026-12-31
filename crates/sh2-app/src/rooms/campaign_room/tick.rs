@@ -317,7 +317,7 @@ pub(super) fn tick_and_render_3d(
             .tick(campaign_dt_sec, voice_pos);
     }
 
-    let (mut allow_sim, performed_sync_load) = match effects {
+    let (mut allow_sim, mut performed_sync_load) = match effects {
         Some(effects) => {
             let allow = effects.allow_gameplay_sim;
             let synced =
@@ -326,6 +326,21 @@ pub(super) fn tick_and_render_3d(
         }
         None => (false, false),
     };
+    if !is_paused {
+        if let Some(seamless_effects) = crate::seamless_door::try_intercept_seamless_door_transition(
+            state,
+            tick_input.prefer_sh2ee,
+            tick_input.enable_sh2ee_world_fixes,
+        ) {
+            allow_sim = seamless_effects.allow_gameplay_sim;
+            performed_sync_load |= CampaignRoomController::apply_effects_with_dt(
+                state,
+                seamless_effects,
+                campaign_dt_sec,
+            );
+        }
+        state.seamless_door.advance_crossfade(campaign_dt_sec);
+    }
     // Lock James while a standalone non-`ev_prog` message (e.g. `EventExecChizuFail`
     // `SLUS_202.28` `0x001aae40` -> `SCNowPlayableEventSwitch(_sh2jms, 1)`) is displayed.
     if allow_sim && state.campaign_messages.has_standalone_active() {

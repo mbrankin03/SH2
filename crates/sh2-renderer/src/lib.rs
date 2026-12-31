@@ -37,8 +37,8 @@ pub use context::{
     prepare_normal_roughness_texture_cpu_with_atlas_mode, prepare_precompressed_dds_cpu,
     prepare_precompressed_dds_cpu_with_atlas_mode, select_memory_hints,
     select_required_device_features, write_cache_atomic, CacheRejectReason, MapCutoutMipPolicy,
-    PipelineCacheLoadStatus, PreparedGpuTexture, RenderContext, RendererConfig, SkeletalDrawItem,
-    TextureCompressionLayout, PIPELINE_CACHE_HEADER_BYTES, PIPELINE_CACHE_MAGIC,
+    PipelineCacheLoadStatus, PreparedGpuTexture, RenderContext, RendererConfig, RigidRoomTransform,
+    SkeletalDrawItem, TextureCompressionLayout, PIPELINE_CACHE_HEADER_BYTES, PIPELINE_CACHE_MAGIC,
     PIPELINE_CACHE_MAX_BYTES, PIPELINE_CACHE_VERSION, RGBA8_FALLBACK_MAX_DIM,
 };
 pub use fmv::{FmvUniforms, FmvVideoPipeline, GpuYuvVideoSurface};

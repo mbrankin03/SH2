@@ -4,7 +4,7 @@ mod buffers;
 mod dds_fast_path;
 mod init;
 mod initial_textures;
-mod targets;
+pub(crate) mod targets;
 mod textures;
 mod uniforms;
 
@@ -33,8 +33,8 @@ pub use textures::{
     prepare_normal_roughness_texture_cpu_with_atlas_mode, MapCutoutMipPolicy, PreparedGpuTexture,
     TextureCompressionLayout, RGBA8_FALLBACK_MAX_DIM,
 };
-pub use uniforms::perspective_rh_reverse_z;
 pub(crate) use uniforms::select_map_bind_group_and_frustum;
+pub use uniforms::{perspective_rh_reverse_z, RigidRoomTransform};
 
 #[derive(Debug, Clone, Copy)]
 pub struct RendererConfig {
@@ -222,6 +222,11 @@ pub struct RenderContext {
     /// Lazily allocated `Depth24PlusStencil8` target used exclusively by Pass 0d (Stenciled
     /// Planar Mirror Pass in `er01`/`ap84`/`th09`; `native-upgrade`, `SH2-510`).
     pub mirror_stencil_depth: std::sync::Mutex<Option<targets::MirrorStencilDepthTarget>>,
+    /// Lazily allocated doorway portal GPU pipelines, uniform buffers, and stencil-depth target
+    /// (`native-upgrade`, `SH2-515`). Remains strictly `None` (0 extra VRAM) unless
+    /// `seamless_door_streaming` is enabled and a verified portal opening is active.
+    pub(crate) door_portal:
+        std::sync::Mutex<Option<crate::scene::door_portal::DoorPortalLazyResources>>,
     pub shadow_mask_texture: wgpu::Texture,
     pub shadow_mask_view: wgpu::TextureView,
     pub shadow_mask_bind_group: wgpu::BindGroup,
@@ -416,9 +421,9 @@ pub struct RenderContext {
     /// `SLUS_202.28` `0x001ad560` / `sh2pc.exe` `0x004a2f10`, `SetDispOnOffMask` `0x005b4760`).
     pub(crate) map_visibility_filter:
         std::sync::Mutex<Option<sh2_core::events::stageparts::MapPartVisibilityFilter>>,
-    /// Per-room world-space translation overrides (`FUN_0047d260`, e.g. `ps67..=ps69` elevator shaft).
-    pub(crate) room_translations:
-        std::sync::Mutex<Vec<sh2_core::events::stagemdl::RoomTranslationOverride>>,
+    /// Per-room world-space rigid `Mat4` overrides (`FUN_0047d260`, e.g. `ps67..=ps69` elevator
+    /// shaft, and `SH2-515` doorway portal transforms).
+    pub(crate) room_translations: std::sync::Mutex<Vec<(u16, uniforms::RigidRoomTransform)>>,
     /// Lazy extra uniform/bind-group slots when multiple rooms carry distinct offsets in one frame.
     pub(crate) shifted_map_extra_slots: RwLock<Vec<uniforms::room_translations::ShiftedMapSlot>>,
     /// Per-frame mapping of `base_room_id -> shifted bind group` prepared by `prepare_shifted_map_camera`.

@@ -1,11 +1,13 @@
 //! Runtime uniform updates, render-state setters, fog noise upload, and skeletal mesh compilation.
 
 mod post_and_fx;
+pub(crate) mod rigid_transform;
 pub(crate) mod room_translations;
 mod shadow_state;
 mod skeletal_compile;
 mod water;
 
+pub use rigid_transform::RigidRoomTransform;
 pub(crate) use room_translations::select_map_bind_group_and_frustum;
 
 use crate::{effects, fog, light, pipeline, shadow};

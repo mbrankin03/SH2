@@ -47,6 +47,7 @@ fn sh2_446_other_light_slot0_and_0516_parallel_match_slus_00130710() {
         CharacterLightActorKind::UncollectedFlashlightProp,
         false,
         0.0,
+        false,
     );
     assert_eq!(u_0516.position[3], 1.0);
     assert!((u_0516.color_outer[0] - 7.0).abs() < 1e-4);
@@ -72,6 +73,7 @@ fn sh2_446_other_light_slot0_and_0516_parallel_match_slus_00130710() {
             kind,
             false,
             0.0,
+            false,
         );
         assert_eq!(
             u.position[3], 0.0,
@@ -101,6 +103,7 @@ fn sh2_446_other_light_slot0_and_0516_parallel_match_slus_00130710() {
         CharacterLightActorKind::Other,
         false,
         0.0,
+        false,
     );
     assert_eq!(u_demo.position[3], 1.0);
     assert!((u_demo.color_outer[0] - 3.5).abs() < 1e-4);
@@ -129,6 +132,7 @@ fn sh2_446_other_light_slot0_and_0516_parallel_match_slus_00130710() {
         CharacterLightActorKind::UncollectedFlashlightProp,
         false,
         0.0,
+        false,
     );
     assert_eq!(u_0516_after.position[3], 1.0);
     assert!((u_0516_after.color_outer[0] - 7.0).abs() < 1e-4);

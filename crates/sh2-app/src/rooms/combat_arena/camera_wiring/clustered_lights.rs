@@ -1,6 +1,7 @@
 //! Thin `sh2-app` builder feeding strictly binary-sourced BG lights (James's flashlight,
-//! `DrawEnvData` BG spotlights, and `.dds` cutscene spotlights) into
-//! [`sh2_renderer::RenderContext::update_clustered_lights`] (`SH2-11`, `SH2-412`).
+//! `DrawEnvData` BG spotlights, and `.dds` cutscene spotlights) plus `CHARACTER_ONLY`
+//! point lights (`DrawEnvData::point_lights` and `.dds` `DemoLightKind::Point`) into
+//! [`sh2_renderer::RenderContext::update_clustered_lights`] (`SH2-11`, `SH2-412`, `SH2-513`).
 
 use sh2_assets::formats::demo::{DemoLightKind, DemoLightState};
 use sh2_core::lighting::DrawEnvData;
@@ -64,12 +65,15 @@ pub(super) fn sync_clustered_lights(
     state.render_ctx.update_clustered_lights(&lights);
 }
 
-/// Pure builder assembling binary-sourced clustered BG light inputs (primary spotlight, `.dds`
-/// secondary spotlights, and `DrawEnvData` BG spotlights) without requiring a live GPU context.
+/// Pure builder assembling binary-sourced clustered lights (primary spotlight, `.dds`
+/// secondary spotlights, `DrawEnvData` BG spotlights, and `CHARACTER_ONLY` point lights) without
+/// requiring a live GPU context.
 ///
-/// Per `SLUS_202.28` `sh2gfw_LightSet_ForBG` (`0x0017daf0`) and `sh2pc.exe` `FUN_0047b3c0`
+/// Per `SLUS_202.28` `sh2gfw_LightSet_ForBG` (`0x0017daf0`), `sh2gfw_Set_DemoPointLight`
+/// (`0x0017d600`), `sh2gfw_Get_DemoPointLight` (`0x0017d680`), and `sh2pc.exe` `FUN_0047b3c0`
 /// (`0x0047b3c0`), BG `.map` geometry never receives `DrawEnvData::point_lights` or `.dds`
-/// `DemoLightKind::Point` lights; those are strictly character-only (`SH2-412`).
+/// `DemoLightKind::Point` lights. In `NativeEnhanced` they are uploaded into the cluster grid
+/// tagged with `CLUSTER_LIGHT_FLAG_CHARACTER_ONLY` (`character_only: true`, `SH2-513`).
 #[cfg(any(test, feature = "dev-tools"))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_clustered_light_inputs(
@@ -149,31 +153,49 @@ pub(crate) fn build_clustered_light_inputs_with_profile(
             casts_volumetric: true,
             volumetric_gain: 1.0,
             is_primary_flashlight: true,
+            character_only: false,
         });
     }
 
     // 2. Cutscene `.dds` lights (`DemoLightState`: point & secondary spot lights)
+    //    `DramaDemoMain` (`SLUS_202.28` `0x001b0f00` lines 444-461) stores at most 3 demo points.
+    const MAX_DEMO_POINT_LIGHTS: usize = 3;
     if let Some(d_lights) = demo_lights {
         let mut skipped_primary_demo_spot = false;
+        let mut demo_point_slot = 0usize;
         for dl in d_lights {
-            if !dl.visible {
-                continue;
-            }
-            let max_rgb = dl.color[0].max(dl.color[1]).max(dl.color[2]);
-            if max_rgb <= 1e-4 {
-                continue;
-            }
             match dl.kind {
                 DemoLightKind::Point => {
+                    let slot_idx = demo_point_slot;
+                    demo_point_slot += 1;
+                    if !dl.visible || slot_idx >= MAX_DEMO_POINT_LIGHTS {
+                        continue;
+                    }
+                    let max_rgb = dl.color[0].max(dl.color[1]).max(dl.color[2]);
+                    if max_rgb <= 1e-4 || dl.decay[1] <= 1.0 || dl.decay[1] <= dl.decay[0] + 1e-3 {
+                        continue;
+                    }
                     // `SLUS_202.28` `sh2gfw_Set_DemoPointLight` (`0x0017d600`) ->
-                    // `sh2gfw_Get_DemoPointLight` (`0x0017d680`, called ONLY in
-                    // `Chacter_Draw/sh2gfw_model_light.c:1116`): `.dds` point lights are
-                    // character-only and are NEVER applied to BG `.map` geometry by
-                    // `sh2gfw_LightSet_ForBG` (`0x0017daf0`) / `sh2pc.exe` `FUN_0047b3c0`
-                    // (`0x0047b3c0`). Characters receive them via `SpotlightUniforms::point_positions`
-                    // in `skinning.wgsl` (`SH2-356`).
+                    // `sh2gfw_Get_DemoPointLight` (`0x0017d680`, character-only in
+                    // `Chacter_Draw/sh2gfw_model_light.c:1116`), never applied to BG `.map` by
+                    // `sh2gfw_LightSet_ForBG` (`0x0017daf0`) / `sh2pc.exe` `FUN_0047b3c0`.
+                    // Unified into Clustered Forward+ via `CHARACTER_ONLY` (`2u`, `SH2-513`).
+                    lights.push(ClusteredLightInput {
+                        kind: ClusterLightKind::Point,
+                        position_mm: dl.position,
+                        color: dl.color,
+                        near_mm: dl.decay[0],
+                        far_mm: dl.decay[1],
+                        casts_shadow: false,
+                        casts_volumetric: false,
+                        character_only: true,
+                        ..Default::default()
+                    });
                 }
                 DemoLightKind::Spot => {
+                    if !dl.visible || dl.color[0].max(dl.color[1]).max(dl.color[2]) <= 1e-4 {
+                        continue;
+                    }
                     // `build_cutscene_light_uniforms` (`cutscene.rs:157`) already placed the first
                     // visible `.dds` spotlight into `spot_uniforms` (Hero Slot 0); skip it here
                     // so it is never double-shaded or rendered with a tight `100 mm` near plane.
@@ -209,6 +231,7 @@ pub(crate) fn build_clustered_light_inputs_with_profile(
                         casts_volumetric: true,
                         volumetric_gain: 1.0,
                         is_primary_flashlight: false,
+                        character_only: false,
                     });
                 }
                 DemoLightKind::Directional => {}
@@ -259,14 +282,36 @@ pub(crate) fn build_clustered_light_inputs_with_profile(
                         casts_volumetric: true,
                         volumetric_gain: 1.0,
                         is_primary_flashlight: false,
+                        character_only: false,
                     });
                 }
             }
         }
+    }
 
-        // `SLUS_202.28` `sh2gfw_LightSet_ForBG` (`0x0017daf0`) & `sh2pc.exe` `FUN_0047b3c0`
-        // (`0x0047b3c0`): `DrawEnvData::point_lights` (`+0xb0..+0x1af`) are strictly
-        // character-only and NEVER illuminate `.map` BG geometry (`SH2-412`).
+    // 4. `DrawEnvData::point_lights` (`+0xb0..+0x1af`, up to 5) are included in BOTH gameplay and
+    //    cutscenes (matching `populate_common_character_lights` in `character_pool/fake_spots.rs`),
+    //    tagged `CHARACTER_ONLY` (`2u`) so BG `.map` geometry and volumetric fog skip them
+    //    (`SLUS_202.28` `sh2gfw_LightSet_ForBG` `0x0017daf0`, `sh2pc.exe` `FUN_0047b3c0` `0x0047b3c0`,
+    //    `SH2-412`, `SH2-513`).
+    if let Some(env) = draw_env {
+        for pt in env.active_point_lights() {
+            let max_rgb = pt.color[0].max(pt.color[1]).max(pt.color[2]);
+            if max_rgb <= 1e-4 || pt.far_dist <= 1.0 || pt.far_dist <= pt.near_dist + 1e-3 {
+                continue;
+            }
+            lights.push(ClusteredLightInput {
+                kind: ClusterLightKind::Point,
+                position_mm: pt.position,
+                color: pt.color,
+                near_mm: pt.near_dist,
+                far_mm: pt.far_dist,
+                casts_shadow: false,
+                casts_volumetric: false,
+                character_only: true,
+                ..Default::default()
+            });
+        }
     }
 
     lights
@@ -283,13 +328,17 @@ mod tests {
         let lights =
             build_clustered_light_inputs(&spot_u, Some(ap30), None, false, false, true, 0.5, false);
         assert!(
-            lights.iter().all(|l| l.kind != ClusterLightKind::Point),
-            "DrawEnvData::point_lights must never upload to BG clustered lights"
+            lights
+                .iter()
+                .filter(|l| !l.character_only)
+                .all(|l| l.kind != ClusterLightKind::Point),
+            "DrawEnvData::point_lights must never upload as BG-visible clustered lights"
         );
         let bg_spot = lights
             .iter()
             .find(|l| l.kind == ClusterLightKind::Spot && !l.is_primary_flashlight)
             .expect("ap30 BG spotlight present");
+        assert!(!bg_spot.character_only);
         assert_eq!(
             bg_spot.color,
             [7.0, 7.0, 7.0],
@@ -322,10 +371,13 @@ mod tests {
             false,
         );
         assert_eq!(sec_lights.len(), 1);
+        assert!(!sec_lights[0].character_only);
         let (dds_in, dds_out) = sh2_renderer::light::retail_pc_spot_cone_cos(0.6_f32.cos());
         assert_eq!(sec_lights[0].inner_cos, dds_in);
         assert!((sec_lights[0].outer_cos - dds_out).abs() < 1e-6);
 
+        // `er01` point lights are uploaded strictly tagged `character_only: true` (`SH2-513`),
+        // keeping BG `.map` point-light count at zero while unifying character points into Forward+.
         let er01 = sh2_core::lighting::lookup_draw_env("ER", 1).expect("ER 1");
         assert!(!er01.active_point_lights().is_empty());
         let er_lights = build_clustered_light_inputs(
@@ -338,10 +390,39 @@ mod tests {
             0.5,
             false,
         );
+        assert_eq!(er_lights.len(), er01.active_point_lights().len());
         assert!(
-            er_lights.is_empty(),
-            "er01 BG clustered lights must exclude DrawEnvData::point_lights"
+            er_lights.iter().all(|l| l.kind == ClusterLightKind::Point
+                && l.character_only
+                && !l.casts_volumetric),
+            "er01 DrawEnvData::point_lights must be flagged character_only in clustered grid"
         );
+
+        // Cutscenes upload BOTH `draw_env` points AND up to 3 `.dds` `DemoLightKind::Point` entries
+        // flagged `character_only: true` (matching `populate_common_character_lights`).
+        let dds_pts: Vec<DemoLightState> = (0..4)
+            .map(|i| DemoLightState {
+                kind: DemoLightKind::Point,
+                visible: true,
+                position: [i as f32 * 500.0, -1000.0, 0.0],
+                interest: [0.0; 3],
+                color: [1.0, 0.8, 0.6],
+                decay: [300.0, 3000.0],
+                cone: [0.0; 2],
+            })
+            .collect();
+        let cs_lights = build_clustered_light_inputs(
+            &spot_u,
+            Some(er01),
+            Some(&dds_pts),
+            false,
+            false,
+            false,
+            0.5,
+            false,
+        );
+        assert_eq!(cs_lights.len(), 3 + er01.active_point_lights().len());
+        assert!(cs_lights.iter().all(|l| l.character_only));
     }
 
     #[test]
@@ -360,12 +441,13 @@ mod tests {
             assert!(env.bg_spotlight.is_some());
             let lights =
                 build_clustered_light_inputs(&spot_u, Some(env), None, true, true, true, 0.5, true);
+            let bg_lights: Vec<_> = lights.iter().filter(|l| !l.character_only).collect();
             assert_eq!(
-                lights.len(),
+                bg_lights.len(),
                 1,
-                "{stage}{room:02} must have only Hero Slot 0 (James flashlight) when FL is ON"
+                "{stage}{room:02} must have only Hero Slot 0 (James flashlight) visible to BG when FL is ON"
             );
-            assert!(lights[0].is_primary_flashlight);
+            assert!(bg_lights[0].is_primary_flashlight);
         }
     }
 }

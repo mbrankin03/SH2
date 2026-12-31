@@ -258,6 +258,7 @@ fn shade_geometry_fragment_ex(in: VertexOutput) -> ShadedGeometry {
             view_dir,
             pbr_shininess,
             has_pbr_normal,
+            false,
         );
         point_diffuse = cl_res.diffuse;
         clustered_spec = cl_res.specular;

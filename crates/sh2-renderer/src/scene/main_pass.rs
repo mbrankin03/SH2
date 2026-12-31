@@ -93,7 +93,7 @@ impl RenderContext {
                     if map.is_batch_visible_with(batch, vis_filter) {
                         if let Some(index_range) = batch.index_range() {
                             rpass.set_pipeline(&self.mirror_pipeline.map_depth_write_pipeline);
-                            rpass.set_bind_group(0, &*geo_bg, &[]);
+                            rpass.set_bind_group(0, &*geo_bg, &[0]);
                             rpass.set_vertex_buffer(0, vbuf.slice(..));
                             rpass.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
                             rpass.draw_indexed(index_range, batch.base_vertex, 0..1);
@@ -104,7 +104,7 @@ impl RenderContext {
             }
             if !wrote_decal_depth {
                 rpass.set_pipeline(&self.mirror_pipeline.depth_write_pipeline);
-                rpass.set_bind_group(0, &*geo_bg, &[]);
+                rpass.set_bind_group(0, &*geo_bg, &[0]);
                 rpass.set_vertex_buffer(0, self.mirror_pipeline.quad_vertex_buffer.slice(..));
                 rpass.set_index_buffer(
                     self.mirror_pipeline.quad_index_buffer.slice(..),
@@ -208,7 +208,7 @@ impl RenderContext {
                 .load(std::sync::atomic::Ordering::Relaxed)
         {
             rpass.set_pipeline(&self.mirror_pipeline.glass_overlay_pipeline);
-            rpass.set_bind_group(0, &**geo_bg, &[]);
+            rpass.set_bind_group(0, &**geo_bg, &[0]);
             rpass.set_bind_group(1, &self.mirror_pipeline.glass_bind_group, &[]);
             rpass.set_vertex_buffer(0, self.mirror_pipeline.quad_vertex_buffer.slice(..));
             rpass.set_index_buffer(
@@ -319,7 +319,7 @@ impl RenderContext {
             let line_buf = overflow_debug_line_buffer.unwrap_or(&self.debug_line_buffer);
             let byte_len = std::mem::size_of_val(debug_lines) as wgpu::BufferAddress;
             rpass.set_pipeline(&self.debug_line_pipeline.pipeline);
-            rpass.set_bind_group(0, &**geo_bg, &[]);
+            rpass.set_bind_group(0, &**geo_bg, &[0]);
             rpass.set_vertex_buffer(0, line_buf.slice(0..byte_len));
             rpass.draw(0..(debug_lines.len() as u32), 0..1);
         }
@@ -355,7 +355,7 @@ impl RenderContext {
         };
 
         rpass.set_pipeline(pipeline);
-        rpass.set_bind_group(0, common_bind_group, &[]);
+        rpass.set_bind_group(0, common_bind_group, &[0]);
         rpass.set_vertex_buffer(0, vbuf.slice(..));
         rpass.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
         let mut current_bg: Option<usize> = None;

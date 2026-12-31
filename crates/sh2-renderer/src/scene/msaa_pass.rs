@@ -141,7 +141,7 @@ impl RenderContext {
                             if map.is_batch_visible_with(batch, vis_filter) {
                                 if let Some(index_range) = batch.index_range() {
                                     rpass.set_pipeline(map_pipe);
-                                    rpass.set_bind_group(0, &*geo_bg, &[]);
+                                    rpass.set_bind_group(0, &*geo_bg, &[0]);
                                     rpass.set_vertex_buffer(0, vbuf.slice(..));
                                     rpass.set_index_buffer(
                                         ibuf.slice(..),
@@ -156,7 +156,7 @@ impl RenderContext {
                     if !wrote_decal_depth {
                         if let Some(quad_pipe) = quad_pipe_opt {
                             rpass.set_pipeline(quad_pipe);
-                            rpass.set_bind_group(0, &*geo_bg, &[]);
+                            rpass.set_bind_group(0, &*geo_bg, &[0]);
                             rpass.set_vertex_buffer(
                                 0,
                                 self.mirror_pipeline.quad_vertex_buffer.slice(..),

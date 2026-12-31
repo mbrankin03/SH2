@@ -136,7 +136,7 @@ impl RenderContext {
                 if map.is_batch_visible_with(batch, vis_filter) {
                     if let Some(index_range) = batch.index_range() {
                         rpass.set_pipeline(&self.mirror_pipeline.map_stencil_mask_pipeline);
-                        rpass.set_bind_group(0, &*mirror_geo_bg, &[]);
+                        rpass.set_bind_group(0, &*mirror_geo_bg, &[0]);
                         rpass.set_vertex_buffer(0, vbuf.slice(..));
                         rpass.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
                         rpass.draw_indexed(index_range, batch.base_vertex, 0..1);
@@ -147,7 +147,7 @@ impl RenderContext {
         }
         if !drew_decal_mask {
             rpass.set_pipeline(&self.mirror_pipeline.stencil_mask_pipeline);
-            rpass.set_bind_group(0, &*mirror_geo_bg, &[]);
+            rpass.set_bind_group(0, &*mirror_geo_bg, &[0]);
             rpass.set_vertex_buffer(0, self.mirror_pipeline.quad_vertex_buffer.slice(..));
             rpass.set_index_buffer(
                 self.mirror_pipeline.quad_index_buffer.slice(..),
@@ -347,7 +347,7 @@ impl RenderContext {
             }
             let mirror_geo_bg = self.mirror_geometry_bind_group();
             let mut active_cull: Option<bool> = None;
-            rpass.set_bind_group(0, &*mirror_geo_bg, &[]);
+            rpass.set_bind_group(0, &*mirror_geo_bg, &[0]);
             // Lock `skeletal_transparent_sort_pool` ONCE per transparent stage and borrow
             // `&[SortedTransparentRun]` directly (0 alloc, 0 copy, 1 lock; `SH2-296`).
             let sort_pool_guard = want_transparent

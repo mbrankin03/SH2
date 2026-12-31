@@ -21,8 +21,17 @@ pub const CLUSTER_GRID_Y: u32 = 9;
 pub const CLUSTER_GRID_Z: u32 = 24;
 /// Total 3D frustum clusters (`16 * 9 * 24 = 3456`, derived `native-upgrade` `SH2-11`).
 pub const CLUSTER_TOTAL_COUNT: u32 = CLUSTER_GRID_X * CLUSTER_GRID_Y * CLUSTER_GRID_Z;
-/// Maximum simultaneous dynamic/room lights in the Clustered Forward+ buffer (`64`, `native-upgrade` `SH2-11`).
-pub const MAX_CLUSTER_LIGHTS: usize = 64;
+/// Maximum simultaneous dynamic/room lights in the Clustered Forward+ buffer (`256`, `native-upgrade` `SH2-11`, `SH2-513`).
+/// `cluster_cull.wgsl` bounds iteration dynamically via `arrayLength(&cluster_lights)`.
+pub const MAX_CLUSTER_LIGHTS: usize = 256;
+/// `GpuClusterLight::meta[3]` bit 0 (`1u`): marks James's primary flashlight (shaded via the
+/// dedicated primary spotlight path so clustered evaluation never double-counts it; `SH2-11`).
+pub const CLUSTER_LIGHT_FLAG_PRIMARY_FLASHLIGHT: u32 = 1 << 0;
+/// `GpuClusterLight::meta[3]` bit 1 (`2u`): marks character-only lights (`DrawEnvData::point_lights`
+/// and `.dds` `DemoLightKind::Point` per `SLUS_202.28` `sh2gfw_Set_DemoPointLight` `0x0017d600`,
+/// `sh2gfw_Get_DemoPointLight` `0x0017d680`, `sh2gfw_LightSet_ForBG` `0x0017daf0`, and
+/// `sh2pc.exe` `FUN_0047b3c0` `0x0047b3c0`). Skipped by `.map` BG shading and volumetric fog (`SH2-513`).
+pub const CLUSTER_LIGHT_FLAG_CHARACTER_ONLY: u32 = 1 << 1;
 /// Fixed per-cluster light index stride (`32` lights per cluster, zero atomic contention, `native-upgrade` `SH2-11`).
 pub const MAX_LIGHTS_PER_CLUSTER: u32 = 32;
 /// Total entries in the flat GPU cluster light index buffer (`3456 * 32 = 110,592`, derived `native-upgrade` `SH2-11`).
@@ -80,6 +89,10 @@ pub struct ClusteredLightInput {
     /// Marks James's primary flashlight so `FogComputePipeline` uses the dedicated `512x512`
     /// near-field static shadow map (`near = 50 mm`) while secondary spotlights sample the atlas.
     pub is_primary_flashlight: bool,
+    /// Marks character-only lights (`DrawEnvData::point_lights` / `.dds` `DemoLightKind::Point`)
+    /// so BG `.map` geometry and volumetric fog skip them while `skinning_helpers.wgsl` evaluates
+    /// them directly from the clustered grid (`CLUSTER_LIGHT_FLAG_CHARACTER_ONLY`, `SH2-513`).
+    pub character_only: bool,
 }
 
 impl Default for ClusteredLightInput {
@@ -102,6 +115,7 @@ impl Default for ClusteredLightInput {
             casts_volumetric: false,
             volumetric_gain: 1.0,
             is_primary_flashlight: false,
+            character_only: false,
         }
     }
 }
@@ -118,7 +132,7 @@ pub struct GpuClusterLight {
     pub color_far: [f32; 4],
     /// `x` = `outer_cos`, `y` = PS2 `linear_fa`, `z` = PS2 `linear_fb`, `w` = `volumetric_gain`.
     pub spot_outer_and_falloff: [f32; 4],
-    /// `[kind (0=Point, 1=Spot), shadow_slot (0..15 or u32::MAX), casts_volumetric (0/1), flags (bit 0 = primary flashlight)]`.
+    /// `[kind (0=Point, 1=Spot), shadow_slot (0..15 or u32::MAX), casts_volumetric (0/1), flags (bit 0 = primary flashlight, bit 1 = character-only)]`.
     pub meta: [u32; 4],
 }
 
@@ -212,7 +226,10 @@ pub fn pack_clustered_lights_and_atlas_into(
     let mut slot_idx = 0usize;
     let mut hero_slot_is_primary = false;
 
-    for light in inputs.iter().take(MAX_CLUSTER_LIGHTS) {
+    for light in inputs {
+        if gpu_lights.len() >= MAX_CLUSTER_LIGHTS {
+            break;
+        }
         let max_rgb = light.color[0].max(light.color[1]).max(light.color[2]);
         if max_rgb <= 1e-4 || light.far_mm <= 1.0 {
             continue;
@@ -222,6 +239,7 @@ pub fn pack_clustered_lights_and_atlas_into(
 
         let mut assigned_slot = SHADOW_SLOT_NONE;
         if light.casts_shadow
+            && !light.character_only
             && light.kind == ClusterLightKind::Spot
             && slot_idx < MAX_SHADOW_ATLAS_SLOTS
         {
@@ -252,7 +270,9 @@ pub fn pack_clustered_lights_and_atlas_into(
             }
         }
 
-        let flags = u32::from(light.is_primary_flashlight);
+        let flags = (u32::from(light.is_primary_flashlight)
+            * CLUSTER_LIGHT_FLAG_PRIMARY_FLASHLIGHT)
+            | (u32::from(light.character_only) * CLUSTER_LIGHT_FLAG_CHARACTER_ONLY);
         gpu_lights.push(GpuClusterLight {
             position_near: [
                 light.position_mm[0],
@@ -266,7 +286,7 @@ pub fn pack_clustered_lights_and_atlas_into(
             meta: [
                 light.kind as u32,
                 assigned_slot,
-                u32::from(light.casts_volumetric),
+                u32::from(light.casts_volumetric && !light.character_only),
                 flags,
             ],
         });

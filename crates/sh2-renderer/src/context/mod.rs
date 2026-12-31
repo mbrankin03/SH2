@@ -283,10 +283,21 @@ pub struct RenderContext {
     pub post_bind_group_fog: wgpu::BindGroup,
     pub post_bind_group_direct: wgpu::BindGroup,
 
-    /// Per-character `SpotlightUniforms` buffers and bind groups for `Model3UpdateLightEnv`
-    /// (`SLUS_202.28` `0x00128e00`) gameplay lighting in `skeletal_pass.rs`.
-    pub(crate) skeletal_light_buffers: Vec<wgpu::Buffer>,
-    pub(crate) skeletal_light_bind_groups: RwLock<Vec<Arc<wgpu::BindGroup>>>,
+    /// Byte stride between adjacent [`crate::light::SpotlightUniforms`] slots in
+    /// [`Self::skeletal_light_buffer`] (`>= 512`, aligned to
+    /// `device.limits().min_uniform_buffer_offset_alignment`; `SH2-513`).
+    pub(crate) skeletal_light_stride: u32,
+    /// Current slot capacity of [`Self::skeletal_light_buffer`] (`SH2-513`).
+    pub(crate) skeletal_light_capacity: std::sync::atomic::AtomicUsize,
+    /// Single growable dynamic-offset uniform buffer holding per-character
+    /// `Model3UpdateLightEnv` (`SLUS_202.28` `0x00128e00`) light slots (`SH2-513`).
+    pub(crate) skeletal_light_buffer: RwLock<wgpu::Buffer>,
+    /// Single Group-0 bind group binding [`Self::skeletal_light_buffer`] at `@binding(1)`
+    /// with `has_dynamic_offset: true` (`SH2-513`).
+    pub(crate) skeletal_light_bind_group: RwLock<Arc<wgpu::BindGroup>>,
+    /// Reusable CPU staging buffer for uploading all active skeletal light slots in a single
+    /// `queue.write_buffer` call (`SH2-513`).
+    pub(crate) skeletal_light_upload_scratch: std::sync::Mutex<Vec<u8>>,
     pub(crate) skeletal_light_active_slots: std::sync::atomic::AtomicUsize,
     /// Per-draw-item skeletal bone matrix buffers and bind groups (`SH2-228`) so multiple
     /// concurrent enemies/props sharing one `GpuSkeletalMesh` (e.g. multiple Lying Figures
@@ -447,8 +458,9 @@ impl RenderContext {
     pub const OUTPUT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
     /// Capacity of the reusable GPU vertex buffer for 3D debug line overlays (65,536 vertices = ~2 MB).
     pub const MAX_DEBUG_LINE_VERTICES: usize = 65_536;
-    /// Maximum number of per-character `Model3UpdateLightEnv` (`0x00128e00`) light uniform slots.
-    pub const MAX_SKELETAL_LIGHT_SLOTS: usize = 16;
+    /// Initial slot capacity of the growable dynamic-offset per-character `Model3UpdateLightEnv`
+    /// (`0x00128e00`) light uniform buffer (`SH2-513`, matches [`Self::MAX_SKELETAL_BONE_SLOTS`]).
+    pub const INITIAL_SKELETAL_LIGHT_SLOTS: usize = 64;
     /// Maximum number of per-draw-item skeletal bone uniform slots (`SH2-228`, 64 × 8 KB = 512 KB).
     pub const MAX_SKELETAL_BONE_SLOTS: usize = 64;
     /// Maximum sorted transparent skeletal indices per pass in the shared per-frame pool (`SH2-228`,

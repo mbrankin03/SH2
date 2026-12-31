@@ -213,6 +213,7 @@ mod tests {
             CharacterLightActorKind::Other,
             false,
             0.0,
+            false,
         );
         assert_eq!(
             u_ps2.char_global_ambient[3], 2.0,
@@ -244,6 +245,7 @@ mod tests {
             CharacterLightActorKind::Other,
             false,
             0.0,
+            false,
         );
         assert_eq!(u_ee.char_light_flags[0], 3.0);
         assert_eq!(u_ee.char_light_flags[1], 1.0);

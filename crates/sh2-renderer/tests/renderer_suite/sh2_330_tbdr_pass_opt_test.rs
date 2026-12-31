@@ -103,6 +103,7 @@ fn sh2_330_hoisted_mirror_and_cluster_uploads_deterministic_ps2_and_native() {
         casts_volumetric: false,
         volumetric_gain: 0.0,
         is_primary_flashlight: false,
+        character_only: false,
     }]);
     ctx.render_scene(Some(&gpu_map), Some(&tex_bgs), &[]);
     let native_frame1 = readback_ldr_rgba8(&ctx);

@@ -112,7 +112,7 @@ pub(crate) fn apply_character_light_pool_to_uniforms_with_scratch(
     char_pos: glam::Vec3,
     is_night: bool,
     is_cutscene: bool,
-    _clustered_lighting_enabled: bool,
+    clustered_lighting_enabled: bool,
 ) -> SpotlightUniforms {
     apply_character_light_pool_for_actor(
         base_uniforms,
@@ -124,6 +124,7 @@ pub(crate) fn apply_character_light_pool_to_uniforms_with_scratch(
         CharacterLightActorKind::Other,
         false,
         0.0,
+        clustered_lighting_enabled,
     )
 }
 
@@ -131,7 +132,7 @@ pub(crate) fn apply_character_light_pool_to_uniforms_with_scratch(
 /// `sh2gfw_set_JmsLIGHT` `0x00130050`, `sh2gfw_set_OtherLIGHT` `0x00130710`,
 /// `sh2gfw_set_OtherOtherLIGHT` `0x001303b0`, `Reverse_Light` `0x0012ff30`,
 /// `UpdateFake_DirandColor` `0x0012f450`, `UpdateParallels` `0x00126d30`,
-/// `UpdateExtras` `0x00127360`, `SH2-439`).
+/// `UpdateExtras` `0x00127360`, `SH2-439`, `SH2-513`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn apply_character_light_pool_for_actor(
     base_uniforms: SpotlightUniforms,
@@ -143,6 +144,7 @@ pub(crate) fn apply_character_light_pool_for_actor(
     actor_kind: CharacterLightActorKind,
     is_reflected: bool,
     jms_gun_light: f32,
+    clustered_lighting_enabled: bool,
 ) -> SpotlightUniforms {
     scratch_pool.clone_from(base_pool);
     let ctx = scratch_pool.frame_ctx;
@@ -343,11 +345,20 @@ pub(crate) fn apply_character_light_pool_for_actor(
     super::matrix1::pack_parallel_matrix1(pool, &mut u);
 
     // Forward up to 5 secondary `UpdateExtras` (`0x00127360`) Point/Spot lights (+ Slot 0 = 6 total):
-    // slots 0..3 -> `point_positions`/`point_colors`, slots 3..5 -> unused `.map` `map_ambient_c19..c22`
-    // gated on `char_global_ambient[3] = 2.0` (`SH2-439`).
+    // - When Clustered Forward+ is OFF (`Ps2Authentic` / `Sh2ee`) or the actor is `Reverse_Light`
+    //   (`0x0012ff30`) reflected (`er01`): slots 0..3 -> `point_positions`/`point_colors`,
+    //   slots 3..5 -> unused `.map` `map_ambient_c19..c22` gated on `char_global_ambient[3] = 2.0` (`SH2-439`).
+    // - When Clustered Forward+ is ON for a non-reflected actor (`NativeEnhanced`):
+    //   `DrawEnvData::point_lights` and `.dds` `DemoLightKind::Point` flow through
+    //   `CLUSTER_LIGHT_FLAG_CHARACTER_ONLY` (`2u`) in `cluster_lights`, so skip `Point` entries
+    //   and leave `char_global_ambient[3]` and `map_ambient_c19..c22` untouched (`SH2-513`).
+    let use_clustered_points = clustered_lighting_enabled && !is_reflected;
+    if clustered_lighting_enabled {
+        u.char_light_flags[2] = if is_reflected { 1.0 } else { 0.0 };
+    }
     u.point_positions = [[0.0; 4]; 3];
     u.point_colors = [[0.0; 4]; 3];
-    let pack_overflow_extras = u.char_global_ambient[3] > 0.5;
+    let pack_overflow_extras = !use_clustered_points && u.char_global_ambient[3] > 0.5;
     if pack_overflow_extras {
         u.char_global_ambient[3] = 2.0;
         u.map_ambient_c19 = [0.0; 4];
@@ -365,10 +376,15 @@ pub(crate) fn apply_character_light_pool_for_actor(
             if slot_idx == 0 && ctx.active {
                 continue;
             }
-            if matches!(
-                entry.kind,
-                CharacterLightType::Point | CharacterLightType::Spot
-            ) {
+            let include_entry = if use_clustered_points {
+                entry.kind == CharacterLightType::Spot
+            } else {
+                matches!(
+                    entry.kind,
+                    CharacterLightType::Point | CharacterLightType::Spot
+                )
+            };
+            if include_entry {
                 let pos_near = [
                     entry.world_pos.x,
                     entry.world_pos.y,

@@ -32,8 +32,10 @@ pub(super) struct InitialBindGroups {
     pub(super) fog_particle_bind_group: wgpu::BindGroup,
     pub(super) mirror_fog_particle_bind_group: wgpu::BindGroup,
     pub(super) screen_fog_bind_group: wgpu::BindGroup,
-    pub(super) skeletal_light_buffers: Vec<wgpu::Buffer>,
-    pub(super) skeletal_light_bind_groups: Vec<Arc<wgpu::BindGroup>>,
+    pub(super) skeletal_light_stride: u32,
+    pub(super) skeletal_light_capacity: usize,
+    pub(super) skeletal_light_buffer: wgpu::Buffer,
+    pub(super) skeletal_light_bind_group: Arc<wgpu::BindGroup>,
     pub(super) skeletal_bone_buffers: Vec<wgpu::Buffer>,
     pub(super) skeletal_bone_bind_groups: Vec<wgpu::BindGroup>,
     pub(super) skeletal_transparent_index_buffer: wgpu::Buffer,
@@ -420,38 +422,35 @@ pub(super) fn create_initial_bind_groups(
         ],
     });
 
-    let mut skeletal_light_buffers = Vec::with_capacity(RenderContext::MAX_SKELETAL_LIGHT_SLOTS);
-    let mut skeletal_light_bind_groups =
-        Vec::with_capacity(RenderContext::MAX_SKELETAL_LIGHT_SLOTS);
-    for slot in 0..RenderContext::MAX_SKELETAL_LIGHT_SLOTS {
-        let buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some(&format!("Skeletal CharacterLightPool Slot {slot} Buffer")),
-            size: std::mem::size_of::<crate::light::SpotlightUniforms>() as wgpu::BufferAddress,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let bg = Arc::new(RenderContext::create_geometry_bind_group_with_views(
-            device,
-            geometry_pipeline,
-            &format!("Skeletal CharacterLightPool Slot {slot} Bind Group"),
-            &buffers.camera_buffer,
-            &buf,
-            &buffers.pcss_shadow_buffer,
-            &textures.dummy_depth_view,
-            &textures.specular_sphere_view,
-            &textures.specular_sphere_sampler,
-            &buffers.fog_buffer,
-            &buffers.cluster_uniform_buffer,
-            &buffers.cluster_lights_buffer,
-            &buffers.cluster_grid_buffer,
-            &buffers.shadow_atlas_uniform_buffer,
-            &textures.dummy_depth_view,
-            &buffers.cluster_light_indices_buffer,
-            &textures.screen_shadow_view,
-        ));
-        skeletal_light_buffers.push(buf);
-        skeletal_light_bind_groups.push(bg);
-    }
+    let min_u_align = u64::from(device.limits().min_uniform_buffer_offset_alignment.max(1));
+    let skeletal_light_stride = (std::mem::size_of::<crate::light::SpotlightUniforms>() as u64)
+        .next_multiple_of(min_u_align) as u32;
+    let skeletal_light_capacity = RenderContext::INITIAL_SKELETAL_LIGHT_SLOTS;
+    let skeletal_light_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("Skeletal CharacterLightPool Dynamic Buffer (SH2-513)"),
+        size: (skeletal_light_capacity as u64) * u64::from(skeletal_light_stride),
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let skeletal_light_bind_group = Arc::new(RenderContext::create_geometry_bind_group_with_views(
+        device,
+        geometry_pipeline,
+        "Skeletal CharacterLightPool Dynamic Bind Group (SH2-513)",
+        &buffers.camera_buffer,
+        &skeletal_light_buffer,
+        &buffers.pcss_shadow_buffer,
+        &textures.dummy_depth_view,
+        &textures.specular_sphere_view,
+        &textures.specular_sphere_sampler,
+        &buffers.fog_buffer,
+        &buffers.cluster_uniform_buffer,
+        &buffers.cluster_lights_buffer,
+        &buffers.cluster_grid_buffer,
+        &buffers.shadow_atlas_uniform_buffer,
+        &textures.dummy_depth_view,
+        &buffers.cluster_light_indices_buffer,
+        &textures.screen_shadow_view,
+    ));
 
     let mut skeletal_bone_buffers = Vec::with_capacity(RenderContext::MAX_SKELETAL_BONE_SLOTS);
     let mut skeletal_bone_bind_groups = Vec::with_capacity(RenderContext::MAX_SKELETAL_BONE_SLOTS);
@@ -515,8 +514,10 @@ pub(super) fn create_initial_bind_groups(
         fog_particle_bind_group,
         mirror_fog_particle_bind_group,
         screen_fog_bind_group,
-        skeletal_light_buffers,
-        skeletal_light_bind_groups,
+        skeletal_light_stride,
+        skeletal_light_capacity,
+        skeletal_light_buffer,
+        skeletal_light_bind_group,
         skeletal_bone_buffers,
         skeletal_bone_bind_groups,
         skeletal_transparent_index_buffer,

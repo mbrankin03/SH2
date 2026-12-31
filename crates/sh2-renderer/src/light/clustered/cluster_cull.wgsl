@@ -114,7 +114,7 @@ fn cs_cull_lights(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     let aabb_min = cluster_aabbs[idx].min_pos.xyz;
     let aabb_max = cluster_aabbs[idx].max_pos.xyz;
-    let light_count = min(cluster_u.counts.x, 64u);
+    let light_count = min(cluster_u.counts.x, arrayLength(&cluster_lights));
     var visible_count = 0u;
 
     for (var li = 0u; li < light_count; li = li + 1u) {

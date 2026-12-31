@@ -96,17 +96,91 @@ impl RenderContext {
         if let Ok(mut active) = self.active_shifted_map_bgs.write() {
             active.clear();
         }
-        if let Ok(mut skel) = self.skeletal_light_bind_groups.write() {
-            skel.clear();
-            for (slot, buf) in self.skeletal_light_buffers.iter().enumerate() {
-                skel.push(make_bg(
-                    &format!("Skeletal CharacterLightPool Slot {slot} Bind Group"),
-                    &self.camera_buffer,
-                    buf,
-                    &self.screen_shadow_view,
-                ));
-            }
+        // Global lock order: `pcss_shadow_target` -> `shadow_atlas_target` ->
+        // `skeletal_light_buffer` -> `skeletal_light_bind_group` (`SH2-513`).
+        if let (Ok(buf), Ok(mut skel)) = (
+            self.skeletal_light_buffer.read(),
+            self.skeletal_light_bind_group.write(),
+        ) {
+            *skel = make_bg(
+                "Skeletal CharacterLightPool Dynamic Bind Group (SH2-513)",
+                &self.camera_buffer,
+                &buf,
+                &self.screen_shadow_view,
+            );
         }
+    }
+
+    /// Grows [`Self::skeletal_light_buffer`] geometrically when `needed` exceeds current capacity
+    /// and rebuilds the single Group-0 [`Self::skeletal_light_bind_group`] (`SH2-513`).
+    ///
+    /// Returns the active slot capacity after ensuring growth (clamped to `max_buffer_size`).
+    pub(crate) fn ensure_skeletal_light_capacity(&self, needed: usize) -> usize {
+        let cur = self.skeletal_light_capacity.load(Ordering::Relaxed);
+        if needed <= cur {
+            return cur;
+        }
+        let max_slots = (self.device.limits().max_buffer_size
+            / u64::from(self.skeletal_light_stride.max(1))) as usize;
+        let target = needed
+            .next_power_of_two()
+            .max(Self::INITIAL_SKELETAL_LIGHT_SLOTS)
+            .min(max_slots);
+        if target <= cur {
+            return cur;
+        }
+        // Global lock order: `pcss_shadow_target` -> `shadow_atlas_target` ->
+        // `skeletal_light_buffer` -> `skeletal_light_bind_group`.
+        let pcss_guard = self.pcss_shadow_target.read().ok();
+        let atlas_guard = self.shadow_atlas_target.read().ok();
+        let (Ok(mut buf_guard), Ok(mut bg_guard)) = (
+            self.skeletal_light_buffer.write(),
+            self.skeletal_light_bind_group.write(),
+        ) else {
+            return cur;
+        };
+        let recheck = self.skeletal_light_capacity.load(Ordering::Relaxed);
+        if target <= recheck {
+            return recheck;
+        }
+        let new_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Skeletal CharacterLightPool Dynamic Buffer (SH2-513)"),
+            size: (target as u64) * u64::from(self.skeletal_light_stride),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let pcss_view = pcss_guard
+            .as_deref()
+            .and_then(|g| g.as_ref())
+            .map_or(&self.dummy_depth_view, |t| &t.view);
+        let atlas_view = atlas_guard
+            .as_deref()
+            .and_then(|g| g.as_ref())
+            .map_or(&self.dummy_depth_view, |t| &t.view);
+        let new_bg = Arc::new(Self::create_geometry_bind_group_with_views(
+            &self.device,
+            &self.geometry_pipeline,
+            "Skeletal CharacterLightPool Dynamic Bind Group (SH2-513)",
+            &self.camera_buffer,
+            &new_buf,
+            &self.pcss_shadow_buffer,
+            pcss_view,
+            &self.specular_sphere_view,
+            &self.specular_sphere_sampler,
+            &self.fog_buffer,
+            &self.cluster_uniform_buffer,
+            &self.cluster_lights_buffer,
+            &self.cluster_grid_buffer,
+            &self.shadow_atlas_uniform_buffer,
+            atlas_view,
+            &self.cluster_light_indices_buffer,
+            &self.screen_shadow_view,
+        ));
+        *buf_guard = new_buf;
+        *bg_guard = new_bg;
+        self.skeletal_light_capacity
+            .store(target, Ordering::Relaxed);
+        target
     }
 
     fn rebuild_fog_bind_group_with_atlas_view(&self, atlas_view: &wgpu::TextureView) {

@@ -257,6 +257,8 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         companion_gpu_maps: Vec::new(),
         outdoor_tile_pool,
         active_map_source: ActiveMapSource::TestRoom(initial_room),
+        static_contact_bvh: None,
+        companion_contact_bvhs: Vec::new(),
         loaded_texture_quality: initial_tex_quality,
         loaded_sh2ee_world_fixes: initial_sh2ee_world_fixes,
         async_loader: crate::async_loader::AsyncLoadCoordinator::default(),

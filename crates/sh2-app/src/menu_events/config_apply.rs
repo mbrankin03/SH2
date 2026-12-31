@@ -228,6 +228,10 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     if !cfg.video.seamless_door_streaming || cfg.video.handheld_low_ram_mode {
         state.seamless_door.clear(&state.render_ctx);
     }
+    if !sh2_core::presentation::needs_static_contact_bvh(&cfg.game) {
+        state.static_contact_bvh = None;
+        state.companion_contact_bvhs.clear();
+    }
 
     // 3. Control, Extra Gameplay & Modern Camera settings dispatch (`SH2-93`, `SH2-253`)
     let viewport_aspect =

@@ -44,6 +44,10 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
         .video
         .texture_quality;
     let enable_sh2ee_world_fixes = state.configured_sh2ee_world_fixes();
+    let build_contact_bvh = is_indoor_story_checkpoint_room(cp.room_id)
+        && sh2_core::presentation::needs_static_contact_bvh(
+            &state.menu_ctrl.options_menu.original_config.game,
+        );
 
     // 1. Load ONLY the active `WorldTextureQuality` tier for the retail `.map` (`SH2-181`, `SH2-270`),
     //    falling back gracefully to `find_map_file_for_room_for_quality_with_fixes` if the retail rip is absent.
@@ -53,6 +57,9 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
         active_tex_quality,
         enable_sh2ee_world_fixes,
     ) {
+        state.static_contact_bvh =
+            build_contact_bvh.then(|| sh2_core::presentation::StaticMapContactBvh::from_map(&map));
+        state.companion_contact_bvhs.clear();
         let assets =
             MapTierAssets::from_map_for_quality(&state.render_ctx, map, active_tex_quality);
         state.gpu_map = assets.gpu_map;
@@ -76,6 +83,9 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
             active_tex_quality,
             enable_sh2ee_world_fixes,
         );
+        state.static_contact_bvh = build_contact_bvh
+            .then(|| sh2_core::presentation::StaticMapContactBvh::from_map(&fb_map));
+        state.companion_contact_bvhs.clear();
         let fb_assets =
             MapTierAssets::from_map_for_quality(&state.render_ctx, fb_map, active_tex_quality);
         state.gpu_map = fb_assets.gpu_map;

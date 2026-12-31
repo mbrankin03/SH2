@@ -133,6 +133,11 @@ pub(crate) struct AppState {
     /// Companion indoor `2x2` `.map` meshes loaded alongside `gpu_map` (`loadBgAll_ExecLoadRequestIndoor2x2`
     /// `SLUS_202.28` `0x002714b0`, e.g. `ru74.map` alongside `ru73.map`, `SH2-259`).
     pub companion_gpu_maps: Vec<(Arc<GpuMap>, Vec<Arc<wgpu::BindGroup>>)>,
+    /// Lazy presentation-only static SAH BVH over `gpu_map`'s opaque non-cutout geometry (`SH2-516`).
+    /// Strictly `None` (`0 B` / `0 ms`) when opt-in contact features are disabled (`Ps2Authentic` / `Sh2ee`).
+    pub static_contact_bvh: Option<sh2_core::presentation::StaticMapContactBvh>,
+    /// Optional contact BVHs for resident companion indoor `2x2` `.map` rooms (`SH2-516`).
+    pub companion_contact_bvhs: Vec<sh2_core::presentation::StaticMapContactBvh>,
     /// Multi-tile outdoor `.map` + `.cld` background streaming pool (`SH2-183`).
     pub outdoor_tile_pool: sh2_renderer::GpuOutdoorTilePool,
     /// Tracks which map source is currently loaded in `gpu_map` / `map_texture_bind_groups` (`SH2-181`).

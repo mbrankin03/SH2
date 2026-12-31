@@ -49,6 +49,24 @@ fn localized_pause_option_label(pause_menu: &PauseMenu, opt: PauseMenuOption) ->
     }
 }
 
+/// Shared [`crate::layout::UiViewport`] projection for Pause Menu rendering and mouse hit-testing
+/// (`SH2-512`).
+#[must_use]
+pub fn pause_ui_viewport(
+    w: f32,
+    h: f32,
+    mode: crate::layout::UiAspectLayoutMode,
+) -> crate::layout::UiViewport {
+    crate::layout::UiViewport::new(
+        w,
+        h,
+        PAUSE_VIRTUAL_W,
+        PAUSE_VIRTUAL_H,
+        -PAUSE_GS_Y_OVERSCAN,
+        mode,
+    )
+}
+
 /// Computes a deterministic 64-bit state fingerprint for [`draw_pause_screen_with_scrim`] (`SH2-177`).
 #[must_use]
 pub fn pause_render_fingerprint(
@@ -59,6 +77,7 @@ pub fn pause_render_fingerprint(
     let mut h = UiFingerprintHasher::with_tag(0x5041_5553_454D_454E);
     h.write_usize(viewport.0);
     h.write_usize(viewport.1);
+    h.write_u8(pause_menu.ui_layout_mode as u8);
     h.write_bool(draw_scrim);
     h.write_bool(pause_menu.is_open);
     h.write_usize(
@@ -114,19 +133,13 @@ pub fn draw_pause_screen_with_scrim(
     let w = rasterizer.width;
     let h = rasterizer.height;
 
-    // 4:3 pillarboxed projection from 512×448 retail PC virtual coordinates
-    let target_4_3_w = h as f32 * (4.0 / 3.0);
-    let (x_offset, base_w) = if target_4_3_w <= w as f32 {
-        ((w as f32 - target_4_3_w) * 0.5, target_4_3_w)
-    } else {
-        (0.0, w as f32)
-    };
-    let scale_x = base_w / PAUSE_VIRTUAL_W;
-    let scale_y = h as f32 / PAUSE_VIRTUAL_H;
+    let vp = pause_ui_viewport(w as f32, h as f32, pause_menu.ui_layout_mode);
+    let scale_x = vp.sx;
+    let scale_y = vp.sy;
     let to_px = |vx: f32, vy: f32| -> (usize, usize) {
         (
-            (x_offset + vx * scale_x).round().max(0.0) as usize,
-            ((vy - PAUSE_GS_Y_OVERSCAN) * scale_y).round().max(0.0) as usize,
+            vp.x(vx).round().max(0.0) as usize,
+            vp.y(vy).round().max(0.0) as usize,
         )
     };
 

@@ -47,10 +47,16 @@ pub(super) fn render_hud(
                 .cached_gameover_tex
                 .as_ref()
                 .map(|(w, h, rgba)| (rgba.as_slice(), *w, *h));
+            let ui_mode = state
+                .menu_ctrl
+                .committed_config()
+                .effective_ui_aspect_layout_mode();
+            state.ingame_menus.gameover.ui_layout_mode = ui_mode;
             let go = &state.ingame_menus.gameover;
             let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x4741_4D45_4F56_4552);
             h.write_usize(state.menu_rasterizer.width);
             h.write_usize(state.menu_rasterizer.height);
+            h.write_u8(ui_mode as u8);
             h.write_u8(u8::from(font.renderer().is_vector()));
             h.write_opt_texture(tex);
             h.write_u8(go.phase as u8);
@@ -154,13 +160,17 @@ pub(super) fn render_hud(
             info.hidden_item_get = state.sim_core.scenario.inventory_mgr.secret_items_mask();
             let current_ending = sh2_ui::results::state::ending_from_stage(ending_stage as u8)
                 .unwrap_or(sh2_core::endings::GameEnding::Leave);
-            let results = sh2_ui::ResultsScreen::from_playing_info_with_ending(
+            let mut results = sh2_ui::ResultsScreen::from_playing_info_with_ending(
                 &info,
                 current_ending,
                 action,
                 riddle,
                 ruleset,
             );
+            results.ui_layout_mode = state
+                .menu_ctrl
+                .committed_config()
+                .effective_ui_aspect_layout_mode();
             state.reset_hud_overlay_tint();
             let vp = (state.menu_rasterizer.width, state.menu_rasterizer.height);
             let fp = sh2_ui::results_render_fingerprint(&results, vp);
@@ -371,12 +381,17 @@ pub(super) fn render_hud(
         } else {
             None
         };
+        let ui_mode = state
+            .menu_ctrl
+            .committed_config()
+            .effective_ui_aspect_layout_mode();
         let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x4341_4D50_4855_4431);
         h.write_usize(state.menu_rasterizer.width);
         h.write_usize(state.menu_rasterizer.height);
         h.write_u8(u8::from(font.renderer().is_vector()));
         h.write_bool(show_red_cross && !has_cutaway);
         if show_red_cross && !has_cutaway {
+            h.write_u8(ui_mode as u8);
             h.write_u8(state.ingame_menus.red_cross.alpha_u8());
             h.write_opt_texture(rc_tex);
         }
@@ -427,10 +442,11 @@ pub(super) fn render_hud(
         if needs_redraw {
             state.menu_rasterizer.clear();
             if show_red_cross && !has_cutaway {
-                state
-                    .ingame_menus
-                    .red_cross
-                    .draw(rc_tex, &mut state.menu_rasterizer);
+                state.ingame_menus.red_cross.draw_with_mode(
+                    rc_tex,
+                    ui_mode,
+                    &mut state.menu_rasterizer,
+                );
             }
             if let Some((panel, r)) = active_elevator_cursor {
                 sh2_ui::draw_elevator_panel_hud(

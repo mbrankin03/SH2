@@ -70,27 +70,51 @@ impl McCanvas {
     /// Builds a contain-fit 4:3 [`McCanvas`] for integer viewport dimensions `(w, h)`.
     #[must_use]
     pub fn from_viewport(w: usize, h: usize) -> Self {
-        Self::from_viewport_f32(w.max(1) as f32, h.max(1) as f32)
+        Self::from_viewport_with_mode(
+            w,
+            h,
+            crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
+        )
+    }
+
+    /// Builds an [`McCanvas`] for integer viewport dimensions `(w, h)` honoring `mode` (`SH2-512`).
+    #[must_use]
+    pub fn from_viewport_with_mode(
+        w: usize,
+        h: usize,
+        mode: crate::layout::UiAspectLayoutMode,
+    ) -> Self {
+        Self::from_viewport_f32_with_mode(w.max(1) as f32, h.max(1) as f32, mode)
     }
 
     /// Builds a contain-fit 4:3 [`McCanvas`] for floating-point viewport dimensions `(wf, hf)`.
     #[must_use]
     pub fn from_viewport_f32(wf: f32, hf: f32) -> Self {
-        let wf = wf.max(1.0);
-        let hf = hf.max(1.0);
-        let ui_w = wf.min(hf * MC_UI_ASPECT);
-        let ui_h = ui_w / MC_UI_ASPECT;
-        let x_off = (wf - ui_w) * 0.5;
-        let y_off = (hf - ui_h) * 0.5;
+        Self::from_viewport_f32_with_mode(
+            wf,
+            hf,
+            crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
+        )
+    }
+
+    /// Builds an [`McCanvas`] for floating-point viewport dimensions `(wf, hf)` backed by
+    /// [`crate::layout::UiViewport::mc_512x480`] (`SH2-512`).
+    #[must_use]
+    pub fn from_viewport_f32_with_mode(
+        wf: f32,
+        hf: f32,
+        mode: crate::layout::UiAspectLayoutMode,
+    ) -> Self {
+        let vp = crate::layout::UiViewport::mc_512x480(wf.max(1.0), hf.max(1.0), mode);
         Self {
-            viewport_w: wf,
-            viewport_h: hf,
-            ui_w,
-            ui_h,
-            x_off,
-            y_off,
-            sx: ui_w / MC_VIRTUAL_W,
-            sy: ui_h / MC_VIRTUAL_H,
+            viewport_w: vp.viewport_w,
+            viewport_h: vp.viewport_h,
+            ui_w: vp.core_w,
+            ui_h: vp.core_h,
+            x_off: vp.core_x,
+            y_off: vp.core_y,
+            sx: vp.sx,
+            sy: vp.sy,
         }
     }
 

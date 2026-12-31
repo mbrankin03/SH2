@@ -80,6 +80,12 @@ pub(super) fn init_menu_and_audio(
     menu_ctrl
         .options_menu
         .set_audio_devices(host_devices.clone());
+    let ui_layout_mode = menu_ctrl
+        .options_menu
+        .original_config
+        .effective_ui_aspect_layout_mode();
+    menu_ctrl.title_sm.ui_layout_mode = ui_layout_mode;
+    menu_ctrl.pause_menu.ui_layout_mode = ui_layout_mode;
     sim_core.apply_control_options(&menu_ctrl.options_menu.original_config.controls);
     sim_core.apply_game_options(&menu_ctrl.options_menu.original_config.game);
     sim_core.modern_camera.reset_to_player(

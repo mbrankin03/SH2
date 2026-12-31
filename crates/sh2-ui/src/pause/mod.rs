@@ -85,6 +85,8 @@ pub struct PauseMenu {
     pub localized_option_messages: Option<std::sync::Arc<sh2_assets::formats::mes::MessageTable>>,
     /// Optional localized `m_card_x_msg_<lang>.mes` table for non-English `"Save"` label (`SH2-263`).
     pub localized_mc_messages: Option<std::sync::Arc<sh2_assets::formats::mes::MessageTable>>,
+    /// Active UI aspect-ratio layout mode (`SH2-512`, default `Authentic4x3Pillarbox`).
+    pub ui_layout_mode: crate::layout::UiAspectLayoutMode,
 }
 
 impl Default for PauseMenu {
@@ -106,6 +108,7 @@ impl PauseMenu {
             status_message: None,
             localized_option_messages: None,
             localized_mc_messages: None,
+            ui_layout_mode: crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
         }
     }
 
@@ -231,22 +234,18 @@ impl PauseMenu {
         }
     }
 
-    /// Maps window pixel coordinates `(mouse_x, mouse_y)` into the 4:3 pillarboxed/letterboxed
-    /// `512 × 480` virtual coordinate space used by [`draw_pause_screen_with_scrim`], matching
-    /// `crate::inventory::ps2_ui_canvas_rect` (`state.ps2_ui_viewport()`) 1:1 on all aspect ratios.
+    /// Maps window pixel coordinates `(mouse_x, mouse_y)` into the `512 × 480` virtual coordinate
+    /// space used by [`draw_pause_screen_with_scrim`], deriving from the exact same
+    /// [`crate::layout::UiViewport`] helper as rendering (`SH2-512`).
     fn window_to_pause_virtual(
+        &self,
         mouse_x: f32,
         mouse_y: f32,
         win_w: f32,
         win_h: f32,
     ) -> Option<(f32, f32)> {
-        let (ox, oy, cw, ch) = crate::inventory::ps2_ui_canvas_rect(win_w, win_h);
-        if cw <= 0.0 || ch <= 0.0 {
-            return None;
-        }
-        let vx = (mouse_x - ox) * PAUSE_VIRTUAL_W / cw;
-        let vy = (mouse_y - oy) * PAUSE_VIRTUAL_H / ch + render::PAUSE_GS_Y_OVERSCAN;
-        Some((vx, vy))
+        render::pause_ui_viewport(win_w, win_h, self.ui_layout_mode)
+            .window_to_virtual(mouse_x, mouse_y)
     }
 
     /// Hit-tests `Main` pause menu rows (`0..5`, skipping disabled `Save`) in `512 × 480` space.
@@ -295,7 +294,7 @@ impl PauseMenu {
         if !self.is_open {
             return false;
         }
-        let Some((vx, vy)) = Self::window_to_pause_virtual(mouse_x, mouse_y, win_w, win_h) else {
+        let Some((vx, vy)) = self.window_to_pause_virtual(mouse_x, mouse_y, win_w, win_h) else {
             return false;
         };
         match self.sub_phase {
@@ -332,7 +331,7 @@ impl PauseMenu {
         if !self.is_open {
             return (MenuSoundCue::None, PauseAction::None);
         }
-        let Some((vx, vy)) = Self::window_to_pause_virtual(mouse_x, mouse_y, win_w, win_h) else {
+        let Some((vx, vy)) = self.window_to_pause_virtual(mouse_x, mouse_y, win_w, win_h) else {
             return (MenuSoundCue::None, PauseAction::None);
         };
         match self.sub_phase {

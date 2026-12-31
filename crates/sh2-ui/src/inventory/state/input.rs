@@ -3,10 +3,11 @@
 use super::InventoryScreen;
 use crate::inventory::widgets::{LOOK_COMMAND_X0, LOOK_COMMAND_X1};
 use crate::inventory::{
-    ps2_ui_canvas_rect, CornerButton, ExaminePhase, InventoryAction, InventoryFadeTransition,
+    corner_button_anchor, CornerButton, ExaminePhase, InventoryAction, InventoryFadeTransition,
     InventoryFocus, InventoryPlayerSnapshot, CMD_WIN_MOUSE_Y_MAX, CMD_WIN_MOUSE_Y_MIN,
     CMD_WIN_ROW_0_MAX_Y, CMD_WIN_ROW_1_MAX_Y,
 };
+use crate::layout::{UiAnchor, UiViewport};
 use crate::menu::{MenuNavAction, MenuSoundCue};
 use sh2_core::inventory::{item_metadata, InventoryManager};
 
@@ -152,21 +153,19 @@ impl InventoryScreen {
         if !self.is_open || viewport_w <= 0.0 || viewport_h <= 0.0 {
             return;
         }
-        // Authentic PS2/PC `512x448` logical coordinate space inside the centered 4:3 UI canvas
-        // (`font_print` `0x001d4c00` & `CommandWindowMouseFix.cpp` `0x00472428`).
-        let (ox, oy, cw, ch) = ps2_ui_canvas_rect(viewport_w, viewport_h);
-        if cw <= 0.0 || ch <= 0.0 {
+        let vp = UiViewport::ps2_512x480(viewport_w, viewport_h, self.ui_layout_mode);
+        if vp.core_w <= 0.0 || vp.core_h <= 0.0 {
             return;
         }
-        // Retail PC `sh2pc.exe` `512x480` space (`FUN_004707b0:525-526`): subtract `16.0` overscan
-        // offset to obtain the `512x448` logical coordinates used by hitboxes.
-        let ps2_x = (mouse_x - ox) * 512.0 / cw;
-        let ps2_y = (mouse_y - oy) * 480.0 / ch - 16.0;
 
         if self.focus == InventoryFocus::CommandWindow {
-            if let Some(row) = command_window_row(ps2_x, ps2_y) {
-                if row < self.active_commands.len() {
-                    self.command_index = row;
+            if let Some((ps2_x, ps2_y)) =
+                vp.window_to_virtual_anchored(UiAnchor::Right, mouse_x, mouse_y)
+            {
+                if let Some(row) = command_window_row(ps2_x, ps2_y) {
+                    if row < self.active_commands.len() {
+                        self.command_index = row;
+                    }
                 }
             }
             return;
@@ -177,6 +176,11 @@ impl InventoryScreen {
             InventoryFocus::Carousel | InventoryFocus::Corner(_)
         ) {
             for btn in CornerButton::ALL {
+                let anchor = corner_button_anchor(btn);
+                let Some((ps2_x, ps2_y)) = vp.window_to_virtual_anchored(anchor, mouse_x, mouse_y)
+                else {
+                    continue;
+                };
                 let (x0, y0, x1, y1) = btn.hitbox_512x448();
                 if ps2_x >= x0 && ps2_x <= x1 && ps2_y >= y0 && ps2_y <= y1 {
                     self.focus = InventoryFocus::Corner(btn);
@@ -214,14 +218,10 @@ impl InventoryScreen {
             return (MenuSoundCue::Cancel, InventoryAction::None);
         }
         self.handle_mouse_move(mouse_x, mouse_y, viewport_w, viewport_h);
-        let (ox, oy, cw, ch) = ps2_ui_canvas_rect(viewport_w, viewport_h);
-        if cw <= 0.0 || ch <= 0.0 {
+        let vp = UiViewport::ps2_512x480(viewport_w, viewport_h, self.ui_layout_mode);
+        let Some((center_x, center_y)) = vp.window_to_virtual(mouse_x, mouse_y) else {
             return (MenuSoundCue::None, InventoryAction::None);
-        }
-        // Retail PC `sh2pc.exe` `512x480` space (`FUN_004707b0:525-526`): subtract `16.0` overscan
-        // offset to obtain the `512x448` logical coordinates used by hitboxes.
-        let ps2_x = (mouse_x - ox) * 512.0 / cw;
-        let ps2_y = (mouse_y - oy) * 480.0 / ch - 16.0;
+        };
 
         if self.focus == InventoryFocus::ExamineOverlay {
             return self.handle_nav(MenuNavAction::Confirm, inventory, snapshot);
@@ -233,29 +233,40 @@ impl InventoryScreen {
         }
 
         if self.focus == InventoryFocus::CommandWindow {
-            if let Some(row) = command_window_row(ps2_x, ps2_y) {
-                if row < self.active_commands.len() {
-                    self.command_index = row;
-                    return self.handle_command_window_nav(MenuNavAction::Confirm, inventory, true);
+            if let Some((cmd_x, cmd_y)) =
+                vp.window_to_virtual_anchored(UiAnchor::Right, mouse_x, mouse_y)
+            {
+                if let Some(row) = command_window_row(cmd_x, cmd_y) {
+                    if row < self.active_commands.len() {
+                        self.command_index = row;
+                        return self.handle_command_window_nav(
+                            MenuNavAction::Confirm,
+                            inventory,
+                            true,
+                        );
+                    }
+                    return (MenuSoundCue::None, InventoryAction::None);
                 }
-                return (MenuSoundCue::None, InventoryAction::None);
             }
             self.focus = InventoryFocus::Carousel;
             return (MenuSoundCue::Cancel, InventoryAction::None);
         }
 
         for btn in CornerButton::ALL {
-            let (x0, y0, x1, y1) = btn.hitbox_512x448();
-            if ps2_x >= x0 && ps2_x <= x1 && ps2_y >= y0 && ps2_y <= y1 {
-                self.focus = InventoryFocus::Corner(btn);
-                return self.handle_corner_nav(btn, MenuNavAction::Confirm, snapshot);
+            let anchor = corner_button_anchor(btn);
+            if let Some((bx, by)) = vp.window_to_virtual_anchored(anchor, mouse_x, mouse_y) {
+                let (x0, y0, x1, y1) = btn.hitbox_512x448();
+                if bx >= x0 && bx <= x1 && by >= y0 && by <= y1 {
+                    self.focus = InventoryFocus::Corner(btn);
+                    return self.handle_corner_nav(btn, MenuNavAction::Confirm, snapshot);
+                }
             }
         }
 
-        if (154.0..=320.0).contains(&ps2_y) && !self.owned_items.is_empty() {
-            let nav = if ps2_x < CAROUSEL_RETICLE_X_MIN {
+        if (154.0..=320.0).contains(&center_y) && !self.owned_items.is_empty() {
+            let nav = if center_x < CAROUSEL_RETICLE_X_MIN {
                 MenuNavAction::Left
-            } else if ps2_x > CAROUSEL_RETICLE_X_MAX {
+            } else if center_x > CAROUSEL_RETICLE_X_MAX {
                 MenuNavAction::Right
             } else {
                 MenuNavAction::Confirm

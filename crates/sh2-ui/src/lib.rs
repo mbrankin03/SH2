@@ -11,6 +11,7 @@ pub mod fingerprint;
 pub mod font;
 pub mod gameover;
 pub mod inventory;
+pub mod layout;
 pub mod loading;
 pub mod map;
 pub mod memo;
@@ -61,6 +62,7 @@ pub use inventory::{
     HealthEcgState, HealthStatus, InventoryAction, InventoryFocus, InventoryPlayerSnapshot,
     InventoryScreen, ItemCommand, RedCrossIconState, RED_CROSS_ICON_PATH,
 };
+pub use layout::{UiAnchor, UiAspectLayoutMode, UiViewport};
 pub use loading::{
     resolve_loading_screen_presentation, FootstepPrint, FootstepSprite, FootstepSpriteTier,
     LoadingPathPattern, LoadingScreen, LoadingScreenMode,

@@ -181,7 +181,7 @@ pub const fn test_rooms_header_next_rect() -> TestRoomsHitRect {
 /// Maps physical window pixel coordinates `(mouse_x, mouse_y)` in a `win_w × win_h` viewport
 /// into the `640 × 480` 4:3 virtual canvas used by [`draw_test_rooms_screen`].
 ///
-/// Uses [`crate::inventory::ps2_ui_canvas_rect`] so pillarboxed (16:9 / 21:9), letterboxed
+/// Uses [`crate::layout::UiViewport::vga_640x480`] so pillarboxed (16:9 / 21:9), letterboxed
 /// (portrait), and HiDPI-scaled physical viewports map 1:1 onto the rendered UI quad.
 #[must_use]
 pub fn window_to_test_rooms_virtual(
@@ -190,13 +190,26 @@ pub fn window_to_test_rooms_virtual(
     win_w: f32,
     win_h: f32,
 ) -> Option<(f32, f32)> {
-    let (ox, oy, cw, ch) = crate::inventory::ps2_ui_canvas_rect(win_w, win_h);
-    if cw <= 0.0 || ch <= 0.0 {
-        return None;
-    }
-    let vx = (mouse_x - ox) * TEST_ROOMS_VIRTUAL_W / cw;
-    let vy = (mouse_y - oy) * TEST_ROOMS_VIRTUAL_H / ch;
-    Some((vx, vy))
+    window_to_test_rooms_virtual_with_mode(
+        mouse_x,
+        mouse_y,
+        win_w,
+        win_h,
+        crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
+    )
+}
+
+/// Mode-aware variant of [`window_to_test_rooms_virtual`] derived from
+/// [`crate::layout::UiViewport::vga_640x480`] (`SH2-512`).
+#[must_use]
+pub fn window_to_test_rooms_virtual_with_mode(
+    mouse_x: f32,
+    mouse_y: f32,
+    win_w: f32,
+    win_h: f32,
+    mode: crate::layout::UiAspectLayoutMode,
+) -> Option<(f32, f32)> {
+    crate::layout::UiViewport::vga_640x480(win_w, win_h, mode).window_to_virtual(mouse_x, mouse_y)
 }
 
 /// Converts centered PS2 `512 × 448` coordinates `(cx, cy)` (`[-256..+256] × [-224..+224]`)
@@ -243,23 +256,46 @@ pub fn hit_test_test_rooms(
     win_w: f32,
     win_h: f32,
 ) -> Option<TestRoomsHitTarget> {
-    let (vx, vy) = window_to_test_rooms_virtual(mouse_x, mouse_y, win_w, win_h)?;
+    hit_test_test_rooms_with_mode(
+        mouse_x,
+        mouse_y,
+        win_w,
+        win_h,
+        crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
+    )
+}
+
+/// Mode-aware variant of [`hit_test_test_rooms`] (`SH2-512`).
+#[must_use]
+pub fn hit_test_test_rooms_with_mode(
+    mouse_x: f32,
+    mouse_y: f32,
+    win_w: f32,
+    win_h: f32,
+    mode: crate::layout::UiAspectLayoutMode,
+) -> Option<TestRoomsHitTarget> {
+    let (vx, vy) = window_to_test_rooms_virtual_with_mode(mouse_x, mouse_y, win_w, win_h, mode)?;
     hit_test_test_rooms_virtual(vx, vy)
 }
 
 /// Draws the Test Rooms selection stage list onto `rast` styled identically to `look_board`
 /// (`SLUS_202.28` `Item/otn_option.c` `0x002171a0`).
 pub fn draw_test_rooms_screen(sm: &TitleStateMachine, font: &AtlasFont, rast: &mut TextRasterizer) {
-    let vp = Viewport43::from_rasterizer(rast);
-    let scale_x = vp.base_w / TEST_ROOMS_VIRTUAL_W;
-    let scale_y = rast.height as f32 / TEST_ROOMS_VIRTUAL_H;
+    let vp_u = crate::layout::UiViewport::vga_640x480(
+        rast.width as f32,
+        rast.height as f32,
+        sm.ui_layout_mode,
+    );
+    let vp = Viewport43::from_rasterizer_with_mode(rast, sm.ui_layout_mode);
+    let scale_x = vp_u.sx;
+    let scale_y = vp_u.sy;
 
     let map_pts = |pts: &[(f32, f32)]| -> Vec<(i32, i32)> {
         pts.iter()
             .map(|(x, y)| {
                 (
                     (vp.x_offset + x * scale_x).round() as i32,
-                    (y * scale_y).round() as i32,
+                    vp_u.y(*y).round() as i32,
                 )
             })
             .collect()
@@ -278,7 +314,7 @@ pub fn draw_test_rooms_screen(sm: &TitleStateMachine, font: &AtlasFont, rast: &m
     crate::options::draw_polygon(rast, &outline_pts, None, Some(border_color));
 
     let title_x = (vp.x_offset + TEST_ROOMS_PANEL_CENTER_X * scale_x).round() as usize;
-    let title_y = (TEST_ROOMS_HEADER_Y * scale_y).round() as usize;
+    let title_y = vp_u.y(TEST_ROOMS_HEADER_Y).round() as usize;
     let header_font_size = (TEST_ROOMS_HEADER_FONT_SIZE * scale_y).round() as usize;
     let prev_x = (vp.x_offset + TEST_ROOMS_HEADER_PREV_X * scale_x).round() as usize;
     let next_x = (vp.x_offset + TEST_ROOMS_HEADER_NEXT_X * scale_x).round() as usize;
@@ -309,7 +345,7 @@ pub fn draw_test_rooms_screen(sm: &TitleStateMachine, font: &AtlasFont, rast: &m
     );
 
     let step_y = test_rooms_row_step_y() * scale_y;
-    let base_y = TEST_ROOMS_LIST_START_Y * scale_y;
+    let base_y = vp_u.y(TEST_ROOMS_LIST_START_Y);
     let center_panel_x = (vp.x_offset + TEST_ROOMS_PANEL_CENTER_X * scale_x).round() as usize;
     let font_size = (TEST_ROOMS_ROW_FONT_SIZE * scale_y).round().max(10.0) as usize;
 
@@ -336,7 +372,7 @@ pub fn draw_test_rooms_screen(sm: &TitleStateMachine, font: &AtlasFont, rast: &m
     }
 
     let help_x = (vp.x_offset + TEST_ROOMS_HELP_X * scale_x).round() as usize;
-    let help_y = (TEST_ROOMS_HELP_Y * scale_y).round() as usize;
+    let help_y = vp_u.y(TEST_ROOMS_HELP_Y).round() as usize;
     let selected_room = TestRoomKind::ALL
         .get(sm.test_room_index)
         .copied()

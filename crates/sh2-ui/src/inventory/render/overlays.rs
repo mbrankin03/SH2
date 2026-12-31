@@ -2,11 +2,13 @@ use crate::atlas_font::{AtlasFont, Sh2TextColor};
 use crate::font::TextRasterizer;
 use crate::inventory::atlas::item_icon_rect;
 use crate::inventory::widgets::{
-    draw_sprite_bar, Ps2Canvas, SPRITE_BAR_WIDTH, SPRITE_BAR_X0, SPRITE_BOT_BAR_CY,
+    draw_sprite_bar_anchored, Ps2Canvas, SPRITE_BAR_WIDTH, SPRITE_BAR_X0, SPRITE_BOT_BAR_CY,
 };
 use crate::inventory::{
-    localized_strings, CornerButton, InventoryFocus, InventoryPlayerSnapshot, InventoryScreen,
+    corner_button_anchor, localized_strings, CornerButton, InventoryFocus, InventoryPlayerSnapshot,
+    InventoryScreen,
 };
+use crate::layout::UiAnchor;
 use sh2_core::item_metadata;
 
 pub(super) fn draw_item_footer(
@@ -26,9 +28,9 @@ pub(super) fn draw_item_footer(
     //   white glyphs cleanly from the subtle outer shadow.
     let small_px = ((25.6 * c.sy).round() as usize).max(11);
     let x_scale = c.sx / c.sy;
-    let name_x = c.xi(20.0);
+    let name_x = c.anchor_xi(UiAnchor::Left, 20.0);
     let name_y = c.yi(309.0).saturating_sub((small_px * 3) / 4);
-    let desc_x = c.xi(45.0);
+    let desc_x = c.anchor_xi(UiAnchor::Left, 45.0);
     // `sh2pc.exe` `font_print` (`0x00472a20`, `sh2pc_00470000.c:2243`): `0x154 = 340`
     // (`340 - 16 = 324.0`, matching `0x145 = 325 -> 309.0` and `0x168 = 360 -> 344.0`).
     let map_msg_y = c.yi(324.0).saturating_sub((small_px * 3) / 4);
@@ -188,10 +190,12 @@ pub(super) fn draw_bottom_nav_bar(
     for (col_idx, btn) in CornerButton::ALL.iter().copied().enumerate() {
         let is_selected = screen.focus == InventoryFocus::Corner(btn);
         let disabled = btn == CornerButton::Memo && !snapshot.has_any_memo;
+        let anchor = corner_button_anchor(btn);
 
-        draw_sprite_bar(
+        draw_sprite_bar_anchored(
             rasterizer,
             c,
+            anchor,
             SPRITE_BAR_X0[col_idx],
             SPRITE_BOT_BAR_CY,
             is_selected,
@@ -204,7 +208,7 @@ pub(super) fn draw_bottom_nav_bar(
         } else {
             Sh2TextColor::White
         };
-        let cx = c.xi(SPRITE_BAR_X0[col_idx] + SPRITE_BAR_WIDTH * 0.5);
+        let cx = c.anchor_xi(anchor, SPRITE_BAR_X0[col_idx] + SPRITE_BAR_WIDTH * 0.5);
         font.draw_line_centered_aspect(
             rasterizer,
             localized_strings::corner_button_label(screen.localized_messages.as_deref(), btn),

@@ -82,7 +82,30 @@ pub const fn ps2_subtitle_top_y_480(line_count: usize) -> i32 {
 /// `canvas_height` and a subtitle block with `line_count` lines.
 #[must_use]
 pub fn compute_ps2_subtitle_layout(canvas_height: usize, line_count: usize) -> Ps2SubtitleLayout {
-    let scale_y = canvas_height.max(1) as f32 / PS2_FONT_VIRTUAL_HEIGHT;
+    compute_ps2_subtitle_layout_with_mode(
+        ((canvas_height.max(1) as f32) * (4.0 / 3.0)).round() as usize,
+        canvas_height,
+        line_count,
+        crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
+    )
+}
+
+/// Mode-aware variant of [`compute_ps2_subtitle_layout`] backed by
+/// [`crate::layout::UiViewport::ps2_512x480`] (`SH2-512`), keeping glyph scale and `x_scale`
+/// strictly unstretched at `16:9`, `21:9`, and `32:9`.
+#[must_use]
+pub fn compute_ps2_subtitle_layout_with_mode(
+    canvas_width: usize,
+    canvas_height: usize,
+    line_count: usize,
+    mode: crate::layout::UiAspectLayoutMode,
+) -> Ps2SubtitleLayout {
+    let vp = crate::layout::UiViewport::ps2_512x480(
+        canvas_width.max(1) as f32,
+        canvas_height.max(1) as f32,
+        mode,
+    );
+    let scale_y = vp.sy;
     let px_height = (PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL * scale_y)
         .round()
         .max(8.0) as usize;
@@ -92,7 +115,7 @@ pub fn compute_ps2_subtitle_layout(canvas_height: usize, line_count: usize) -> P
         px_height,
         line_step_px,
         top_y_px,
-        x_scale: PS2_FONT_PIXEL_ASPECT_4X3,
+        x_scale: vp.font_x_scale(),
     }
 }
 

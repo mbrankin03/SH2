@@ -7,8 +7,8 @@ mod fmv;
 use serde::{Deserialize, Serialize};
 
 pub use display::{
-    FogQuality, FrameRateCap, InternalResolution, UiFontRenderer, WindowDisplayMode,
-    WorldTextureQuality,
+    FogQuality, FrameRateCap, InternalResolution, UiAspectLayoutMode, UiFontRenderer,
+    WindowDisplayMode, WorldTextureQuality,
 };
 pub use effects::{
     AntiAliasingMode, CutawayQuality, FilmGrainStyle, FmvCutsceneSource, LightingProfile,
@@ -180,6 +180,10 @@ pub struct VideoOptions {
     /// UI text font rendering backend (`AuthenticBitmap` vs `HdVectorPalatino`, `SH2-124`).
     #[serde(default)]
     pub font_renderer: UiFontRenderer,
+    /// Aspect-ratio layout mode for 2D UI screens and HUD overlays (`native-upgrade`, `SH2-512`).
+    /// Always forced to [`UiAspectLayoutMode::Authentic4x3Pillarbox`] in `Ps2Authentic`/`Sh2ee`.
+    #[serde(default)]
+    pub ui_aspect_layout_mode: UiAspectLayoutMode,
     /// In-engine 3D cutscene aspect framing mode (`SH2-77`, `SH2-286`).
     /// Defaults strictly to [`crate::cutscene::CutsceneWidescreenMode::Pillarbox4x3`] in Vanilla PS2 mode.
     #[serde(default)]
@@ -263,6 +267,7 @@ impl Default for VideoOptions {
             fmv_film_grain_enabled: false,
             fmv_sharpen_level: FmvSharpenLevel::default(),
             font_renderer: UiFontRenderer::default(),
+            ui_aspect_layout_mode: UiAspectLayoutMode::default(),
             cutscene_widescreen_mode: crate::cutscene::CutsceneWidescreenMode::default(),
             cutscene_border_mode: crate::cutscene::CutsceneBorderMode::default(),
             custom_vulkan_driver_path: None,

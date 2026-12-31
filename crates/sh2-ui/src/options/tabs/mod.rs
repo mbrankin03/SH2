@@ -14,7 +14,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 45,
+            OptionsTab::Video => 46,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     14
@@ -393,6 +393,10 @@ impl OptionsMenu {
                         v.fmv_sharpen_level.label()
                     },
                 ),
+            )),
+            45 => Some((
+                "UI Aspect Layout",
+                Cow::Borrowed(v.ui_aspect_layout_mode.label()),
             )),
             _ => None,
         }

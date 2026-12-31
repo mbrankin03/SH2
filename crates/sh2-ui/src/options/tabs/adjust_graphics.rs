@@ -183,6 +183,9 @@ impl OptionsMenu {
                     v.fmv_sharpen_level.prev()
                 };
             }
+            45 => {
+                v.ui_aspect_layout_mode = v.ui_aspect_layout_mode.toggle();
+            }
             _ => return Some(OptionsSoundCue::None),
         }
         None

@@ -34,8 +34,8 @@ pub use mods::{ModEntryConfig, ModsConfig};
 pub use video::{
     AntiAliasingMode, CutawayQuality, FilmGrainStyle, FmvCutsceneSource, FmvSharpenLevel,
     FogQuality, FrameRateCap, InternalResolution, LightingProfile, OutdoorStreamingMode,
-    ShadowQualityMode, UiFontRenderer, VideoOptions, WaterQualityMode, WindowDisplayMode,
-    WorldTextureQuality,
+    ShadowQualityMode, UiAspectLayoutMode, UiFontRenderer, VideoOptions, WaterQualityMode,
+    WindowDisplayMode, WorldTextureQuality,
 };
 
 /// Complete game configuration structure.
@@ -52,6 +52,21 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
+    /// Resolves the effective [`UiAspectLayoutMode`], force-coercing to
+    /// [`UiAspectLayoutMode::Authentic4x3Pillarbox`] whenever [`Self::detect_enhanced_preset`] is
+    /// [`EnhancedPreset::Ps2Authentic`] or [`EnhancedPreset::Sh2ee`] (`SH2-512`).
+    #[must_use]
+    pub fn effective_ui_aspect_layout_mode(&self) -> UiAspectLayoutMode {
+        if matches!(
+            self.detect_enhanced_preset(),
+            EnhancedPreset::Ps2Authentic | EnhancedPreset::Sh2ee
+        ) {
+            UiAspectLayoutMode::Authentic4x3Pillarbox
+        } else {
+            self.video.ui_aspect_layout_mode
+        }
+    }
+
     /// Resolves the effective [`LoadingScreenStyle`] unifying `game.loading_screen_style`
     /// with legacy `debug.instant_room_transitions` (`SH2-76`).
     #[must_use]

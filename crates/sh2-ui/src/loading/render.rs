@@ -23,15 +23,21 @@ impl LoadingScreen {
             *px = [0, 0, 0, 255];
         }
 
-        let scale_x = rast.width as f32 / 512.0;
-        let scale_y = rast.height as f32 / 480.0;
+        let vp = crate::layout::UiViewport::new(
+            rast.width as f32,
+            rast.height as f32,
+            512.0,
+            480.0,
+            0.0,
+            self.ui_layout_mode,
+        );
 
         match self.mode {
             LoadingScreenMode::RetailPcFootsteps => {
-                self.render_retail_pc_footsteps(font, rast, scale_x, scale_y);
+                self.render_retail_pc_footsteps(font, rast, vp);
             }
             LoadingScreenMode::Ps2NowLoadingJitter => {
-                self.render_ps2_now_loading_jitter(font, rast, scale_x, scale_y);
+                self.render_ps2_now_loading_jitter(font, rast, vp);
             }
         }
     }
@@ -40,14 +46,14 @@ impl LoadingScreen {
         &self,
         font: &AtlasFont,
         rast: &mut TextRasterizer,
-        scale_x: f32,
-        scale_y: f32,
+        vp: crate::layout::UiViewport,
     ) {
+        let scale_y = vp.sy;
         let sprite = FootstepSprite::get_for_quality(self.use_hd_footmark, self.use_4k_footmark);
 
         for step in &self.footsteps {
-            let scr_x = (step.x * scale_x).round() as i32;
-            let scr_y = (step.y * scale_y).round() as i32;
+            let scr_x = vp.x(step.x).round() as i32;
+            let scr_y = vp.y(step.y).round() as i32;
             let quad_h_px = (step.scale * 2.0) * scale_y;
             let print_scale = quad_h_px / sprite.height.max(1) as f32;
             draw_footstep_silhouette(rast, sprite, scr_x, scr_y, step, print_scale);
@@ -56,8 +62,14 @@ impl LoadingScreen {
         // `"NOW LOADING..."` (`common_msg_e.mes` ID 25) at `(480/640 * W, 424/480 * H)`,
         // `sh2pc.exe` `FUN_00406be0`: `fontCrushOn()` + `fontWide(16, 24)` (`0x10, 0x18`).
         // Scale `24` virtual glyph px by the `32/30` atlas cell-to-glyph ratio (`compute_ps2_subtitle_layout`).
-        let text_x = (rast.width as f32 * NOW_LOADING_NORM_X).round() as usize;
-        let text_y = (rast.height as f32 * NOW_LOADING_NORM_Y).round() as usize;
+        let text_x = vp
+            .anchor_x(
+                crate::layout::UiAnchor::BottomRight,
+                NOW_LOADING_NORM_X * 512.0,
+            )
+            .round()
+            .max(0.0) as usize;
+        let text_y = vp.y(NOW_LOADING_NORM_Y * 480.0).round().max(0.0) as usize;
         let small_cell_h =
             PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL * (24.0 / PS2_NORMAL_FONT_HEIGHT as f32);
         let text_h = (small_cell_h * scale_y).round().max(11.0) as usize;
@@ -97,13 +109,13 @@ impl LoadingScreen {
         &self,
         font: &AtlasFont,
         rast: &mut TextRasterizer,
-        scale_x: f32,
-        scale_y: f32,
+        vp: crate::layout::UiViewport,
     ) {
+        let scale_y = vp.sy;
         let alpha_u8 = (self.ps2_text_alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
         if alpha_u8 > 0 {
-            let text_x = (self.ps2_text_x_512 as f32 * scale_x).round().max(0.0) as usize;
-            let text_y = (self.ps2_text_y_480 as f32 * scale_y).round().max(0.0) as usize;
+            let text_x = vp.x(self.ps2_text_x_512 as f32).round().max(0.0) as usize;
+            let text_y = vp.y(self.ps2_text_y_480 as f32).round().max(0.0) as usize;
             // `SLUS_202.28` `NowLoadingDraw` (`0x00299170`) draws `0x39c5e0` = `"\c\hNow loading"`
             // with `FontSize[0]` (`20×30`, `PS2_FONT_ATLAS_CELL_HEIGHT_VIRTUAL = 32.0`); `\h`
             // (`dicSetStr` `0x00171220:193-194`) selects half-width ASCII mode, not reduced height.

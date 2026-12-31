@@ -27,6 +27,8 @@ pub struct ResultsScreen {
     pub rows: Vec<ResultsRowData>,
     /// `true` once the user confirms exit (`shPadTrigger` at `0x00293e40`).
     pub exit_requested: bool,
+    /// Active UI aspect-ratio layout mode (`SH2-512`, default `Authentic4x3Pillarbox`).
+    pub ui_layout_mode: crate::layout::UiAspectLayoutMode,
 }
 
 impl ResultsScreen {
@@ -48,6 +50,7 @@ impl ResultsScreen {
             ruleset,
             rows,
             exit_requested: false,
+            ui_layout_mode: crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
         }
     }
 
@@ -70,6 +73,7 @@ impl ResultsScreen {
             ruleset,
             rows,
             exit_requested: false,
+            ui_layout_mode: crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
         }
     }
 

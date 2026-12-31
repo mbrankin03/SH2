@@ -59,6 +59,10 @@ pub(crate) fn build_save_load_screen(
         state.ingame_menus.pending_save_thumbnail_capture = true;
     }
     let mut sl = sh2_ui::SaveLoadScreen::new(mode, scenario, cfg);
+    sl.ui_layout_mode = state
+        .menu_ctrl
+        .committed_config()
+        .effective_ui_aspect_layout_mode();
     if let Some(messages) = mc_messages {
         sl.set_mc_messages(messages);
     }

@@ -91,6 +91,10 @@ fn test_config_defaults_and_cycling() {
     assert!(!parsed_legacy.video.fmv_film_grain_enabled);
     assert_eq!(parsed_legacy.video.fmv_sharpen_level, FmvSharpenLevel::Off);
     assert!(!parsed_legacy.video.low_latency_mode);
+    assert_eq!(
+        parsed_legacy.video.ui_aspect_layout_mode,
+        UiAspectLayoutMode::Authentic4x3Pillarbox
+    );
 
     // Verify SH2-102 Contact GTAO, SH2-86 SMAA/Grain, SH2-329 Low-Latency Pacing, & SH2-76 LoadingScreenStyle preset gating.
     let mut preset_cfg = AppConfig::default();

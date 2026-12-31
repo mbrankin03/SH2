@@ -1,4 +1,4 @@
-//! Options UI tests for `SH2-515` Video tab row 45 (`Seamless Door Streaming`).
+//! Options UI tests for `SH2-515` Video tab row 46 (`Seamless Door Streaming`).
 
 use std::borrow::Cow;
 
@@ -8,21 +8,21 @@ use crate::atlas_font::AtlasFont;
 use sh2_core::config::{AppConfig, EnhancedPreset};
 
 #[test]
-fn video_tab_row_45_defaults_off_toggles_and_respects_presets_and_low_ram() {
+fn video_tab_row_46_defaults_off_toggles_and_respects_presets_and_low_ram() {
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Video;
-    assert_eq!(menu.item_count(), 46);
+    assert_eq!(menu.item_count(), 47);
     assert_eq!(
-        menu.item_display(45),
+        menu.item_display(46),
         Some(("Seamless Door Streaming", Cow::Borrowed("OFF (PS2 Fade)")))
     );
     assert!(!menu.draft_config.video.seamless_door_streaming);
 
-    menu.selected_index = 45;
+    menu.selected_index = 46;
     assert_eq!(menu.adjust_value(1), OptionsSoundCue::ValueChange);
     assert!(menu.draft_config.video.seamless_door_streaming);
     assert_eq!(
-        menu.item_display(45).expect("row 45").1,
+        menu.item_display(46).expect("row 46").1,
         "ON (Warm Cross-Fade)"
     );
     assert_eq!(
@@ -32,7 +32,7 @@ fn video_tab_row_45_defaults_off_toggles_and_respects_presets_and_low_ram() {
 
     menu.draft_config.video.handheld_low_ram_mode = true;
     assert_eq!(
-        menu.item_display(45).expect("row 45").1,
+        menu.item_display(46).expect("row 46").1,
         "ON (Off in Low-RAM)"
     );
 
@@ -55,7 +55,7 @@ fn video_tab_row_45_defaults_off_toggles_and_respects_presets_and_low_ram() {
 }
 
 #[test]
-fn video_tab_row_45_fits_options_columns() {
+fn video_tab_row_46_fits_options_columns() {
     let font = AtlasFont::load_embedded();
     let labels = ["Seamless Door Streaming", "* Seamless Door Streaming"];
     let values = [

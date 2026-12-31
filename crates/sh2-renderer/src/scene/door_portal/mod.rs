@@ -280,7 +280,7 @@ impl RenderContext {
 
         rpass.set_stencil_reference(1);
         rpass.set_pipeline(&state.pipelines.stencil_mask_pipeline);
-        rpass.set_bind_group(0, &*main_geo_bg, &[]);
+        rpass.set_bind_group(0, &*main_geo_bg, &[0]);
         rpass.set_vertex_buffer(0, state.pipelines.quad_vertex_buffer.slice(..));
         rpass.set_index_buffer(
             state.pipelines.quad_index_buffer.slice(..),
@@ -351,7 +351,7 @@ impl RenderContext {
             &state.pipelines.depth_write_pipeline
         };
         rpass.set_pipeline(pipe);
-        rpass.set_bind_group(0, main_geo_bg, &[]);
+        rpass.set_bind_group(0, main_geo_bg, &[0]);
         rpass.set_vertex_buffer(0, state.pipelines.quad_vertex_buffer.slice(..));
         rpass.set_index_buffer(
             state.pipelines.quad_index_buffer.slice(..),

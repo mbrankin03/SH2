@@ -1,6 +1,6 @@
 //! Layer 4 30 fps motion proof generator for `SH2-519` (M4):
 //! Renders retail `nse.mdl` receiving a **Handgun** hit (`seq = 1`, `sp = 60`, `1.0×` scale)
-//! followed by a **Steel Pipe / Shotgun** heavy hit (`seq = 2`, `sp = 120`, `2.0×` scale),
+//! followed by a **Steel Pipe** heavy hit (`seq = 2`, `sp = 100.0`, `1.67×` scale),
 //! dumping sequential PNG frames under `$SH2_PREVIEW_OUT/sh2_519_frames/` for `ffmpeg` GIF encoding.
 
 use glam::Vec3;
@@ -95,22 +95,24 @@ fn sh2_519_nurse_hit_reaction_spring_motion_proof() {
     let mut hg_peak = (0usize, Vec::new());
     let mut pipe_peak = (0usize, Vec::new());
 
-    // 72 ticks @ 60 Hz, capturing every 2nd tick -> 36 frames @ 30 fps (1.2 s loop):
+    // 84 ticks @ 60 Hz, capturing every 2nd tick -> 42 frames @ 30 fps (1.4 s loop):
     // - frame 0..=2: idle baseline
-    // - tick 6: Handgun hit (`seq=1`, `sp=60`)
-    // - tick 34: Steel Pipe melee hit (`seq=2`, `sp=100`, lateral angle)
-    for tick in 0..72u32 {
+    // - tick 6: Handgun frontal hit (`seq=1`, `sp=60`, `1.0×`)
+    // - tick 42: Steel Pipe frontal hit (`seq=2`, `sp=100`, `1.67×`, apples-to-apples axis)
+    let mut hg_head_disp = 0.0f32;
+    let mut pipe_head_disp = 0.0f32;
+    for tick in 0..84u32 {
         if tick == 6 {
             snap = Some(EnemyHitSnapshot {
                 seq: 1,
                 attack_id: ATK_HANDGUN.id,
                 dir_xz: [0.0, -1.0],
             });
-        } else if tick == 34 {
+        } else if tick == 42 {
             snap = Some(EnemyHitSnapshot {
                 seq: 2,
                 attack_id: ATK_PIPE_SWING.id,
-                dir_xz: [0.70, -0.71],
+                dir_xz: [0.0, -1.0],
             });
         }
         let mut pose = base_pose.clone();
@@ -126,6 +128,17 @@ fn sh2_519_nurse_hit_reaction_spring_motion_proof() {
             &asset.model.parents,
             &mut pose,
         );
+        let head_disp = Vec3::new(
+            pose[14][0][3] - base_pose[14][0][3],
+            pose[14][1][3] - base_pose[14][1][3],
+            pose[14][2][3] - base_pose[14][2][3],
+        )
+        .length();
+        if (6..42).contains(&tick) {
+            hg_head_disp = hg_head_disp.max(head_disp);
+        } else if tick >= 42 {
+            pipe_head_disp = pipe_head_disp.max(head_disp);
+        }
         if tick % 2 == 0 {
             let mut skins = Vec::new();
             compute_skin_matrices_with_inv_into(
@@ -157,9 +170,9 @@ fn sh2_519_nurse_hit_reaction_spring_motion_proof() {
             } else {
                 let d = count_diff_pixels_gt(&first_rgba, &rgba, 8);
                 max_diff = max_diff.max(d);
-                if (3..17).contains(&out_idx) && d > hg_peak.0 {
+                if (3..21).contains(&out_idx) && d > hg_peak.0 {
                     hg_peak = (d, rgba.clone());
-                } else if out_idx >= 17 && d > pipe_peak.0 {
+                } else if out_idx >= 21 && d > pipe_peak.0 {
                     pipe_peak = (d, rgba.clone());
                 }
             }
@@ -172,6 +185,10 @@ fn sh2_519_nurse_hit_reaction_spring_motion_proof() {
             );
         }
     }
+    eprintln!(
+        "[SH2-519] hg_head_disp={hg_head_disp:.1}mm pipe_head_disp={pipe_head_disp:.1}mm hg_px={} pipe_px={}",
+        hg_peak.0, pipe_peak.0
+    );
     if !hg_peak.1.is_empty() {
         save_preview_png_in_env_dir(
             "SH2_PREVIEW_OUT",
@@ -194,5 +211,15 @@ fn sh2_519_nurse_hit_reaction_spring_motion_proof() {
     assert!(
         max_diff > 200,
         "hit-reaction spring sequence must visibly recoil Nurse upper torso (max_diff={max_diff})"
+    );
+    assert!(
+        pipe_head_disp > hg_head_disp,
+        "steel pipe head recoil ({pipe_head_disp:.2}mm) must exceed handgun ({hg_head_disp:.2}mm)"
+    );
+    assert!(
+        pipe_peak.0 > hg_peak.0,
+        "steel pipe peak diff ({}) must exceed handgun peak diff ({})",
+        pipe_peak.0,
+        hg_peak.0
     );
 }

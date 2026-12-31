@@ -104,7 +104,13 @@ fn post_writeback_leaves_actor_bones_untouched_and_evicts_on_ineligible_states()
         slot_before[FootIkRigSpec::NSE.left.ankle],
     );
 
-    // Cutscene evicts all three caches cleanly.
+    // Cutscene evicts Foot IK & corpse settle, and suppresses hit-react while keeping
+    // `last_seen_seq` so pre-cutscene hits never ghost-flinch on exit (`SH2-519`).
+    let pre_cutscene_snap = Some(EnemyHitSnapshot {
+        seq: 1,
+        attack_id: 4,
+        dir_xz: [0.0, 1.0],
+    });
     let mut unchanged_slot = make_slot(&base_pose, EnemySpecies::Nurse);
     apply_enemy_post_pose_modifiers(
         true,
@@ -118,7 +124,7 @@ fn post_writeback_leaves_actor_bones_untouched_and_evicts_on_ineligible_states()
             is_crawling: false,
             cutscene_active: true,
             anim_clip_finished_or_static: false,
-            last_hit_snapshot: None,
+            last_hit_snapshot: pre_cutscene_snap,
         },
         world_mat,
         1.0 / 60.0,
@@ -136,11 +142,90 @@ fn post_writeback_leaves_actor_bones_untouched_and_evicts_on_ineligible_states()
         &mut unchanged_slot,
     );
     assert!(!solvers.contains_key(&42));
-    assert!(hit_react.get(42).is_none());
+    assert!(hit_react
+        .get(42)
+        .unwrap()
+        .is_at_rest(sh2_core::presentation::HitReactRigSpec::NSE.count));
+    assert_eq!(hit_react.get(42).unwrap().last_seen_seq, 1);
     assert_eq!(unchanged_slot.world_bone_matrices, slot_before);
 
-    // Dead static pose evicts Foot IK + hit-react and populates corpse settle cache.
+    // Exiting cutscene with the same `seq = 1` produces zero ghost flinch.
+    let mut post_cutscene_slot = make_slot(&base_pose, EnemySpecies::Nurse);
+    apply_enemy_post_pose_modifiers(
+        false,
+        true,
+        EnemyPostPoseGate {
+            enemy_id: 42,
+            species: EnemySpecies::Nurse,
+            is_dead: false,
+            is_downed: false,
+            is_grappling: false,
+            is_crawling: false,
+            cutscene_active: false,
+            anim_clip_finished_or_static: false,
+            last_hit_snapshot: pre_cutscene_snap,
+        },
+        world_mat,
+        1.0 / 60.0,
+        &world,
+        None,
+        None,
+        &mdl.parents,
+        &mdl.inv_initial_matrices,
+        &base_pose,
+        &mut pose_scratch,
+        &mut skin_scratch,
+        &mut solvers,
+        &mut corpses,
+        &mut hit_react,
+        &mut post_cutscene_slot,
+    );
+    assert_eq!(post_cutscene_slot.world_bone_matrices, slot_before);
+
+    // Foot IK eviction on downed, grappling, and crawling/non-upright states (restored `SH2-517`).
+    for (is_downed, is_grappling, is_crawling) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        solvers.insert(42, FootIkSolver::with_rig(FootIkRigSpec::NSE));
+        let mut rejected_slot = make_slot(&base_pose, EnemySpecies::Nurse);
+        apply_enemy_post_pose_modifiers(
+            true,
+            false,
+            EnemyPostPoseGate {
+                enemy_id: 42,
+                species: EnemySpecies::Nurse,
+                is_dead: false,
+                is_downed,
+                is_grappling,
+                is_crawling,
+                cutscene_active: false,
+                anim_clip_finished_or_static: false,
+                last_hit_snapshot: None,
+            },
+            world_mat,
+            1.0 / 60.0,
+            &world,
+            None,
+            None,
+            &mdl.parents,
+            &mdl.inv_initial_matrices,
+            &base_pose,
+            &mut pose_scratch,
+            &mut skin_scratch,
+            &mut solvers,
+            &mut corpses,
+            &mut hit_react,
+            &mut rejected_slot,
+        );
+        assert!(!solvers.contains_key(&42));
+        assert_eq!(rejected_slot.world_bone_matrices, slot_before);
+    }
+
+    // Dead static pose evicts Foot IK + active hit-react and populates corpse settle cache.
     solvers.insert(42, FootIkSolver::with_rig(FootIkRigSpec::NSE));
+    assert!(hit_react.get(42).is_some());
     apply_enemy_post_pose_modifiers(
         true,
         true,
@@ -175,8 +260,73 @@ fn post_writeback_leaves_actor_bones_untouched_and_evicts_on_ineligible_states()
     assert!(corpses.get(42).is_some());
     assert_eq!(base_pose, actor_bones_before);
 
-    // Belt-and-suspenders: `is_dead && is_downed` and unfinished clip evict cached corpse.
+    // Hit-react-only (`enable_foot_ik = false`) still evicts on `is_dead = true`.
+    hit_react.acknowledge_if_unseen(42, pre_cutscene_snap);
+    assert!(hit_react.get(42).is_some());
+    apply_enemy_post_pose_modifiers(
+        false,
+        true,
+        EnemyPostPoseGate {
+            enemy_id: 42,
+            species: EnemySpecies::Nurse,
+            is_dead: true,
+            is_downed: false,
+            is_grappling: false,
+            is_crawling: false,
+            cutscene_active: false,
+            anim_clip_finished_or_static: true,
+            last_hit_snapshot: None,
+        },
+        world_mat,
+        1.0 / 60.0,
+        &world,
+        None,
+        None,
+        &mdl.parents,
+        &mdl.inv_initial_matrices,
+        &base_pose,
+        &mut pose_scratch,
+        &mut skin_scratch,
+        &mut solvers,
+        &mut corpses,
+        &mut hit_react,
+        &mut unchanged_slot,
+    );
+    assert!(hit_react.get(42).is_none());
+
+    // Re-seed corpse cache on each iteration so both `is_downed` & unfinished-clip prove eviction.
     for (is_dead, is_downed, clip_ok) in [(true, true, true), (true, false, false)] {
+        let mut seed_slot = make_slot(&base_pose, EnemySpecies::Nurse);
+        apply_enemy_post_pose_modifiers(
+            true,
+            false,
+            EnemyPostPoseGate {
+                enemy_id: 42,
+                species: EnemySpecies::Nurse,
+                is_dead: true,
+                is_downed: false,
+                is_grappling: false,
+                is_crawling: false,
+                cutscene_active: false,
+                anim_clip_finished_or_static: true,
+                last_hit_snapshot: None,
+            },
+            world_mat,
+            1.0 / 60.0,
+            &world,
+            None,
+            None,
+            &mdl.parents,
+            &mdl.inv_initial_matrices,
+            &base_pose,
+            &mut pose_scratch,
+            &mut skin_scratch,
+            &mut solvers,
+            &mut corpses,
+            &mut hit_react,
+            &mut seed_slot,
+        );
+        assert!(corpses.get(42).is_some());
         let mut rejected_slot = make_slot(&base_pose, EnemySpecies::Nurse);
         apply_enemy_post_pose_modifiers(
             true,

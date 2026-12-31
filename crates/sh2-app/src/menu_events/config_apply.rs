@@ -236,6 +236,12 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
     }
     if !cfg.game.enable_hit_reaction_springs {
         state.enemy_hit_react_system.clear();
+    } else {
+        for enemy in &state.combat_arena.ai.enemies {
+            state
+                .enemy_hit_react_system
+                .acknowledge_if_unseen(enemy.id(), enemy.last_hit_snapshot);
+        }
     }
 
     // 3. Control, Extra Gameplay & Modern Camera settings dispatch (`SH2-93`, `SH2-253`)

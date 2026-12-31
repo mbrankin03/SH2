@@ -20,6 +20,7 @@ mod rigs;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use math::rotate_subtree_around;
 pub use math::{
     clamped_normal_alignment, model_to_world_pos, solve_two_bone_ik_angles, world_to_model_dir,
 };

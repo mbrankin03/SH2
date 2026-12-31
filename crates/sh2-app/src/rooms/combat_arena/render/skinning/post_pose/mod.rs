@@ -2,7 +2,7 @@
 //!
 //! # Mandatory Ordering (`AGENTS.md` §3.4 & `docs/13` §2.4)
 //! Every function here executes **strictly AFTER** `evaluate_enemy_skinning` writes unmodified
-//! deterministic pose matrices into `EnemyActor::world_bone_matrices` (`actors.rs:333`). Only
+//! deterministic pose matrices into `EnemyActor::world_bone_matrices` (`actors.rs:352-358`). Only
 //! renderer-facing `SkinnedEnemyDraw::{skin_matrices, world_bone_matrices}` are modified.
 
 #[cfg(test)]
@@ -97,7 +97,11 @@ pub(super) fn apply_enemy_post_pose_modifiers(
     if gate.cutscene_active {
         foot_ik_solvers.remove(&gate.enemy_id);
         corpse_settle_cache.remove(gate.enemy_id);
-        hit_react_system.remove(gate.enemy_id);
+        if enable_hit_react {
+            hit_react_system.suppress_during_cutscene(gate.enemy_id, gate.last_hit_snapshot);
+        } else {
+            hit_react_system.remove(gate.enemy_id);
+        }
         return;
     }
 

@@ -18,11 +18,10 @@ mod tests;
 use std::collections::HashMap;
 
 use glam::{Quat, Vec3};
-use sh2_assets::formats::anm::{mat4_inverse, mat4_mul, quat_to_matrix};
 
 use crate::ai::creatures::EnemySpecies;
 use crate::ai::EnemyHitSnapshot;
-use crate::animation::foot_ik::world_to_model_dir;
+use crate::animation::foot_ik::{rotate_subtree_around, world_to_model_dir};
 use crate::combat::attack_list::{get_attack_spec, AttackDispatchKind, SH2_ATTACK_LIST};
 use crate::secondary_physics::{
     step_torsional_spring_damper, SecondaryJointConfig, SecondaryJointState,
@@ -39,9 +38,21 @@ pub const HIT_REACT_REF_SP: f32 = SH2_ATTACK_LIST[1].sp;
 /// weapon entry in `SH2_ATTACK_LIST` carries `sp == 0.0` (e.g. Maria Revolver, Great Knife).
 pub const HIT_REACT_REF_AP: f32 = SH2_ATTACK_LIST[1].ap;
 
+/// Lower clamp on derived weapon impulse scale so light melee/gunshots still register visually
+/// (`native-upgrade`, `SH2-519`).
+pub const MIN_HIT_REACT_WEAPON_SCALE: f32 = 0.4;
+
 /// Maximum upper-bound weapon impulse scale preventing violent overshoot on Rifle/Great Knife
 /// (`native-upgrade`, `SH2-519`).
 pub const MAX_HIT_REACT_WEAPON_SCALE: f32 = 2.5;
+
+/// Presentation override impulse scale for `AttackDispatchKind::HumanFinish` (`ATK_KICKS` /
+/// `ATK_STOMPS`, which carry `sp = 0.1` in `sh2pc.exe` `0x00629000`, `native-upgrade`, `SH2-519`).
+pub const HIT_REACT_FINISH_SCALE: f32 = 0.5;
+
+/// Fallback `ap / HIT_REACT_REF_AP` multiplier used only for weapons whose `SH2_ATTACK_LIST` entry
+/// carries `sp == 0.0` (Great Knife, Chainsaw, Maria Revolver, Cleaver; `native-upgrade`, `SH2-519`).
+pub const HIT_REACT_AP_FALLBACK_FACTOR: f32 = 0.85;
 
 /// Base angular-velocity impulse (`rad/s`) imparted at `1.0×` weapon scale (`Handgun`), scaled
 /// per-bone by `weight` (`native-upgrade`, `SH2-519`).
@@ -102,7 +113,7 @@ impl HitReactRigSpec {
     };
 
     /// Mannequin (`0x201`, `mkn.mdl` 17 bones, swapped roots `b00`=lower, `b01`=upper, armless):
-    /// upper torso `b02`, upper-leg tips `b05`, `b07`.
+    /// upper torso `b02`, upper-leg hip/thigh joints `b05`, `b07` (`b09`/`b11` are the leg tips).
     pub const MKN: Self = Self {
         count: 3,
         bones: [2, 5, 7, 0, 0],
@@ -154,16 +165,16 @@ pub fn weapon_impulse_scale(attack_id: u32) -> f32 {
     };
     match spec.dispatch_kind() {
         AttackDispatchKind::None | AttackDispatchKind::HumanFog | AttackDispatchKind::Enemy => 0.0,
-        AttackDispatchKind::HumanFinish => 0.5,
+        AttackDispatchKind::HumanFinish => HIT_REACT_FINISH_SCALE,
         AttackDispatchKind::GunshotTypeA
         | AttackDispatchKind::GunshotTypeB
         | AttackDispatchKind::HumanFight => {
             let raw = if spec.sp > 0.0 {
                 spec.sp / HIT_REACT_REF_SP
             } else {
-                (spec.ap / HIT_REACT_REF_AP) * 0.85
+                (spec.ap / HIT_REACT_REF_AP) * HIT_REACT_AP_FALLBACK_FACTOR
             };
-            raw.clamp(0.4, MAX_HIT_REACT_WEAPON_SCALE)
+            raw.clamp(MIN_HIT_REACT_WEAPON_SCALE, MAX_HIT_REACT_WEAPON_SCALE)
         }
     }
 }
@@ -218,9 +229,45 @@ impl HitReactSystem {
         self.states.clear();
     }
 
-    /// Removes one enemy's spring state (death, cutscene, or eviction).
+    /// Removes one enemy's spring state (death or room eviction).
     pub fn remove(&mut self, enemy_id: u32) {
         self.states.remove(&enemy_id);
+    }
+
+    /// Zeroes spring deflections/velocities during a cutscene while preserving `last_seen_seq`
+    /// so hits taken before/during the cutscene never trigger a ghost flinch on exit (`SH2-519`).
+    pub fn suppress_during_cutscene(
+        &mut self,
+        enemy_id: u32,
+        hit_snapshot: Option<EnemyHitSnapshot>,
+    ) {
+        if let Some(state) = self.states.get_mut(&enemy_id) {
+            state.joints = [SecondaryJointState::default(); MAX_HIT_REACT_BONES];
+            if let Some(snap) = hit_snapshot {
+                state.last_seen_seq = snap.seq;
+            }
+        } else if let Some(snap) = hit_snapshot.filter(|s| s.seq > 0) {
+            self.states.insert(
+                enemy_id,
+                HitReactActorState {
+                    last_seen_seq: snap.seq,
+                    joints: [SecondaryJointState::default(); MAX_HIT_REACT_BONES],
+                },
+            );
+        }
+    }
+
+    /// Seeds `last_seen_seq` for an unseen enemy when toggling Hit-Reaction Springs ON mid-room
+    /// so stale hits from before enable never produce a retroactive ghost flinch (`SH2-519`).
+    pub fn acknowledge_if_unseen(&mut self, enemy_id: u32, hit_snapshot: Option<EnemyHitSnapshot>) {
+        if let Some(snap) = hit_snapshot.filter(|s| s.seq > 0) {
+            self.states
+                .entry(enemy_id)
+                .or_insert_with(|| HitReactActorState {
+                    last_seen_seq: snap.seq,
+                    joints: [SecondaryJointState::default(); MAX_HIT_REACT_BONES],
+                });
+        }
     }
 
     /// Returns the stored state for `enemy_id`, if active.
@@ -250,7 +297,11 @@ impl HitReactSystem {
     ) -> bool {
         if !is_hit_react_eligible(enabled, species, is_dead, cutscene_active) {
             if enabled {
-                self.states.remove(&enemy_id);
+                if cutscene_active {
+                    self.suppress_during_cutscene(enemy_id, hit_snapshot);
+                } else {
+                    self.states.remove(&enemy_id);
+                }
             }
             return false;
         }
@@ -283,11 +334,13 @@ impl HitReactSystem {
                 } else {
                     Vec3::NEG_Z
                 };
-                // Pitch backward along impact Z and roll laterally along impact X.
+                // `attack_dir_xz` is player->enemy travel direction (`hit_resolution.rs:21`).
+                // In SH2 right-handed `+Y`-down space (`up = -Y`), upper-body torque is
+                // `r x dir = (0, -h, 0) x (dx, 0, dz) = (-h * dz, 0, +h * dx)`.
                 let base_vel = Vec3::new(
-                    model_dir.z * BASE_HIT_REACT_IMPULSE_RAD_PER_SEC * scale,
+                    -model_dir.z * BASE_HIT_REACT_IMPULSE_RAD_PER_SEC * scale,
                     0.0,
-                    -model_dir.x * BASE_HIT_REACT_IMPULSE_RAD_PER_SEC * scale,
+                    model_dir.x * BASE_HIT_REACT_IMPULSE_RAD_PER_SEC * scale,
                 );
                 for (slot, &w) in entry.joints[..rig.count]
                     .iter_mut()
@@ -312,6 +365,7 @@ impl HitReactSystem {
             return false;
         }
 
+        let mut any_rotated = false;
         for i in 0..rig.count {
             let bone = rig.bones[i];
             let defl = entry.joints[i].deflection;
@@ -319,43 +373,14 @@ impl HitReactSystem {
                 continue;
             }
             let rot = Quat::from_euler(glam::EulerRot::ZYX, defl.z, defl.y, defl.x);
-            let rot_3x3 = quat_to_matrix(rot.to_array());
             let w_old = pose_world[bone];
-            let mut w_new = w_old;
-            for r in 0..3 {
-                for c in 0..3 {
-                    w_new[r][c] = w_old[r][0] * rot_3x3[0][c]
-                        + w_old[r][1] * rot_3x3[1][c]
-                        + w_old[r][2] * rot_3x3[2][c];
-                }
-            }
-            let pivot_xform = mat4_mul(w_new, mat4_inverse(w_old));
-            pose_world[bone] = w_new;
-            for (idx, mat) in pose_world.iter_mut().enumerate() {
-                if idx != bone && is_descendant_of(idx, bone, parents) {
-                    *mat = mat4_mul(pivot_xform, *mat);
-                }
-            }
+            let pivot_pos = Vec3::new(w_old[0][3], w_old[1][3], w_old[2][3]);
+            // Pre-multiply in model space around `w_old`'s pivot so torso/shoulder bones never
+            // spin around their ~90°-rotated/mirrored local rest axes (`foot_ik/math.rs`).
+            rotate_subtree_around(pose_world, parents, bone, pivot_pos, rot);
+            any_rotated = true;
         }
 
-        true
+        any_rotated
     }
-}
-
-#[inline]
-fn is_descendant_of(mut idx: usize, ancestor: usize, parents: &[u8]) -> bool {
-    let mut depth = 0usize;
-    while idx < parents.len() && depth < parents.len() {
-        let p = parents[idx];
-        if p == 255 {
-            return false;
-        }
-        let p_usize = p as usize;
-        if p_usize == ancestor {
-            return true;
-        }
-        idx = p_usize;
-        depth += 1;
-    }
-    false
 }

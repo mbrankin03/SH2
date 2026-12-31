@@ -260,6 +260,7 @@ pub(super) fn init_ui_overlay_resources(
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         },
         wgpu::util::TextureDataOrder::LayerMajor,
         &[0u8, 0, 0, 255],
@@ -369,6 +370,7 @@ pub(super) fn init_ui_overlay_resources(
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let menu_text_view = menu_text_texture.create_view(&wgpu::TextureViewDescriptor::default());
     let menu_text_bind_group = blitter.create_bind_group_with_uniform_buffer(
@@ -396,6 +398,7 @@ pub(super) fn init_ui_overlay_resources(
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let inventory_view = inventory_texture.create_view(&wgpu::TextureViewDescriptor::default());
     let inventory_bind_group = blitter.create_bind_group_with_uniform_buffer(

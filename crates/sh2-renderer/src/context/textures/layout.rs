@@ -102,7 +102,7 @@ impl TextureCompressionLayout {
         matches!(self, Self::Astc4x4 | Self::Astc6x6 | Self::Astc8x8)
     }
 
-    /// Computes `(bytes_per_row, rows_per_image)` in block units for `wgpu::ImageDataLayout`.
+    /// Computes `(bytes_per_row, rows_per_image)` in block units for `wgpu::TexelCopyBufferLayout`.
     #[must_use]
     pub const fn upload_layout(self, mip_width: u32, mip_height: u32) -> (u32, u32) {
         let w = if mip_width == 0 { 1 } else { mip_width };

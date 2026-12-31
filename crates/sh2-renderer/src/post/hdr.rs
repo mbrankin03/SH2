@@ -252,8 +252,8 @@ impl HdrOutputPipeline {
 
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("HDR scRGB Output Pipeline Layout"),
-            bind_group_layouts: &[&bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&bind_group_layout)],
+            immediate_size: 0,
         });
 
         let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -406,6 +406,7 @@ impl HdrOutputResources {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let output_view = output_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let prev_frame_texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -417,6 +418,7 @@ impl HdrOutputResources {
             format: wgpu::TextureFormat::Rgba16Float,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let prev_frame_view =
             prev_frame_texture.create_view(&wgpu::TextureViewDescriptor::default());

@@ -63,6 +63,7 @@ impl RenderContext {
             format: shadow::ShadowBlurPipeline::WORK_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         self.screen_shadow_view =
             screen_shadow_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -154,6 +155,7 @@ impl RenderContext {
             format: shadow::ShadowBlurPipeline::WORK_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let shadow_mask_view =
             shadow_mask_texture.create_view(&wgpu::TextureViewDescriptor::default());

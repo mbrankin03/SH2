@@ -103,8 +103,8 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Spotlight Shadow Pipeline Layout"),
-            bind_group_layouts: &[&bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&bind_group_layout)],
+            immediate_size: 0,
         });
 
         // Match MapVertex stride, reading only @location(0) pos
@@ -124,7 +124,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
-                buffers: &vertex_buffers,
+                buffers: &[Some(vertex_buffers[0].clone())],
                 compilation_options: Default::default(),
             },
             fragment: None,
@@ -139,8 +139,8 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
             },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: depth_format,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::Less,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState {
                     constant: 2,
@@ -149,7 +149,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
                 },
             }),
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache,
         });
 
@@ -188,6 +188,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
 
         let mut pipeline_bound = false;

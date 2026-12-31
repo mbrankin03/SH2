@@ -101,18 +101,23 @@ pub(super) fn present_to_surface(
         state.frame_encoder = None;
         return None;
     };
-    let surface_texture = match surface.get_current_texture() {
-        Ok(frame) => frame,
-        Err(wgpu::SurfaceError::Outdated | wgpu::SurfaceError::Lost) => {
+    let (surface_texture, was_suboptimal) = match surface.get_current_texture() {
+        wgpu::CurrentSurfaceTexture::Success(frame) => (frame, false),
+        wgpu::CurrentSurfaceTexture::Suboptimal(frame) => (frame, true),
+        wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
             state.frame_encoder = None;
             surface.configure(&state.render_ctx.device, &state.surface_config);
             state.last_hdr_swapchain_request = None;
             state.suboptimal_reconfigured_for_size = None;
             return None;
         }
-        Err(e) => {
+        wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
             state.frame_encoder = None;
-            tracing::error!("Surface error: {:?}", e);
+            return None;
+        }
+        wgpu::CurrentSurfaceTexture::Validation => {
+            state.frame_encoder = None;
+            tracing::error!("Surface validation error on get_current_texture");
             return None;
         }
     };
@@ -490,8 +495,7 @@ pub(super) fn present_to_surface(
         }
     }
 
-    let was_suboptimal = surface_texture.suboptimal;
-    surface_texture.present();
+    state.render_ctx.queue.present(surface_texture);
     if was_suboptimal {
         let cur_size = (state.surface_config.width, state.surface_config.height);
         if state.suboptimal_reconfigured_for_size != Some(cur_size) {

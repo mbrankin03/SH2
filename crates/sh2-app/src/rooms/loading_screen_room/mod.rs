@@ -355,10 +355,12 @@ impl RoomController for LoadingScreenTestRoomController {
                     load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
                     store: wgpu::StoreOp::Store,
                 },
+                depth_slice: None,
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         }));
 
         // 2. Render full-brightness LoadingScreen in centered 4:3 PS2 UI viewport

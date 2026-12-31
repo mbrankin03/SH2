@@ -37,7 +37,7 @@ fn setup_camera(ctx: &RenderContext) {
 
 fn render_empty_frame(ctx: &RenderContext) {
     ctx.render_scene_multi_map(&[], &[]);
-    let _ = ctx.device.poll(wgpu::Maintain::Wait);
+    let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
 }
 
 #[test]

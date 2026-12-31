@@ -260,19 +260,19 @@ impl ShadowAtlasPipeline {
 
         let static_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Shadow Atlas Static Pipeline Layout"),
-            bind_group_layouts: &[&bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&bind_group_layout)],
+            immediate_size: 0,
         });
         let skeletal_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Shadow Atlas Skeletal Pipeline Layout"),
-            bind_group_layouts: &[&bind_group_layout, bone_bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&bind_group_layout), Some(bone_bind_group_layout)],
+            immediate_size: 0,
         });
 
         let depth_stencil = Some(wgpu::DepthStencilState {
             format: depth_format,
-            depth_write_enabled: true,
-            depth_compare: wgpu::CompareFunction::Less,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState {
                 constant: 2,
@@ -297,7 +297,7 @@ impl ShadowAtlasPipeline {
             vertex: wgpu::VertexState {
                 module: &static_shader,
                 entry_point: Some("vs_main"),
-                buffers: &static_vb,
+                buffers: &[Some(static_vb[0].clone())],
                 compilation_options: Default::default(),
             },
             fragment: None,
@@ -312,7 +312,7 @@ impl ShadowAtlasPipeline {
             },
             depth_stencil: depth_stencil.clone(),
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache,
         });
 
@@ -346,7 +346,7 @@ impl ShadowAtlasPipeline {
             vertex: wgpu::VertexState {
                 module: &skeletal_shader,
                 entry_point: Some("vs_main"),
-                buffers: &skeletal_vb,
+                buffers: &[Some(skeletal_vb[0].clone())],
                 compilation_options: Default::default(),
             },
             fragment: None,
@@ -361,7 +361,7 @@ impl ShadowAtlasPipeline {
             },
             depth_stencil,
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache,
         });
 
@@ -402,6 +402,7 @@ impl ShadowAtlasPipeline {
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
 
         for (slot_idx, tile) in tiles.iter().take(MAX_SHADOW_ATLAS_SLOTS).enumerate() {

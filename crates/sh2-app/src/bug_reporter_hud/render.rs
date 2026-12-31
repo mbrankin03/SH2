@@ -94,6 +94,7 @@ fn create_overlay_texture(
             format: OVERLAY_TEXTURE_FORMAT,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     let bind_group = state
@@ -110,14 +111,14 @@ fn upload_rgba(
     height: u32,
 ) {
     queue.write_texture(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
         pixels,
-        wgpu::ImageDataLayout {
+        wgpu::TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(width * 4),
             rows_per_image: Some(height),
@@ -232,7 +233,7 @@ mod tests {
     fn overlay_texture_format_matches_ldr_blitter_unorm_contract() {
         assert_eq!(OVERLAY_TEXTURE_FORMAT, wgpu::TextureFormat::Rgba8Unorm);
         assert!(
-            !OVERLAY_TEXTURE_FORMAT.is_srgb(),
+            !OVERLAY_TEXTURE_FORMAT.has_srgb_suffix(),
             "overlay texture must not use an sRGB format when blitted through render_ldr_with_bind_group_in_viewport"
         );
     }

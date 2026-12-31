@@ -426,8 +426,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Effect2 Blood Pipeline Layout"),
-            bind_group_layouts: &[&bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&bind_group_layout)],
+            immediate_size: 0,
         });
 
         // Note: `blood_bind_group` binds `camera` (0), `blood_tex` (1), `blood_sampler` (2), `fog` (3).
@@ -494,7 +494,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs_main"),
-                    buffers: &vertex_buffers,
+                    buffers: &[Some(vertex_buffers[0].clone())],
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -514,13 +514,13 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: fmt,
-                    depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::GreaterEqual,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                     stencil,
                     bias: wgpu::DepthBiasState::default(),
                 }),
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache,
             })
         };

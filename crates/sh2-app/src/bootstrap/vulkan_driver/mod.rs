@@ -165,10 +165,9 @@ pub fn create_vulkan_instance(
 }
 
 fn create_stock_gpu_instance() -> wgpu::Instance {
-    wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: stock_gpu_backends(),
-        ..Default::default()
-    })
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    desc.backends = stock_gpu_backends();
+    wgpu::Instance::new(desc)
 }
 
 #[cfg(test)]

@@ -107,7 +107,7 @@ pub(super) fn create_opaque_msaa_a2c_pipeline(
     device: &wgpu::Device,
     pipeline_layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
-    vertex_buffer_layout: &[wgpu::VertexBufferLayout<'_>],
+    vertex_buffer_layout: &[Option<wgpu::VertexBufferLayout<'_>>],
     color_format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
     opaque_state: MapBatchRenderState,
@@ -145,8 +145,8 @@ pub(super) fn create_opaque_msaa_a2c_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: depth_format,
-            depth_write_enabled: opaque_state.depth_write_enabled,
-            depth_compare: wgpu::CompareFunction::GreaterEqual,
+            depth_write_enabled: Some(opaque_state.depth_write_enabled),
+            depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
             stencil: wgpu::StencilState::default(),
             bias: opaque_state.depth_bias,
         }),
@@ -155,7 +155,7 @@ pub(super) fn create_opaque_msaa_a2c_pipeline(
             mask: !0,
             alpha_to_coverage_enabled: true,
         },
-        multiview: None,
+        multiview_mask: None,
         cache,
     })
 }
@@ -246,13 +246,13 @@ impl MsaaResolvePipeline {
 
         let depth_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("MSAA Depth Resolve Pipeline Layout"),
-            bind_group_layouts: &[&depth_resolve_bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&depth_resolve_bind_group_layout)],
+            immediate_size: 0,
         });
         let color_seed_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("MSAA Mirror Color Seed Pipeline Layout"),
-            bind_group_layouts: &[&color_seed_bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&color_seed_bind_group_layout)],
+            immediate_size: 0,
         });
 
         let build_depth_resolve = |label: &str, fs_entry: &str| {
@@ -278,13 +278,13 @@ impl MsaaResolvePipeline {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth_format,
-                    depth_write_enabled: true,
-                    depth_compare: wgpu::CompareFunction::Always,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
                 }),
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache,
             })
         };
@@ -321,7 +321,7 @@ impl MsaaResolvePipeline {
                     mask: !0,
                     alpha_to_coverage_enabled: false,
                 },
-                multiview: None,
+                multiview_mask: None,
                 cache,
             })
         };
@@ -399,6 +399,7 @@ impl MsaaResolvePipeline {
             format: color_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let color_view = color_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -412,6 +413,7 @@ impl MsaaResolvePipeline {
             format: depth_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let depth_view = depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let depth_sample_view = depth_texture.create_view(&wgpu::TextureViewDescriptor {

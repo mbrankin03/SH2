@@ -114,6 +114,7 @@ impl NativeCutawaySurface {
                 format: wgpu::TextureFormat::Rgba8UnormSrgb,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = state.blitter.create_bind_group_with_uniform_buffer(
@@ -314,7 +315,7 @@ pub(crate) fn render_campaign_cutaway_native(
         let byte_start = dirty_y0 * stride;
         let byte_end = dirty_y1 * stride;
         state.render_ctx.queue.write_texture(
-            wgpu::ImageCopyTexture {
+            wgpu::TexelCopyTextureInfo {
                 texture: &surface.texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d {
@@ -325,7 +326,7 @@ pub(crate) fn render_campaign_cutaway_native(
                 aspect: wgpu::TextureAspect::All,
             },
             &surface.compositor.rasterizer.pixels[byte_start..byte_end],
-            wgpu::ImageDataLayout {
+            wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(4 * surface.width),
                 rows_per_image: Some(dirty_h),

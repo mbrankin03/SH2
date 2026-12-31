@@ -234,6 +234,7 @@ pub(super) fn init_window_and_gpu(
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: Some(&surface),
             force_fallback_adapter: false,
+            apply_limit_buckets: false,
         },
     ))
     .expect("Failed to find suitable Vulkan GPU adapter compatible with window surface");
@@ -255,15 +256,15 @@ pub(super) fn init_window_and_gpu(
 
     let required_features = sh2_renderer::select_required_device_features(adapter.features());
 
-    let (device, queue) = pollster::block_on(adapter.request_device(
-        &wgpu::DeviceDescriptor {
-            label: Some("SH2 Render Device"),
-            required_features,
-            required_limits: wgpu::Limits::default(),
-            memory_hints,
-        },
-        None,
-    ))
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("SH2 Render Device"),
+        required_features,
+        required_limits: wgpu::Limits::default(),
+        experimental_features: wgpu::ExperimentalFeatures::disabled(),
+        memory_hints,
+        trace: wgpu::Trace::Off,
+        default_queue: wgpu::QueueDescriptor::default(),
+    }))
     .expect("Failed to acquire Vulkan logical device");
 
     let device = Arc::new(device);
@@ -306,6 +307,7 @@ pub(super) fn init_window_and_gpu(
         desired_maximum_frame_latency: crate::menu_events::desired_frame_latency(
             startup_config.video.low_latency_mode,
         ),
+        color_space: wgpu::SurfaceColorSpace::Auto,
     };
     surface.configure(&device, &surface_config);
 
@@ -447,7 +449,7 @@ pub(crate) fn select_surface_format(
     let sdr = formats
         .iter()
         .copied()
-        .find(|f| f.is_srgb())
+        .find(|f| f.has_srgb_suffix())
         .unwrap_or(formats[0]);
     (sdr, false)
 }

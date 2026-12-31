@@ -38,12 +38,12 @@ pub(super) const MAP_VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 5] = [
 ];
 
 /// Returns the vertex buffer layout descriptor for `sh2_assets::formats::map::MapVertex`.
-pub(super) fn map_vertex_buffer_layout() -> [wgpu::VertexBufferLayout<'static>; 1] {
-    [wgpu::VertexBufferLayout {
+pub(super) fn map_vertex_buffer_layout() -> [Option<wgpu::VertexBufferLayout<'static>>; 1] {
+    [Some(wgpu::VertexBufferLayout {
         array_stride: std::mem::size_of::<sh2_assets::formats::map::MapVertex>() as u64,
         step_mode: wgpu::VertexStepMode::Vertex,
         attributes: &MAP_VERTEX_ATTRIBUTES,
-    }]
+    })]
 }
 
 /// Converts a verified [`MapBatchRenderState`] into its `wgpu::PrimitiveState`.
@@ -76,7 +76,7 @@ pub(super) fn create_forward_geometry_pipelines(
     device: &wgpu::Device,
     pipeline_layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
-    vertex_buffer_layout: &[wgpu::VertexBufferLayout<'_>],
+    vertex_buffer_layout: &[Option<wgpu::VertexBufferLayout<'_>>],
     color_format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
     opaque_state: MapBatchRenderState,
@@ -120,13 +120,13 @@ pub(super) fn create_forward_geometry_pipelines(
             primitive,
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: depth_format,
-                depth_write_enabled: state.depth_write_enabled,
-                depth_compare: wgpu::CompareFunction::GreaterEqual,
+                depth_write_enabled: Some(state.depth_write_enabled),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                 stencil: wgpu::StencilState::default(),
                 bias: state.depth_bias,
             }),
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache,
         })
     };

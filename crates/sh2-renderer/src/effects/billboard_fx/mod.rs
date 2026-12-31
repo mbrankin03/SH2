@@ -318,8 +318,8 @@ fn fs_additive_fogged(in: VertexOutput) -> @location(0) vec4<f32> {
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Billboard FX Pipeline Layout"),
-            bind_group_layouts: &[&bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&bind_group_layout)],
+            immediate_size: 0,
         });
 
         let make_pipeline = |label: &str,
@@ -333,7 +333,7 @@ fn fs_additive_fogged(in: VertexOutput) -> @location(0) vec4<f32> {
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs_main"),
-                    buffers: &[wgpu::VertexBufferLayout {
+                    buffers: &[Some(wgpu::VertexBufferLayout {
                         array_stride: std::mem::size_of::<GpuFxQuad>() as wgpu::BufferAddress,
                         step_mode: wgpu::VertexStepMode::Instance,
                         attributes: &[
@@ -363,7 +363,7 @@ fn fs_additive_fogged(in: VertexOutput) -> @location(0) vec4<f32> {
                                 format: wgpu::VertexFormat::Float32x4,
                             },
                         ],
-                    }],
+                    })],
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -383,13 +383,13 @@ fn fs_additive_fogged(in: VertexOutput) -> @location(0) vec4<f32> {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: target_depth_format,
-                    depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::GreaterEqual,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                     stencil,
                     bias: wgpu::DepthBiasState::default(),
                 }),
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache,
             })
         };

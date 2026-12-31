@@ -455,15 +455,15 @@ pub(crate) fn readback_ldr_rgba(
             label: Some("EnemySweep Readback Encoder"),
         });
     enc.copy_texture_to_buffer(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture: &ctx.ldr_output_texture,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
-        wgpu::ImageCopyBuffer {
+        wgpu::TexelCopyBufferInfo {
             buffer: staging,
-            layout: wgpu::ImageDataLayout {
+            layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(padded_bpr),
                 rows_per_image: Some(h),
@@ -482,12 +482,12 @@ pub(crate) fn readback_ldr_rgba(
     slice.map_async(wgpu::MapMode::Read, move |res| {
         let _ = tx.send(res);
     });
-    ctx.device.poll(wgpu::Maintain::Wait);
+    let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
     rx.recv()
         .map_err(|e| format!("GPU readback channel closed before map_async completed: {e}"))?
         .map_err(|e| format!("GPU staging buffer map_async failed: {e:?}"))?;
 
-    let mapped = slice.get_mapped_range();
+    let mapped = slice.get_mapped_range().expect("mapped range");
     let mut out = Vec::with_capacity((w * h * 4) as usize);
     for row in 0..h as usize {
         let start = row * (padded_bpr as usize);

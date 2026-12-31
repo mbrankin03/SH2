@@ -230,7 +230,7 @@ fn test_sh2_37_bestiary_materials_hair_and_specular_pipeline() {
             (&gpu_mesh, mirror_skin.as_slice(), None),
         ];
         ctx.render_scene(None, None, &draws);
-        let _ = ctx.device.poll(wgpu::Maintain::wait());
+        let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
     }
 }
 

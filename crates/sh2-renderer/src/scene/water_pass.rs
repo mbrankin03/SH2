@@ -115,6 +115,7 @@ impl RenderContext {
                     load: wgpu::LoadOp::Clear(self.room_clear_color()),
                     store: wgpu::StoreOp::Store,
                 },
+                depth_slice: None,
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &self.water_pipeline.reflection_depth_view,
@@ -129,6 +130,7 @@ impl RenderContext {
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         // Negative-determinant `mirrored_reflection_view_proj` flips CCW triangles to CW,
         // requiring CW front-face (`water_reflected_pipeline`) and inverted skeletal culling
@@ -205,13 +207,13 @@ impl RenderContext {
         if let Ok(refract_guard) = self.water_refraction_target.read() {
             if let Some(ref refract) = *refract_guard {
                 encoder.copy_texture_to_texture(
-                    wgpu::ImageCopyTexture {
+                    wgpu::TexelCopyTextureInfo {
                         texture: target_texture,
                         mip_level: 0,
                         origin: wgpu::Origin3d::ZERO,
                         aspect: wgpu::TextureAspect::All,
                     },
-                    wgpu::ImageCopyTexture {
+                    wgpu::TexelCopyTextureInfo {
                         texture: &refract.texture,
                         mip_level: 0,
                         origin: wgpu::Origin3d::ZERO,
@@ -235,6 +237,7 @@ impl RenderContext {
                     load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Store,
                 },
+                depth_slice: None,
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &self.depth_view,
@@ -243,6 +246,7 @@ impl RenderContext {
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         if draw_lake {
             self.water_pipeline.draw(&mut rpass);

@@ -68,15 +68,15 @@ fn readback_mean_luma(ctx: &RenderContext) -> f32 {
             label: Some("SH2-33 Readback Enc"),
         });
     enc.copy_texture_to_buffer(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture: &ctx.ldr_output_texture,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
-        wgpu::ImageCopyBuffer {
+        wgpu::TexelCopyBufferInfo {
             buffer: &buf,
-            layout: wgpu::ImageDataLayout {
+            layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(row_bytes),
                 rows_per_image: Some(h),
@@ -94,9 +94,9 @@ fn readback_mean_luma(ctx: &RenderContext) -> f32 {
     slice.map_async(wgpu::MapMode::Read, move |res| {
         let _ = tx.send(res);
     });
-    ctx.device.poll(wgpu::Maintain::Wait);
+    let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
     rx.recv().expect("map channel").expect("map ok");
-    let mapped = slice.get_mapped_range();
+    let mapped = slice.get_mapped_range().expect("mapped range");
     let mut sum = 0.0_f64;
     let mut count = 0_u64;
     for y in 0..h {

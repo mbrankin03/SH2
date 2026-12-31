@@ -138,7 +138,7 @@ mod renderer_tests {
         assert_eq!(gpu_map.batches[0].num_indices, 36);
 
         ctx.render_gpu_map(&gpu_map);
-        let _ = ctx.device.poll(wgpu::Maintain::wait());
+        let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
 
         // Test with real map file if present on disk
         let path =
@@ -147,7 +147,7 @@ mod renderer_tests {
             let map = MapFile::parse(&bytes).expect("Failed to parse rr21.map");
             let real_gpu_map = GpuMap::from_map(&ctx.device, &map);
             ctx.render_gpu_map(&real_gpu_map);
-            let _ = ctx.device.poll(wgpu::Maintain::wait());
+            let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
         }
 
         // Test with real character model and skeletal animation pipeline (SH2-8)
@@ -204,7 +204,7 @@ mod renderer_tests {
                 None,
                 &[(&gpu_skeletal, &skin_matrices, None)],
             );
-            let _ = ctx.device.poll(wgpu::Maintain::wait());
+            let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
 
             // Test SH2-36 Model & Texture Viewer modes: Bone Skeleton + Wireframe + Clay/Normals shaders
             let world_id = [
@@ -237,7 +237,7 @@ mod renderer_tests {
                     &[(&gpu_skeletal, &skin_matrices, None)],
                     &skel_lines,
                 );
-                let _ = ctx.device.poll(wgpu::Maintain::wait());
+                let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
             }
         }
 
@@ -296,7 +296,7 @@ mod renderer_tests {
                 None,
                 &[(&gpu_skeletal, &skin_matrices, None)],
             );
-            let _ = ctx.device.poll(wgpu::Maintain::wait());
+            let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
 
             // Test SH2-36 Model & Texture Viewer modes: Bone Skeleton + Wireframe + Clay/Normals shaders
             let world_id = [
@@ -329,7 +329,7 @@ mod renderer_tests {
                     &[(&gpu_skeletal, &skin_matrices, None)],
                     &skel_lines,
                 );
-                let _ = ctx.device.poll(wgpu::Maintain::wait());
+                let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
             }
         }
 
@@ -343,7 +343,7 @@ mod renderer_tests {
                 ..post::PostUniforms::default()
             });
             ctx.render_gpu_map(&gpu_map);
-            let _ = ctx.device.poll(wgpu::Maintain::wait());
+            let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
         }
 
         // Test SH2-10: Planar YUV420p FMV Cutscene Pipeline & 16x Anisotropic Mipmapped Textures
@@ -362,7 +362,7 @@ mod renderer_tests {
         fmv_pipeline.update_uniforms(&ctx.queue, &fmv_uniforms);
         fmv_pipeline.render(&mut fmv_encoder, &yuv_surface, &ctx.ldr_output_view);
         ctx.queue.submit(std::iter::once(fmv_encoder.finish()));
-        let _ = ctx.device.poll(wgpu::Maintain::wait());
+        let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
 
         // Test mipmapped anisotropic texture bind group creation
         let rgba_64 = vec![180u8; 64 * 64 * 4];
@@ -373,7 +373,7 @@ mod renderer_tests {
             Some("Test 64x64 Mipmapped Anisotropic Texture"),
         );
         ctx.render_scene(Some(&gpu_map), Some(std::slice::from_ref(&mip_bg)), &[]);
-        let _ = ctx.device.poll(wgpu::Maintain::wait());
+        let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
 
         // Test SH2-70 & SH2-72: Multi-pass Opaque/Cutout, Coplanar Decal (depth-biased), and Transparent pipelines
         let mut multi_group_map = create_synthetic_cube_map();
@@ -406,7 +406,7 @@ mod renderer_tests {
 
         ctx.render_gpu_map(&gpu_multi);
         ctx.render_scene(Some(&gpu_multi), Some(&[mip_bg]), &[]);
-        let _ = ctx.device.poll(wgpu::Maintain::wait());
+        let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
 
         // Test SH2-105: Room 312 Sunset ambient tint, Rm 307 Closet darkened preset, and PS2 DoF + Motion Blur GPU compute passes
         ctx.update_spotlight(&light::SpotlightUniforms {
@@ -424,6 +424,6 @@ mod renderer_tests {
             ..post::PostUniforms::default()
         });
         ctx.render_gpu_map(&gpu_multi);
-        let _ = ctx.device.poll(wgpu::Maintain::wait());
+        let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
     }
 }

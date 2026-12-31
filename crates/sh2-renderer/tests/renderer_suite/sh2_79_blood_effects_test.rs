@@ -33,15 +33,15 @@ fn readback_ldr_rgba(ctx: &RenderContext) -> Vec<u8> {
             label: Some("SH2-79 Readback Encoder"),
         });
     encoder.copy_texture_to_buffer(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture: &ctx.ldr_output_texture,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
-        wgpu::ImageCopyBuffer {
+        wgpu::TexelCopyBufferInfo {
             buffer: &readback,
-            layout: wgpu::ImageDataLayout {
+            layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(bytes_per_row),
                 rows_per_image: Some(h),
@@ -57,8 +57,8 @@ fn readback_ldr_rgba(ctx: &RenderContext) -> Vec<u8> {
 
     let slice = readback.slice(..);
     slice.map_async(wgpu::MapMode::Read, |_| {});
-    ctx.device.poll(wgpu::Maintain::Wait);
-    let mapped = slice.get_mapped_range();
+    let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
+    let mapped = slice.get_mapped_range().expect("mapped range");
     let mut out = Vec::with_capacity((w * h * 4) as usize);
     for row in 0..h as usize {
         let start = row * bytes_per_row as usize;

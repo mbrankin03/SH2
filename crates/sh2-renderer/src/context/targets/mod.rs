@@ -82,6 +82,7 @@ impl RenderContext {
             format: scene_depth_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let depth_view = depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let depth_sample_view = depth_texture.create_view(&wgpu::TextureViewDescriptor {
@@ -102,6 +103,7 @@ impl RenderContext {
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let hdr_color_view = hdr_color_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -118,6 +120,7 @@ impl RenderContext {
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let fog_color_view = fog_color_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -133,6 +136,7 @@ impl RenderContext {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let ldr_output_view =
             ldr_output_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -146,6 +150,7 @@ impl RenderContext {
             format: Self::OUTPUT_FORMAT,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let prev_frame_view =
             prev_frame_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -177,6 +182,7 @@ impl RenderContext {
             format: Self::HDR_FORMAT,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         TextureTarget { texture, view }
@@ -202,6 +208,7 @@ impl RenderContext {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let gtao_color_view =
             gtao_color_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -222,6 +229,7 @@ impl RenderContext {
             format: Self::DEPTH_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         TextureTarget { texture, view }
@@ -241,6 +249,7 @@ impl RenderContext {
             format: Self::DEPTH_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         TextureTarget { texture, view }
@@ -268,6 +277,7 @@ impl RenderContext {
             format: shadow::StencilShadowPipeline::STENCIL_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         MirrorStencilDepthTarget {

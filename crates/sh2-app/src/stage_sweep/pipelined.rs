@@ -163,15 +163,15 @@ impl ReadbackRing {
                 });
             ctx.encode_scene_multi_map(&mut enc, draw_items, &[]);
             enc.copy_texture_to_buffer(
-                wgpu::ImageCopyTexture {
+                wgpu::TexelCopyTextureInfo {
                     texture: &ctx.ldr_output_texture,
                     mip_level: 0,
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
                 },
-                wgpu::ImageCopyBuffer {
+                wgpu::TexelCopyBufferInfo {
                     buffer: &self.slots[slot],
-                    layout: wgpu::ImageDataLayout {
+                    layout: wgpu::TexelCopyBufferLayout {
                         offset: 0,
                         bytes_per_row: Some(self.padded_bytes_per_row),
                         rows_per_image: Some(SWEEP_HEIGHT),
@@ -223,12 +223,12 @@ impl ReadbackRing {
         slice.map_async(wgpu::MapMode::Read, move |res| {
             let _ = tx.send(res);
         });
-        ctx.device.poll(wgpu::Maintain::Wait);
+        let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
         rx.recv()
             .map_err(|e| format!("GPU readback channel closed: {e}"))?
             .map_err(|e| format!("GPU readback map_async failed: {e}"))?;
 
-        let mapped = slice.get_mapped_range();
+        let mapped = slice.get_mapped_range().expect("mapped range");
         let mut out = Vec::with_capacity((SWEEP_WIDTH * SWEEP_HEIGHT * 4) as usize);
         let unpadded = self.unpadded_bytes_per_row as usize;
         let padded = self.padded_bytes_per_row as usize;

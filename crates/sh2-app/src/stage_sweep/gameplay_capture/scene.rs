@@ -45,7 +45,7 @@ pub(super) enum ActiveStageScene {
     Outdoor {
         stage_id: u16,
         streamer: OutdoorTileStreamer,
-        pool: GpuOutdoorTilePool,
+        pool: Box<GpuOutdoorTilePool>,
     },
 }
 
@@ -75,7 +75,7 @@ impl ActiveStageScene {
             return Ok(Self::Outdoor {
                 stage_id: snap.stage_id,
                 streamer,
-                pool,
+                pool: Box::new(pool),
             });
         }
 

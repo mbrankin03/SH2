@@ -67,8 +67,8 @@ impl SurfaceBlitter {
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Surface Blit Pipeline Layout"),
-            bind_group_layouts: &[&bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&bind_group_layout)],
+            immediate_size: 0,
         });
 
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -97,19 +97,20 @@ impl SurfaceBlitter {
             },
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache,
         });
 
         // Decode display-space sRGB (`Rgba8Unorm`) -> linear when targeting either an sRGB
         // swapchain (so hardware linear->sRGB is 1:1) OR a linear scRGB `Rgba16Float` HDR
         // swapchain (`SH2-97`, where `color_tint.rgb` carries `paper_white_nits / 80.0`).
-        let ldr_entry_point =
-            if target_format.is_srgb() || target_format == wgpu::TextureFormat::Rgba16Float {
-                "fs_main_srgb_input"
-            } else {
-                "fs_main"
-            };
+        let ldr_entry_point = if target_format.has_srgb_suffix()
+            || target_format == wgpu::TextureFormat::Rgba16Float
+        {
+            "fs_main_srgb_input"
+        } else {
+            "fs_main"
+        };
         let ldr_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Surface LDR Blit Render Pipeline"),
             layout: Some(&pipeline_layout),
@@ -136,7 +137,7 @@ impl SurfaceBlitter {
             },
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache,
         });
 
@@ -258,10 +259,12 @@ impl SurfaceBlitter {
                     load: load_op,
                     store: wgpu::StoreOp::Store,
                 },
+                depth_slice: None,
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
 
         rpass.set_pipeline(&self.pipeline);
@@ -289,10 +292,12 @@ impl SurfaceBlitter {
                     load: load_op,
                     store: wgpu::StoreOp::Store,
                 },
+                depth_slice: None,
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
 
         let (vx, vy, vw, vh) = viewport;
@@ -321,10 +326,12 @@ impl SurfaceBlitter {
                     load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
                     store: wgpu::StoreOp::Store,
                 },
+                depth_slice: None,
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
 
         rpass.set_pipeline(&self.ldr_pipeline);
@@ -351,10 +358,12 @@ impl SurfaceBlitter {
                     load: load_op,
                     store: wgpu::StoreOp::Store,
                 },
+                depth_slice: None,
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
 
         let (vx, vy, vw, vh) = viewport;
@@ -388,10 +397,12 @@ impl SurfaceBlitter {
                     load: load_op,
                     store: wgpu::StoreOp::Store,
                 },
+                depth_slice: None,
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
 
         let (vx, vy, vw, vh) = viewport;

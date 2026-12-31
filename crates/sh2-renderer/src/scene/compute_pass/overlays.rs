@@ -254,10 +254,12 @@ impl RenderContext {
                     load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Store,
                 },
+                depth_slice: None,
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         if particle_count > 0 {
             self.draw_fog_particles_in_pass(&mut rpass, particle_count);
@@ -298,10 +300,12 @@ impl RenderContext {
                     load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Store,
                 },
+                depth_slice: None,
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         if flare_count > 0 {
             self.draw_lens_flare_in_pass(&mut rpass, flare_count);

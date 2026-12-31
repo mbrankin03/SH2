@@ -11,7 +11,7 @@ use sh2_assets::formats::anm::compute_skin_matrices_with_inv_into;
 use sh2_core::ai::creatures::EnemySpecies;
 use sh2_core::collision::CollisionWorld;
 use sh2_core::events::stageparts::MapPartVisibilityFilter;
-use sh2_core::presentation::StaticMapContactBvh;
+use sh2_core::presentation::{CorpseSettleCache, StaticMapContactBvh};
 use sh2_core::{is_enemy_foot_ik_active, FootIkRigSpec, FootIkSolver};
 
 use super::actors::SkinnedEnemyDraw;
@@ -26,63 +26,18 @@ pub(super) struct EnemyPostPoseGate {
     pub is_grappling: bool,
     pub is_crawling: bool,
     pub cutscene_active: bool,
+    pub anim_clip_finished_or_static: bool,
 }
 
-/// Applies analytical 2-bone Foot IK strictly to renderer-facing `slot` buffers for upright
-/// living bipeds (`nse`, `xoo`, `mkn`). Leaves `EnemyActor::world_bone_matrices` untouched.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn apply_enemy_foot_ik_post_writeback(
-    enabled: bool,
-    gate: EnemyPostPoseGate,
+/// Uploads a modified presentation-only `pose_scratch` into renderer-facing `slot` buffers
+/// without ever writing back into `EnemyActor::world_bone_matrices`.
+fn upload_pose_to_slot(
     world_mat: [[f32; 4]; 4],
-    ik_dt: f32,
-    collision_world: &CollisionWorld,
-    static_bvh: Option<&StaticMapContactBvh>,
-    vis_filter: Option<&MapPartVisibilityFilter>,
-    parents: &[u8],
     inv_initial_matrices: &[[[f32; 4]; 4]],
-    base_pose_local: &[[[f32; 4]; 4]],
-    pose_scratch: &mut Vec<[[f32; 4]; 4]>,
+    pose_scratch: &[[[f32; 4]; 4]],
     skin_scratch: &mut Vec<[[f32; 4]; 4]>,
-    solvers: &mut HashMap<u32, FootIkSolver>,
     slot: &mut SkinnedEnemyDraw,
 ) {
-    if gate.cutscene_active
-        || !is_enemy_foot_ik_active(
-            enabled,
-            gate.species,
-            gate.is_dead,
-            gate.is_downed,
-            gate.is_grappling,
-            gate.is_crawling,
-        )
-    {
-        if enabled {
-            solvers.remove(&gate.enemy_id);
-        }
-        return;
-    }
-    let Some(rig) = FootIkRigSpec::for_enemy_species(gate.species) else {
-        return;
-    };
-
-    pose_scratch.clear();
-    pose_scratch.extend_from_slice(base_pose_local);
-
-    let solver = solvers
-        .entry(gate.enemy_id)
-        .or_insert_with(|| FootIkSolver::with_rig(rig));
-    solver.solve_into_world_with_bvh(
-        collision_world,
-        static_bvh,
-        vis_filter,
-        slot.pos,
-        slot.yaw,
-        ik_dt,
-        parents,
-        pose_scratch,
-    );
-
     compute_skin_matrices_with_inv_into(pose_scratch, inv_initial_matrices, skin_scratch);
     slot.skin_matrices.clear();
     for m_skin in skin_scratch.iter() {
@@ -106,6 +61,109 @@ pub(super) fn apply_enemy_foot_ik_post_writeback(
         slot.world_bone_matrices
             .push((world_col * local_col).to_cols_array_2d());
     }
+}
+
+/// Applies Phase 1 presentation-only post-writeback modifiers (`SH2-517` upright biped Foot IK
+/// and `SH2-518` 3-point corpse ground-normal & height settling). Strictly leaves
+/// `EnemyActor::world_bone_matrices` untouched and skips/evicts during cutscenes.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn apply_enemy_post_pose_modifiers(
+    enabled: bool,
+    gate: EnemyPostPoseGate,
+    world_mat: [[f32; 4]; 4],
+    post_pose_dt: f32,
+    collision_world: &CollisionWorld,
+    static_bvh: Option<&StaticMapContactBvh>,
+    vis_filter: Option<&MapPartVisibilityFilter>,
+    parents: &[u8],
+    inv_initial_matrices: &[[[f32; 4]; 4]],
+    base_pose_local: &[[[f32; 4]; 4]],
+    pose_scratch: &mut Vec<[[f32; 4]; 4]>,
+    skin_scratch: &mut Vec<[[f32; 4]; 4]>,
+    foot_ik_solvers: &mut HashMap<u32, FootIkSolver>,
+    corpse_settle_cache: &mut CorpseSettleCache,
+    slot: &mut SkinnedEnemyDraw,
+) {
+    if !enabled {
+        return;
+    }
+    if gate.cutscene_active {
+        foot_ik_solvers.remove(&gate.enemy_id);
+        corpse_settle_cache.remove(gate.enemy_id);
+        return;
+    }
+
+    if gate.is_dead {
+        foot_ik_solvers.remove(&gate.enemy_id);
+        pose_scratch.clear();
+        pose_scratch.extend_from_slice(base_pose_local);
+        let modified = corpse_settle_cache.apply_if_eligible(
+            enabled,
+            gate.enemy_id,
+            gate.species,
+            gate.is_dead,
+            gate.is_downed,
+            gate.anim_clip_finished_or_static,
+            collision_world,
+            static_bvh,
+            vis_filter,
+            slot.pos,
+            slot.yaw,
+            post_pose_dt,
+            pose_scratch,
+        );
+        if modified {
+            upload_pose_to_slot(
+                world_mat,
+                inv_initial_matrices,
+                pose_scratch,
+                skin_scratch,
+                slot,
+            );
+        }
+        return;
+    }
+
+    corpse_settle_cache.remove(gate.enemy_id);
+    if !is_enemy_foot_ik_active(
+        enabled,
+        gate.species,
+        gate.is_dead,
+        gate.is_downed,
+        gate.is_grappling,
+        gate.is_crawling,
+    ) {
+        foot_ik_solvers.remove(&gate.enemy_id);
+        return;
+    }
+    let Some(rig) = FootIkRigSpec::for_enemy_species(gate.species) else {
+        return;
+    };
+
+    pose_scratch.clear();
+    pose_scratch.extend_from_slice(base_pose_local);
+
+    let solver = foot_ik_solvers
+        .entry(gate.enemy_id)
+        .or_insert_with(|| FootIkSolver::with_rig(rig));
+    solver.solve_into_world_with_bvh(
+        collision_world,
+        static_bvh,
+        vis_filter,
+        slot.pos,
+        slot.yaw,
+        post_pose_dt,
+        parents,
+        pose_scratch,
+    );
+
+    upload_pose_to_slot(
+        world_mat,
+        inv_initial_matrices,
+        pose_scratch,
+        skin_scratch,
+        slot,
+    );
 }
 
 #[cfg(test)]
@@ -168,8 +226,9 @@ mod tests {
         let mut pose_scratch = Vec::new();
         let mut skin_scratch = Vec::new();
         let mut solvers = HashMap::new();
+        let mut corpses = CorpseSettleCache::new();
 
-        apply_enemy_foot_ik_post_writeback(
+        apply_enemy_post_pose_modifiers(
             true,
             EnemyPostPoseGate {
                 enemy_id: 42,
@@ -179,6 +238,7 @@ mod tests {
                 is_grappling: false,
                 is_crawling: false,
                 cutscene_active: false,
+                anim_clip_finished_or_static: false,
             },
             world_mat,
             1.0,
@@ -191,6 +251,7 @@ mod tests {
             &mut pose_scratch,
             &mut skin_scratch,
             &mut solvers,
+            &mut corpses,
             &mut slot,
         );
         assert!(solvers.contains_key(&42));
@@ -204,7 +265,7 @@ mod tests {
             "renderer slot must receive Foot IK adjustment"
         );
 
-        // Down, dead, grapple, non-upright (`Fall`/`Fall2`/`Event`), and cutscene all evict solver.
+        // Down, grapple, non-upright (`Fall`/`Fall2`/`Event`), and cutscene all evict solver.
         for bad_gate in [
             EnemyPostPoseGate {
                 enemy_id: 42,
@@ -214,15 +275,7 @@ mod tests {
                 is_grappling: false,
                 is_crawling: false,
                 cutscene_active: false,
-            },
-            EnemyPostPoseGate {
-                enemy_id: 42,
-                species: EnemySpecies::Nurse,
-                is_dead: true,
-                is_downed: false,
-                is_grappling: false,
-                is_crawling: false,
-                cutscene_active: false,
+                anim_clip_finished_or_static: true,
             },
             EnemyPostPoseGate {
                 enemy_id: 42,
@@ -232,6 +285,7 @@ mod tests {
                 is_grappling: true,
                 is_crawling: false,
                 cutscene_active: false,
+                anim_clip_finished_or_static: false,
             },
             EnemyPostPoseGate {
                 enemy_id: 42,
@@ -241,6 +295,7 @@ mod tests {
                 is_grappling: false,
                 is_crawling: true,
                 cutscene_active: false,
+                anim_clip_finished_or_static: false,
             },
             EnemyPostPoseGate {
                 enemy_id: 42,
@@ -250,6 +305,7 @@ mod tests {
                 is_grappling: false,
                 is_crawling: false,
                 cutscene_active: true,
+                anim_clip_finished_or_static: false,
             },
         ] {
             solvers.insert(42, FootIkSolver::with_rig(FootIkRigSpec::NSE));
@@ -261,7 +317,7 @@ mod tests {
                 skin_matrices: Vec::new(),
                 world_bone_matrices: slot_before.clone(),
             };
-            apply_enemy_foot_ik_post_writeback(
+            apply_enemy_post_pose_modifiers(
                 true,
                 bad_gate,
                 world_mat,
@@ -275,10 +331,51 @@ mod tests {
                 &mut pose_scratch,
                 &mut skin_scratch,
                 &mut solvers,
+                &mut corpses,
                 &mut unchanged_slot,
             );
             assert!(!solvers.contains_key(&42));
             assert_eq!(unchanged_slot.world_bone_matrices, slot_before);
         }
+
+        // Dead static pose evicts Foot IK solver and populates corpse settle cache without touching actor pose.
+        solvers.insert(42, FootIkSolver::with_rig(FootIkRigSpec::NSE));
+        let mut dead_slot = SkinnedEnemyDraw {
+            enemy_id: 42,
+            species: EnemySpecies::Nurse,
+            pos: glam::Vec3::ZERO,
+            yaw: 0.0,
+            skin_matrices: Vec::new(),
+            world_bone_matrices: slot_before.clone(),
+        };
+        apply_enemy_post_pose_modifiers(
+            true,
+            EnemyPostPoseGate {
+                enemy_id: 42,
+                species: EnemySpecies::Nurse,
+                is_dead: true,
+                is_downed: false,
+                is_grappling: false,
+                is_crawling: false,
+                cutscene_active: false,
+                anim_clip_finished_or_static: true,
+            },
+            world_mat,
+            1.0 / 60.0,
+            &world,
+            None,
+            None,
+            &mdl.parents,
+            &mdl.inv_initial_matrices,
+            &base_pose,
+            &mut pose_scratch,
+            &mut skin_scratch,
+            &mut solvers,
+            &mut corpses,
+            &mut dead_slot,
+        );
+        assert!(!solvers.contains_key(&42));
+        assert!(corpses.get(42).is_some());
+        assert_eq!(base_pose, actor_bones_before);
     }
 }

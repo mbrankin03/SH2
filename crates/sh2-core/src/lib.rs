@@ -253,8 +253,9 @@ pub use modern_camera::{
 };
 pub use oled_care::OledCareState;
 pub use presentation::{
-    needs_static_contact_bvh, Aabb, BvhNode, BvhStats, ContactBvhConfig, ContactHit,
-    StaticMapContactBvh, TriMeta,
+    is_corpse_settle_eligible, needs_static_contact_bvh, visibility_filter_fingerprint, Aabb,
+    BvhNode, BvhStats, ContactBvhConfig, ContactHit, CorpseAnchorSpec, CorpseSettleCache,
+    CorpseSettleEntry, StaticMapContactBvh, TriMeta,
 };
 pub use room_loader::{
     default_room_id_for_stage, resolve_room_id_for_stage_or_override, stage_room_descriptor,

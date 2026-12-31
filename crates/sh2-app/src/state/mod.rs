@@ -143,6 +143,8 @@ pub(crate) struct AppState {
     pub active_map_visibility_filter: Option<sh2_core::events::stageparts::MapPartVisibilityFilter>,
     /// Per-enemy upright biped Foot IK solvers keyed by `enemy_id` (empty when disabled, `SH2-517`).
     pub enemy_foot_ik_solvers: HashMap<u32, sh2_core::FootIkSolver>,
+    /// Per-enemy cached 3-point corpse ground-settling transforms keyed by `enemy_id` (`SH2-518`).
+    pub enemy_corpse_settle_cache: sh2_core::presentation::CorpseSettleCache,
     /// Scratch buffer holding post-writeback enemy pose matrices for presentation-only layers (`SH2-517`).
     pub enemy_pose_ik_scratch: Vec<[[f32; 4]; 4]>,
     /// Multi-tile outdoor `.map` + `.cld` background streaming pool (`SH2-183`).

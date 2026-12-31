@@ -246,8 +246,7 @@ pub(crate) fn apply_prepared_room_load(
     }
     state.active_map_visibility_filter = None;
     state.last_map_geo_vis_key = None;
-    state.enemy_foot_ik_solvers.clear();
-    state.enemy_pose_ik_scratch.clear();
+    state.clear_enemy_post_pose_caches();
     // Defer outdoor primary tile registration into `seed_prepared_tile` below so `OutdoorTextureCache`
     // owns and deduplicates all initial `2×2` outdoor tile textures immediately (`SH2-456`).
     let mut deferred_outdoor_primary: Option<PreparedMapAssets> = None;

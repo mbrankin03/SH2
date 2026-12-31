@@ -13,8 +13,9 @@ use sh2_renderer::fog::FogUniforms;
 use sh2_renderer::light::{SpotlightUniforms, PS2_DEFAULT_FLASHLIGHT_FAR_MM};
 use sh2_renderer::post::PS2_DEFAULT_DAY_CLEAR_RGBA;
 use sh2_renderer::{
-    prepare_4k_map_normal_cpu, prepare_map_texture_from_map_tex_with_policy, MapCutoutMipPolicy,
-    PreparedGpuTexture, RenderContext,
+    classify_map_texture_uv_layout, prepare_4k_map_normal_cpu_for_layout,
+    prepare_map_texture_from_map_tex_with_policy, MapCutoutMipPolicy, PreparedGpuTexture,
+    RenderContext,
 };
 
 use super::allowlist::filter_allowlisted_anomalies_for_mode;
@@ -125,7 +126,8 @@ pub(crate) fn prepare_materials_cpu(
     let cutout_policy = MapCutoutMipPolicy::for_4k_albedo(enhanced_4k);
     for mat in &map.materials {
         let tid = u32::from(mat.texture_id);
-        let (wrap_u, wrap_v) = map.texture_uv_wrap_axes(tid);
+        let uv_analysis = classify_map_texture_uv_layout(map, tid);
+        let (wrap_u, wrap_v) = (uv_analysis.wrap_u, uv_analysis.wrap_v);
         let is_packed_atlas = !wrap_u && !wrap_v;
         let item = map.textures.get(&tid).and_then(|tex| {
             let prepared = prepare_map_texture_from_map_tex_with_policy(
@@ -135,7 +137,13 @@ pub(crate) fn prepare_materials_cpu(
                 cutout_policy,
             )?;
             let norm_prep = if enhanced_4k {
-                prepare_4k_map_normal_cpu(loader, tid, false, supports_bc, is_packed_atlas)
+                prepare_4k_map_normal_cpu_for_layout(
+                    loader,
+                    tid,
+                    false,
+                    supports_bc,
+                    uv_analysis.layout,
+                )
             } else {
                 None
             };

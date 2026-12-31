@@ -30,6 +30,9 @@ pub(crate) struct OutdoorTextureKey {
     /// `MXL = 0` and `sh2pc.exe` `FUN_00457200`/`004590c0`/`0045aaa0` `Levels = 1`) never share a
     /// full-mip anisotropic GPU texture surface with a wrapping tile (`SH2-257`, `SH2-315`).
     pub is_packed_atlas: bool,
+    /// `true` when whole-atlas 4K PBR normal maps are suppressed (`MultiSubRectPacked`, `SH2-511`);
+    /// normalized to `false` whenever `!texture_quality.uses_pbr_normals()`.
+    pub suppress_normal: bool,
 }
 
 impl OutdoorTextureKey {
@@ -49,7 +52,15 @@ impl OutdoorTextureKey {
             enable_sh2ee_world_fixes: matches!(texture_quality, WorldTextureQuality::OriginalPs2)
                 && enable_sh2ee_world_fixes,
             is_packed_atlas,
+            suppress_normal: texture_quality.uses_pbr_normals() && is_packed_atlas,
         }
+    }
+
+    #[inline]
+    #[must_use]
+    pub(crate) const fn with_suppress_normal(mut self, suppress_normal: bool) -> Self {
+        self.suppress_normal = self.texture_quality.uses_pbr_normals() && suppress_normal;
+        self
     }
 }
 
@@ -222,7 +233,8 @@ impl OutdoorTextureCache {
                 texture_quality,
                 enable_sh2ee_world_fixes,
                 is_packed_atlas,
-            );
+            )
+            .with_suppress_normal(pt.suppress_normal);
             let label = format!("Outdoor Tile {} Texture {}", map.name, pt.tex_id);
             let resolved = match &pt.payload {
                 super::loader::TileTexturePayload::Prepared { diffuse, normal } => {
@@ -240,14 +252,16 @@ impl OutdoorTextureCache {
                     .get_if_resident(render_ctx, key, pt.wrap_u, pt.wrap_v, Some(&label))
                     .or_else(|| {
                         let raw_tex = map.textures.remove(&pt.tex_id)?;
-                        let (diffuse, normal) = super::loader::prepare_single_tile_texture_cpu(
-                            texture_loader,
-                            raw_tex,
-                            pt.tex_id,
-                            texture_quality,
-                            supports_bc,
-                            is_packed_atlas,
-                        )?;
+                        let (diffuse, normal) =
+                            super::loader::prepare_single_tile_texture_cpu_with_normal_flag(
+                                texture_loader,
+                                raw_tex,
+                                pt.tex_id,
+                                texture_quality,
+                                supports_bc,
+                                is_packed_atlas,
+                                pt.suppress_normal,
+                            )?;
                         Some(self.get_or_upload(
                             render_ctx,
                             key,

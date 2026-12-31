@@ -23,7 +23,7 @@ fn test_options_tab_switching_and_editing() {
     menu.navigate_vertical(1); // Advanced Options
     assert!(menu.enter_submenu());
     assert_eq!(menu.active_tab, OptionsTab::Video);
-    assert_eq!(menu.item_count(), 47);
+    assert_eq!(menu.item_count(), 48);
 
     // Verify Low-Latency Pacing toggle (index 4, `SH2-329`: default OFF)
     menu.selected_index = 4;

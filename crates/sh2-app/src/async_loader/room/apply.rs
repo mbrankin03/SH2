@@ -7,9 +7,9 @@ use sh2_core::collision::CollisionWorld;
 use sh2_core::config::WorldTextureQuality;
 use sh2_core::scenario::PlayableCharacter;
 use sh2_renderer::{
-    extract_indoor_area_prefix, prepare_4k_map_normal_cpu,
-    prepare_map_texture_from_map_tex_with_policy, GpuMap, IndoorMapTextureCache,
-    IndoorMapTextureKey, MapCutoutMipPolicy, RenderContext, SeedTileTexture,
+    classify_map_texture_uv_layout, extract_indoor_area_prefix,
+    prepare_4k_map_normal_cpu_for_layout, prepare_map_texture_from_map_tex_with_policy, GpuMap,
+    IndoorMapTextureCache, IndoorMapTextureKey, MapCutoutMipPolicy, RenderContext, SeedTileTexture,
 };
 
 use crate::assets::{find_cld_file_for_room, MapTierAssets, PreparedMapAssets};
@@ -27,15 +27,13 @@ fn into_seed_tile_textures(
     let seed_textures = prep
         .prepared_textures
         .into_iter()
-        .map(|entry| {
-            let (wrap_u, wrap_v) = map.texture_uv_wrap_axes(entry.tex_id);
-            SeedTileTexture {
-                tex_id: entry.tex_id,
-                wrap_u,
-                wrap_v,
-                diffuse: entry.diffuse,
-                normal: entry.normal,
-            }
+        .map(|entry| SeedTileTexture {
+            tex_id: entry.tex_id,
+            wrap_u: entry.wrap_u,
+            wrap_v: entry.wrap_v,
+            suppress_normal: entry.uv_layout.suppresses_whole_atlas_normal(),
+            diffuse: entry.diffuse,
+            normal: entry.normal,
         })
         .collect();
     (map, seed_textures)
@@ -54,9 +52,9 @@ fn upload_prepared_map_with_indoor_cache(
     let mut tex_bg_cache: HashMap<u32, Arc<wgpu::BindGroup>> =
         HashMap::with_capacity(prep.map_file.materials.len());
 
-    // Upload freshly CPU-prepared textures into the bounded indoor cache.
+    // Upload freshly CPU-prepared textures into the bounded indoor cache using precomputed UV layout.
     for entry in &prep.prepared_textures {
-        let (wrap_u, wrap_v) = prep.map_file.texture_uv_wrap_axes(entry.tex_id);
+        let (wrap_u, wrap_v) = (entry.wrap_u, entry.wrap_v);
         let is_packed_atlas = !wrap_u && !wrap_v;
         let key = IndoorMapTextureKey::new(
             area_prefix,
@@ -64,7 +62,8 @@ fn upload_prepared_map_with_indoor_cache(
             quality,
             enable_sh2ee_world_fixes,
             is_packed_atlas,
-        );
+        )
+        .with_suppress_normal(entry.uv_layout.suppresses_whole_atlas_normal());
         let label = format!(
             "Indoor {} Material {} Texture {}",
             prep.map_file.name, entry.m_idx, entry.tex_id
@@ -94,7 +93,8 @@ fn upload_prepared_map_with_indoor_cache(
             .collect()
     };
     for tid in unique_tids {
-        let (wrap_u, wrap_v) = prep.map_file.texture_uv_wrap_axes(tid);
+        let uv_analysis = classify_map_texture_uv_layout(&prep.map_file, tid);
+        let (wrap_u, wrap_v) = (uv_analysis.wrap_u, uv_analysis.wrap_v);
         let is_packed_atlas = !wrap_u && !wrap_v;
         let key = IndoorMapTextureKey::new(
             area_prefix,
@@ -102,7 +102,8 @@ fn upload_prepared_map_with_indoor_cache(
             quality,
             enable_sh2ee_world_fixes,
             is_packed_atlas,
-        );
+        )
+        .with_suppress_normal(uv_analysis.layout.suppresses_whole_atlas_normal());
         let label = format!("Indoor {} Texture {tid}", prep.map_file.name);
         if let Some((_, bg)) = cache.get_if_cached(render_ctx, &key, wrap_u, wrap_v, Some(&label)) {
             tex_bg_cache.insert(tid, bg);
@@ -124,12 +125,12 @@ fn upload_prepared_map_with_indoor_cache(
                             resolver.sh2e_dir,
                         )
                     });
-                    prepare_4k_map_normal_cpu(
+                    prepare_4k_map_normal_cpu_for_layout(
                         tl,
                         tid,
                         quality.prefers_neural_pbr(),
                         supports_bc,
-                        is_packed_atlas,
+                        uv_analysis.layout,
                     )
                 } else {
                     None

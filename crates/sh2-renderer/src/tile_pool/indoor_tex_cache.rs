@@ -42,6 +42,9 @@ pub struct IndoorMapTextureKey {
     pub enable_sh2ee_world_fixes: bool,
     /// `true` when `!wrap_u && !wrap_v` so single-level packed atlases stay isolated (`SH2-315`).
     pub is_packed_atlas: bool,
+    /// `true` when whole-atlas 4K PBR normal maps are suppressed (`MultiSubRectPacked`, `SH2-511`);
+    /// normalized to `false` whenever `!texture_quality.uses_pbr_normals()`.
+    pub suppress_normal: bool,
 }
 
 impl IndoorMapTextureKey {
@@ -61,7 +64,16 @@ impl IndoorMapTextureKey {
             enable_sh2ee_world_fixes: matches!(texture_quality, WorldTextureQuality::OriginalPs2)
                 && enable_sh2ee_world_fixes,
             is_packed_atlas,
+            suppress_normal: texture_quality.uses_pbr_normals() && is_packed_atlas,
         }
+    }
+
+    /// Sets the UV-island-classified whole-atlas normal suppression flag (`SH2-511`), normalized
+    /// to `false` when `!self.texture_quality.uses_pbr_normals()`.
+    #[must_use]
+    pub const fn with_suppress_normal(mut self, suppress_normal: bool) -> Self {
+        self.suppress_normal = self.texture_quality.uses_pbr_normals() && suppress_normal;
+        self
     }
 }
 

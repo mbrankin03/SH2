@@ -135,6 +135,12 @@ pub struct VideoOptions {
     /// Disabled (`false`) in `Ps2Authentic` and `Sh2ee`; enabled (`true`) in `NativeEnhanced`.
     #[serde(default)]
     pub clustered_lighting: bool,
+    /// Decouple baked PS2 per-vertex radiance (`v5 * c22`) on `.map` modes `{4, 5, 7}` while
+    /// keeping `c26` intact on modes `{1, 2, 6}` (`native-upgrade`, `SH2-511`; `SH2-231` Path
+    /// Tracing foundation). Strictly `false` by default and in `Ps2Authentic`, `Sh2ee`, and
+    /// `NativeEnhanced`.
+    #[serde(default)]
+    pub decouple_baked_vertex_lighting: bool,
     /// Pre-grain morphological SMAA 1x (`SH2-86`) or hardware 4x/8x MSAA + A2C (`SH2-433`).
     /// `Off` in `Ps2Authentic` and `Sh2ee`; `Msaa4x` in `NativeEnhanced` (`SH2-486`).
     #[serde(default)]
@@ -262,6 +268,7 @@ impl Default for VideoOptions {
             modern_camera_fog_compensation: false,
             contact_gtao: false,
             clustered_lighting: false,
+            decouple_baked_vertex_lighting: false,
             anti_aliasing: AntiAliasingMode::default(),
             film_grain_style: FilmGrainStyle::default(),
             hdr_output: false,

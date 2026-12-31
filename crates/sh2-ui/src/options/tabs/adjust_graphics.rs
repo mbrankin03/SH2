@@ -191,6 +191,9 @@ impl OptionsMenu {
             46 => {
                 v.seamless_door_streaming = !v.seamless_door_streaming;
             }
+            47 => {
+                v.decouple_baked_vertex_lighting = !v.decouple_baked_vertex_lighting;
+            }
             _ => return Some(OptionsSoundCue::None),
         }
         None

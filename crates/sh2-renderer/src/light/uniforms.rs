@@ -253,7 +253,9 @@ pub struct SpotlightUniforms {
     /// - `z`: `is_reflected_clustered` (`1.0` when a `Reverse_Light` `0x0012ff30` reflected actor
     ///   runs under Clustered Forward+ so `skinning_helpers.wgsl` skips unmirrored
     ///   `CHARACTER_ONLY` cluster lights and consumes mirrored `point_positions` instead; `0.0` otherwise).
-    /// - `w`: reserved `0.0`.
+    /// - `w`: `decouple_baked_v5` (`1.0` bypasses baked per-vertex `v5 * c22` on BG `.map` modes
+    ///   `4/5/7` while keeping `c26` intact on modes `1/2/6`, `SH2-511`; strictly `0.0` in
+    ///   `Ps2Authentic`, `Sh2ee`, and default `NativeEnhanced`; unused by `skeletal_light_buffer`).
     pub char_light_flags: [f32; 4],
 }
 
@@ -485,6 +487,14 @@ impl SpotlightUniforms {
     #[inline]
     pub fn set_primary_spot_prescaled_2x(&mut self, prescaled: bool) {
         self.map_vertex_ambient_c22[3] = if prescaled { 1.0 } else { 0.0 };
+    }
+
+    /// Enables or disables BG-only baked per-vertex radiance (`v5 * c22`) decoupling on `.map`
+    /// modes `{4, 5, 7}` via `char_light_flags[3]` (`SH2-511`; leaves `[2]` free for `SH2-513`).
+    /// Strictly `false` in `Ps2Authentic`, `Sh2ee`, and default `NativeEnhanced`.
+    #[inline]
+    pub fn set_decouple_baked_vertex_lighting(&mut self, enabled: bool) {
+        self.char_light_flags[3] = if enabled { 1.0 } else { 0.0 };
     }
 
     /// Enables or disables SH2:EE `HalogenLightFix` (`Patches/LightingPatch.cpp`,

@@ -11,7 +11,7 @@ use sh2_core::config::{AppConfig, EnhancedPreset};
 fn video_tab_row_46_defaults_off_toggles_and_respects_presets_and_low_ram() {
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Video;
-    assert_eq!(menu.item_count(), 47);
+    assert_eq!(menu.item_count(), 48);
     assert_eq!(
         menu.item_display(46),
         Some(("Seamless Door Streaming", Cow::Borrowed("OFF (PS2 Fade)")))

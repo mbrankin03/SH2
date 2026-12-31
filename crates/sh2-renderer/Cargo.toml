@@ -13,6 +13,8 @@ sh2-assets = { workspace = true }
 sh2-debug = { workspace = true, default-features = false }
 wgpu = { workspace = true }
 bytemuck = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }
 tracing = { workspace = true }

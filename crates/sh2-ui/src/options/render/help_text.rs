@@ -110,6 +110,9 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Video, "FMV Sharpening") => {
             "CAS sharpening over enhanced FMVs (OFF on 2001 PC / PS2 1:1)"
         }
+        (OptionsTab::Video, "Decouple Baked Map Lighting") => {
+            "Bypass baked PS2 v5 radiance on modes 4/5/7 (PT prep) vs PS2 1:1"
+        }
         (OptionsTab::Video, "Cutscene Framing") => {
             "Cutscene framing: 4:3 Pillarbox (PS2 1:1), SH2:EE Zoom, or Hor+ Cull"
         }

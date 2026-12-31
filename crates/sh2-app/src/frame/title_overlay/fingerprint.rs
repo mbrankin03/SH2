@@ -24,6 +24,7 @@ fn hash_pulsing_title_common(
 ) {
     h.write_usize(inp.rast_vp.0);
     h.write_usize(inp.rast_vp.1);
+    h.write_u8(inp.title_sm.ui_layout_mode as u8);
     h.write_f32(inp.ui_vp.0);
     h.write_f32(inp.ui_vp.1);
     h.write_f32(inp.ui_vp.2);
@@ -79,6 +80,7 @@ pub(super) fn compute_title_overlay_fingerprint(
                 inp.options_menu,
                 inp.rast_vp,
             ));
+            h.write_u8(sm.ui_layout_mode as u8);
             h.write_f32(inp.ui_vp.0);
             h.write_f32(inp.ui_vp.1);
             h.write_f32(inp.ui_vp.2);
@@ -89,6 +91,7 @@ pub(super) fn compute_title_overlay_fingerprint(
             let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x5449_544C_4554_524D);
             h.write_usize(inp.rast_vp.0);
             h.write_usize(inp.rast_vp.1);
+            h.write_u8(sm.ui_layout_mode as u8);
             h.write_usize(sm.test_room_index);
             h.write_f32(inp.ui_vp.0);
             h.write_f32(inp.ui_vp.1);
@@ -100,6 +103,7 @@ pub(super) fn compute_title_overlay_fingerprint(
             let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x5449_544C_4543_5244);
             h.write_usize(inp.rast_vp.0);
             h.write_usize(inp.rast_vp.1);
+            h.write_u8(sm.ui_layout_mode as u8);
             h.write_usize(sm.credits_menu_index);
             h.write_bool(sm.sh2ee_credits_available);
             h.write_bool(sm.vsr_4k_credits_available);
@@ -119,6 +123,7 @@ pub(super) fn compute_title_overlay_fingerprint(
             let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x5449_544C_4545_5854);
             h.write_usize(inp.rast_vp.0);
             h.write_usize(inp.rast_vp.1);
+            h.write_u8(sm.ui_layout_mode as u8);
             h.write_usize(sm.exit_confirm_index);
             h.write_f32(inp.ui_vp.0);
             h.write_f32(inp.ui_vp.1);
@@ -182,5 +187,10 @@ mod tests {
         sm.elapsed_timer = 1.5;
         let fp_e2 = compute_title_overlay_fingerprint(&make_input(&sm, &opts, true));
         assert_eq!(fp_e1, fp_e2);
+
+        // Changing `ui_layout_mode` invalidates cached title overlays immediately (`SH2-512`).
+        sm.ui_layout_mode = sh2_ui::layout::UiAspectLayoutMode::ResponsiveWidescreen;
+        let fp_wide = compute_title_overlay_fingerprint(&make_input(&sm, &opts, true));
+        assert_ne!(fp_e2, fp_wide);
     }
 }

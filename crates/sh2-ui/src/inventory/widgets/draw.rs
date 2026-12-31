@@ -123,27 +123,67 @@ pub fn draw_look_zanzo_anchored(
     prev_rect_512: [f32; 4],
     cur_rect_512: [f32; 4],
 ) {
-    let moved = prev_rect_512
+    let f = anchor.horiz_factor();
+    draw_look_zanzo_transition(rasterizer, c, f, prev_rect_512, f, cur_rect_512);
+}
+
+/// Cross-anchor variant of [`draw_look_zanzo`] projecting `prev_rect_512` at `prev_anchor_t` and
+/// `cur_rect_512` at `cur_anchor_t` (`-1.0` = `Left`, `0.0` = `Center`, `+1.0` = `Right`) so motion
+/// trails remain attached to the origin widget during `ResponsiveWidescreen` focus transitions
+/// (`SH2-512`). Collapses identically to `4:3` in `Authentic4x3Pillarbox`.
+pub fn draw_look_zanzo_transition(
+    rasterizer: &mut TextRasterizer,
+    c: Ps2Canvas,
+    prev_anchor_t: f32,
+    prev_rect_512: [f32; 4],
+    cur_anchor_t: f32,
+    cur_rect_512: [f32; 4],
+) {
+    let p_corners = [
+        (
+            c.layout.anchor_x_factor(prev_anchor_t, prev_rect_512[0]),
+            c.y(prev_rect_512[1]),
+        ),
+        (
+            c.layout.anchor_x_factor(prev_anchor_t, prev_rect_512[2]),
+            c.y(prev_rect_512[1]),
+        ),
+        (
+            c.layout.anchor_x_factor(prev_anchor_t, prev_rect_512[2]),
+            c.y(prev_rect_512[3]),
+        ),
+        (
+            c.layout.anchor_x_factor(prev_anchor_t, prev_rect_512[0]),
+            c.y(prev_rect_512[3]),
+        ),
+    ];
+    let c_corners = [
+        (
+            c.layout.anchor_x_factor(cur_anchor_t, cur_rect_512[0]),
+            c.y(cur_rect_512[1]),
+        ),
+        (
+            c.layout.anchor_x_factor(cur_anchor_t, cur_rect_512[2]),
+            c.y(cur_rect_512[1]),
+        ),
+        (
+            c.layout.anchor_x_factor(cur_anchor_t, cur_rect_512[2]),
+            c.y(cur_rect_512[3]),
+        ),
+        (
+            c.layout.anchor_x_factor(cur_anchor_t, cur_rect_512[0]),
+            c.y(cur_rect_512[3]),
+        ),
+    ];
+    let moved = p_corners
         .iter()
-        .zip(cur_rect_512.iter())
-        .any(|(a, b)| (a - b).abs() > 0.5);
+        .zip(c_corners.iter())
+        .any(|(a, b)| (a.0 - b.0).abs() > 0.5 || (a.1 - b.1).abs() > 0.5);
     if !moved {
         return;
     }
     // Exact `look_zanzo` (`0x001daab0:3622`): `0xf06030` (ABGR) -> `RGB(0x30, 0x60, 0xf0)`, translucent alpha.
     let trail_color = [0x30, 0x60, 0xf0, 48];
-    let p_corners = [
-        (c.anchor_x(anchor, prev_rect_512[0]), c.y(prev_rect_512[1])),
-        (c.anchor_x(anchor, prev_rect_512[2]), c.y(prev_rect_512[1])),
-        (c.anchor_x(anchor, prev_rect_512[2]), c.y(prev_rect_512[3])),
-        (c.anchor_x(anchor, prev_rect_512[0]), c.y(prev_rect_512[3])),
-    ];
-    let c_corners = [
-        (c.anchor_x(anchor, cur_rect_512[0]), c.y(cur_rect_512[1])),
-        (c.anchor_x(anchor, cur_rect_512[2]), c.y(cur_rect_512[1])),
-        (c.anchor_x(anchor, cur_rect_512[2]), c.y(cur_rect_512[3])),
-        (c.anchor_x(anchor, cur_rect_512[0]), c.y(cur_rect_512[3])),
-    ];
     // 4 `look_zanzo` calls (`otn_itemmain.c:381-384`), each emitting a 4-vertex `TRISTRIP`
     // `(p[e], p[(e+1)%4], c[e], c[(e+1)%4])` = 2 filled triangles per edge.
     for edge in 0..4 {

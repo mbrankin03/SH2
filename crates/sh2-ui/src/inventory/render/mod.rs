@@ -223,6 +223,8 @@ pub fn inventory_render_fingerprint_with_fade(
     for v in screen.prev_focus_rect {
         h.write_f32(v);
     }
+    h.write_f32(screen.focus_anchor_t);
+    h.write_f32(screen.prev_focus_anchor_t);
     if include_fade_scrim {
         h.write_f32(screen.screen_fade_alpha);
     }

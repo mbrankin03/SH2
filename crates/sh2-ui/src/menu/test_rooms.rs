@@ -295,7 +295,7 @@ pub fn draw_test_rooms_screen(sm: &TitleStateMachine, font: &AtlasFont, rast: &m
             .map(|(x, y)| {
                 (
                     (vp.x_offset + x * scale_x).round() as i32,
-                    (y * scale_y).round() as i32,
+                    vp_u.y(*y).round() as i32,
                 )
             })
             .collect()
@@ -314,7 +314,7 @@ pub fn draw_test_rooms_screen(sm: &TitleStateMachine, font: &AtlasFont, rast: &m
     crate::options::draw_polygon(rast, &outline_pts, None, Some(border_color));
 
     let title_x = (vp.x_offset + TEST_ROOMS_PANEL_CENTER_X * scale_x).round() as usize;
-    let title_y = (TEST_ROOMS_HEADER_Y * scale_y).round() as usize;
+    let title_y = vp_u.y(TEST_ROOMS_HEADER_Y).round() as usize;
     let header_font_size = (TEST_ROOMS_HEADER_FONT_SIZE * scale_y).round() as usize;
     let prev_x = (vp.x_offset + TEST_ROOMS_HEADER_PREV_X * scale_x).round() as usize;
     let next_x = (vp.x_offset + TEST_ROOMS_HEADER_NEXT_X * scale_x).round() as usize;
@@ -345,7 +345,7 @@ pub fn draw_test_rooms_screen(sm: &TitleStateMachine, font: &AtlasFont, rast: &m
     );
 
     let step_y = test_rooms_row_step_y() * scale_y;
-    let base_y = TEST_ROOMS_LIST_START_Y * scale_y;
+    let base_y = vp_u.y(TEST_ROOMS_LIST_START_Y);
     let center_panel_x = (vp.x_offset + TEST_ROOMS_PANEL_CENTER_X * scale_x).round() as usize;
     let font_size = (TEST_ROOMS_ROW_FONT_SIZE * scale_y).round().max(10.0) as usize;
 
@@ -372,7 +372,7 @@ pub fn draw_test_rooms_screen(sm: &TitleStateMachine, font: &AtlasFont, rast: &m
     }
 
     let help_x = (vp.x_offset + TEST_ROOMS_HELP_X * scale_x).round() as usize;
-    let help_y = (TEST_ROOMS_HELP_Y * scale_y).round() as usize;
+    let help_y = vp_u.y(TEST_ROOMS_HELP_Y).round() as usize;
     let selected_room = TestRoomKind::ALL
         .get(sm.test_room_index)
         .copied()

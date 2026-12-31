@@ -171,6 +171,102 @@ fn preset_coercion_locks_ps2_and_sh2ee_to_authentic_4x3() {
     );
 }
 
+#[test]
+fn cross_anchor_focus_transition_stays_attached_without_teleport() {
+    use sh2_ui::inventory::widgets::{draw_look_zanzo_transition, Ps2Canvas};
+
+    let mut inv = InventoryManager::new();
+    inv.item_get_now(1);
+    let snap = InventoryPlayerSnapshot::default();
+    let dt_30hz = 1.0 / 30.0;
+
+    for (vw, vh) in [(3440usize, 1440usize), (5120usize, 1440usize)] {
+        // Authentic 4:3 collapses all continuous anchor factors to zero offset.
+        let auth_vp = UiViewport::ps2_512x480(
+            vw as f32,
+            vh as f32,
+            UiAspectLayoutMode::Authentic4x3Pillarbox,
+        );
+        for t in [-1.0f32, -0.5, 0.0, 0.5, 1.0] {
+            assert_eq!(auth_vp.anchor_dx_factor(t), 0.0);
+        }
+
+        // ResponsiveWidescreen: Carousel (Center, 0.0) -> Option (Left, -1.0).
+        let mut screen = InventoryScreen::new();
+        screen.ui_layout_mode = UiAspectLayoutMode::ResponsiveWidescreen;
+        screen.open(&inv);
+        screen.focus = InventoryFocus::Corner(CornerButton::Option);
+        screen.tick(dt_30hz, &snap);
+        assert_eq!(screen.prev_focus_anchor_t, 0.0);
+        assert!(
+            screen.focus_anchor_t < 0.0 && screen.focus_anchor_t > -0.6,
+            "first tick should ease smoothly from Center toward Left, got {}",
+            screen.focus_anchor_t
+        );
+        assert!(!screen.is_focus_rect_settled());
+
+        // `look_zanzo` trail originates at the Center carousel rect, not teleported to Left.
+        let c = Ps2Canvas::from_viewport_with_mode(vw, vh, screen.ui_layout_mode);
+        let mut trail_rast = TextRasterizer::new(vw, vh);
+        draw_look_zanzo_transition(
+            &mut trail_rast,
+            c,
+            screen.prev_focus_anchor_t,
+            screen.prev_focus_rect,
+            screen.focus_anchor_t,
+            screen.focus_rect,
+        );
+        let origin_x = c.layout.anchor_x(UiAnchor::Center, 201.0).round() as usize;
+        let origin_y = c.y(159.0).round() as usize;
+        let has_origin_pixel = (origin_y..origin_y + 16).any(|y| {
+            (origin_x.saturating_sub(24)..origin_x + 24).any(|x| {
+                let off = (y * vw + x) * 4;
+                trail_rast.pixels[off + 3] > 0
+            })
+        });
+        assert!(
+            has_origin_pixel,
+            "{vw}x{vh}: trail must touch origin Carousel anchor"
+        );
+
+        for _ in 0..20 {
+            screen.tick(dt_30hz, &snap);
+        }
+        assert!(screen.is_focus_rect_settled());
+        assert!((screen.focus_anchor_t - (-1.0)).abs() < 1e-4);
+
+        // Option (Left, -1.0) -> Map (Right, +1.0): verify monotonic glide with zero teleport.
+        screen.focus = InventoryFocus::Corner(CornerButton::Map);
+        let mut prev_screen_x = c
+            .layout
+            .anchor_x_factor(screen.focus_anchor_t, screen.focus_rect[0]);
+        for step in 0..20 {
+            screen.tick(dt_30hz, &snap);
+            if step == 0 {
+                assert_eq!(screen.prev_focus_anchor_t, -1.0);
+                // First tick must keep `prev` pinned at Left Option widget (`x = 16`).
+                let prev_px = c
+                    .layout
+                    .anchor_x_factor(screen.prev_focus_anchor_t, screen.prev_focus_rect[0]);
+                let opt_px = c.layout.anchor_x(UiAnchor::Left, 16.0);
+                assert!((prev_px - opt_px).abs() < 1e-2);
+            }
+            let cur_screen_x = c
+                .layout
+                .anchor_x_factor(screen.focus_anchor_t, screen.focus_rect[0]);
+            assert!(
+                cur_screen_x >= prev_screen_x - 1e-3,
+                "Option -> Map reticle moved backward at step {step}: {prev_screen_x} -> {cur_screen_x}"
+            );
+            prev_screen_x = cur_screen_x;
+        }
+        assert!(screen.is_focus_rect_settled());
+        assert!((screen.focus_anchor_t - 1.0).abs() < 1e-4);
+        let map_px = c.layout.anchor_x(UiAnchor::Right, 336.0);
+        assert!((prev_screen_x - map_px).abs() < 1.0);
+    }
+}
+
 fn sample_slot(file_index: usize) -> SaveSlotEntry {
     SaveSlotEntry {
         card_index: 0,

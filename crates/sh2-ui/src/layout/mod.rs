@@ -46,6 +46,17 @@ impl UiAnchor {
             _ => Self::Center,
         }
     }
+
+    /// Continuous horizontal anchor factor (`-1.0` = `Left`, `0.0` = `Center`, `+1.0` = `Right`),
+    /// allowing focus reticles and trails to interpolate smoothly across anchor zones (`SH2-512`).
+    #[must_use]
+    pub const fn horiz_factor(self) -> f32 {
+        match self {
+            Self::Left | Self::TopLeft | Self::BottomLeft => -1.0,
+            Self::Right | Self::TopRight | Self::BottomRight => 1.0,
+            Self::Center | Self::TopCenter | Self::BottomCenter => 0.0,
+        }
+    }
 }
 
 /// Pure, unstretched viewport projection mapping virtual PS2/PC UI coordinates into physical
@@ -107,6 +118,9 @@ impl UiViewport {
             (0.0, (vh - ch) * 0.5, vw, ch)
         };
         let (safe_x0, safe_x1) = if mode.is_responsive_widescreen() && vw > core_w && vh > 0.0 {
+            // `native-upgrade` ergonomic cap (no PS2 binary counterpart): limit edge-anchored HUD
+            // spread to `ASPECT_21X9_ULTRAWIDE` so `32:9` (and slightly-wider `3440x1440` `43:18`,
+            // clamped to `safe_x0 = 40.0..3400.0`) stays within comfortable peripheral vision.
             let max_safe_w = (vh * ASPECT_21X9_ULTRAWIDE).min(vw);
             let x0 = (vw - max_safe_w) * 0.5;
             (x0, x0 + max_safe_w)
@@ -200,6 +214,20 @@ impl UiViewport {
         }
     }
 
+    /// Horizontal pixel offset delta for a continuous anchor factor `t in [-1.0, 1.0]`
+    /// (`-1.0` = `Left`, `0.0` = `Center`, `+1.0` = `Right`; always `0.0` in
+    /// `Authentic4x3Pillarbox`).
+    #[inline]
+    #[must_use]
+    pub fn anchor_dx_factor(&self, t: f32) -> f32 {
+        let clamped = t.clamp(-1.0, 1.0);
+        if clamped < 0.0 {
+            (-clamped) * self.anchor_dx(UiAnchor::Left)
+        } else {
+            clamped * self.anchor_dx(UiAnchor::Right)
+        }
+    }
+
     /// Maps virtual X into viewport pixels inside the centered `4:3` core.
     #[inline]
     #[must_use]
@@ -214,6 +242,13 @@ impl UiViewport {
     #[must_use]
     pub fn anchor_x(&self, anchor: UiAnchor, vx: f32) -> f32 {
         self.x(vx) + self.anchor_dx(anchor)
+    }
+
+    /// Maps virtual X into viewport pixels shifted by continuous anchor factor `t in [-1.0, 1.0]`.
+    #[inline]
+    #[must_use]
+    pub fn anchor_x_factor(&self, t: f32, vx: f32) -> f32 {
+        self.x(vx) + self.anchor_dx_factor(t)
     }
 
     /// Maps virtual Y into viewport pixels (applying `y_offset`).

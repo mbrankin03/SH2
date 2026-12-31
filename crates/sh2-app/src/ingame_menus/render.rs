@@ -53,11 +53,14 @@ pub(crate) fn render_save_load_overlay(
 ) {
     let scenario = state.menu_ctrl.title_sm.selected_scenario;
     ensure_savebg_loaded(state, scenario);
-    let glyph_style = state.menu_ctrl.committed_config().controls.glyph_style;
+    let cfg = state.menu_ctrl.committed_config();
+    let glyph_style = cfg.controls.glyph_style;
+    let ui_layout_mode = cfg.effective_ui_aspect_layout_mode();
     let gamepad_active = state.last_input_was_gamepad;
     if let Some(ref mut sl) = state.ingame_menus.save_load {
         sl.glyph_style = glyph_style;
         sl.gamepad_active = gamepad_active;
+        sl.ui_layout_mode = ui_layout_mode;
     }
     // 1. GPU-accelerated `mcDrawBG` (`0x00247310` / `sh2pc.exe` `FUN_0044b490`): upload
     //    `savebg.tbn2` once per scenario and blit fullscreen with `0x40/0x80` (`0.5×` sRGB)
@@ -144,6 +147,7 @@ pub(crate) fn render_save_load_overlay(
         h.write_usize(sl.slots.len());
         h.write_u8(sl.glyph_style as u8);
         h.write_bool(sl.gamepad_active);
+        h.write_u8(sl.ui_layout_mode as u8);
     } else {
         h.write_u8(0);
     }
@@ -343,6 +347,23 @@ pub(crate) fn render_overlay(
             .committed_config()
             .effective_ui_aspect_layout_mode();
         state.ingame_menus.inventory.ui_layout_mode = ui_mode;
+        let inv_target =
+            |rasterizer: &mut sh2_ui::TextRasterizer,
+             inv_screen: &sh2_ui::inventory::InventoryScreen,
+             inv_mgr: &sh2_core::InventoryManager,
+             snap: &sh2_ui::inventory::InventoryPlayerSnapshot| {
+                rasterizer.clear();
+                draw_inventory_screen_with_fade(
+                    inv_screen,
+                    inv_mgr,
+                    snap,
+                    item_atlas,
+                    examine_tex,
+                    font,
+                    rasterizer,
+                    false,
+                );
+            };
         if ui_mode.is_responsive_widescreen() {
             let inv_vp = (state.menu_rasterizer.width, state.menu_rasterizer.height);
             let fp = inventory_render_fingerprint_with_fade(
@@ -357,16 +378,11 @@ pub(crate) fn render_overlay(
             state.reset_hud_overlay_tint();
             let needs_redraw = state.menu_overlay_fingerprint != Some(fp);
             if needs_redraw {
-                state.menu_rasterizer.clear();
-                draw_inventory_screen_with_fade(
+                inv_target(
+                    &mut state.menu_rasterizer,
                     &state.ingame_menus.inventory,
                     &state.sim_core.scenario.inventory_mgr,
                     &snapshot,
-                    item_atlas,
-                    examine_tex,
-                    font,
-                    &mut state.menu_rasterizer,
-                    false,
                 );
                 state.menu_overlay_fingerprint = Some(fp);
             }
@@ -398,16 +414,11 @@ pub(crate) fn render_overlay(
 
             let needs_redraw = state.inventory_overlay_fingerprint != Some(fp);
             if needs_redraw {
-                state.inventory_rasterizer.clear();
-                draw_inventory_screen_with_fade(
+                inv_target(
+                    &mut state.inventory_rasterizer,
                     &state.ingame_menus.inventory,
                     &state.sim_core.scenario.inventory_mgr,
                     &snapshot,
-                    item_atlas,
-                    examine_tex,
-                    font,
-                    &mut state.inventory_rasterizer,
-                    false,
                 );
                 state.inventory_overlay_fingerprint = Some(fp);
             }

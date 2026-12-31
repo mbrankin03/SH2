@@ -1,6 +1,9 @@
 //! Per-frame animation, fade transition, and pulse update for [`InventoryScreen`].
 
-use super::{InventoryScreen, EXAMINE_POPUP_DISMISS_SLIT_RECT, EXAMINE_POPUP_OPEN_RECT};
+use super::{
+    InventoryScreen, EXAMINE_POPUP_DISMISS_SLIT_RECT, EXAMINE_POPUP_OPEN_RECT,
+    FOCUS_ANCHOR_COL_STEP_512,
+};
 use crate::inventory::widgets::{
     move_near, ITEM_ALLAY_FADE_STEP, ITEM_ALLAY_MAX_FADE, ITEM_ALLAY_PULSE_MAX,
     ITEM_ALLAY_PULSE_MIN, ITEM_ALLAY_PULSE_RATE, LOOK_COMBINE_FADE_RATE, LOOK_COMMAND_GLOW_STEP,
@@ -142,13 +145,20 @@ impl InventoryScreen {
         }
 
         // `sh2pc.exe` `FUN_0046af30` (`0x0046af30`) + `look_zanzo` (`0x001daab0`): glide the 4-edge
-        // blue focus reticle toward `target_focus_rect()` via `move_near(2.0, 1.0)`.
+        // blue focus reticle and continuous `focus_anchor_t` toward the active target via the
+        // identical `move_near(2.0, 1.0)` curve (`FOCUS_ANCHOR_COL_STEP_512 = 160.0` column step).
         self.prev_focus_rect = self.focus_rect;
+        self.prev_focus_anchor_t = self.focus_anchor_t;
         if self.focus != InventoryFocus::ExamineOverlay {
             let tgt = self.target_focus_rect();
             for (cur, &t) in self.focus_rect.iter_mut().zip(tgt.iter()) {
                 *cur = move_near(2.0, 1.0, *cur, t, dt);
             }
+            let tgt_anchor_px = crate::inventory::inventory_focus_anchor(self.focus).horiz_factor()
+                * FOCUS_ANCHOR_COL_STEP_512;
+            let cur_anchor_px = self.focus_anchor_t * FOCUS_ANCHOR_COL_STEP_512;
+            self.focus_anchor_t =
+                move_near(2.0, 1.0, cur_anchor_px, tgt_anchor_px, dt) / FOCUS_ANCHOR_COL_STEP_512;
         }
 
         // `InlinePopup` open/dismiss vertical flip-collapse animation (`sh2pc.exe` `FUN_0046af30`
@@ -192,6 +202,8 @@ impl InventoryScreen {
                             self.examine_phase = ExaminePhase::InlinePopup;
                             self.focus = InventoryFocus::Carousel;
                             self.focus_rect = EXAMINE_POPUP_DISMISS_SLIT_RECT;
+                            self.focus_anchor_t = 0.0;
+                            self.prev_focus_anchor_t = 0.0;
                         }
                     }
                 }

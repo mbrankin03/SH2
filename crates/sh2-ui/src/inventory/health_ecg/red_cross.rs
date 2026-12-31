@@ -92,6 +92,8 @@ impl RedCrossIconState {
             mode,
         );
         let (x1, y1) = if mode.is_responsive_widescreen() {
+            // Height-invariant `0.05` right inset scaled from the `4:3` core width (matching
+            // `FUN_004f66d0`'s `5%` margin without exaggerating it on `21:9` / `32:9` displays).
             let right = vp.safe_x1 - vp.core_w * 0.05;
             (
                 right.round().max(0.0) as usize,

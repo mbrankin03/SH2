@@ -381,12 +381,17 @@ pub(super) fn render_hud(
         } else {
             None
         };
+        let ui_mode = state
+            .menu_ctrl
+            .committed_config()
+            .effective_ui_aspect_layout_mode();
         let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x4341_4D50_4855_4431);
         h.write_usize(state.menu_rasterizer.width);
         h.write_usize(state.menu_rasterizer.height);
         h.write_u8(u8::from(font.renderer().is_vector()));
         h.write_bool(show_red_cross && !has_cutaway);
         if show_red_cross && !has_cutaway {
+            h.write_u8(ui_mode as u8);
             h.write_u8(state.ingame_menus.red_cross.alpha_u8());
             h.write_opt_texture(rc_tex);
         }
@@ -437,10 +442,6 @@ pub(super) fn render_hud(
         if needs_redraw {
             state.menu_rasterizer.clear();
             if show_red_cross && !has_cutaway {
-                let ui_mode = state
-                    .menu_ctrl
-                    .committed_config()
-                    .effective_ui_aspect_layout_mode();
                 state.ingame_menus.red_cross.draw_with_mode(
                     rc_tex,
                     ui_mode,

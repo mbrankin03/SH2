@@ -24,6 +24,7 @@ impl AppState {
         self.enemy_foot_ik_solvers.clear();
         self.enemy_corpse_settle_cache.clear();
         self.enemy_hit_react_system.clear();
+        self.enemy_ragdoll_system.clear();
         self.enemy_pose_ik_scratch.clear();
     }
 

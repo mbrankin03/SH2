@@ -243,6 +243,9 @@ pub(crate) fn apply_pending_engine_config(state: &mut AppState) {
                 .acknowledge_if_unseen(enemy.id(), enemy.last_hit_snapshot);
         }
     }
+    if !cfg.game.enable_corpse_ragdoll {
+        state.enemy_ragdoll_system.clear();
+    }
 
     // 3. Control, Extra Gameplay & Modern Camera settings dispatch (`SH2-93`, `SH2-253`)
     let viewport_aspect =

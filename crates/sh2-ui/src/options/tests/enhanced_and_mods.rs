@@ -11,10 +11,11 @@ fn test_enhanced_tab_version_presets_and_custom_detection() {
 
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Enhanced;
-    assert_eq!(menu.item_count(), 25);
+    assert_eq!(menu.item_count(), 26);
     assert!(!menu.draft_config.game.enable_secondary_physics);
     assert!(!menu.draft_config.game.enable_foot_ik);
     assert!(!menu.draft_config.game.enable_hit_reaction_springs);
+    assert!(!menu.draft_config.game.enable_corpse_ragdoll);
     assert!(!menu.draft_config.game.enable_persistent_blood_decals);
     assert!(!menu.draft_config.game.enable_unlimited_save_slots);
     assert!(!menu.draft_config.game.enable_quicksave_autosave);
@@ -127,6 +128,22 @@ fn test_enhanced_tab_version_presets_and_custom_detection() {
     );
     menu.adjust_value(1);
     assert!(!menu.draft_config.game.enable_hit_reaction_springs);
+    assert_eq!(
+        menu.draft_config.detect_enhanced_preset(),
+        EnhancedPreset::NativeEnhanced
+    );
+
+    // Toggling Corpse Ragdoll (Dead) (row 23) switches Version Preset to Custom (Mixed)
+    menu.selected_index = 23;
+    assert_eq!(menu.item_display(23).unwrap().0, "Corpse Ragdoll (Dead)");
+    menu.adjust_value(1);
+    assert!(menu.draft_config.game.enable_corpse_ragdoll);
+    assert_eq!(
+        menu.draft_config.detect_enhanced_preset(),
+        EnhancedPreset::Custom
+    );
+    menu.adjust_value(1);
+    assert!(!menu.draft_config.game.enable_corpse_ragdoll);
     assert_eq!(
         menu.draft_config.detect_enhanced_preset(),
         EnhancedPreset::NativeEnhanced

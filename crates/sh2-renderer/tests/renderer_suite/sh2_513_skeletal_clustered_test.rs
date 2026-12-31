@@ -21,7 +21,7 @@ use sh2_renderer::{GpuMap, GpuSkeletalMesh, RenderContext, RendererConfig, Skele
 
 use super::harness::readback_ldr_rgba8;
 
-fn make_lit_quad_skeletal_mesh(ctx: &RenderContext) -> GpuSkeletalMesh {
+pub(super) fn make_lit_quad_skeletal_mesh(ctx: &RenderContext) -> GpuSkeletalMesh {
     let id_mat = glam::Mat4::IDENTITY.to_cols_array_2d();
     // Single 100×100 quad facing +Z (CCW winding looking from +Z toward origin).
     let model = ModelFile {
@@ -73,7 +73,12 @@ fn make_lit_quad_skeletal_mesh(ctx: &RenderContext) -> GpuSkeletalMesh {
     )
 }
 
-fn make_lit_quad_map(ctx: &RenderContext, center_x: f32, half_w: f32, half_h: f32) -> GpuMap {
+pub(super) fn make_lit_quad_map(
+    ctx: &RenderContext,
+    center_x: f32,
+    half_w: f32,
+    half_h: f32,
+) -> GpuMap {
     let positions = vec![
         [center_x - half_w, -half_h, 0.0],
         [center_x + half_w, -half_h, 0.0],
@@ -106,7 +111,14 @@ fn make_lit_quad_map(ctx: &RenderContext, center_x: f32, half_w: f32, half_h: f3
     GpuMap::from_map(&ctx.device, &map)
 }
 
-fn sample_rect_mean_rgb(rgba: &[u8], w: u32, x0: u32, y0: u32, x1: u32, y1: u32) -> [f32; 3] {
+pub(super) fn sample_rect_mean_rgb(
+    rgba: &[u8],
+    w: u32,
+    x0: u32,
+    y0: u32,
+    x1: u32,
+    y1: u32,
+) -> [f32; 3] {
     let mut sum = [0.0f64; 3];
     let mut n = 0.0f64;
     for y in y0..y1 {
@@ -126,7 +138,15 @@ fn sample_rect_mean_rgb(rgba: &[u8], w: u32, x0: u32, y0: u32, x1: u32, y1: u32)
     ]
 }
 
-fn max_abs_rgb_diff_rect(a: &[u8], b: &[u8], w: u32, x0: u32, y0: u32, x1: u32, y1: u32) -> u8 {
+pub(super) fn max_abs_rgb_diff_rect(
+    a: &[u8],
+    b: &[u8],
+    w: u32,
+    x0: u32,
+    y0: u32,
+    x1: u32,
+    y1: u32,
+) -> u8 {
     let mut max_d = 0u8;
     for y in y0..y1 {
         for x in x0..x1 {
@@ -259,8 +279,9 @@ fn sh2_513_gpu_stress_24_skeletal_actors_retain_own_light_slots() {
     ctx.render_scene(None, None, &items);
     let fallback_rgba = readback_ldr_rgba8(&ctx);
 
-    // CharacterLightPool with 7 parallel lights (Matrix 1 carries bright green/red facing +Z)
-    // and `frame_ctx.active = true`, illuminating every actor slot including 16, 20, and 23.
+    // CharacterLightPool with 7 parallel slots (Matrix 1 slot 3 shines bright teal onto +Z normals)
+    // plus a localized blue FakePoint right in front of actor 0 so actor 0 differs sharply from
+    // actors 16, 20, and 23 (catching any stuck `dyn_offset = 0` regression).
     let mut pool = CharacterLightPool::new();
     pool.frame_ctx = CharacterLightFrameContext {
         active: true,
@@ -268,10 +289,17 @@ fn sh2_513_gpu_stress_24_skeletal_actors_retain_own_light_slots() {
         ..Default::default()
     };
     pool.set_parallel(1, glam::Vec3::NEG_Z, glam::Vec3::new(0.1, 0.0, 0.0));
-    pool.set_parallel(2, glam::Vec3::NEG_Z, glam::Vec3::new(0.1, 0.0, 0.0));
+    // Actor 0 sits at `((-2.5)*260, (-1.5)*220, 0) = (-650, -330, 0)`. Place a tight blue
+    // FakePoint (`far = 420 mm`) right in front of it so actors 16/20/23 stay outside range.
+    pool.set_fake_point(
+        2,
+        glam::Vec3::new(-650.0, -330.0, 200.0),
+        glam::Vec3::new(0.0, 0.0, 1.0),
+        100.0,
+        420.0,
+    );
     pool.set_parallel(3, glam::Vec3::NEG_Z, glam::Vec3::new(0.1, 0.0, 0.0));
-    // Matrix 1 slot 3 (index 3) shines bright teal onto +Z normals!
-    pool.set_parallel(4, glam::Vec3::NEG_Z, glam::Vec3::new(0.0, 0.85, 0.65));
+    pool.set_parallel(4, glam::Vec3::NEG_Z, glam::Vec3::new(0.0, 0.45, 0.0));
     pool.set_reflection(5, glam::Vec3::NEG_Z, glam::Vec3::ONE);
     ctx.update_gameplay_character_light_pool(Some((pool, true, false)));
     ctx.set_clustered_lighting_enabled(true);
@@ -280,7 +308,7 @@ fn sh2_513_gpu_stress_24_skeletal_actors_retain_own_light_slots() {
 
     // Measure projected screen centers of actors 0, 16, 20, and 23 (reflected).
     let vp = proj * view;
-    for idx in [0usize, 16, 20, 23] {
+    let sample_actor = |idx: usize| -> ([f32; 3], [f32; 3]) {
         let cx = (idx % cols) as f32;
         let ry = (idx / cols) as f32;
         let world = glam::Vec4::new((cx - 2.5) * 260.0, (ry - 1.5) * 220.0, 0.0, 1.0);
@@ -289,15 +317,29 @@ fn sh2_513_gpu_stress_24_skeletal_actors_retain_own_light_slots() {
         let ndc_y = clip.y / clip.w;
         let px = ((ndc_x * 0.5 + 0.5) * 240.0).round() as u32;
         let py = ((0.5 - ndc_y * 0.5) * 160.0).round() as u32;
-        let fb = sample_rect_mean_rgb(&fallback_rgba, 240, px - 2, py - 2, px + 3, py + 3);
-        let lit = sample_rect_mean_rgb(&lit_rgba, 240, px - 2, py - 2, px + 3, py + 3);
+        (
+            sample_rect_mean_rgb(&fallback_rgba, 240, px - 2, py - 2, px + 3, py + 3),
+            sample_rect_mean_rgb(&lit_rgba, 240, px - 2, py - 2, px + 3, py + 3),
+        )
+    };
+    let (fb0, lit0) = sample_actor(0);
+    assert!(
+        fb0[1] < 5.0 && fb0[2] < 5.0,
+        "actor 0 BG fallback should be dark, got {fb0:?}"
+    );
+    assert!(
+        lit0[2] > 80.0 && lit0[2] > lit0[1] + 50.0,
+        "actor 0 must be distinctly blue from its local FakePoint (got {lit0:?})"
+    );
+    for idx in [16usize, 20, 23] {
+        let (fb, lit) = sample_actor(idx);
         assert!(
             fb[1] < 5.0 && fb[2] < 5.0,
             "actor {idx} BG fallback should be dark, got {fb:?}"
         );
         assert!(
-            lit[1] > 80.0 && lit[2] > 60.0,
-            "actor {idx} must retain its own Matrix-1 dynamic-offset light slot (got {lit:?} vs fallback {fb:?})"
+            lit[1] > 80.0 && lit[2] < 10.0,
+            "actor {idx} must retain its own green Matrix-1 dynamic-offset slot distinct from blue actor 0 (got {lit:?} vs actor0={lit0:?})"
         );
     }
 }

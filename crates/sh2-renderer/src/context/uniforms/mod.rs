@@ -244,12 +244,28 @@ impl RenderContext {
             .write_buffer(&self.fog_buffer, 0, bytemuck::bytes_of(&effective));
     }
 
+    /// Writes `uniforms` to `self.spotlight_buffer`, zeroing character-only `point_positions` /
+    /// `point_colors` while Clustered Forward+ is active so `spotlight_buffer`-bound skeletal
+    /// paths (`mirror_pass`, `water_pass`, `glb_model`, `skeletal_pass` fallback) never
+    /// double-count points already evaluated via `CLUSTER_LIGHT_FLAG_CHARACTER_ONLY` (`SH2-513`).
+    pub(crate) fn write_spotlight_buffer(&self, uniforms: &light::SpotlightUniforms) {
+        if self.is_clustered_lighting_enabled() {
+            let mut gpu_u = *uniforms;
+            gpu_u.point_positions = [[0.0; 4]; 3];
+            gpu_u.point_colors = [[0.0; 4]; 3];
+            self.queue
+                .write_buffer(&self.spotlight_buffer, 0, bytemuck::bytes_of(&gpu_u));
+        } else {
+            self.queue
+                .write_buffer(&self.spotlight_buffer, 0, bytemuck::bytes_of(uniforms));
+        }
+    }
+
     pub fn update_spotlight(&self, uniforms: &light::SpotlightUniforms) {
         if let Ok(mut guard) = self.last_spotlight_uniforms.lock() {
             *guard = *uniforms;
         }
-        self.queue
-            .write_buffer(&self.spotlight_buffer, 0, bytemuck::bytes_of(uniforms));
+        self.write_spotlight_buffer(uniforms);
         let shadow_vp = fog::compute_spotlight_view_proj(uniforms).to_cols_array_2d();
         let shadow_u = fog::SpotlightShadowUniforms {
             light_view_proj: shadow_vp,

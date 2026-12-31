@@ -116,12 +116,17 @@ impl RenderContext {
     ///
     /// Returns the active slot capacity after ensuring growth (clamped to `max_buffer_size`).
     pub(crate) fn ensure_skeletal_light_capacity(&self, needed: usize) -> usize {
-        let cur = self.skeletal_light_capacity.load(Ordering::Relaxed);
+        let cur = self.skeletal_light_capacity.load(Ordering::Acquire);
         if needed <= cur {
             return cur;
         }
-        let max_slots = (self.device.limits().max_buffer_size
-            / u64::from(self.skeletal_light_stride.max(1))) as usize;
+        // Clamp to `u32::MAX` because `RenderPass::set_bind_group` takes `u32` dynamic offsets.
+        let max_bytes = self
+            .device
+            .limits()
+            .max_buffer_size
+            .min(u64::from(u32::MAX));
+        let max_slots = (max_bytes / u64::from(self.skeletal_light_stride.max(1))) as usize;
         let target = needed
             .next_power_of_two()
             .max(Self::INITIAL_SKELETAL_LIGHT_SLOTS)
@@ -139,7 +144,7 @@ impl RenderContext {
         ) else {
             return cur;
         };
-        let recheck = self.skeletal_light_capacity.load(Ordering::Relaxed);
+        let recheck = self.skeletal_light_capacity.load(Ordering::Acquire);
         if target <= recheck {
             return recheck;
         }
@@ -179,7 +184,7 @@ impl RenderContext {
         *buf_guard = new_buf;
         *bg_guard = new_bg;
         self.skeletal_light_capacity
-            .store(target, Ordering::Relaxed);
+            .store(target, Ordering::Release);
         target
     }
 

@@ -45,6 +45,9 @@ pub(super) fn sync_clustered_lights(
 
     // 5. Optional native-upgrade VFX dynamic point lights (strictly gated off in Vanilla PS2 mode,
     // `SH2-283`): metallic bullet impact spark micro-flashes (`enable_spark_flash_lights`).
+    // Intentionally appended AFTER room/cutscene `CHARACTER_ONLY` point lights so dense clusters
+    // (`MAX_LIGHTS_PER_CLUSTER = 32`, early `break` in `cluster_cull.wgsl`) never evict room
+    // character lights (`SH2-513`).
     // Synthetic orange `ru21` fire point light was removed for 1:1 retail PC parity (`sh2pc.exe`
     // `0x005755c0..0x00575601` has no dynamic fire point light in `ru21`).
     let video_cfg = &state.menu_ctrl.options_menu.original_config.video;
@@ -158,7 +161,8 @@ pub(crate) fn build_clustered_light_inputs_with_profile(
     }
 
     // 2. Cutscene `.dds` lights (`DemoLightState`: point & secondary spot lights)
-    //    `DramaDemoMain` (`SLUS_202.28` `0x001b0f00` lines 444-461) stores at most 3 demo points.
+    //    `sh2gfw_Check_DemoPointLight` (`0x0017d650`, `GFW/sh2gfw_LightSet.c:260-264`) and
+    //    `sh2gfw_Set_DemoPointLight` (`0x0017d600`) define exactly 3 demo point slots.
     const MAX_DEMO_POINT_LIGHTS: usize = 3;
     if let Some(d_lights) = demo_lights {
         let mut skipped_primary_demo_spot = false;
@@ -293,7 +297,9 @@ pub(crate) fn build_clustered_light_inputs_with_profile(
     //    cutscenes (matching `populate_common_character_lights` in `character_pool/fake_spots.rs`),
     //    tagged `CHARACTER_ONLY` (`2u`) so BG `.map` geometry and volumetric fog skip them
     //    (`SLUS_202.28` `sh2gfw_LightSet_ForBG` `0x0017daf0`, `sh2pc.exe` `FUN_0047b3c0` `0x0047b3c0`,
-    //    `SH2-412`, `SH2-513`).
+    //    `SH2-412`, `SH2-513`). Uploading all `5 + 3 = 8` `CHARACTER_ONLY` point lights in
+    //    `NativeEnhanced` intentionally lifts PS2's 7-slot pool cap (`iVar3 + -5 < 7`,
+    //    `Chacter_Draw/sh2gfw_model_light.c:1114-1123`) and top-6 `UpdateExtras` (`0x00127360`) cap.
     if let Some(env) = draw_env {
         for pt in env.active_point_lights() {
             let max_rgb = pt.color[0].max(pt.color[1]).max(pt.color[2]);

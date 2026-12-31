@@ -129,6 +129,9 @@ fn cs_cull_lights(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (visible_count < MAX_LIGHTS_PER_CLUSTER) {
                 cluster_light_indices[base_offset + visible_count] = li;
                 visible_count = visible_count + 1u;
+                if (visible_count == MAX_LIGHTS_PER_CLUSTER) {
+                    break;
+                }
             }
         }
     }

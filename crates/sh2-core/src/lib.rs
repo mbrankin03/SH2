@@ -24,6 +24,7 @@ pub mod locomotion;
 pub mod math;
 pub mod modern_camera;
 pub mod oled_care;
+pub mod presentation;
 pub mod room_loader;
 pub mod scenario;
 pub mod secondary_physics;
@@ -250,6 +251,10 @@ pub use modern_camera::{
     STANDARD_NEAR_CLIP_UNITS,
 };
 pub use oled_care::OledCareState;
+pub use presentation::{
+    needs_static_contact_bvh, Aabb, BvhNode, BvhStats, ContactBvhConfig, ContactHit,
+    StaticMapContactBvh, TriMeta,
+};
 pub use room_loader::{
     default_room_id_for_stage, resolve_room_id_for_stage_or_override, stage_room_descriptor,
     StageRoomDescriptor,

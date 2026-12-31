@@ -88,6 +88,8 @@ impl AppState {
         self.map_texture_bind_groups.clear();
         self.active_map_source = super::ActiveMapSource::None;
         self.companion_gpu_maps.clear();
+        self.static_contact_bvh = None;
+        self.companion_contact_bvhs.clear();
         self.render_ctx.set_room_translations(&[]);
         self.seamless_door.clear(&self.render_ctx);
         self.enemy_assets.evict_all();

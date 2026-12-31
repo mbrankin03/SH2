@@ -39,15 +39,32 @@ fn into_seed_tile_textures(
     (map, seed_textures)
 }
 
+struct IndoorUploadParams<'a> {
+    area_prefix: &'a str,
+    quality: WorldTextureQuality,
+    enable_sh2ee_world_fixes: bool,
+    supports_bc: bool,
+    build_contact_bvh: bool,
+}
+
 fn upload_prepared_map_with_indoor_cache(
     render_ctx: &RenderContext,
     cache: &mut IndoorMapTextureCache,
     mut prep: PreparedMapAssets,
-    area_prefix: &str,
-    quality: WorldTextureQuality,
-    enable_sh2ee_world_fixes: bool,
-    supports_bc: bool,
-) -> MapTierAssets {
+    params: &IndoorUploadParams<'_>,
+) -> (
+    MapTierAssets,
+    Option<sh2_core::presentation::StaticMapContactBvh>,
+) {
+    let IndoorUploadParams {
+        area_prefix,
+        quality,
+        enable_sh2ee_world_fixes,
+        supports_bc,
+        build_contact_bvh,
+    } = *params;
+    let contact_bvh = build_contact_bvh
+        .then(|| sh2_core::presentation::StaticMapContactBvh::from_map(&prep.map_file));
     let gpu_map = Arc::new(GpuMap::from_map(&render_ctx.device, &prep.map_file));
     let mut tex_bg_cache: HashMap<u32, Arc<wgpu::BindGroup>> =
         HashMap::with_capacity(prep.map_file.materials.len());
@@ -158,10 +175,13 @@ fn upload_prepared_map_with_indoor_cache(
             texture_bind_groups.push(Arc::clone(&render_ctx.default_texture_bind_group));
         }
     }
-    MapTierAssets {
-        gpu_map,
-        texture_bind_groups,
-    }
+    (
+        MapTierAssets {
+            gpu_map,
+            texture_bind_groups,
+        },
+        contact_bvh,
+    )
 }
 
 /// Applies a completed [`PreparedRoomLoad`] to [`AppState`] on the main thread (`SH2-219`, `SH2-456`).
@@ -216,39 +236,55 @@ pub(crate) fn apply_prepared_room_load(
         state.sync_james_stage_gameplay_model(manifest.stage_id);
     }
 
+    let build_contact_bvh = !manifest.is_outdoor
+        && sh2_core::presentation::needs_static_contact_bvh(
+            &state.menu_ctrl.options_menu.original_config.game,
+        );
+    if manifest.is_outdoor || !build_contact_bvh {
+        state.static_contact_bvh = None;
+        state.companion_contact_bvhs.clear();
+    }
     // Defer outdoor primary tile registration into `seed_prepared_tile` below so `OutdoorTextureCache`
     // owns and deduplicates all initial `2×2` outdoor tile textures immediately (`SH2-456`).
     let mut deferred_outdoor_primary: Option<PreparedMapAssets> = None;
     if let Some(prep_map) = prepared.prepared_map {
         if manifest.is_outdoor {
             state.companion_gpu_maps.clear();
+            state.static_contact_bvh = None;
+            state.companion_contact_bvhs.clear();
             deferred_outdoor_primary = Some(prep_map);
         } else {
             let area_prefix = extract_indoor_area_prefix(&manifest.room_id);
-            let active_assets = upload_prepared_map_with_indoor_cache(
+            let upload_params = IndoorUploadParams {
+                area_prefix: &area_prefix,
+                quality: active_tex_quality,
+                enable_sh2ee_world_fixes: prepared.enable_sh2ee_world_fixes,
+                supports_bc,
+                build_contact_bvh,
+            };
+            let (active_assets, primary_bvh) = upload_prepared_map_with_indoor_cache(
                 &state.render_ctx,
                 &mut state.async_loader.indoor_tex_cache,
                 prep_map,
-                &area_prefix,
-                active_tex_quality,
-                prepared.enable_sh2ee_world_fixes,
-                supports_bc,
+                &upload_params,
             );
             state.gpu_map = active_assets.gpu_map;
             state.map_texture_bind_groups = active_assets.texture_bind_groups;
+            state.static_contact_bvh = primary_bvh;
+            state.companion_contact_bvhs.clear();
             state.companion_gpu_maps = prepared
                 .companion_maps
                 .into_iter()
                 .map(|c| {
-                    let uploaded = upload_prepared_map_with_indoor_cache(
+                    let (uploaded, comp_bvh) = upload_prepared_map_with_indoor_cache(
                         &state.render_ctx,
                         &mut state.async_loader.indoor_tex_cache,
                         c,
-                        &area_prefix,
-                        active_tex_quality,
-                        prepared.enable_sh2ee_world_fixes,
-                        supports_bc,
+                        &upload_params,
                     );
+                    if let Some(bvh) = comp_bvh {
+                        state.companion_contact_bvhs.push(bvh);
+                    }
                     (uploaded.gpu_map, uploaded.texture_bind_groups)
                 })
                 .collect();
@@ -281,10 +317,13 @@ pub(crate) fn apply_prepared_room_load(
             prepared.prepared_stage_models.len(),
         );
     } else if let Some((fb_prep, fb_fog)) = prepared.fallback_map {
+        state.static_contact_bvh = build_contact_bvh
+            .then(|| sh2_core::presentation::StaticMapContactBvh::from_map(&fb_prep.map_file));
         let fb_assets = fb_prep.upload_to_gpu(&state.render_ctx);
         state.gpu_map = fb_assets.gpu_map;
         state.map_texture_bind_groups = fb_assets.texture_bind_groups;
         state.companion_gpu_maps.clear();
+        state.companion_contact_bvhs.clear();
         state.fog_uniforms = fb_fog;
     }
 

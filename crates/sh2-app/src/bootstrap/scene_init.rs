@@ -17,6 +17,7 @@ use super::ui_and_fx::upload_startup_fx_textures;
 pub(super) struct InitialSceneBootstrap {
     pub(super) gpu_map: Arc<GpuMap>,
     pub(super) map_texture_bind_groups: Vec<Arc<wgpu::BindGroup>>,
+    pub(super) static_contact_bvh: Option<sh2_core::presentation::StaticMapContactBvh>,
     pub(super) character: Option<CharacterAsset>,
     pub(super) maria: Option<CharacterAsset>,
     pub(super) james_anm_cache:
@@ -46,6 +47,10 @@ pub(super) fn init_initial_scene_and_fx(
 
     // Upload ONLY the active `WorldTextureQuality` tier instead of triple-parsing `.map`s and
     // keeping Vanilla + SH2:EE + 4K all resident in VRAM simultaneously (`SH2-181`).
+    let build_contact_bvh = crate::state::contact_bvh::is_indoor_test_room(initial_room)
+        && sh2_core::presentation::needs_static_contact_bvh(&startup_config.game);
+    let static_contact_bvh =
+        build_contact_bvh.then(|| sh2_core::presentation::StaticMapContactBvh::from_map(&map_file));
     let map_assets = crate::assets::MapTierAssets::from_map_for_quality(
         render_ctx,
         map_file,
@@ -159,6 +164,7 @@ pub(super) fn init_initial_scene_and_fx(
     InitialSceneBootstrap {
         gpu_map,
         map_texture_bind_groups,
+        static_contact_bvh,
         character,
         maria,
         james_anm_cache,

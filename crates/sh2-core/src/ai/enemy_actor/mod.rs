@@ -39,6 +39,20 @@ mod queries;
 
 pub use collision::{MANDARIN_COL_Y_BOTTOM_OFFSET_MM, MANDARIN_COL_Y_TOP_OFFSET_MM};
 
+/// Read-only impact telemetry captured when a player weapon hit connects (`SH2-519`).
+///
+/// Strictly excluded from `sh2-replay`'s `EnemyTickSnapshot` so presentation-only hit-reaction
+/// springs can edge-detect hits via `seq` without mutating or consuming `pending_player_hit_applied`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EnemyHitSnapshot {
+    /// Monotonically increasing per-actor hit counter (`>= 1`).
+    pub seq: u64,
+    /// Canonical Retail PC `SH2_ATTACK_LIST` attack ID (`0..=71`, `sh2pc.exe` `0x00629000`).
+    pub attack_id: u32,
+    /// World-space XZ impact direction vector passed to `enSetHitBack` (`0x00142630`).
+    pub dir_xz: [f32; 2],
+}
+
 /// Single unified enemy slot owned by [`crate::ai::AiSubsystem`].
 ///
 /// Combines the authentic per-species AI controller (`ActiveEnemy`) with sub-frame interpolation
@@ -83,6 +97,10 @@ pub struct EnemyActor {
     /// Ensures non-boss roaming Pyramid Head (`stats.health = 1_000_000.0`, endurance-only drain
     /// in `enREDSetDamage` `0x0015f480`) still emits `0x3eee`/`0x3eef`/`0x3ef0` and hit splashes.
     pub pending_player_hit_applied: bool,
+    /// Read-only latest player hit snapshot for presentation-only hit-reaction springs (`SH2-519`).
+    /// Never cleared by consumers and excluded from `sh2-replay` hashes.
+    pub last_hit_snapshot: Option<EnemyHitSnapshot>,
+    next_hit_seq: u64,
     /// Persistent post-freefall pushback clamp counter (`chara + 0x104` / `sh2pc +0xf0`)
     /// threaded through `clMakeWallHitCollectVector` (`SLUS_202.28` `0x001341a0` /
     /// `sh2pc.exe` `0x005254f0`).
@@ -125,6 +143,8 @@ impl EnemyActor {
             is_3d_sound_priority: false,
             sound: EnemySoundState::default(),
             pending_player_hit_applied: false,
+            last_hit_snapshot: None,
+            next_hit_seq: 0,
             post_flag_timer: 0,
             fallback_anim,
         }
@@ -193,6 +213,17 @@ impl EnemyActor {
     #[inline]
     pub fn take_pending_player_hit(&mut self) -> bool {
         std::mem::take(&mut self.pending_player_hit_applied)
+    }
+
+    /// Records a read-only hit telemetry snapshot (`SH2-519`) without affecting gameplay flags.
+    #[inline]
+    pub(crate) fn record_hit_snapshot(&mut self, attack_id: u32, dir_xz: [f32; 2]) {
+        self.next_hit_seq = self.next_hit_seq.wrapping_add(1).max(1);
+        self.last_hit_snapshot = Some(EnemyHitSnapshot {
+            seq: self.next_hit_seq,
+            attack_id,
+            dir_xz,
+        });
     }
 
     /// Mutably borrow shared `en_common.c` combat stats.

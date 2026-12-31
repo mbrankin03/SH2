@@ -287,7 +287,11 @@ impl OptionsMenu {
                 self.draft_config.game.enable_sh2ee_world_fixes =
                     !self.draft_config.game.enable_sh2ee_world_fixes;
             }
-            22 if self.audio_pack_status.both_detected() => self.cycle_audio_pack_gated(forward),
+            22 => {
+                self.draft_config.game.enable_hit_reaction_springs =
+                    !self.draft_config.game.enable_hit_reaction_springs;
+            }
+            23 if self.audio_pack_status.both_detected() => self.cycle_audio_pack_gated(forward),
             idx if idx == self.enhanced_credits_row_index() => {
                 self.open_credits_attribution();
                 return Some(OptionsSoundCue::CursorMove);

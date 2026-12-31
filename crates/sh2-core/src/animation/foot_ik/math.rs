@@ -98,7 +98,7 @@ fn is_bone_or_descendant(parents: &[u8], bone: usize, root: usize) -> bool {
 }
 
 /// Rotates `pivot_bone` and all its descendants around `pivot_pos` by `q` in model space.
-fn rotate_subtree_around(
+pub(crate) fn rotate_subtree_around(
     pose_world: &mut [[[f32; 4]; 4]],
     parents: &[u8],
     pivot_bone: usize,

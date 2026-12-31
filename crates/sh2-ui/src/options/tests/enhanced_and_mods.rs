@@ -11,9 +11,10 @@ fn test_enhanced_tab_version_presets_and_custom_detection() {
 
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Enhanced;
-    assert_eq!(menu.item_count(), 24);
+    assert_eq!(menu.item_count(), 25);
     assert!(!menu.draft_config.game.enable_secondary_physics);
     assert!(!menu.draft_config.game.enable_foot_ik);
+    assert!(!menu.draft_config.game.enable_hit_reaction_springs);
     assert!(!menu.draft_config.game.enable_persistent_blood_decals);
     assert!(!menu.draft_config.game.enable_unlimited_save_slots);
     assert!(!menu.draft_config.game.enable_quicksave_autosave);
@@ -110,6 +111,22 @@ fn test_enhanced_tab_version_presets_and_custom_detection() {
     );
     menu.adjust_value(1);
     assert!(menu.draft_config.audio.enable_dynamic_room_acoustics);
+    assert_eq!(
+        menu.draft_config.detect_enhanced_preset(),
+        EnhancedPreset::NativeEnhanced
+    );
+
+    // Toggling Hit-Reaction Springs (row 22) switches Version Preset to Custom (Mixed)
+    menu.selected_index = 22;
+    assert_eq!(menu.item_display(22).unwrap().0, "Hit-Reaction Springs");
+    menu.adjust_value(1);
+    assert!(menu.draft_config.game.enable_hit_reaction_springs);
+    assert_eq!(
+        menu.draft_config.detect_enhanced_preset(),
+        EnhancedPreset::Custom
+    );
+    menu.adjust_value(1);
+    assert!(!menu.draft_config.game.enable_hit_reaction_springs);
     assert_eq!(
         menu.draft_config.detect_enhanced_preset(),
         EnhancedPreset::NativeEnhanced

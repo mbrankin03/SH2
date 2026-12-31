@@ -17,7 +17,8 @@
 pub use sh2_core::config::UiAspectLayoutMode;
 use sh2_core::widescreen_rail::ASPECT_21X9_ULTRAWIDE;
 
-/// Authentic `4:3` CRT reference aspect ratio (`4.0 / 3.0`, dimensionless).
+/// Authentic `4:3` CRT reference aspect ratio (`4.0 / 3.0`, math-derived dimensionless ratio
+/// matching PS2 NTSC display aspect in `SLUS_202.28` `shGs_InitDefaultRegsEnv` `0x001909e0`).
 pub const UI_ASPECT_4X3: f32 = 4.0 / 3.0;
 
 /// Horizontal/vertical anchor zone inside a [`UiViewport`] (`SH2-512`).

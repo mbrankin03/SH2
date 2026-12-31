@@ -108,7 +108,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
         });
 
         // Match MapVertex stride, reading only @location(0) pos
-        let vertex_buffers = [wgpu::VertexBufferLayout {
+        let vertex_buffers = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<sh2_assets::formats::map::MapVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[wgpu::VertexAttribute {
@@ -116,7 +116,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
                 shader_location: 0,
                 format: wgpu::VertexFormat::Float32x3,
             }],
-        }];
+        })];
 
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Spotlight Shadow Depth Pipeline"),
@@ -124,7 +124,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
-                buffers: &[Some(vertex_buffers[0].clone())],
+                buffers: &vertex_buffers,
                 compilation_options: Default::default(),
             },
             fragment: None,

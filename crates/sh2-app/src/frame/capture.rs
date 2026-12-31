@@ -102,12 +102,22 @@ pub(crate) fn finish_texture_capture(
     slice.map_async(wgpu::MapMode::Read, move |res| {
         let _ = tx.send(res);
     });
-    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    if let Err(err) = device.poll(wgpu::PollType::wait_indefinitely()) {
+        tracing::warn!("GPU poll failed during frame capture: {err}");
+        return None;
+    }
     if !matches!(rx.recv(), Ok(Ok(()))) {
         return None;
     }
 
-    let mapped = slice.get_mapped_range().expect("mapped range");
+    let mapped = match slice.get_mapped_range() {
+        Ok(view) => view,
+        Err(err) => {
+            tracing::warn!("GPU frame capture get_mapped_range failed: {err}");
+            pending.buffer.unmap();
+            return None;
+        }
+    };
     let row_bytes = (pending.width as usize) * 4;
     let padded_stride = pending.padded_bytes_per_row as usize;
     let mut rgba = Vec::with_capacity(row_bytes * (pending.height as usize));

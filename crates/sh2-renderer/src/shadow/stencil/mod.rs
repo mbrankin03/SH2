@@ -142,7 +142,7 @@ fn fs_darken_mrt() -> DarkenOut {
             immediate_size: 0,
         });
 
-        let vol_vb = [wgpu::VertexBufferLayout {
+        let vol_vb = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<ShadowVolumeVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[wgpu::VertexAttribute {
@@ -150,7 +150,7 @@ fn fs_darken_mrt() -> DarkenOut {
                 shader_location: 0,
                 format: wgpu::VertexFormat::Float32x3,
             }],
-        }];
+        })];
 
         // 2. Z-fail two-sided stencil counting (back faces increment on depth fail, front faces decrement).
         // Enable `unclipped_depth` when `DEPTH_CLIP_CONTROL` is present so beyond-far back caps
@@ -176,7 +176,7 @@ fn fs_darken_mrt() -> DarkenOut {
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some(volume_entry),
-                    buffers: &[Some(vol_vb[0].clone())],
+                    buffers: &vol_vb,
                     compilation_options: Default::default(),
                 },
                 fragment: None,
@@ -281,7 +281,7 @@ fn fs_darken_mrt() -> DarkenOut {
             cache,
         });
 
-        let drop_vb = [wgpu::VertexBufferLayout {
+        let drop_vb = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<ShadowVolumeVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[
@@ -296,7 +296,7 @@ fn fs_darken_mrt() -> DarkenOut {
                     format: wgpu::VertexFormat::Float32,
                 },
             ],
-        }];
+        })];
 
         // 4a. Single-hit floor drop-shadow mask pipeline (`0x5a7c90`, `SH2-423`) writing
         //     order-independent `max(alpha)` into `shadow_mask_view` (`Rgba8Unorm`) tested against
@@ -319,7 +319,7 @@ fn fs_darken_mrt() -> DarkenOut {
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_drop"),
-                buffers: &[Some(drop_vb[0].clone())],
+                buffers: &drop_vb,
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {

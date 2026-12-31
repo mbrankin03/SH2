@@ -482,12 +482,17 @@ pub(crate) fn readback_ldr_rgba(
     slice.map_async(wgpu::MapMode::Read, move |res| {
         let _ = tx.send(res);
     });
-    let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
+    ctx.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|e| format!("GPU poll failed during enemy sweep readback: {e}"))?;
     rx.recv()
         .map_err(|e| format!("GPU readback channel closed before map_async completed: {e}"))?
         .map_err(|e| format!("GPU staging buffer map_async failed: {e:?}"))?;
 
-    let mapped = slice.get_mapped_range().expect("mapped range");
+    let mapped = slice.get_mapped_range().map_err(|e| {
+        staging.unmap();
+        format!("GPU staging buffer get_mapped_range failed: {e}")
+    })?;
     let mut out = Vec::with_capacity((w * h * 4) as usize);
     for row in 0..h as usize {
         let start = row * (padded_bpr as usize);

@@ -354,7 +354,7 @@ fn fs_main_mirror(in: VertexOutput) -> @location(0) vec4<f32> {
             immediate_size: 0,
         });
 
-        let instance_layout = [wgpu::VertexBufferLayout {
+        let instance_layout = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<GpuFogParticle>() as wgpu::BufferAddress,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[
@@ -369,7 +369,7 @@ fn fs_main_mirror(in: VertexOutput) -> @location(0) vec4<f32> {
                     format: wgpu::VertexFormat::Float32x4,
                 },
             ],
-        }];
+        })];
 
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Fog Particle Billboard Pipeline"),
@@ -377,7 +377,7 @@ fn fs_main_mirror(in: VertexOutput) -> @location(0) vec4<f32> {
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
-                buffers: &[Some(instance_layout[0].clone())],
+                buffers: &instance_layout,
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
@@ -417,7 +417,7 @@ fn fs_main_mirror(in: VertexOutput) -> @location(0) vec4<f32> {
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
-                buffers: &[Some(instance_layout[0].clone())],
+                buffers: &instance_layout,
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {

@@ -111,7 +111,12 @@ pub(super) fn present_to_surface(
             state.suboptimal_reconfigured_for_size = None;
             return None;
         }
-        wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+        wgpu::CurrentSurfaceTexture::Timeout => {
+            state.frame_encoder = None;
+            tracing::debug!("Surface acquire timed out; skipping frame");
+            return None;
+        }
+        wgpu::CurrentSurfaceTexture::Occluded => {
             state.frame_encoder = None;
             return None;
         }

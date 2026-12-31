@@ -223,12 +223,17 @@ impl ReadbackRing {
         slice.map_async(wgpu::MapMode::Read, move |res| {
             let _ = tx.send(res);
         });
-        let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
+        ctx.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|e| format!("GPU poll failed during sweep readback: {e}"))?;
         rx.recv()
             .map_err(|e| format!("GPU readback channel closed: {e}"))?
             .map_err(|e| format!("GPU readback map_async failed: {e}"))?;
 
-        let mapped = slice.get_mapped_range().expect("mapped range");
+        let mapped = slice.get_mapped_range().map_err(|e| {
+            buf.unmap();
+            format!("GPU readback get_mapped_range failed: {e}")
+        })?;
         let mut out = Vec::with_capacity((SWEEP_WIDTH * SWEEP_HEIGHT * 4) as usize);
         let unpadded = self.unpadded_bytes_per_row as usize;
         let padded = self.padded_bytes_per_row as usize;

@@ -119,7 +119,7 @@ impl PlanarMirrorPipeline {
             immediate_size: 0,
         });
 
-        let quad_layout = wgpu::VertexBufferLayout {
+        let quad_layout = Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<MirrorQuadVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[
@@ -134,9 +134,9 @@ impl PlanarMirrorPipeline {
                     format: wgpu::VertexFormat::Float32x2,
                 },
             ],
-        };
+        });
 
-        let map_layout = wgpu::VertexBufferLayout {
+        let map_layout = Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<MapVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[
@@ -161,7 +161,7 @@ impl PlanarMirrorPipeline {
                     format: wgpu::VertexFormat::Float32x4,
                 },
             ],
-        };
+        });
 
         let stencil_replace = wgpu::StencilFaceState {
             compare: wgpu::CompareFunction::Always,
@@ -177,7 +177,7 @@ impl PlanarMirrorPipeline {
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs_quad"),
-                    buffers: &[Some(quad_layout.clone())],
+                    buffers: std::slice::from_ref(&quad_layout),
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -219,7 +219,7 @@ impl PlanarMirrorPipeline {
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs_map"),
-                    buffers: &[Some(map_layout.clone())],
+                    buffers: std::slice::from_ref(&map_layout),
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -256,7 +256,7 @@ impl PlanarMirrorPipeline {
 
         let build_depth_write = |label: &str,
                                  vs_entry: &str,
-                                 layout: &wgpu::VertexBufferLayout<'_>,
+                                 layout: &Option<wgpu::VertexBufferLayout<'_>>,
                                  sample_count: u32| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
@@ -264,7 +264,7 @@ impl PlanarMirrorPipeline {
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some(vs_entry),
-                    buffers: &[Some(layout.clone())],
+                    buffers: std::slice::from_ref(layout),
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -358,7 +358,7 @@ impl PlanarMirrorPipeline {
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs_quad"),
-                    buffers: &[Some(quad_layout)],
+                    buffers: &[quad_layout],
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {

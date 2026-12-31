@@ -431,7 +431,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         });
 
         // Note: `blood_bind_group` binds `camera` (0), `blood_tex` (1), `blood_sampler` (2), `fog` (3).
-        let vertex_buffers = [wgpu::VertexBufferLayout {
+        let vertex_buffers = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<GpuBloodQuad>() as wgpu::BufferAddress,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[
@@ -456,7 +456,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                     format: wgpu::VertexFormat::Float32x4,
                 },
             ],
-        }];
+        })];
 
         // PS2 GS `ALPHA_1 = 0x8000000042`: `Cd - Cs * As` (ReverseSubtract)
         let subtractive_blend = wgpu::BlendState {
@@ -494,7 +494,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs_main"),
-                    buffers: &[Some(vertex_buffers[0].clone())],
+                    buffers: &vertex_buffers,
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                 },
                 fragment: Some(wgpu::FragmentState {

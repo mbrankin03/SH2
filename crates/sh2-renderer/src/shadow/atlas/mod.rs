@@ -281,7 +281,7 @@ impl ShadowAtlasPipeline {
             },
         });
 
-        let static_vb = [wgpu::VertexBufferLayout {
+        let static_vb = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<sh2_assets::formats::map::MapVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[wgpu::VertexAttribute {
@@ -289,7 +289,7 @@ impl ShadowAtlasPipeline {
                 shader_location: 0,
                 format: wgpu::VertexFormat::Float32x3,
             }],
-        }];
+        })];
 
         let static_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Shadow Atlas Static Depth Pipeline"),
@@ -297,7 +297,7 @@ impl ShadowAtlasPipeline {
             vertex: wgpu::VertexState {
                 module: &static_shader,
                 entry_point: Some("vs_main"),
-                buffers: &[Some(static_vb[0].clone())],
+                buffers: &static_vb,
                 compilation_options: Default::default(),
             },
             fragment: None,
@@ -317,7 +317,7 @@ impl ShadowAtlasPipeline {
         });
 
         // Match `SkeletalVertex` exact field offsets via `offset_of!` (`pos=0, bone_indices=40, weights=56`, 72-byte stride).
-        let skeletal_vb = [wgpu::VertexBufferLayout {
+        let skeletal_vb = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<crate::skeletal::SkeletalVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[
@@ -338,7 +338,7 @@ impl ShadowAtlasPipeline {
                     format: wgpu::VertexFormat::Float32x4,
                 },
             ],
-        }];
+        })];
 
         let skeletal_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Shadow Atlas Skeletal Depth Pipeline"),
@@ -346,7 +346,7 @@ impl ShadowAtlasPipeline {
             vertex: wgpu::VertexState {
                 module: &skeletal_shader,
                 entry_point: Some("vs_main"),
-                buffers: &[Some(skeletal_vb[0].clone())],
+                buffers: &skeletal_vb,
                 compilation_options: Default::default(),
             },
             fragment: None,

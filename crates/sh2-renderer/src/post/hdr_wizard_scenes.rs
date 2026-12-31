@@ -95,15 +95,23 @@ fn readback_ldr_rgba8(ctx: &RenderContext) -> Vec<u8> {
     slice.map_async(wgpu::MapMode::Read, move |res| {
         let _ = tx.send(res);
     });
-    let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
+    if let Err(err) = ctx.device.poll(wgpu::PollType::wait_indefinitely()) {
+        log::warn!("GPU poll failed during HDR wizard scene readback: {err}");
+    }
     let mut out = Vec::with_capacity((w * h * 4) as usize);
     if rx.recv().ok().and_then(Result::ok).is_some() {
-        let data = slice.get_mapped_range().expect("mapped range");
-        for row in 0..h {
-            let start = (row * padded) as usize;
-            out.extend_from_slice(&data[start..start + unpadded as usize]);
+        match slice.get_mapped_range() {
+            Ok(data) => {
+                for row in 0..h {
+                    let start = (row * padded) as usize;
+                    out.extend_from_slice(&data[start..start + unpadded as usize]);
+                }
+                drop(data);
+            }
+            Err(err) => {
+                log::warn!("HDR wizard scene readback get_mapped_range failed: {err}");
+            }
         }
-        drop(data);
     }
     staging.unmap();
     out

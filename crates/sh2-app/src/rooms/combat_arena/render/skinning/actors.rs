@@ -19,6 +19,9 @@ pub(crate) struct EnemySkinSnapshot {
     pub rot_x: f32,
     pub rot_z: f32,
     pub is_grappling: bool,
+    pub is_dead: bool,
+    pub is_downed: bool,
+    pub is_non_upright: bool,
     pub prev_cursor: Option<(u32, u32, f32)>,
     pub cur_cursor: (u32, u32, f32),
     pub blend: f32,
@@ -60,7 +63,22 @@ const fn bestiary_id_for_species(
     }
 }
 
-pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
+#[inline]
+fn is_enemy_non_upright_pose(controller: &sh2_core::ai::ActiveEnemy) -> bool {
+    use sh2_core::ai::creatures::mannequin::MknState;
+    match controller {
+        sh2_core::ai::ActiveEnemy::LyingFigure(e) => e.is_crawling,
+        // `enMKNCtrlWaitFall` (`0x00154010`), `enMKNCtrlWaitJump` (`0x00154590`), and
+        // `enMKNCtrlMannequin2` (`0x00153e40`) keep `is_downed() == false` while airborne,
+        // landing flat, or lying prone/standing up in event sequences (`SH2-517` review).
+        sh2_core::ai::ActiveEnemy::Mannequin(e) => {
+            matches!(e.state, MknState::Fall | MknState::Fall2 | MknState::Event)
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, step_dt: f32) {
     state.skinned_enemies_count = 0;
     let is_combat_arena = state.active_test_room == TestRoomKind::CombatArena;
     let is_campaign = state.campaign_orchestrator.is_some();
@@ -94,6 +112,9 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
             rot_x,
             rot_z,
             is_grappling: enemy.is_grappling_player,
+            is_dead: enemy.is_dead(),
+            is_downed: enemy.is_downed(),
+            is_non_upright: is_enemy_non_upright_pose(&enemy.controller),
             prev_cursor,
             cur_cursor,
             blend,
@@ -132,6 +153,9 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
                 rot_x,
                 rot_z,
                 is_grappling: enemy.is_grappling_player,
+                is_dead: enemy.is_dead(),
+                is_downed: enemy.is_downed(),
+                is_non_upright: is_enemy_non_upright_pose(&enemy.controller),
                 prev_cursor,
                 cur_cursor,
                 blend,
@@ -140,6 +164,34 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
     }
 
     let mut skinned_scratch = std::mem::take(&mut state.skinned_enemies_scratch);
+    let enable_enemy_foot_ik = state
+        .menu_ctrl
+        .options_menu
+        .original_config
+        .game
+        .enable_foot_ik;
+    let cutscene_active = state
+        .drama_demo_session
+        .as_ref()
+        .is_some_and(|s| s.player.locks_gameplay_input())
+        || state.campaign_orchestrator.as_ref().is_some_and(|o| {
+            matches!(
+                o.phase,
+                sh2_core::campaign::CampaignPhase::DramaDemo { .. }
+                    | sh2_core::campaign::CampaignPhase::FmvPlayback { .. }
+            )
+        });
+    let ik_dt = if enable_enemy_foot_ik && !cutscene_active {
+        step_dt
+    } else {
+        0.0
+    };
+    let mut foot_ik_solvers = std::mem::take(&mut state.enemy_foot_ik_solvers);
+    let mut pose_ik_scratch = std::mem::take(&mut state.enemy_pose_ik_scratch);
+    let collision_world = std::mem::take(&mut state.sim_core.collision);
+    let mut enemies = std::mem::take(&mut state.combat_arena.ai.enemies);
+    let static_bvh = state.static_contact_bvh.take();
+    let vis_filter = state.active_map_visibility_filter.take();
     let snapshot_count = state.enemy_skin_snapshots_scratch.len();
     let mut out_idx = 0usize;
     for snap_i in 0..snapshot_count {
@@ -275,7 +327,7 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
                 // Feed evaluated world-space bone matrices back into `EnemyActor` so bone-driven
                 // attack hitboxes (`shGetEnemyREDAttackPos` bone 36, `shGetEnemyPAPAttackPos`
                 // bone 14, `shGetEnemyIKEAttackPos` bone 5) use live poses (`SH2-408`).
-                if let Some(actor) = state.combat_arena.ai.enemies.get_mut(snap.enemy_idx) {
+                if let Some(actor) = enemies.get_mut(snap.enemy_idx) {
                     actor.world_bone_matrices.clear();
                     actor.world_bone_matrices.extend(
                         slot.world_bone_matrices
@@ -283,11 +335,45 @@ pub(crate) fn evaluate_enemy_skinning(state: &mut AppState, alpha: f32) {
                             .map(glam::Mat4::from_cols_array_2d),
                     );
                 }
+                // Presentation-only post-writeback layer (`SH2-517`): strictly updates `slot`
+                // skinning & shadow matrices without touching `EnemyActor::world_bone_matrices`.
+                if enable_enemy_foot_ik {
+                    super::post_pose::apply_enemy_foot_ik_post_writeback(
+                        enable_enemy_foot_ik,
+                        super::post_pose::EnemyPostPoseGate {
+                            enemy_id,
+                            species: enemy_species,
+                            is_dead: snap.is_dead,
+                            is_downed: snap.is_downed,
+                            is_grappling: snap.is_grappling,
+                            is_crawling: snap.is_non_upright,
+                            cutscene_active,
+                        },
+                        world_mat,
+                        ik_dt,
+                        &collision_world,
+                        static_bvh.as_ref(),
+                        vis_filter.as_ref(),
+                        &ea.model.parents,
+                        &ea.model.inv_initial_matrices,
+                        &ea.pose_scratch,
+                        &mut pose_ik_scratch,
+                        &mut ea.skin_scratch,
+                        &mut foot_ik_solvers,
+                        slot,
+                    );
+                }
                 out_idx += 1;
             }
         }
     }
 
+    state.sim_core.collision = collision_world;
+    state.combat_arena.ai.enemies = enemies;
+    state.static_contact_bvh = static_bvh;
+    state.active_map_visibility_filter = vis_filter;
+    state.enemy_foot_ik_solvers = foot_ik_solvers;
+    state.enemy_pose_ik_scratch = pose_ik_scratch;
     state.skinned_enemies_scratch = skinned_scratch;
     state.skinned_enemies_count = out_idx;
 }

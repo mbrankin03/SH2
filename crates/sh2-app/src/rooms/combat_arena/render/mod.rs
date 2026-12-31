@@ -109,7 +109,28 @@ pub(super) fn tick_and_render_combat_arena_3d(
         dt.as_secs_f32(),
         is_paused,
     );
-    skinning::evaluate_enemy_skinning(state, alpha);
+    let enemy_post_pose_dt = if !is_paused && ticks_processed > 0 {
+        ((ticks_processed as f32) / 60.0).min(0.1)
+    } else {
+        0.0
+    };
+    let is_ob01 = state
+        .sim_core
+        .scenario
+        .current_room
+        .eq_ignore_ascii_case("ob01");
+    let room_id = sh2_renderer::GpuMap::parse_base_room_id_from_map_name(
+        &state.sim_core.scenario.current_room,
+    ) as u8;
+    let render_cutscene_active = visibility::is_render_cutscene_active(state);
+    visibility::sync_map_geo_visibility_overrides(
+        state,
+        is_ob01,
+        room_id,
+        render_cutscene_active,
+        player_pos,
+    );
+    skinning::evaluate_enemy_skinning_with_dt(state, alpha, enemy_post_pose_dt);
     state
         .campaign_npcs
         .evaluate_skinning(dt.as_secs_f32(), is_paused);

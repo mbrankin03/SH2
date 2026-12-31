@@ -1,4 +1,5 @@
 use super::*;
+use crate::ai::creatures::EnemySpecies;
 use crate::collision::CollisionConfig;
 use sh2_assets::formats::cld::FloorTriangle;
 use std::path::Path;
@@ -217,4 +218,324 @@ fn test_empty_foot_ik_solver_is_noop() {
     let maria = FootIkSolver::for_maria();
     assert!(maria.is_configured());
     assert_eq!(maria.rig, Some(FootIkRigSpec::MARIA));
+}
+
+#[test]
+fn test_retail_enemy_mdl_foot_ik_chains_and_polarity_swaps() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2");
+    if !root.exists() {
+        return; // retail assets absent (CI)
+    }
+
+    let cases = [
+        (
+            "data/chr/jms/hll_jms.mdl",
+            FootIkRigSpec::JAMES,
+            0usize,
+            1usize,
+        ),
+        ("data/chr/mar/lll_mar.mdl", FootIkRigSpec::MARIA, 0, 1),
+        ("data/chr/nse/nse.mdl", FootIkRigSpec::NSE, 0, 1),
+        ("data/chr/xoo/xoo.mdl", FootIkRigSpec::XOO, 0, 1),
+        ("data/chr/mkn/mkn.mdl", FootIkRigSpec::MKN, 1, 0),
+        ("data/chr/scu/scu.mdl", FootIkRigSpec::SCU, 1, 0),
+    ];
+
+    for (rel, rig, expected_upper, expected_lower) in cases {
+        let bytes = std::fs::read(root.join(rel)).expect("read retail mdl");
+        let mdl = sh2_assets::formats::mdls::parse_mdl(&bytes).expect("parse retail mdl");
+        assert_eq!(rig.upper_root, expected_upper, "{rel} upper_root");
+        assert_eq!(rig.lower_root, expected_lower, "{rel} lower_root");
+        assert!(
+            rig.matches_parents(&mdl.parents),
+            "{rel} parent chain mismatch"
+        );
+    }
+
+    // Swapped-polarity MKN and 3-bone NSE must solve cleanly over a stair step.
+    let mut world = CollisionWorld::default();
+    world.floors.push(FloorTriangle::new(
+        [
+            [-300.0, -100.0, -300.0],
+            [-1.0, -100.0, -300.0],
+            [-1.0, -100.0, 300.0],
+        ],
+        0,
+    ));
+    world.floors.push(FloorTriangle::new(
+        [
+            [-300.0, -100.0, -300.0],
+            [-1.0, -100.0, 300.0],
+            [-300.0, -100.0, 300.0],
+        ],
+        0,
+    ));
+    world.floors.push(FloorTriangle::new(
+        [
+            [1.0, 60.0, -300.0],
+            [300.0, 60.0, -300.0],
+            [300.0, 60.0, 300.0],
+        ],
+        0,
+    ));
+    world.floors.push(FloorTriangle::new(
+        [
+            [1.0, 60.0, -300.0],
+            [300.0, 60.0, 300.0],
+            [1.0, 60.0, 300.0],
+        ],
+        0,
+    ));
+
+    for (rel, rig) in [
+        ("data/chr/nse/nse.mdl", FootIkRigSpec::NSE),
+        ("data/chr/mkn/mkn.mdl", FootIkRigSpec::MKN),
+    ] {
+        let bytes = std::fs::read(root.join(rel)).unwrap();
+        let mdl = sh2_assets::formats::mdls::parse_mdl(&bytes).unwrap();
+        let mut pose = mdl.initial_matrices.clone();
+        let orig_l_y = pose[rig.left.ankle][1][3];
+        let orig_r_y = pose[rig.right.ankle][1][3];
+        let mut solver = FootIkSolver::with_rig(rig);
+        solver.solve_into_world_with_bvh(
+            &world,
+            None,
+            None,
+            Vec3::ZERO,
+            0.0,
+            1.0,
+            &mdl.parents,
+            &mut pose,
+        );
+        assert!(
+            pose[rig.left.ankle][1][3] < orig_l_y,
+            "{rel} left foot should step up (-Y)"
+        );
+        assert!(
+            pose[rig.right.ankle][1][3] > orig_r_y,
+            "{rel} right foot should drop down (+Y)"
+        );
+    }
+}
+
+#[test]
+fn test_enemy_foot_ik_gating_excludes_down_dying_grapple_and_scu() {
+    assert!(is_enemy_foot_ik_active(
+        true,
+        EnemySpecies::Nurse,
+        false,
+        false,
+        false,
+        false
+    ));
+    assert!(is_enemy_foot_ik_active(
+        true,
+        EnemySpecies::Mannequin,
+        false,
+        false,
+        false,
+        false
+    ));
+    assert!(!is_enemy_foot_ik_active(
+        false,
+        EnemySpecies::Nurse,
+        false,
+        false,
+        false,
+        false
+    ));
+    assert!(!is_enemy_foot_ik_active(
+        true,
+        EnemySpecies::LyingFigure,
+        false,
+        false,
+        false,
+        false
+    ));
+    assert!(!is_enemy_foot_ik_active(
+        true,
+        EnemySpecies::Nurse,
+        true,
+        false,
+        false,
+        false
+    ));
+    assert!(!is_enemy_foot_ik_active(
+        true,
+        EnemySpecies::Nurse,
+        false,
+        true,
+        false,
+        false
+    ));
+    assert!(!is_enemy_foot_ik_active(
+        true,
+        EnemySpecies::Mannequin,
+        false,
+        false,
+        true,
+        false
+    ));
+    assert!(!is_enemy_foot_ik_active(
+        true,
+        EnemySpecies::PyramidHead,
+        false,
+        false,
+        false,
+        false
+    ));
+}
+
+#[test]
+fn test_probe_foot_ground_hybrid_and_solver_respect_bvh_and_visibility_filter() {
+    use crate::events::stageparts::MapPartVisibilityFilter;
+    use crate::presentation::StaticMapContactBvh;
+    use sh2_assets::formats::map::{BatchGroup, MapBatch, MapFile, MapMaterial};
+
+    let mut world = CollisionWorld::default();
+    // Base `.cld` floor at y = 0.0.
+    world.floors.push(FloorTriangle::new(
+        [
+            [-400.0, 0.0, -400.0],
+            [400.0, 0.0, -400.0],
+            [400.0, 0.0, 400.0],
+        ],
+        0,
+    ));
+    world.floors.push(FloorTriangle::new(
+        [
+            [-400.0, 0.0, -400.0],
+            [400.0, 0.0, 400.0],
+            [-400.0, 0.0, 400.0],
+        ],
+        0,
+    ));
+
+    let mut map = MapFile {
+        name: "hp37.map".to_string(),
+        ..MapFile::default()
+    };
+    map.materials.push(MapMaterial {
+        mode: 0,
+        texture_id: 0,
+        color: 0xffff_ffff,
+        overlay: 0,
+        specularity: 0.0,
+    });
+    // Left-side variant step at y = -120 (`geo_id = 0x0201` -> room 39 bit 0).
+    map.batches.push(MapBatch {
+        group: BatchGroup::Opaque,
+        material_index: 0,
+        geo_id: 0x0201,
+        bounds_min: [-400.0, -120.0, -400.0],
+        bounds_max: [0.0, -120.0, 400.0],
+        positions: vec![
+            [-400.0, -120.0, -400.0],
+            [0.0, -120.0, -400.0],
+            [0.0, -120.0, 400.0],
+            [-400.0, -120.0, 400.0],
+        ],
+        uvs: vec![[0.0, 0.0]; 4],
+        colors: vec![[255; 4]; 4],
+        normals: vec![[0.0, -1.0, 0.0]; 4],
+        indices: vec![0, 1, 2, 0, 2, 3],
+    });
+    // Far-away step (`y = -320`, exceeds `MAX_FOOT_IK_STEP_MM = 250` -> clamps back to `.cld`).
+    map.batches.push(MapBatch {
+        group: BatchGroup::Opaque,
+        material_index: 0,
+        geo_id: 0x0000,
+        bounds_min: [100.0, -320.0, -400.0],
+        bounds_max: [400.0, -320.0, 400.0],
+        positions: vec![
+            [100.0, -320.0, -400.0],
+            [400.0, -320.0, -400.0],
+            [400.0, -320.0, 400.0],
+            [100.0, -320.0, 400.0],
+        ],
+        uvs: vec![[0.0, 0.0]; 4],
+        colors: vec![[255; 4]; 4],
+        normals: vec![[0.0, -1.0, 0.0]; 4],
+        indices: vec![0, 1, 2, 0, 2, 3],
+    });
+    let bvh = StaticMapContactBvh::from_map(&map);
+
+    let mut show = MapPartVisibilityFilter::new();
+    show.set_room_mask(39, 1);
+    let mut hide = MapPartVisibilityFilter::new();
+    hide.set_room_mask(39, 0);
+
+    let hit_vis = probe_foot_ground_hybrid(
+        &world,
+        Some(&bvh),
+        Some(&show),
+        Vec3::new(-100.0, 0.0, 0.0),
+        0.0,
+    )
+    .expect("visible BVH hit");
+    assert!((hit_vis.delta_y_mm - (-120.0)).abs() < 1e-3);
+
+    let hit_hid = probe_foot_ground_hybrid(
+        &world,
+        Some(&bvh),
+        Some(&hide),
+        Vec3::new(-100.0, 0.0, 0.0),
+        0.0,
+    )
+    .expect("hidden variant falls back to .cld");
+    assert!(hit_hid.delta_y_mm.abs() < 1e-3);
+
+    let hit_clamped = probe_foot_ground_hybrid(
+        &world,
+        Some(&bvh),
+        Some(&show),
+        Vec3::new(200.0, 0.0, 0.0),
+        0.0,
+    )
+    .expect("out-of-delta BVH hit clamps to .cld");
+    assert!(hit_clamped.delta_y_mm.abs() < 1e-3);
+
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2");
+    let nse_path = root.join("data/chr/nse/nse.mdl");
+    if !nse_path.exists() {
+        return;
+    }
+    let mdl = sh2_assets::formats::mdls::parse_mdl(&std::fs::read(nse_path).unwrap()).unwrap();
+    let orig_l_y = mdl.initial_matrices[FootIkRigSpec::NSE.left.ankle][1][3];
+
+    let mut pose_vis = mdl.initial_matrices.clone();
+    let mut solver_vis = FootIkSolver::with_rig(FootIkRigSpec::NSE);
+    solver_vis.solve_into_world_with_bvh(
+        &world,
+        Some(&bvh),
+        Some(&show),
+        Vec3::ZERO,
+        0.0,
+        1.0,
+        &mdl.parents,
+        &mut pose_vis,
+    );
+    assert!(
+        pose_vis[FootIkRigSpec::NSE.left.ankle][1][3] < orig_l_y - 80.0,
+        "visible BVH variant must raise left ankle onto -120 mm step"
+    );
+
+    let mut pose_hid = mdl.initial_matrices.clone();
+    let mut solver_hid = FootIkSolver::with_rig(FootIkRigSpec::NSE);
+    solver_hid.solve_into_world_with_bvh(
+        &world,
+        Some(&bvh),
+        Some(&hide),
+        Vec3::ZERO,
+        0.0,
+        1.0,
+        &mdl.parents,
+        &mut pose_hid,
+    );
+    assert!(
+        (pose_hid[FootIkRigSpec::NSE.left.ankle][1][3] - orig_l_y).abs() < 1e-2,
+        "hidden BVH variant must leave left ankle on y=0 .cld base floor"
+    );
 }

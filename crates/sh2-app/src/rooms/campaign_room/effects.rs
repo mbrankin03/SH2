@@ -143,6 +143,7 @@ impl CampaignRoomController {
         );
         // Apply unified per-frame `.map` display-control visibility filter (`stageparts` +
         // Act 1 `door_overrides` + `horror_triggers` `model_states`) and dynamic room fake-spot.
+        state.active_map_visibility_filter = effects.map_visibility_filter.clone();
         state
             .render_ctx
             .set_map_visibility_filter(effects.map_visibility_filter.clone());

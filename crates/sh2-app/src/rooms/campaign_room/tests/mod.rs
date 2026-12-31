@@ -55,5 +55,6 @@ mod sh2_446_visual_proof;
 mod sh2_455_cutaway_cursor_fade;
 mod sh2_455_visual_proof;
 mod sh2_468_visual_proof;
+mod sh2_517_foot_ik_visual_proof;
 mod stage4_visuals;
 mod stage5_visuals;

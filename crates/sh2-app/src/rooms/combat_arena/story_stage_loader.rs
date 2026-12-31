@@ -52,6 +52,10 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
         state.static_contact_bvh = None;
         state.companion_contact_bvhs.clear();
     }
+    state.active_map_visibility_filter = None;
+    state.last_map_geo_vis_key = None;
+    state.enemy_foot_ik_solvers.clear();
+    state.enemy_pose_ik_scratch.clear();
 
     // 1. Load ONLY the active `WorldTextureQuality` tier for the retail `.map` (`SH2-181`, `SH2-270`),
     //    falling back gracefully to `find_map_file_for_room_for_quality_with_fixes` if the retail rip is absent.

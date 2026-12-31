@@ -21,7 +21,7 @@ pub(crate) struct EnemySkinSnapshot {
     pub is_grappling: bool,
     pub is_dead: bool,
     pub is_downed: bool,
-    pub is_crawling: bool,
+    pub is_non_upright: bool,
     pub prev_cursor: Option<(u32, u32, f32)>,
     pub cur_cursor: (u32, u32, f32),
     pub blend: f32,
@@ -63,6 +63,21 @@ const fn bestiary_id_for_species(
     }
 }
 
+#[inline]
+fn is_enemy_non_upright_pose(controller: &sh2_core::ai::ActiveEnemy) -> bool {
+    use sh2_core::ai::creatures::mannequin::MknState;
+    match controller {
+        sh2_core::ai::ActiveEnemy::LyingFigure(e) => e.is_crawling,
+        // `enMKNCtrlWaitFall` (`0x00154010`), `enMKNCtrlWaitJump` (`0x00154590`), and
+        // `enMKNCtrlMannequin2` (`0x00153e40`) keep `is_downed() == false` while airborne,
+        // landing flat, or lying prone/standing up in event sequences (`SH2-517` review).
+        sh2_core::ai::ActiveEnemy::Mannequin(e) => {
+            matches!(e.state, MknState::Fall | MknState::Fall2 | MknState::Event)
+        }
+        _ => false,
+    }
+}
+
 pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, step_dt: f32) {
     state.skinned_enemies_count = 0;
     let is_combat_arena = state.active_test_room == TestRoomKind::CombatArena;
@@ -99,10 +114,7 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
             is_grappling: enemy.is_grappling_player,
             is_dead: enemy.is_dead(),
             is_downed: enemy.is_downed(),
-            is_crawling: matches!(
-                &enemy.controller,
-                sh2_core::ai::ActiveEnemy::LyingFigure(e) if e.is_crawling
-            ),
+            is_non_upright: is_enemy_non_upright_pose(&enemy.controller),
             prev_cursor,
             cur_cursor,
             blend,
@@ -143,10 +155,7 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
                 is_grappling: enemy.is_grappling_player,
                 is_dead: enemy.is_dead(),
                 is_downed: enemy.is_downed(),
-                is_crawling: matches!(
-                    &enemy.controller,
-                    sh2_core::ai::ActiveEnemy::LyingFigure(e) if e.is_crawling
-                ),
+                is_non_upright: is_enemy_non_upright_pose(&enemy.controller),
                 prev_cursor,
                 cur_cursor,
                 blend,
@@ -161,7 +170,22 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
         .original_config
         .game
         .enable_foot_ik;
-    let ik_dt = if enable_enemy_foot_ik { step_dt } else { 0.0 };
+    let cutscene_active = state
+        .drama_demo_session
+        .as_ref()
+        .is_some_and(|s| s.player.locks_gameplay_input())
+        || state.campaign_orchestrator.as_ref().is_some_and(|o| {
+            matches!(
+                o.phase,
+                sh2_core::campaign::CampaignPhase::DramaDemo { .. }
+                    | sh2_core::campaign::CampaignPhase::FmvPlayback { .. }
+            )
+        });
+    let ik_dt = if enable_enemy_foot_ik && !cutscene_active {
+        step_dt
+    } else {
+        0.0
+    };
     let mut foot_ik_solvers = std::mem::take(&mut state.enemy_foot_ik_solvers);
     let mut pose_ik_scratch = std::mem::take(&mut state.enemy_pose_ik_scratch);
     let collision_world = std::mem::take(&mut state.sim_core.collision);
@@ -322,7 +346,8 @@ pub(crate) fn evaluate_enemy_skinning_with_dt(state: &mut AppState, alpha: f32, 
                             is_dead: snap.is_dead,
                             is_downed: snap.is_downed,
                             is_grappling: snap.is_grappling,
-                            is_crawling: snap.is_crawling,
+                            is_crawling: snap.is_non_upright,
+                            cutscene_active,
                         },
                         world_mat,
                         ik_dt,

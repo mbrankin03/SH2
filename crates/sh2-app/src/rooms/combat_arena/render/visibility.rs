@@ -25,6 +25,19 @@ fn event_flags_fingerprint(flags: &sh2_core::EventFlags) -> u64 {
     h
 }
 
+/// Returns `true` when an active `DramaDemo` cutscene owns rendering with loaded actor assets.
+#[inline]
+pub(super) fn is_render_cutscene_active(state: &AppState) -> bool {
+    let campaign_in_demo = matches!(
+        state.campaign_orchestrator.as_ref().map(|o| &o.phase),
+        Some(sh2_core::campaign::CampaignPhase::DramaDemo { .. })
+    );
+    state.drama_demo_session.as_ref().is_some_and(|s| {
+        (s.player.locks_gameplay_input() || campaign_in_demo)
+            && s.actor_assets.iter().any(|a| a.is_some())
+    })
+}
+
 /// Syncs `.map` sub-mesh visibility overrides to [`sh2_renderer::RenderContext`].
 ///
 /// - In live campaign mode (`state.campaign_orchestrator.is_some()`): forwards the unified

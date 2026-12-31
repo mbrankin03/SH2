@@ -386,3 +386,156 @@ fn test_enemy_foot_ik_gating_excludes_down_dying_grapple_and_scu() {
         false
     ));
 }
+
+#[test]
+fn test_probe_foot_ground_hybrid_and_solver_respect_bvh_and_visibility_filter() {
+    use crate::events::stageparts::MapPartVisibilityFilter;
+    use crate::presentation::StaticMapContactBvh;
+    use sh2_assets::formats::map::{BatchGroup, MapBatch, MapFile, MapMaterial};
+
+    let mut world = CollisionWorld::default();
+    // Base `.cld` floor at y = 0.0.
+    world.floors.push(FloorTriangle::new(
+        [
+            [-400.0, 0.0, -400.0],
+            [400.0, 0.0, -400.0],
+            [400.0, 0.0, 400.0],
+        ],
+        0,
+    ));
+    world.floors.push(FloorTriangle::new(
+        [
+            [-400.0, 0.0, -400.0],
+            [400.0, 0.0, 400.0],
+            [-400.0, 0.0, 400.0],
+        ],
+        0,
+    ));
+
+    let mut map = MapFile {
+        name: "hp37.map".to_string(),
+        ..MapFile::default()
+    };
+    map.materials.push(MapMaterial {
+        mode: 0,
+        texture_id: 0,
+        color: 0xffff_ffff,
+        overlay: 0,
+        specularity: 0.0,
+    });
+    // Left-side variant step at y = -120 (`geo_id = 0x0201` -> room 39 bit 0).
+    map.batches.push(MapBatch {
+        group: BatchGroup::Opaque,
+        material_index: 0,
+        geo_id: 0x0201,
+        bounds_min: [-400.0, -120.0, -400.0],
+        bounds_max: [0.0, -120.0, 400.0],
+        positions: vec![
+            [-400.0, -120.0, -400.0],
+            [0.0, -120.0, -400.0],
+            [0.0, -120.0, 400.0],
+            [-400.0, -120.0, 400.0],
+        ],
+        uvs: vec![[0.0, 0.0]; 4],
+        colors: vec![[255; 4]; 4],
+        normals: vec![[0.0, -1.0, 0.0]; 4],
+        indices: vec![0, 1, 2, 0, 2, 3],
+    });
+    // Far-away step (`y = -320`, exceeds `MAX_FOOT_IK_STEP_MM = 250` -> clamps back to `.cld`).
+    map.batches.push(MapBatch {
+        group: BatchGroup::Opaque,
+        material_index: 0,
+        geo_id: 0x0000,
+        bounds_min: [100.0, -320.0, -400.0],
+        bounds_max: [400.0, -320.0, 400.0],
+        positions: vec![
+            [100.0, -320.0, -400.0],
+            [400.0, -320.0, -400.0],
+            [400.0, -320.0, 400.0],
+            [100.0, -320.0, 400.0],
+        ],
+        uvs: vec![[0.0, 0.0]; 4],
+        colors: vec![[255; 4]; 4],
+        normals: vec![[0.0, -1.0, 0.0]; 4],
+        indices: vec![0, 1, 2, 0, 2, 3],
+    });
+    let bvh = StaticMapContactBvh::from_map(&map);
+
+    let mut show = MapPartVisibilityFilter::new();
+    show.set_room_mask(39, 1);
+    let mut hide = MapPartVisibilityFilter::new();
+    hide.set_room_mask(39, 0);
+
+    let hit_vis = probe_foot_ground_hybrid(
+        &world,
+        Some(&bvh),
+        Some(&show),
+        Vec3::new(-100.0, 0.0, 0.0),
+        0.0,
+    )
+    .expect("visible BVH hit");
+    assert!((hit_vis.delta_y_mm - (-120.0)).abs() < 1e-3);
+
+    let hit_hid = probe_foot_ground_hybrid(
+        &world,
+        Some(&bvh),
+        Some(&hide),
+        Vec3::new(-100.0, 0.0, 0.0),
+        0.0,
+    )
+    .expect("hidden variant falls back to .cld");
+    assert!(hit_hid.delta_y_mm.abs() < 1e-3);
+
+    let hit_clamped = probe_foot_ground_hybrid(
+        &world,
+        Some(&bvh),
+        Some(&show),
+        Vec3::new(200.0, 0.0, 0.0),
+        0.0,
+    )
+    .expect("out-of-delta BVH hit clamps to .cld");
+    assert!(hit_clamped.delta_y_mm.abs() < 1e-3);
+
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../Silent-Hill-2-Restless-Dreams_Win_EN_Full-Rip/Silent Hill 2");
+    let nse_path = root.join("data/chr/nse/nse.mdl");
+    if !nse_path.exists() {
+        return;
+    }
+    let mdl = sh2_assets::formats::mdls::parse_mdl(&std::fs::read(nse_path).unwrap()).unwrap();
+    let orig_l_y = mdl.initial_matrices[FootIkRigSpec::NSE.left.ankle][1][3];
+
+    let mut pose_vis = mdl.initial_matrices.clone();
+    let mut solver_vis = FootIkSolver::with_rig(FootIkRigSpec::NSE);
+    solver_vis.solve_into_world_with_bvh(
+        &world,
+        Some(&bvh),
+        Some(&show),
+        Vec3::ZERO,
+        0.0,
+        1.0,
+        &mdl.parents,
+        &mut pose_vis,
+    );
+    assert!(
+        pose_vis[FootIkRigSpec::NSE.left.ankle][1][3] < orig_l_y - 80.0,
+        "visible BVH variant must raise left ankle onto -120 mm step"
+    );
+
+    let mut pose_hid = mdl.initial_matrices.clone();
+    let mut solver_hid = FootIkSolver::with_rig(FootIkRigSpec::NSE);
+    solver_hid.solve_into_world_with_bvh(
+        &world,
+        Some(&bvh),
+        Some(&hide),
+        Vec3::ZERO,
+        0.0,
+        1.0,
+        &mdl.parents,
+        &mut pose_hid,
+    );
+    assert!(
+        (pose_hid[FootIkRigSpec::NSE.left.ankle][1][3] - orig_l_y).abs() < 1e-2,
+        "hidden BVH variant must leave left ankle on y=0 .cld base floor"
+    );
+}

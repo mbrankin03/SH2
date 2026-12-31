@@ -49,6 +49,7 @@ pub(super) struct PreparedTileTexture {
     pub(super) tex_id: u32,
     pub(super) wrap_u: bool,
     pub(super) wrap_v: bool,
+    pub(super) suppress_normal: bool,
     pub(super) payload: TileTexturePayload,
 }
 
@@ -119,6 +120,7 @@ pub(super) fn spawn_tile_workers(
 /// - Whole-atlas 4K PBR normal maps remain suppressed on all packed atlases (`SH2-361`).
 ///
 /// Shared by background worker threads and the `poll_uploads` concurrent-eviction fallback (`SH2-295`).
+#[cfg(test)]
 pub(super) fn prepare_single_tile_texture_cpu(
     loader: &TextureLoader,
     tex: MapTexture,
@@ -126,6 +128,29 @@ pub(super) fn prepare_single_tile_texture_cpu(
     texture_quality: WorldTextureQuality,
     supports_bc: bool,
     is_packed_atlas: bool,
+) -> Option<(PreparedGpuTexture, Option<PreparedGpuTexture>)> {
+    prepare_single_tile_texture_cpu_with_normal_flag(
+        loader,
+        tex,
+        tid,
+        texture_quality,
+        supports_bc,
+        is_packed_atlas,
+        is_packed_atlas,
+    )
+}
+
+/// Variant of [`prepare_single_tile_texture_cpu`] decoupling diffuse packed-atlas mip capping
+/// (`is_packed_atlas = !wrap_u && !wrap_v`) from UV-island-classified whole-atlas 4K PBR normal
+/// suppression (`suppress_normal = layout.suppresses_whole_atlas_normal()`, `SH2-511`).
+pub(super) fn prepare_single_tile_texture_cpu_with_normal_flag(
+    loader: &TextureLoader,
+    tex: MapTexture,
+    tid: u32,
+    texture_quality: WorldTextureQuality,
+    supports_bc: bool,
+    is_packed_atlas: bool,
+    suppress_normal: bool,
 ) -> Option<(PreparedGpuTexture, Option<PreparedGpuTexture>)> {
     let cutout_policy = MapCutoutMipPolicy::for_4k_albedo(texture_quality.uses_4k_albedo());
     let diffuse = prepare_map_texture_from_map_tex_with_policy(
@@ -137,7 +162,7 @@ pub(super) fn prepare_single_tile_texture_cpu(
     let use_pbr = texture_quality.uses_pbr_normals();
     let prefer_neural = texture_quality.prefers_neural_pbr();
     let normal = if use_pbr {
-        prepare_4k_map_normal_cpu(loader, tid, prefer_neural, supports_bc, is_packed_atlas)
+        prepare_4k_map_normal_cpu(loader, tid, prefer_neural, supports_bc, suppress_normal)
     } else {
         None
     };
@@ -194,15 +219,18 @@ pub(super) fn process_load_job(job: LoadJob, current_generation: &AtomicU64) -> 
             if job.generation != current_generation.load(Ordering::Acquire) {
                 return None;
             }
-            let (wrap_u, wrap_v) = map_file.texture_uv_wrap_axes(tid);
+            let uv_analysis = crate::pbr::classify_map_texture_uv_layout(map_file, tid);
+            let (wrap_u, wrap_v) = (uv_analysis.wrap_u, uv_analysis.wrap_v);
             let is_packed_atlas = !wrap_u && !wrap_v;
+            let suppress_normal = uv_analysis.layout.suppresses_whole_atlas_normal();
             let key = OutdoorTextureKey::new(
                 job.area,
                 tid,
                 job.texture_quality,
                 job.enable_sh2ee_world_fixes,
                 is_packed_atlas,
-            );
+            )
+            .with_suppress_normal(suppress_normal);
             // Skip redundant CPU mipgen/BC/normal prep if this texture is already GPU-resident
             // in the pool. Leave `tid` inside `map_file.textures` so `poll_uploads` can still
             // fall back cleanly if a concurrent eviction drops the cached `Weak` before upload.
@@ -211,23 +239,26 @@ pub(super) fn process_load_job(job: LoadJob, current_generation: &AtomicU64) -> 
                     tex_id: tid,
                     wrap_u,
                     wrap_v,
+                    suppress_normal,
                     payload: TileTexturePayload::ReuseCached,
                 });
                 continue;
             }
             if let Some(tex) = map_file.textures.remove(&tid) {
-                if let Some((diffuse, normal)) = prepare_single_tile_texture_cpu(
+                if let Some((diffuse, normal)) = prepare_single_tile_texture_cpu_with_normal_flag(
                     loader,
                     tex,
                     tid,
                     job.texture_quality,
                     job.supports_bc,
                     is_packed_atlas,
+                    suppress_normal,
                 ) {
                     prepared_textures.push(PreparedTileTexture {
                         tex_id: tid,
                         wrap_u,
                         wrap_v,
+                        suppress_normal,
                         payload: TileTexturePayload::Prepared { diffuse, normal },
                     });
                 }

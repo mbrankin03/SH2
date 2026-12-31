@@ -13,9 +13,10 @@ use std::sync::{Arc, RwLock};
 use crate::{effects, fog, pipeline, post, shadow, skeletal, water, GpuSkeletalMesh};
 
 pub use dds_fast_path::{
-    prepare_4k_map_normal_cpu, prepare_map_texture_from_map_tex,
-    prepare_map_texture_from_map_tex_with_atlas_mode, prepare_map_texture_from_map_tex_with_policy,
-    prepare_precompressed_dds_cpu, prepare_precompressed_dds_cpu_with_atlas_mode,
+    prepare_4k_map_normal_cpu, prepare_4k_map_normal_cpu_for_layout,
+    prepare_map_texture_from_map_tex, prepare_map_texture_from_map_tex_with_atlas_mode,
+    prepare_map_texture_from_map_tex_with_policy, prepare_precompressed_dds_cpu,
+    prepare_precompressed_dds_cpu_with_atlas_mode,
 };
 pub use init::{
     compute_adapter_fingerprint, compute_shader_fingerprint, decode_validated_cache,

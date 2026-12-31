@@ -317,9 +317,19 @@ fn shade_geometry_fragment_ex(in: VertexOutput) -> ShadedGeometry {
             // `r3 = (diffuse + c21) * c20 + v5 * c22`, `oD0 = clamp(2.0 * r3, 0, 1)`.
             // `camera_fill` belongs to `diffuse` inside `* c20` (`Programed_Light_Set` `0x0028eaf0`
             // slot 1 parallel light -> `bg_diffuse`, `SH2-441`).
+            // Opt-in `native-upgrade` decoupling (`SH2-511`, `char_light_flags.w > 0.5`, BG-only;
+            // leaves `.z` free for `SH2-513` `is_reflected_clustered`): bypasses baked per-vertex
+            // radiance `v5 * c22` while keeping `c26` intact on modes `{1, 2, 6}`. Strictly `0.0` in
+            // `Ps2Authentic`, `Sh2ee`, and default `NativeEnhanced`.
+            let decouple_baked_v5 = spotlight.char_light_flags.w > 0.5;
+            let baked_v5_term = select(
+                in.color.rgb * spotlight.map_vertex_ambient_c22.xyz,
+                vec3<f32>(0.0, 0.0, 0.0),
+                decouple_baked_v5,
+            );
             let r3 = (bg_diffuse + camera_fill + spotlight.map_base_ambient_c21.xyz)
                 * spotlight.map_base_color_c20.xyz
-                + in.color.rgb * spotlight.map_vertex_ambient_c22.xyz;
+                + baked_v5_term;
             od0 = clamp(r3 * 2.0, vec3<f32>(0.0), vec3<f32>(1.0));
         }
         var pbr_spec = vec3<f32>(0.0, 0.0, 0.0);

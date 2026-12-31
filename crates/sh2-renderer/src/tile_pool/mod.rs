@@ -42,6 +42,8 @@ pub struct SeedTileTexture {
     pub tex_id: u32,
     pub wrap_u: bool,
     pub wrap_v: bool,
+    /// Precomputed UV-island whole-atlas normal suppression flag (`SH2-511`).
+    pub suppress_normal: bool,
     pub diffuse: crate::context::PreparedGpuTexture,
     pub normal: Option<crate::context::PreparedGpuTexture>,
 }
@@ -297,6 +299,7 @@ impl GpuOutdoorTilePool {
                 tex_id: st.tex_id,
                 wrap_u: st.wrap_u,
                 wrap_v: st.wrap_v,
+                suppress_normal: st.suppress_normal,
                 payload: TileTexturePayload::Prepared {
                     diffuse: st.diffuse,
                     normal: st.normal,

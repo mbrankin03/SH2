@@ -120,7 +120,7 @@ pub(crate) fn prepare_room_load_cpu(
         None
     };
     let area_prefix = extract_indoor_area_prefix(&manifest.room_id);
-    let skip_indoor_tex = |tex_id: u32, is_packed_atlas: bool| -> bool {
+    let skip_indoor_tex = |tex_id: u32, is_packed_atlas: bool, suppress_normal: bool| -> bool {
         indoor_snapshot.as_ref().is_some_and(|set| {
             let key = IndoorMapTextureKey::new(
                 &area_prefix,
@@ -128,7 +128,8 @@ pub(crate) fn prepare_room_load_cpu(
                 quality,
                 enable_sh2ee_world_fixes,
                 is_packed_atlas,
-            );
+            )
+            .with_suppress_normal(suppress_normal);
             set.contains(&key)
         })
     };

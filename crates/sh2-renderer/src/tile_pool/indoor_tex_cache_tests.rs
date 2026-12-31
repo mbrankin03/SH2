@@ -174,6 +174,7 @@ fn seed_prepared_tile_registers_in_outdoor_texture_cache_for_neighbor_reuse() {
         tex_id: shared_tid,
         wrap_u: true,
         wrap_v: true,
+        suppress_normal: false,
         diffuse: solid_prepared(16, [120, 120, 120, 255]),
         normal: None,
     }];
@@ -205,6 +206,7 @@ fn seed_prepared_tile_registers_in_outdoor_texture_cache_for_neighbor_reuse() {
         tex_id: shared_tid,
         wrap_u: true,
         wrap_v: true,
+        suppress_normal: false,
         diffuse: solid_prepared(16, [120, 120, 120, 255]),
         normal: None,
     }];
@@ -218,4 +220,40 @@ fn seed_prepared_tile_registers_in_outdoor_texture_cache_for_neighbor_reuse() {
         &pool.get_tile(64).unwrap().texture_bind_groups[0],
         &pool.get_tile(62).unwrap().texture_bind_groups[0],
     ));
+}
+
+#[test]
+fn sh2_511_indoor_key_suppress_normal_isolation_and_non_pbr_normalization() {
+    let ai_single =
+        IndoorMapTextureKey::new("hp", 6224, WorldTextureQuality::Ai4kMaster, false, true)
+            .with_suppress_normal(false);
+    let ai_multi =
+        IndoorMapTextureKey::new("hp", 6224, WorldTextureQuality::Ai4kMaster, false, true)
+            .with_suppress_normal(true);
+    assert_ne!(
+        ai_single, ai_multi,
+        "SingleRect (normal enabled) and MultiSubRectPacked (normal suppressed) must isolate in Ai4kMaster"
+    );
+    assert!(!ai_single.suppress_normal);
+    assert!(ai_multi.suppress_normal);
+
+    let neural_single =
+        IndoorMapTextureKey::new("hp", 6224, WorldTextureQuality::Ai4kNeuralPbr, false, true)
+            .with_suppress_normal(false);
+    let neural_multi =
+        IndoorMapTextureKey::new("hp", 6224, WorldTextureQuality::Ai4kNeuralPbr, false, true)
+            .with_suppress_normal(true);
+    assert_ne!(neural_single, neural_multi);
+
+    // Non-PBR quality tiers must normalize `suppress_normal` to `false` so keys never split.
+    for tier in [
+        WorldTextureQuality::OriginalPs2,
+        WorldTextureQuality::Sh2eeHd,
+    ] {
+        let a = IndoorMapTextureKey::new("hp", 6224, tier, false, true).with_suppress_normal(false);
+        let b = IndoorMapTextureKey::new("hp", 6224, tier, false, true).with_suppress_normal(true);
+        assert_eq!(a, b);
+        assert!(!a.suppress_normal);
+        assert!(!b.suppress_normal);
+    }
 }

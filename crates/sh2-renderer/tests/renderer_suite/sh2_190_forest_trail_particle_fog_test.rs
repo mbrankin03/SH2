@@ -439,7 +439,7 @@ fn sh2_190_forest_trail_ca11_3d_fog_particles_preserve_floor_and_james_visibilit
         true,
     );
     let mut fog_enh =
-        FogUniforms::from_room_evaluation(&ca_eval_enh, FogQuality::ModernVolumetric, false);
+        FogUniforms::from_room_evaluation(&ca_eval_enh, FogQuality::ClassicPs2, false);
     fog_enh.screen_fog_uv = screen_state.to_gpu_vec4(&screen_eval);
     fog_enh.time = 2.0;
     ctx.update_fog(&fog_enh);

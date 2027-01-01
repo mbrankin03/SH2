@@ -148,7 +148,7 @@ fn sh2_376_lens_flare_depth_occlusion_survives_resize() {
     };
     spot.set_ps2_falloff(1500.0, 6000.0, false);
     if let Some(env) = lookup_draw_env("AP", 50) {
-        spot.set_draw_env_constants(env, 0.0, 0.0, true, LightingProfile::NativeEnhanced);
+        spot.set_draw_env_constants(env, 0.0, 0.0, true, LightingProfile::EnhancedEdition);
     }
     ctx.update_spotlight(&spot);
     let mut fog = FogUniforms {
@@ -158,7 +158,7 @@ fn sh2_376_lens_flare_depth_occlusion_survives_resize() {
         density: 1.0,
         ..Default::default()
     };
-    fog.apply_video_options(FogQuality::ModernVolumetric, true);
+    fog.apply_video_options(FogQuality::ClassicPs2, true);
     ctx.update_fog(&fog);
 
     let proj =
@@ -335,7 +335,7 @@ fn sh2_377_ap50_door_plates_sh2e_and_4k_gutter_seam_parity() {
         };
         spot.set_ps2_falloff(1500.0, 6000.0, false);
         if let Some(env) = lookup_draw_env("AP", 50) {
-            spot.set_draw_env_constants(env, 0.0, 0.0, true, LightingProfile::NativeEnhanced);
+            spot.set_draw_env_constants(env, 0.0, 0.0, true, LightingProfile::EnhancedEdition);
         }
         ctx.update_spotlight(&spot);
 

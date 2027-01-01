@@ -237,7 +237,7 @@ fn sh2_153_forest_trail_ca11_and_restroom_er01_fog_parity_vanilla_and_enhanced()
         true,
     );
     let mut fog_ca_enh =
-        FogUniforms::from_room_evaluation(&ca_eval_enh, FogQuality::ModernVolumetric, false);
+        FogUniforms::from_room_evaluation(&ca_eval_enh, FogQuality::ClassicPs2, false);
     fog_ca_enh.screen_fog_uv = screen_state.to_gpu_vec4(&screen_eval);
     fog_ca_enh.time = 2.0;
     ctx.update_fog(&fog_ca_enh);
@@ -312,8 +312,7 @@ fn sh2_153_forest_trail_ca11_and_restroom_er01_fog_parity_vanilla_and_enhanced()
     ctx.render_scene(Some(&er01_gpu), Some(&er01_bgs), &[]);
     let er_vanilla_rgba = readback_ldr_rgba8(&ctx);
 
-    let fog_er_enh =
-        FogUniforms::from_room_evaluation(&er_eval, FogQuality::ModernVolumetric, false);
+    let fog_er_enh = FogUniforms::from_room_evaluation(&er_eval, FogQuality::ClassicPs2, false);
     ctx.update_fog(&fog_er_enh);
     ctx.render_scene(Some(&er01_gpu), Some(&er01_bgs), &[]);
     let er_enh_rgba = readback_ldr_rgba8(&ctx);

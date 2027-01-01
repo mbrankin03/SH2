@@ -83,10 +83,8 @@ fn test_draw_env_constants_match_sh2pc_00479da0_and_slus_00128e70() {
 
     // PS2 formula (`Ps2Authentic` & `NativeEnhanced`): omits retail PC `dark_trim` add per
     // `SLUS_202.28` `Model3UpdateGlobalAmbient` (`0x00128e70`).
-    for profile in [
-        sh2_core::config::LightingProfile::Ps2Authentic,
-        sh2_core::config::LightingProfile::NativeEnhanced,
-    ] {
+    {
+        let profile = sh2_core::config::LightingProfile::Ps2Authentic;
         u.set_draw_env_constants(ap18, 0.0, 0.5, true, profile);
         assert!((u.char_global_ambient[0] - 0.15 * 2.0 * 1.05).abs() < 1e-5);
     }
@@ -131,10 +129,8 @@ fn sh2_436_ru49_and_ru25_draw_env_constants_match_live_retail() {
     assert!((u.map_base_ambient_c21[0] - 0.047_812_5).abs() < 1e-6);
     assert!((u.char_global_ambient[0] - 0.615).abs() < 1e-5);
 
-    for profile in [
-        sh2_core::config::LightingProfile::Ps2Authentic,
-        sh2_core::config::LightingProfile::NativeEnhanced,
-    ] {
+    {
+        let profile = sh2_core::config::LightingProfile::Ps2Authentic;
         u.set_draw_env_constants(ru49, 0.0, 8.0, true, profile);
         assert!((u.char_global_ambient[0] - 0.315).abs() < 1e-5);
     }
@@ -166,10 +162,8 @@ fn sh2_436_ru49_and_ru25_draw_env_constants_match_live_retail() {
     assert!((u.map_base_ambient_c21[0] - 0.008_437_5).abs() < 1e-6);
     assert!((u.char_global_ambient[0] - 0.825).abs() < 1e-5);
 
-    for profile in [
-        sh2_core::config::LightingProfile::Ps2Authentic,
-        sh2_core::config::LightingProfile::NativeEnhanced,
-    ] {
+    {
+        let profile = sh2_core::config::LightingProfile::Ps2Authentic;
         u.set_draw_env_constants(ru25, 0.0, 0.75, true, profile);
         assert!((u.char_global_ambient[0] - 0.525).abs() < 1e-5);
     }
@@ -186,10 +180,8 @@ fn sh2_441_c21_dark_trim_and_spot_cone_cos_by_profile() {
     // 1. 1-spot + 2-parallel mode (`sh2gfw_setsp1para2LGT_blk` `0x0017ddd0:648`):
     //    `0.5 * dark_trim` in `Ps2Authentic` & `NativeEnhanced`, `2.0 * dark_trim` in `EnhancedEdition`.
     let mut u_spot = SpotlightUniforms::default(); // position[3] = 1.0, non-zero color_outer
-    for profile in [
-        sh2_core::config::LightingProfile::Ps2Authentic,
-        sh2_core::config::LightingProfile::NativeEnhanced,
-    ] {
+    {
+        let profile = sh2_core::config::LightingProfile::Ps2Authentic;
         u_spot.set_draw_env_constants(ap18, 0.0, 1.0, true, profile);
         assert!((u_spot.map_base_ambient_c21[0] - expected_ps2_spot_c21).abs() < 1e-7);
     }
@@ -211,7 +203,6 @@ fn sh2_441_c21_dark_trim_and_spot_cone_cos_by_profile() {
     };
     for profile in [
         sh2_core::config::LightingProfile::Ps2Authentic,
-        sh2_core::config::LightingProfile::NativeEnhanced,
         sh2_core::config::LightingProfile::EnhancedEdition,
     ] {
         u_para3.set_draw_env_constants(ap18, 0.0, 1.0, true, profile);
@@ -230,10 +221,8 @@ fn sh2_441_c21_dark_trim_and_spot_cone_cos_by_profile() {
     assert!((in_ps2_bg - 1.0).abs() < 1e-6);
     assert!((out_ps2_bg - 0.642).abs() < 1e-6);
 
-    for profile in [
-        sh2_core::config::LightingProfile::EnhancedEdition,
-        sh2_core::config::LightingProfile::NativeEnhanced,
-    ] {
+    {
+        let profile = sh2_core::config::LightingProfile::EnhancedEdition;
         assert_eq!(
             spot_cone_cos_for_profile(fl_cos, profile),
             retail_pc_spot_cone_cos(fl_cos)

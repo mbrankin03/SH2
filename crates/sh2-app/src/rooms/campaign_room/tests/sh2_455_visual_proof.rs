@@ -74,11 +74,7 @@ fn render_hp01_frame(
         },
         enable_sh2ee_fixes,
     );
-    let fog_q = if enable_sh2ee_fixes {
-        FogQuality::ModernVolumetric
-    } else {
-        FogQuality::ClassicPs2
-    };
+    let fog_q = FogQuality::ClassicPs2;
     let mut fog_u = FogUniforms::from_room_evaluation(&fog_eval, fog_q, enable_sh2ee_fixes);
     fog_u.time = 0.0;
     ctx.update_fog(&fog_u);
@@ -223,7 +219,7 @@ fn sh2_455_hp01_wall_map_and_hp158_cutaway_visual_proof() {
         &before_assets,
         eye,
         target,
-        LightingProfile::NativeEnhanced,
+        LightingProfile::EnhancedEdition,
         true,
         "sh2_455_hp01_before_4k_smudgy.png",
     );
@@ -232,7 +228,7 @@ fn sh2_455_hp01_wall_map_and_hp158_cutaway_visual_proof() {
         &after_assets,
         eye,
         target,
-        LightingProfile::NativeEnhanced,
+        LightingProfile::EnhancedEdition,
         true,
         "sh2_455_hp01_after_4k_exempt.png",
     );

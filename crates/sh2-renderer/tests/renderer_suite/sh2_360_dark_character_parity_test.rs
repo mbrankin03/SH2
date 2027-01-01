@@ -4,7 +4,7 @@
 //!   `0x0050b036` -> `FUN_0047b210(..., 1)`) from `Model3` character shading in `skinning.wgsl`.
 //! - Gates the retail PC `+ 0.3 * min(dark_trim, 1.0)` character ambient boost (`sh2pc.exe`
 //!   `FUN_0050dd00` `0x0050dd00:8928-8935`, `DAT_008a0074 = 0.3f`) off in
-//!   `LightingProfile::Ps2Authentic` and `LightingProfile::NativeEnhanced` for strict `SLUS_202.28`
+//!   `LightingProfile::Ps2Authentic` and `LightingProfile::EnhancedEdition` for strict `SLUS_202.28`
 //!   `Model3UpdateGlobalAmbient` (`0x00128e70`, `Chacter_Draw/model3_sub_n.c:216-223`) parity
 //!   (retaining it only in retail PC `LightingProfile::EnhancedEdition`).
 
@@ -38,10 +38,8 @@ fn sh2_360_ap104_char_global_ambient_ps2_vs_retail_pc_parity() {
 
     let expected_ps2 = 0.15 * 2.0 * PS2_CHAR_AMBIENT_INDOOR_MULT; // 0.315
     for dark_trim in [0.0_f32, 0.3, 0.5, 1.0, 1.5] {
-        for profile in [
-            LightingProfile::Ps2Authentic,
-            LightingProfile::NativeEnhanced,
-        ] {
+        let profile = LightingProfile::Ps2Authentic;
+        {
             let mut u_ps2 = SpotlightUniforms::default();
             u_ps2.set_draw_env_constants(ap104, 0.0, dark_trim, true, profile);
             assert!(
@@ -209,18 +207,6 @@ fn sh2_360_offscreen_ap104_dark_character_no_camera_fill_double_dip() {
     ctx.update_spotlight(&build_dark_spot(
         0.0225,
         0.3,
-        LightingProfile::NativeEnhanced,
-    ));
-    ctx.render_scene(Some(&ap_map), Some(&ap_bgs), &chars);
-    let scene_ne = readback_ldr_rgba8(&ctx);
-    assert_eq!(
-        scene_ps2, scene_ne,
-        "NativeEnhanced must match Ps2Authentic (SLUS_202.28 0x00128e70) in dark ap104"
-    );
-
-    ctx.update_spotlight(&build_dark_spot(
-        0.0225,
-        0.3,
         LightingProfile::EnhancedEdition,
     ));
     ctx.render_scene(Some(&ap_map), Some(&ap_bgs), &chars);
@@ -239,12 +225,6 @@ fn sh2_360_offscreen_ap104_dark_character_no_camera_fill_double_dip() {
             w,
             h,
             &scene_ps2,
-        );
-        save_png_rgba(
-            &dir.join("sh2_360_ap104_native_enhanced.png"),
-            w,
-            h,
-            &scene_ne,
         );
         save_png_rgba(
             &dir.join("sh2_360_ap104_enhanced_edition.png"),

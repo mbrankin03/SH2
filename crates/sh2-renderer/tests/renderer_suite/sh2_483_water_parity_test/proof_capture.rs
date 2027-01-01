@@ -100,7 +100,7 @@ fn sh2_483_capture_proof_snapshots_when_requested() {
     let ripples = WaterRippleBuffer::default();
     for (mode, mode_name) in [
         (WaterQualityMode::ClassicPs2, "classic"),
-        (WaterQualityMode::NativeEnhanced, "native"),
+        (WaterQualityMode::EnhancedEdition, "native"),
     ] {
         let u = default_lake_u(vp, inv_proj, eye, plane_y, mode, true);
         ctx.update_lake_water(u, grid.heights(), &ripples, true);
@@ -134,7 +134,7 @@ fn sh2_483_capture_proof_snapshots_when_requested() {
     ctx.update_camera(w_vp, inv_proj, w_eye);
     for (mode, mode_name) in [
         (WaterQualityMode::ClassicPs2, "classic"),
-        (WaterQualityMode::NativeEnhanced, "native"),
+        (WaterQualityMode::EnhancedEdition, "native"),
     ] {
         let mut u = default_lake_u(w_vp, inv_proj, w_eye, plane_y, mode, true);
         u.light_dir = [0.05, -0.35, 0.935, 0.0];
@@ -176,7 +176,7 @@ fn sh2_483_capture_proof_snapshots_when_requested() {
         let origin = sim.grid_origin_mm(false);
         for (mode, mode_name) in [
             (WaterQualityMode::ClassicPs2, "classic"),
-            (WaterQualityMode::NativeEnhanced, "native"),
+            (WaterQualityMode::EnhancedEdition, "native"),
         ] {
             let u = build_toluca_water_uniforms(origin, mode, true, fog_color, 6_000.0, 22_000.0);
             ctx.update_toluca_water(u, sim.heights_mm(), true);

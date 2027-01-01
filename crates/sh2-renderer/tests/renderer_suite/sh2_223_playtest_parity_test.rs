@@ -406,7 +406,7 @@ fn sh2_223_cb64_outdoor_fog_no_hard_cutoff_seam() {
     let mut volumetric_rgba = Vec::new();
     for (name, quality) in [
         ("vanilla", FogQuality::ClassicPs2),
-        ("volumetric", FogQuality::ModernVolumetric),
+        ("volumetric", FogQuality::ClassicPs2),
     ] {
         let mut screen_state = ScreenFogState::default();
         let screen_eval = screen_state.step(&ScreenFogStepInput {

@@ -15,7 +15,6 @@ mod weapon_stencil_tests;
 
 use glam::Vec3;
 use sh2_assets::formats::kg::KgFile;
-use sh2_core::config::ShadowQualityMode;
 use sh2_core::lighting::DrawEnvData;
 use sh2_renderer::light::SpotlightUniforms;
 use sh2_renderer::shadow::{
@@ -84,7 +83,6 @@ pub(super) struct ShadowPassContext<'a> {
     pub packed_map_id: Option<u32>,
     pub sh2ee_room_id: u32,
     pub sh2ee_shadow_fixes_enabled: bool,
-    pub effective_shadow_mode: ShadowQualityMode,
     pub opacity: f32,
     pub is_dark_room: bool,
     pub draw_env: Option<DrawEnvData>,
@@ -280,42 +278,6 @@ pub(super) fn sync_runtime_shadow_volumes(state: &mut AppState, ctx: ShadowPassC
     // Event Flag `710` (`DAT_01f7aa38 & 0x40`, `sh2pc.exe` `FUN_005abed0:5501-5504`):
     // Born From a Wish Baldwin Mansion attic (`stage 0x10, room 0x45`) candlestick lit.
     let bfw_attic_candle_lit = state.sim_core.scenario.flags.get(710);
-
-    if ctx.effective_shadow_mode == ShadowQualityMode::NativePcss {
-        // Native PCSS renders directional shadows directly from the spotlight depth map; still
-        // keep `shadow_off` & `last_bg_env` current while clearing classic stencil/drop buffers.
-        state.shadow_pass.shadow_off.reset();
-        if ctx.demo_id > 0 {
-            state.shadow_pass.shadow_off.apply_demo_rules(
-                ctx.demo_id as i32,
-                ctx.demo_frame,
-                ctx.angela_z_mm,
-            );
-        } else {
-            state.shadow_pass.shadow_off.apply_gameplay_rules(
-                stage_id,
-                room_id,
-                ctx.cam_eye,
-                player_pos.z,
-            );
-        }
-        state.shadow_pass.last_bg_env = sh2shd_get_shadow_env_bg_with_flags(
-            stage_id,
-            room_id,
-            event_progress,
-            ctx.jms_spot_on,
-            player_pos.z,
-            ctx.cam_eye.y,
-            bfw_attic_candle_lit,
-        );
-        state.shadow_pass.last_bg_result = None;
-        state.shadow_pass.last_character_result = None;
-        state.shadow_pass.last_char_caster_count = 0;
-        state
-            .render_ctx
-            .update_shadow_volumes(&[], &[], ctx.opacity);
-        return;
-    }
 
     let player_yaw = state.sim_core.scenario.player_yaw;
     // Retail PC `Check_DrawOrder` (`FUN_004764c0`): 4 gameplay maps + 5 frame-gated cutscenes.

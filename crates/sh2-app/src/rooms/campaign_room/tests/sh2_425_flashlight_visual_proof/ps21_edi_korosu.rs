@@ -222,7 +222,7 @@ fn sh2_425_ps21_edi_korosu_hand_flashlight_visual_proof() {
         ),
         (
             "enhanced",
-            LightingProfile::NativeEnhanced,
+            LightingProfile::EnhancedEdition,
             WorldTextureQuality::Ai4kMaster,
             true,
         ),
@@ -293,11 +293,7 @@ fn sh2_425_ps21_edi_korosu_hand_flashlight_visual_proof() {
         );
         ctx.update_fog(&FogUniforms::from_room_evaluation(
             &fog_eval,
-            if enhanced {
-                FogQuality::ModernVolumetric
-            } else {
-                FogQuality::ClassicPs2
-            },
+            FogQuality::ClassicPs2,
             enhanced,
         ));
 

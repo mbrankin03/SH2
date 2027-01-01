@@ -167,9 +167,9 @@ fn sh2_119_presets_gate_enhanced_rain_and_validate_shaders() {
     assert!(cfg.video.enable_enhanced_rain);
     assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Sh2ee);
 
-    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
+    cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
     assert!(cfg.video.enable_enhanced_rain);
-    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::NativeEnhanced);
+    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Sh2ee);
 
     // Validate RainParticlePipeline WGSL via naga
     let rain_mod =

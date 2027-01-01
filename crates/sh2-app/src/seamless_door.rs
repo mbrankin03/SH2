@@ -345,8 +345,7 @@ pub(crate) fn sync_door_portal_preview(state: &mut AppState, cutscene_active: bo
         },
         state.configured_sh2ee_world_fixes(),
     );
-    let dest_fog =
-        FogUniforms::from_room_evaluation(&eval, video.fog_quality, video.volumetric_light);
+    let dest_fog = FogUniforms::from_room_evaluation(&eval, video.fog_quality, false);
 
     state.render_ctx.set_door_portal(Some(DoorPortalDrawSpec {
         quad_vertices: portal.portal_quad_mm,

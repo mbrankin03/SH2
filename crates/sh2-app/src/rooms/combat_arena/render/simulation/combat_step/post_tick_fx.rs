@@ -181,12 +181,9 @@ pub(super) fn apply_post_tick_fx(
             sh2_core::combat::FIREARM_HIT_SFX_DELAY_SECS,
         );
     }
-    let enable_spark_lights = state
-        .menu_ctrl
-        .options_menu
-        .original_config
-        .video
-        .enable_spark_flash_lights;
+    // `SH2-545`: Spark flash micro-point-lights require Clustered Forward+ (archived on
+    // `origin/archive/native-enhanced-rendering`).
+    let enable_spark_lights = false;
     maybe_emit_firearm_ballistic_fx(
         &mut state.vfx,
         &state.combat_arena,

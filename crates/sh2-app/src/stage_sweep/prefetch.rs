@@ -346,7 +346,7 @@ pub(super) fn configure_room_environment(
     let mut spot = SpotlightUniforms::default();
     if let Some(ref env) = draw_env {
         let profile = if enhanced {
-            sh2_core::config::LightingProfile::NativeEnhanced
+            sh2_core::config::LightingProfile::EnhancedEdition
         } else {
             sh2_core::config::LightingProfile::Ps2Authentic
         };
@@ -383,12 +383,7 @@ pub(super) fn configure_room_environment(
         },
         enhanced,
     );
-    let fog_quality = if enhanced {
-        FogQuality::ModernVolumetric
-    } else {
-        FogQuality::ClassicPs2
-    };
-    let mut fog_u = FogUniforms::from_room_evaluation(&fog_eval, fog_quality, enhanced);
+    let mut fog_u = FogUniforms::from_room_evaluation(&fog_eval, FogQuality::ClassicPs2, false);
     fog_u.time = 0.0;
     ctx.update_fog(&fog_u);
 

@@ -11,18 +11,18 @@ use sh2_core::config::{AppConfig, EnhancedPreset};
 fn video_tab_row_46_defaults_off_toggles_and_respects_presets_and_low_ram() {
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Video;
-    assert_eq!(menu.item_count(), 48);
+    assert_eq!(menu.item_count(), 42);
     assert_eq!(
-        menu.item_display(46),
+        menu.item_display(41),
         Some(("Seamless Door Streaming", Cow::Borrowed("OFF (PS2 Fade)")))
     );
     assert!(!menu.draft_config.video.seamless_door_streaming);
 
-    menu.selected_index = 46;
+    menu.selected_index = 41;
     assert_eq!(menu.adjust_value(1), OptionsSoundCue::ValueChange);
     assert!(menu.draft_config.video.seamless_door_streaming);
     assert_eq!(
-        menu.item_display(46).expect("row 46").1,
+        menu.item_display(41).expect("row 41").1,
         "ON (Warm Cross-Fade)"
     );
     assert_eq!(
@@ -32,7 +32,7 @@ fn video_tab_row_46_defaults_off_toggles_and_respects_presets_and_low_ram() {
 
     menu.draft_config.video.handheld_low_ram_mode = true;
     assert_eq!(
-        menu.item_display(46).expect("row 46").1,
+        menu.item_display(41).expect("row 41").1,
         "ON (Off in Low-RAM)"
     );
 

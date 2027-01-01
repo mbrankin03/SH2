@@ -80,8 +80,8 @@ fn sh2_429_ap92_puddle_specular_proof() {
         ),
         (
             "enhanced",
-            LightingProfile::NativeEnhanced,
-            FogQuality::ModernVolumetric,
+            LightingProfile::EnhancedEdition,
+            FogQuality::ClassicPs2,
             &ap92_4k,
         ),
     ] {

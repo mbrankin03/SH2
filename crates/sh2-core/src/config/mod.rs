@@ -99,10 +99,6 @@ impl AppConfig {
         self.video.texture_quality = WorldTextureQuality::Sh2eeHd;
         self.video.shadow_quality = ShadowQualityMode::EnhancedEditionSoft;
         self.video.anti_aliasing = AntiAliasingMode::SmaaHigh;
-        self.video.clustered_lighting = false;
-        self.video.enable_spark_flash_lights = false;
-        self.video.contact_gtao = false;
-        self.video.volumetric_light = false;
         self.video.enable_water_reflections = false;
     }
 

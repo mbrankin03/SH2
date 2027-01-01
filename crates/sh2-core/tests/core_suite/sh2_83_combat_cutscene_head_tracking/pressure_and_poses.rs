@@ -169,19 +169,11 @@ fn test_enhanced_presets_preserve_vanilla_ps2_vs_sh2ee_vs_native() {
         CombatInputMode::Sh2eeTapHold
     );
     assert!(cfg.game.enable_cutscene_unequip);
-    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Sh2ee);
-
-    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
-    assert_eq!(
-        cfg.controls.combat_input_mode,
-        CombatInputMode::NativeZeroLatency
-    );
-    assert!(cfg.game.enable_cutscene_unequip);
     assert_eq!(
         cfg.controls.r2_heavy_pressure_threshold,
         PS2_HEAVY_PRESSURE_THRESHOLD_NORM
     );
-    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::NativeEnhanced);
+    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Sh2ee);
 }
 
 #[test]

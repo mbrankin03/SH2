@@ -273,7 +273,7 @@ fn sh2_186_forest_trail_graveyard_and_cb54_visual_lighting_foliage_parity() {
         (
             "enhanced",
             WorldTextureQuality::Sh2eeHd,
-            FogQuality::ModernVolumetric,
+            FogQuality::ClassicPs2,
             LightingProfile::EnhancedEdition,
             true,
         ),
@@ -381,7 +381,7 @@ fn sh2_186_forest_trail_graveyard_and_cb54_visual_lighting_foliage_parity() {
             );
             let mut fog_u = FogUniforms::from_room_evaluation(&fog_eval, fog_quality, false);
             fog_u.screen_fog_uv = screen_state.to_gpu_vec4(&screen_eval);
-            if matches!(fog_quality, FogQuality::ModernVolumetric) {
+            if matches!(fog_quality, FogQuality::ClassicPs2) {
                 fog_u.time = 2.0;
             }
             ctx.update_fog(&fog_u);

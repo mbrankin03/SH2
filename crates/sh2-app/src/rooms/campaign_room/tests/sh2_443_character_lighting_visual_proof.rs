@@ -173,7 +173,11 @@ fn sh2_443_layer4_second_parallel_matrix_lights_james_on_gpu() {
     let rgba_6p_ps2 = readback_ldr(&ctx, "SH2-443 James 6p PS2");
 
     // Enhanced (`NativeEnhanced` / `specular_scale = 0.5`) with 6 parallels.
-    ctx.update_shadow_config(sh2_core::config::ShadowQualityMode::NativePcss, 0.5, 0.5);
+    ctx.update_shadow_config(
+        sh2_core::config::ShadowQualityMode::EnhancedEditionSoft,
+        0.5,
+        0.5,
+    );
     ctx.update_gameplay_character_light_pool(Some((pool6, false, false)));
     ctx.render_scene_multi_map(&[], &items);
     let rgba_6p_enh = readback_ldr(&ctx, "SH2-443 James 6p Enhanced");
@@ -265,7 +269,11 @@ fn sh2_443_layer4_mat_type_1_diffuse_ps2_vs_retail_pc() {
 
     // 2. Retail PC (`EnhancedEdition`, `char_light_flags[1] = 1.0`):
     //    `FUN_00501540` (`0x00501540:1024-1027` / `0x0050190b`) keeps unlit `1.0`.
-    ctx.update_shadow_config(sh2_core::config::ShadowQualityMode::NativePcss, 0.5, 0.5);
+    ctx.update_shadow_config(
+        sh2_core::config::ShadowQualityMode::EnhancedEditionSoft,
+        0.5,
+        0.5,
+    );
     let mut u_ee = SpotlightUniforms {
         char_global_ambient: [0.3, 0.3, 0.3, 2.0],
         ..Default::default()

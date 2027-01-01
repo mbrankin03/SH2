@@ -135,7 +135,7 @@ fn sh2_238_ap22_and_ap50_indoor_darkness_and_zero_outdoor_fog_overlay() {
         (
             "enhanced",
             has_4k,
-            FogQuality::ModernVolumetric,
+            FogQuality::ClassicPs2,
             LightingProfile::EnhancedEdition,
             true,
         ),

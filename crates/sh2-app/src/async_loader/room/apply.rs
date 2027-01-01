@@ -300,12 +300,8 @@ pub(crate) fn apply_prepared_room_load(
             .original_config
             .game
             .enable_sh2ee_world_fixes;
-        state.fog_uniforms = fog_for_campaign_manifest(
-            manifest,
-            video.fog_quality,
-            video.volumetric_light,
-            enable_sh2ee_world_fixes,
-        );
+        state.fog_uniforms =
+            fog_for_campaign_manifest(manifest, video.fog_quality, false, enable_sh2ee_world_fixes);
         tracing::info!(
             "[Campaign] Finalized async Stage {} '{}' ({}, tier={:?}, enemies={}, pickups={}, props_prepped={}, pickups_prepped={}, npcs_prepped={}, stagemdl_prepped={})",
             manifest.stage_id,

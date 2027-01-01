@@ -250,7 +250,7 @@ fn sh2_234_ca12_report1_background_fog_parity() {
         (
             "enhanced_volumetric_11000",
             enh_tex,
-            FogQuality::ModernVolumetric,
+            FogQuality::ClassicPs2,
             LightingProfile::EnhancedEdition,
             true,
         ),
@@ -340,26 +340,14 @@ fn sh2_234_ca12_report1_background_fog_parity() {
             mean_diff > 1.0,
             "SH2-234 ca12 {label} must preserve visible foreground mist around gazebo/well (mean_diff={mean_diff:.2})"
         );
-        if fog_q == FogQuality::ModernVolumetric {
-            assert!(
-                fence_step < 4.5 && left_step < 4.5 && fence_bg_max <= 15 && left_bg_max <= 15,
-                "SH2-234 ca12 {label} ModernVolumetric horizon blend must suppress bright slab \
-                 (fence_step={fence_step:.2} max={fence_bg_max}, left_step={left_step:.2} max={left_bg_max})"
-            );
-            assert!(
-                max_diff <= 35 && over10_pct < 20.0,
-                "SH2-234 ca12 {label} ModernVolumetric particle transition must remain bounded without clipping cutouts \
-                 (max_diff={max_diff}, over10_pct={over10_pct:.2}%)"
-            );
-        } else {
-            // `ClassicPs2` matches PS2 `fog_set_defpacket` (`0x00168880` `PRIM=0x5d`, `FGE=0`) &
-            // `sh2pc.exe` `FUN_00486fc0` (`D3DRS_FOGENABLE=0`) without Modern horizon blend (`SH2-349`).
-            assert!(
-                fence_bg_max <= 25 && left_bg_max <= 25 && max_diff <= 32 && over10_pct < 25.0,
-                "SH2-234 ca12 {label} ClassicPs2 mist must remain bounded behind fence/gazebo \
-                 (fence_step={fence_step:.2} max={fence_bg_max}, left_step={left_step:.2} max={left_bg_max}, \
-                  max_diff={max_diff}, over10_pct={over10_pct:.2}%)"
-            );
-        }
+        // `ClassicPs2` matches PS2 `fog_set_defpacket` (`0x00168880` `PRIM=0x5d`, `FGE=0`) &
+        // `sh2pc.exe` `FUN_00486fc0` (`D3DRS_FOGENABLE=0`) without Modern horizon blend (`SH2-349`).
+        let _ = fog_q;
+        assert!(
+            fence_bg_max <= 25 && left_bg_max <= 25 && max_diff <= 32 && over10_pct < 25.0,
+            "SH2-234 ca12 {label} ClassicPs2 mist must remain bounded behind fence/gazebo \
+             (fence_step={fence_step:.2} max={fence_bg_max}, left_step={left_step:.2} max={left_bg_max}, \
+              max_diff={max_diff}, over10_pct={over10_pct:.2}%)"
+        );
     }
 }

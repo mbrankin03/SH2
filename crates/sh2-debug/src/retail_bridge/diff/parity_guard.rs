@@ -62,11 +62,6 @@ pub fn validate_vanilla_parity_config(cfg: &AppConfig) -> Result<(), TraceDiffEr
         "video.fog_quality"
     );
     check_eq!(
-        cfg.video.volumetric_light,
-        base.video.volumetric_light,
-        "video.volumetric_light"
-    );
-    check_eq!(
         cfg.video.shadow_quality,
         base.video.shadow_quality,
         "video.shadow_quality"
@@ -102,11 +97,6 @@ pub fn validate_vanilla_parity_config(cfg: &AppConfig) -> Result<(), TraceDiffEr
         "video.enable_oar_ripples"
     );
     check_eq!(
-        cfg.video.enable_spark_flash_lights,
-        base.video.enable_spark_flash_lights,
-        "video.enable_spark_flash_lights"
-    );
-    check_eq!(
         cfg.video.enable_enhanced_rain,
         base.video.enable_enhanced_rain,
         "video.enable_enhanced_rain"
@@ -120,16 +110,6 @@ pub fn validate_vanilla_parity_config(cfg: &AppConfig) -> Result<(), TraceDiffEr
         cfg.video.modern_camera_fog_compensation,
         base.video.modern_camera_fog_compensation,
         "video.modern_camera_fog_compensation"
-    );
-    check_eq!(
-        cfg.video.contact_gtao,
-        base.video.contact_gtao,
-        "video.contact_gtao"
-    );
-    check_eq!(
-        cfg.video.clustered_lighting,
-        base.video.clustered_lighting,
-        "video.clustered_lighting"
     );
     check_eq!(
         cfg.video.anti_aliasing,

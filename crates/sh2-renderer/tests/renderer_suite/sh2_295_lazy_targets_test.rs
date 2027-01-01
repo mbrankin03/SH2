@@ -124,13 +124,10 @@ fn all_six_lazy_targets_toggle_on_resize_and_reclaim_without_wgpu_errors() {
     assert!(!ctx.is_water_refraction_allocated());
     render_empty_frame(&ctx);
 
-    // 5. Native PCSS 2048x2048 shadow map: Off -> On -> resize -> Off
+    // 5. Native PCSS 2048x2048 shadow map stays unallocated on SH2:EE / PS2 baseline (`SH2-545`)
     assert!(!ctx.is_pcss_shadow_allocated());
-    ctx.update_shadow_config(ShadowQualityMode::NativePcss, 0.5, 1.0);
-    assert!(ctx.is_pcss_shadow_allocated());
-    render_empty_frame(&ctx);
-    ctx.resize(128, 96);
-    assert!(ctx.is_pcss_shadow_allocated());
+    ctx.update_shadow_config(ShadowQualityMode::EnhancedEditionSoft, 0.5, 1.0);
+    assert!(!ctx.is_pcss_shadow_allocated());
     render_empty_frame(&ctx);
     ctx.update_shadow_config(ShadowQualityMode::ClassicPs2Stencil, 0.5, 1.0);
     assert!(!ctx.is_pcss_shadow_allocated());

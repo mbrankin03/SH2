@@ -63,7 +63,6 @@ pub struct VideoOptions {
     pub fog_quality: FogQuality,
     /// Procedural film grain noise intensity in percentage (0 to 100).
     pub grain_intensity: u32,
-    pub volumetric_light: bool,
     pub lens_flare: bool,
     pub depth_of_field: bool,
     /// 3-tier World (`.map`) & Character (`.mdl`) texture quality (`SH2-92`).
@@ -103,9 +102,6 @@ pub struct VideoOptions {
     /// Interactive oar water ripple rings on Toluca Lake (`native-upgrade`, `SH2-80`). Disabled in strict 1:1 Vanilla PS2 mode.
     #[serde(default)]
     pub enable_oar_ripples: bool,
-    /// Dynamic micro-point-light flash on metallic bullet impact sparks (`native-upgrade`, `SH2-100`). Disabled in strict 1:1 Vanilla PS2 mode.
-    #[serde(default)]
-    pub enable_spark_flash_lights: bool,
     /// SH2:EE 4-triangle tapered raindrop teardrops (`RainParticles.cpp`, `halfWidth = 1.0`,
     /// `halfHeight = 50.0` mm) with `45°` flashlight cone illumination (`SH2-119`).
     /// When `false` (`Ps2Authentic`), renders 1:1 PS2 thin vertical gradient streaks
@@ -122,25 +118,9 @@ pub struct VideoOptions {
     pub enable_forward_fog_parallax: bool,
     /// Compensate depth-fog bounds and radial distance for modern OTS / First-Person cameras
     /// so world-space fog density matches the PS2 Rail camera (`native-upgrade`, `SH2-339`).
-    /// Always bypassed in `ClassicPs2Rail` and cutscenes; `false` in `Ps2Authentic`/`Sh2ee`,
-    /// `true` in `NativeEnhanced`.
+    /// Always bypassed in `ClassicPs2Rail` and cutscenes; `false` in `Ps2Authentic`/`Sh2ee`.
     #[serde(default)]
     pub modern_camera_fog_compensation: bool,
-    /// Subtle screen-space grime Contact GTAO (`native-upgrade`, `SH2-102`).
-    /// Disabled (`false`) in `Ps2Authentic` and `Sh2ee`; enabled (`true`) in `NativeEnhanced`.
-    #[serde(default)]
-    pub contact_gtao: bool,
-    /// Clustered Forward+ multi-light grid, 4096x4096 dynamic shadow atlas, and multi-light
-    /// volumetric fog god rays (`native-upgrade`, `SH2-11`).
-    /// Disabled (`false`) in `Ps2Authentic` and `Sh2ee`; enabled (`true`) in `NativeEnhanced`.
-    #[serde(default)]
-    pub clustered_lighting: bool,
-    /// Decouple baked PS2 per-vertex radiance (`v5 * c22`) on `.map` modes `{4, 5, 7}` while
-    /// keeping `c26` intact on modes `{1, 2, 6}` (`native-upgrade`, `SH2-511`; `SH2-231` Path
-    /// Tracing foundation). Strictly `false` by default and in `Ps2Authentic`, `Sh2ee`, and
-    /// `NativeEnhanced`.
-    #[serde(default)]
-    pub decouple_baked_vertex_lighting: bool,
     /// Pre-grain morphological SMAA 1x (`SH2-86`) or hardware 4x/8x MSAA + A2C (`SH2-433`).
     /// `Off` in `Ps2Authentic` and `Sh2ee`; `Msaa4x` in `NativeEnhanced` (`SH2-486`).
     #[serde(default)]
@@ -248,7 +228,6 @@ impl Default for VideoOptions {
             fog_quality: FogQuality::default(),
             // Strict 1:1 PS2 `DAT_002adb52 = 0x60` (`32/128` blend weight in `sh2gfw_Set_Noise`).
             grain_intensity: 100,
-            volumetric_light: false,
             lens_flare: true,
             depth_of_field: true,
             texture_quality: WorldTextureQuality::default(),
@@ -262,13 +241,9 @@ impl Default for VideoOptions {
             water_quality: WaterQualityMode::default(),
             enable_water_reflections: false,
             enable_oar_ripples: false,
-            enable_spark_flash_lights: false,
             enable_enhanced_rain: false,
             enable_forward_fog_parallax: false,
             modern_camera_fog_compensation: false,
-            contact_gtao: false,
-            clustered_lighting: false,
-            decouple_baked_vertex_lighting: false,
             anti_aliasing: AntiAliasingMode::default(),
             film_grain_style: FilmGrainStyle::default(),
             hdr_output: false,

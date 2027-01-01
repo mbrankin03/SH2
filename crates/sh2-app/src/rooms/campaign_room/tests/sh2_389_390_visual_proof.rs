@@ -38,7 +38,7 @@ fn render_meat_locker_proof(
         WorldTextureQuality::OriginalPs2
     };
     let profile = if enhanced {
-        LightingProfile::NativeEnhanced
+        LightingProfile::EnhancedEdition
     } else {
         LightingProfile::Ps2Authentic
     };
@@ -86,11 +86,7 @@ fn render_meat_locker_proof(
         ScenarioKind::LetterFromSilentHeaven,
         enhanced,
     );
-    let fog_quality = if enhanced {
-        FogQuality::ModernVolumetric
-    } else {
-        FogQuality::ClassicPs2
-    };
+    let fog_quality = FogQuality::ClassicPs2;
     let mut fog_u = FogUniforms::from_room_evaluation(&fog_eval, fog_quality, enhanced);
 
     let mut gpu_particles = Vec::new();

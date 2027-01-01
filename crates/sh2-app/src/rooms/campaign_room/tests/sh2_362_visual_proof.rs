@@ -134,7 +134,7 @@ fn sh2_362_ap42_kao_cutscene_visibility_and_ap34_moths_visual_proof() {
             "sh2_362_ap42_kao_vanilla.png",
         ),
         (
-            LightingProfile::NativeEnhanced,
+            LightingProfile::EnhancedEdition,
             true,
             "sh2_362_ap42_kao_enhanced.png",
         ),

@@ -208,7 +208,7 @@ fn sh2_483_dynamic_water_plane_height_sync_direct_and_context() {
             inv_proj,
             eye,
             plane_y,
-            WaterQualityMode::NativeEnhanced,
+            WaterQualityMode::EnhancedEdition,
             true,
         );
         ctx.water_pipeline.update(&ctx.queue, &u, &ripples);
@@ -277,7 +277,7 @@ fn sh2_483_non_finite_guard_and_concurrent_plane_y_precedence() {
         inv_proj,
         eye,
         plane_y,
-        WaterQualityMode::NativeEnhanced,
+        WaterQualityMode::EnhancedEdition,
         true,
     );
     ctx.update_lake_water(u, grid.heights(), &ripples, true);
@@ -294,7 +294,7 @@ fn sh2_483_non_finite_guard_and_concurrent_plane_y_precedence() {
         assert_eq!(ctx.water_pipeline.plane_height_mm(), plane_y);
         let bad_f = build_toluca_water_uniforms(
             [0.0, bad, 0.0],
-            WaterQualityMode::NativeEnhanced,
+            WaterQualityMode::EnhancedEdition,
             true,
             [0.0; 4],
             6_000.0,
@@ -311,7 +311,7 @@ fn sh2_483_non_finite_guard_and_concurrent_plane_y_precedence() {
     ctx.disable_forest_water();
     let good_t = build_toluca_water_uniforms(
         [0.0, plane_y, 100_000.0], // far offscreen so only the 48×48 lake mesh draws in frame
-        WaterQualityMode::NativeEnhanced,
+        WaterQualityMode::EnhancedEdition,
         true,
         [0.0; 4],
         6_000.0,

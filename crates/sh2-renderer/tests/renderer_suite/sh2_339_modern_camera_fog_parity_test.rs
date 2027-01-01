@@ -206,7 +206,7 @@ fn sh2_339_ca12_rail_ots_fps_fog_parity() {
 
     for (tag, fog_q) in [
         ("classic", FogQuality::ClassicPs2),
-        ("volumetric", FogQuality::ModernVolumetric),
+        ("volumetric", FogQuality::ClassicPs2),
     ] {
         let rail_img = render_shot(
             &mut ctx,

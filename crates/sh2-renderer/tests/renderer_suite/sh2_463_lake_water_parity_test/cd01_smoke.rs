@@ -51,7 +51,7 @@ pub(super) fn render_retail_stage38_proof(ctx: &RenderContext, w: u32, h: u32) {
     for (mode, reflect, label) in [
         (WaterQualityMode::ClassicPs2, false, "classic"),
         (WaterQualityMode::EnhancedEdition, false, "enhanced"),
-        (WaterQualityMode::NativeEnhanced, true, "native"),
+        (WaterQualityMode::EnhancedEdition, true, "native"),
     ] {
         let u = build_toluca_water_uniforms(origin, mode, reflect, fog_color, 6_000.0, 22_000.0);
         ctx.update_toluca_water(u, sim.heights_mm(), reflect);

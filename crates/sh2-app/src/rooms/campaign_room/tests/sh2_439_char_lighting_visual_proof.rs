@@ -92,7 +92,7 @@ fn skin_demo_actors(session: &mut ActiveDramaDemoSession) {
 fn mode_profile_quality(enhanced: bool) -> (LightingProfile, WorldTextureQuality) {
     if enhanced {
         (
-            LightingProfile::NativeEnhanced,
+            LightingProfile::EnhancedEdition,
             WorldTextureQuality::Ai4kMaster,
         )
     } else {

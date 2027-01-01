@@ -17,7 +17,7 @@ fn test_config_defaults_and_cycling() {
 
     assert_eq!(cfg.video.display_mode.next(), WindowDisplayMode::Windowed);
     assert_eq!(cfg.video.fog_quality, FogQuality::ClassicPs2);
-    assert_eq!(cfg.video.fog_quality.toggle(), FogQuality::ModernVolumetric);
+    assert_eq!(cfg.video.fog_quality.toggle(), FogQuality::ClassicPs2);
     assert_eq!(cfg.video.texture_quality, WorldTextureQuality::Sh2eeHd);
     assert_eq!(
         cfg.video.texture_quality.next(),
@@ -48,7 +48,6 @@ fn test_config_defaults_and_cycling() {
     assert!(!WorldTextureQuality::Sh2eeHd.uses_pbr_normals());
     assert!(!WorldTextureQuality::OriginalPs2.uses_pbr_normals());
     assert!(!cfg.video.aces_tonemapping);
-    assert!(!cfg.video.volumetric_light);
     assert_eq!(cfg.video.cutaway_quality, CutawayQuality::Sh2eeHd);
     assert_eq!(
         cfg.video.shadow_quality,
@@ -68,14 +67,21 @@ fn test_config_defaults_and_cycling() {
     assert_eq!(FmvSharpenLevel::Strong.strength(), 1.0);
     assert!(!cfg.video.enable_water_reflections);
     assert!(!cfg.video.enable_oar_ripples);
-    assert!(!cfg.video.enable_spark_flash_lights);
-    assert!(!cfg.video.contact_gtao);
     assert!(!cfg.video.low_latency_mode);
 
-    // Legacy config JSON containing removed `enable_fire_heat_haze` and omitting `SH2-492` FMV
-    // post-filter & `SH2-329` `low_latency_mode` fields must deserialize cleanly to strict 1:1 Off/false defaults.
+    // Legacy config JSON containing removed `NativeEnhanced` / `ModernVolumetric` / `NativePcss`
+    // enum variants and removed experimental bool fields must deserialize cleanly (`SH2-545`).
     let mut legacy_json = serde_json::to_value(&cfg).expect("serialize config");
     legacy_json["video"]["enable_fire_heat_haze"] = serde_json::json!(true);
+    legacy_json["video"]["fog_quality"] = serde_json::json!("ModernVolumetric");
+    legacy_json["video"]["lighting_profile"] = serde_json::json!("NativeEnhanced");
+    legacy_json["video"]["shadow_quality"] = serde_json::json!("NativePcss");
+    legacy_json["video"]["water_quality"] = serde_json::json!("NativeEnhanced");
+    legacy_json["video"]["volumetric_light"] = serde_json::json!(true);
+    legacy_json["video"]["contact_gtao"] = serde_json::json!(true);
+    legacy_json["video"]["clustered_lighting"] = serde_json::json!(true);
+    legacy_json["video"]["decouple_baked_vertex_lighting"] = serde_json::json!(true);
+    legacy_json["video"]["enable_spark_flash_lights"] = serde_json::json!(true);
     let legacy_video = legacy_json["video"]
         .as_object_mut()
         .expect("video JSON object");
@@ -84,6 +90,23 @@ fn test_config_defaults_and_cycling() {
     legacy_video.remove("low_latency_mode");
     let parsed_legacy: AppConfig =
         serde_json::from_value(legacy_json).expect("deserialize legacy config");
+    assert_eq!(parsed_legacy.video.fog_quality, FogQuality::ClassicPs2);
+    assert_eq!(
+        parsed_legacy.video.lighting_profile,
+        LightingProfile::EnhancedEdition
+    );
+    assert_eq!(
+        parsed_legacy.video.shadow_quality,
+        ShadowQualityMode::EnhancedEditionSoft
+    );
+    assert_eq!(
+        parsed_legacy.video.water_quality,
+        WaterQualityMode::EnhancedEdition
+    );
+    assert_eq!(
+        serde_json::from_str::<EnhancedPreset>("\"NativeEnhanced\"").expect("preset alias"),
+        EnhancedPreset::Sh2ee
+    );
     assert_eq!(
         parsed_legacy.video.enable_oar_ripples,
         cfg.video.enable_oar_ripples
@@ -96,10 +119,9 @@ fn test_config_defaults_and_cycling() {
         UiAspectLayoutMode::Authentic4x3Pillarbox
     );
 
-    // Verify SH2-102 Contact GTAO, SH2-86 SMAA/Grain, SH2-329 Low-Latency Pacing, & SH2-76 LoadingScreenStyle preset gating.
+    // Verify SH2-86 SMAA/Grain, SH2-329 Low-Latency Pacing, & SH2-76 LoadingScreenStyle preset gating.
     let mut preset_cfg = AppConfig::default();
     preset_cfg.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
-    assert!(!preset_cfg.video.contact_gtao);
     assert!(!preset_cfg.video.low_latency_mode);
     assert!(!preset_cfg.video.fmv_film_grain_enabled);
     assert_eq!(preset_cfg.video.fmv_sharpen_level, FmvSharpenLevel::Off);
@@ -118,7 +140,6 @@ fn test_config_defaults_and_cycling() {
     );
 
     preset_cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
-    assert!(!preset_cfg.video.contact_gtao);
     assert!(!preset_cfg.video.low_latency_mode);
     assert!(!preset_cfg.video.fmv_film_grain_enabled);
     assert_eq!(preset_cfg.video.fmv_sharpen_level, FmvSharpenLevel::Off);
@@ -132,26 +153,6 @@ fn test_config_defaults_and_cycling() {
         LoadingScreenStyle::RetailFootstepsSh2eeHd
     );
     assert_eq!(preset_cfg.detect_enhanced_preset(), EnhancedPreset::Sh2ee);
-
-    preset_cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
-    assert!(!preset_cfg.video.aces_tonemapping);
-    assert!(!preset_cfg.video.contact_gtao);
-    assert!(preset_cfg.video.low_latency_mode);
-    assert!(preset_cfg.video.fmv_film_grain_enabled);
-    assert_eq!(preset_cfg.video.fmv_sharpen_level, FmvSharpenLevel::Soft);
-    assert_eq!(preset_cfg.video.anti_aliasing, AntiAliasingMode::Msaa4x);
-    assert_eq!(
-        preset_cfg.video.film_grain_style,
-        FilmGrainStyle::Sh2EeVirtualScaled
-    );
-    assert_eq!(
-        preset_cfg.game.loading_screen_style,
-        LoadingScreenStyle::RetailFootstepsSh2eeHd
-    );
-    assert_eq!(
-        preset_cfg.detect_enhanced_preset(),
-        EnhancedPreset::NativeEnhanced
-    );
 
     // Selecting Ps2PrototypeText or Instant moves EnhancedPreset to Custom
     preset_cfg.game.loading_screen_style = LoadingScreenStyle::Ps2PrototypeText;
@@ -373,11 +374,9 @@ fn test_custom_vulkan_driver_path_serde_and_ps2_authentic_preservation() {
 #[test]
 fn test_handheld_low_ram_profile_and_ps2_authentic_untouched() {
     let mut cfg = AppConfig::default();
-    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
-    assert!(cfg.video.clustered_lighting);
-    assert!(!cfg.video.contact_gtao);
+    cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
+    cfg.video.enable_water_reflections = true;
     assert!(!cfg.video.aces_tonemapping);
-    assert!(cfg.video.volumetric_light);
     assert!(cfg.video.enable_water_reflections);
     assert!(!cfg.video.handheld_low_ram_mode);
 
@@ -394,9 +393,6 @@ fn test_handheld_low_ram_profile_and_ps2_authentic_untouched() {
         ShadowQualityMode::EnhancedEditionSoft
     );
     assert_eq!(cfg.video.anti_aliasing, AntiAliasingMode::SmaaHigh);
-    assert!(!cfg.video.clustered_lighting);
-    assert!(!cfg.video.contact_gtao);
-    assert!(!cfg.video.volumetric_light);
     assert!(!cfg.video.enable_water_reflections);
 
     // Strict 1:1 Ps2Authentic remains completely untouched by default.
@@ -411,11 +407,7 @@ fn test_handheld_low_ram_profile_and_ps2_authentic_untouched() {
     );
 
     // Switching back from Handheld / Low-RAM to any EnhancedPreset clears handheld_low_ram_mode.
-    for preset in [
-        EnhancedPreset::Ps2Authentic,
-        EnhancedPreset::Sh2ee,
-        EnhancedPreset::NativeEnhanced,
-    ] {
+    for preset in [EnhancedPreset::Ps2Authentic, EnhancedPreset::Sh2ee] {
         cfg.apply_handheld_low_ram_profile();
         assert!(cfg.video.handheld_low_ram_mode);
         cfg.apply_enhanced_preset(preset);

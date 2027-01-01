@@ -125,11 +125,7 @@ fn sh2_206_james_and_maria_hair_occlude_3d_fog_particles_vanilla_and_4k() {
             ctx.update_spotlight(&spot);
 
             let (eval, quality, bgs) = if enhanced {
-                (
-                    &ca_eval_enh,
-                    FogQuality::ModernVolumetric,
-                    k4_bgs.as_slice(),
-                )
+                (&ca_eval_enh, FogQuality::ClassicPs2, k4_bgs.as_slice())
             } else {
                 (&ca_eval_van, FogQuality::ClassicPs2, van_bgs.as_slice())
             };

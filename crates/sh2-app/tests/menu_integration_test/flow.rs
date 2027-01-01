@@ -93,18 +93,10 @@ fn test_sh2_18_full_menu_and_options_flow() {
     controller.handle_nav(MenuNavAction::Right);
     assert!(!controller.options_menu.draft_config.video.vsync);
 
-    // Toggle Fog Quality (Classic PS2 -> Modern Volumetric)
+    // Navigate down to Film Grain Slider (Index 5 after SH2-545 stripped Fog Quality) & adjust 100% -> 90%
     controller.handle_nav(MenuNavAction::Down); // Index 3: Framerate
     controller.handle_nav(MenuNavAction::Down); // Index 4: Low-Latency Pacing
-    controller.handle_nav(MenuNavAction::Down); // Index 5: Fog Quality
-    controller.handle_nav(MenuNavAction::Right);
-    assert_eq!(
-        controller.options_menu.draft_config.video.fog_quality,
-        FogQuality::ModernVolumetric
-    );
-
-    // Adjust Film Grain Slider (100% -> 90%)
-    controller.handle_nav(MenuNavAction::Down); // Index 6: Film Grain
+    controller.handle_nav(MenuNavAction::Down); // Index 5: Film Grain
     controller.handle_nav(MenuNavAction::Left);
     controller.handle_nav(MenuNavAction::Left);
     assert_eq!(
@@ -165,7 +157,7 @@ fn test_sh2_18_full_menu_and_options_flow() {
     assert_eq!(reloaded.video.resolution, InternalResolution::Res1080p);
     assert_eq!(reloaded.video.display_mode, WindowDisplayMode::Windowed);
     assert!(!reloaded.video.vsync);
-    assert_eq!(reloaded.video.fog_quality, FogQuality::ModernVolumetric);
+    assert_eq!(reloaded.video.fog_quality, FogQuality::ClassicPs2);
     assert_eq!(reloaded.video.grain_intensity, 90);
     assert!((reloaded.audio.master_volume - 0.80).abs() < 0.001);
     assert!(!reloaded.controls.tank_controls);
@@ -398,8 +390,8 @@ fn test_sh2_18_full_menu_and_options_flow() {
     let mut fmv_opt_controller = AppMenuController::new(&config_path);
     fmv_opt_controller.title_sm.phase = TitlePhase::OptionsMenu;
     fmv_opt_controller.options_menu.active_tab = OptionsTab::Video;
-    // Video tab is index 0; World & Character Textures is row 10 (SH2-92); FMV Cutscene Viewer is row index 11
-    fmv_opt_controller.options_menu.selected_index = 11;
+    // Video tab is index 0; World & Character Textures is row 8 (SH2-92); FMV Cutscene Viewer is row index 9 (`SH2-545`)
+    fmv_opt_controller.options_menu.selected_index = 9;
     let cue = fmv_opt_controller.handle_nav(MenuNavAction::Confirm);
     #[cfg(feature = "dev-tools")]
     {

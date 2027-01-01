@@ -348,14 +348,10 @@ pub(crate) fn update_post_process_uniforms(
         }
     }
 
-    // Live toggle for subtle grime Contact GTAO (`native-upgrade`, `SH2-102`).
-    state
-        .render_ctx
-        .set_contact_gtao_enabled(video.contact_gtao);
-    // Live toggle for Clustered Forward+ multi-light grid & 4096x4096 shadow atlas (`SH2-11`).
-    state
-        .render_ctx
-        .set_clustered_lighting_enabled(video.clustered_lighting);
+    // `SH2-545`: Contact GTAO and Clustered Forward+ are archived on
+    // `origin/archive/native-enhanced-rendering` until Phase 2.
+    state.render_ctx.set_contact_gtao_enabled(false);
+    state.render_ctx.set_clustered_lighting_enabled(false);
     // Live toggle for Pre-Grain SMAA 1x (`SH2-86`) or Hardware 4x/8x MSAA + A2C (`SH2-433`, `SH2-486`).
     let (smaa_quality, msaa_samples) =
         resolve_effective_aa(video.anti_aliasing, state.render_ctx.is_msaa4x_supported());

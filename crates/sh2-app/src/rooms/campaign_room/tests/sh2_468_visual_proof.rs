@@ -157,7 +157,7 @@ fn render_isolated_m1_and_pt34_checks(
     target: Vec3,
 ) -> (Vec<u8>, Vec<u8>) {
     // --- Isolated Matrix 1 (`parallel_matrix1`) ---
-    ctx.update_shadow_config(ShadowQualityMode::NativePcss, 0.5, 0.5);
+    ctx.update_shadow_config(ShadowQualityMode::EnhancedEditionSoft, 0.5, 0.5);
     ctx.update_spotlight(&saturated_uniform(1.0));
     ctx.update_gameplay_character_light_pool(None);
     ctx.render_scene_multi_map(&[], items_4k);
@@ -354,7 +354,7 @@ fn sh2_468_layer4_matrix1_and_overflow_point_pbr_spec_visual_proof() {
     let rgba_ps2 = readback_ldr(&ctx, "SH2-468 Vanilla PS2");
 
     // 2. `NativeEnhanced` + `Ai4kNeuralPbr` WITH real Marigold neural PBR normal+roughness maps.
-    ctx.update_shadow_config(ShadowQualityMode::NativePcss, 0.5, 0.5);
+    ctx.update_shadow_config(ShadowQualityMode::EnhancedEditionSoft, 0.5, 0.5);
     ctx.update_gameplay_character_light_pool(Some((multi_pool.clone(), false, false)));
     ctx.render_scene_multi_map(&[], &items_4k);
     let rgba_4k_pbr = readback_ldr(&ctx, "SH2-468 4K Neural PBR");

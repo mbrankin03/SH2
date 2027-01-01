@@ -462,8 +462,8 @@ fn sh2_433_cc07_ca11_cc75_msaa4x_a2c_visual_proof() {
         (
             "4k",
             WorldTextureQuality::Ai4kMaster,
-            LightingProfile::NativeEnhanced,
-            FogQuality::ModernVolumetric,
+            LightingProfile::EnhancedEdition,
+            FogQuality::ClassicPs2,
         ),
     ];
 

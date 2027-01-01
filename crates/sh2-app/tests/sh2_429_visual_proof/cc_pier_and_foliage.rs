@@ -103,8 +103,8 @@ fn sh2_429_cc75_cc76_cc07_visual_proof() {
             ),
             (
                 "enhanced",
-                LightingProfile::NativeEnhanced,
-                FogQuality::ModernVolumetric,
+                LightingProfile::EnhancedEdition,
+                FogQuality::ClassicPs2,
                 &pier_4k,
             ),
         ] {
@@ -142,8 +142,8 @@ fn sh2_429_cc75_cc76_cc07_visual_proof() {
         c76_eye,
         c76_tgt,
         55.0,
-        LightingProfile::NativeEnhanced,
-        FogQuality::ModernVolumetric,
+        LightingProfile::EnhancedEdition,
+        FogQuality::ClassicPs2,
         false,
     );
     ctx.render_scene_multi_map(&cc76_only_items, &[]);
@@ -223,8 +223,8 @@ fn sh2_429_cc75_cc76_cc07_visual_proof() {
         ),
         (
             "enhanced",
-            LightingProfile::NativeEnhanced,
-            FogQuality::ModernVolumetric,
+            LightingProfile::EnhancedEdition,
+            FogQuality::ClassicPs2,
             &cc07_4k_pair.1,
             &extra_4k,
         ),

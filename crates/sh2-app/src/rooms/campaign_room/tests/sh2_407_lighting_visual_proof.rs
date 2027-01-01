@@ -101,7 +101,7 @@ fn render_ru73_view(
     ctx.update_camera(proj * view, inv_proj, eye);
 
     let profile = if enable_sh2ee_fixes {
-        LightingProfile::NativeEnhanced
+        LightingProfile::EnhancedEdition
     } else {
         LightingProfile::Ps2Authentic
     };
@@ -144,11 +144,7 @@ fn render_ru73_view(
         },
         enable_sh2ee_fixes,
     );
-    let fog_q = if enable_sh2ee_fixes {
-        FogQuality::ModernVolumetric
-    } else {
-        FogQuality::ClassicPs2
-    };
+    let fog_q = FogQuality::ClassicPs2;
     let mut fog_u = FogUniforms::from_room_evaluation(&fog_eval, fog_q, enable_sh2ee_fixes);
     fog_u.time = 0.0;
     ctx.update_fog(&fog_u);
@@ -317,7 +313,7 @@ fn test_sh2_407_ru73_and_ap84_lighting_visual_proof() {
         "ap84",
         false,
         ScenarioKind::LetterFromSilentHeaven,
-        LightingProfile::NativeEnhanced,
+        LightingProfile::EnhancedEdition,
     );
     let ap84_env = ap84_env.expect("AP[10] ap84");
     ctx.set_room_clear_color(
@@ -345,7 +341,7 @@ fn test_sh2_407_ru73_and_ap84_lighting_visual_proof() {
         },
         None,
         0.0,
-        LightingProfile::NativeEnhanced,
+        LightingProfile::EnhancedEdition,
     );
     ctx.update_spotlight(&ap84_spot);
     let ap84_fog_eval = evaluate_stage_fog_with_fixes(
@@ -358,7 +354,7 @@ fn test_sh2_407_ru73_and_ap84_lighting_visual_proof() {
         true,
     );
     let mut ap84_fog =
-        FogUniforms::from_room_evaluation(&ap84_fog_eval, FogQuality::ModernVolumetric, true);
+        FogUniforms::from_room_evaluation(&ap84_fog_eval, FogQuality::ClassicPs2, true);
     ap84_fog.time = 0.0;
     ctx.update_fog(&ap84_fog);
     ctx.render_scene_multi_map(

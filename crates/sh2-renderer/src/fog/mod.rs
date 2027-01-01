@@ -225,17 +225,14 @@ impl FogUniforms {
                 .to_gpu_vec4();
     }
 
-    /// Applies user [`FogQuality`] and `volumetric_light` toggle settings in place.
-    pub fn apply_video_options(&mut self, fog_quality: FogQuality, volumetric_light: bool) {
-        self.layer_transparencies[2] = match fog_quality {
-            FogQuality::ClassicPs2 => 0.0,
-            FogQuality::ModernVolumetric => 1.0,
-        };
-        self.layer_transparencies[3] = if volumetric_light { 1.0 } else { 0.0 };
-        self.step_count = match fog_quality {
-            FogQuality::ClassicPs2 => 1,
-            FogQuality::ModernVolumetric => self.step_count.max(16),
-        };
+    /// Applies user [`FogQuality`] toggle settings in place (`SH2-545`: strict 1:1 `ClassicPs2`
+    /// baseline; `ModernVolumetric` & volumetric god rays archived on
+    /// `origin/archive/native-enhanced-rendering`).
+    pub fn apply_video_options(&mut self, fog_quality: FogQuality, _volumetric_light: bool) {
+        let FogQuality::ClassicPs2 = fog_quality;
+        self.layer_transparencies[2] = 0.0;
+        self.layer_transparencies[3] = 0.0;
+        self.step_count = 1;
     }
 
     /// Applies modern-camera (OTS / First-Person) depth-fog distance shift and radial

@@ -178,7 +178,7 @@ fn sh2_412_ru25_dark_room_cutscene_without_jms_flashlight_uses_0_75_flash_level(
         flashlight_on: false,
         flag_625_set: false,
         world_color_rgb: None,
-        lighting_profile: LightingProfile::NativeEnhanced,
+        lighting_profile: LightingProfile::EnhancedEdition,
     };
     let m = evaluate_room_darkness(&input);
     assert!((m.flash_level - 0.75).abs() < 1e-6);
@@ -227,10 +227,8 @@ fn sh2_436_ru41_ru45_ru49_ru57_fl_off_scaling_parity() {
             ee_off.camera_fill_k
         );
 
-        for profile in [
-            LightingProfile::Ps2Authentic,
-            LightingProfile::NativeEnhanced,
-        ] {
+        let profile = LightingProfile::Ps2Authentic;
+        {
             let fl_off = evaluate_room_darkness(&RoomDarknessInput {
                 packed_map_id: Some(map_id),
                 room_id: None,

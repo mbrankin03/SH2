@@ -44,20 +44,19 @@ impl CutawayQuality {
     }
 }
 
-/// Shadow rendering backend mode (`SH2-81`).
+/// Shadow rendering backend mode (`SH2-81`, `SH2-545`).
 ///
-/// Allows purist players to select authentic 1:1 PS2 `.kg1`/`.kg2` stencil & drop shadows,
-/// SH2:EE soft-opacity stencil shadows, or Native Enhanced GPU PCSS contact-hardening soft
-/// self-shadows.
+/// Allows purist players to select authentic 1:1 PS2 `.kg1`/`.kg2` stencil & drop shadows or
+/// SH2:EE soft-opacity stencil shadows. Experimental `NativePcss` is archived on
+/// `origin/archive/native-enhanced-rendering`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ShadowQualityMode {
     /// Authentic PS2 `.kg1`/`.kg2` two-pass stencil shadow volumes + lit-room drop shadows (`sh2shd_shadow_model.c`).
     ClassicPs2Stencil,
     /// SH2:EE per-room opacity (`170/255` default) + `~33`-frame fade-in soft stencil shadows (`EnableSoftShadows`).
     #[default]
+    #[serde(alias = "NativePcss")]
     EnhancedEditionSoft,
-    /// Native `wgpu` Percentage-Closer Soft Shadows (PCSS) with contact-hardening penumbras & true self-shadowing.
-    NativePcss,
 }
 
 impl ShadowQualityMode {
@@ -66,7 +65,6 @@ impl ShadowQualityMode {
         match self {
             Self::ClassicPs2Stencil => "Classic PS2 (.kg1/.kg2 Stencil)",
             Self::EnhancedEditionSoft => "SH2:EE Soft Stencil",
-            Self::NativePcss => "Native PCSS (Soft Self-Shadow)",
         }
     }
 
@@ -74,35 +72,30 @@ impl ShadowQualityMode {
     pub const fn next(self) -> Self {
         match self {
             Self::ClassicPs2Stencil => Self::EnhancedEditionSoft,
-            Self::EnhancedEditionSoft => Self::NativePcss,
-            Self::NativePcss => Self::ClassicPs2Stencil,
+            Self::EnhancedEditionSoft => Self::ClassicPs2Stencil,
         }
     }
 
     /// Cycles to the previous shadow mode.
     pub const fn prev(self) -> Self {
-        match self {
-            Self::ClassicPs2Stencil => Self::NativePcss,
-            Self::EnhancedEditionSoft => Self::ClassicPs2Stencil,
-            Self::NativePcss => Self::EnhancedEditionSoft,
-        }
+        self.next()
     }
 }
 
-/// Room & character lighting parity profile (`SH2-81`).
+/// Room & character lighting parity profile (`SH2-81`, `SH2-545`).
 ///
 /// Controls whether SH2:EE lighting patches (`PS2FlashlightBrightness`, `HalogenLightFix`,
 /// `CatacombsMeatRoomFix`, `EnemyRevealLighting`, `SpecularFix`) are applied over raw PS2
-/// `DrawEnvData` tables.
+/// `DrawEnvData` tables. Experimental `NativeEnhanced` is archived on
+/// `origin/archive/native-enhanced-rendering`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum LightingProfile {
     /// Strict 1:1 original PS2 `DrawEnvData` lighting without SH2:EE overrides.
     Ps2Authentic,
     /// PS2 `DrawEnvData` plus SH2:EE lighting parity fixes (`EnhancedFlashlight`, `CatacombsMeatRoom`, `SpecularFix`).
     #[default]
+    #[serde(alias = "NativeEnhanced")]
     EnhancedEdition,
-    /// SH2:EE lighting parity fixes combined with Native Enhanced PCSS self-shadowing.
-    NativeEnhanced,
 }
 
 impl LightingProfile {
@@ -111,7 +104,6 @@ impl LightingProfile {
         match self {
             Self::Ps2Authentic => "PS2 Authentic (1:1 Original)",
             Self::EnhancedEdition => "SH2:EE (Lighting Fixes)",
-            Self::NativeEnhanced => "Native Enhanced (Fixes + PCSS)",
         }
     }
 
@@ -119,18 +111,13 @@ impl LightingProfile {
     pub const fn next(self) -> Self {
         match self {
             Self::Ps2Authentic => Self::EnhancedEdition,
-            Self::EnhancedEdition => Self::NativeEnhanced,
-            Self::NativeEnhanced => Self::Ps2Authentic,
+            Self::EnhancedEdition => Self::Ps2Authentic,
         }
     }
 
     /// Cycles to the previous lighting profile.
     pub const fn prev(self) -> Self {
-        match self {
-            Self::Ps2Authentic => Self::NativeEnhanced,
-            Self::EnhancedEdition => Self::Ps2Authentic,
-            Self::NativeEnhanced => Self::EnhancedEdition,
-        }
+        self.next()
     }
 }
 
@@ -179,11 +166,12 @@ impl OutdoorStreamingMode {
     }
 }
 
-/// Water surface rendering quality mode (`SH2-104`).
+/// Water surface rendering quality mode (`SH2-104`, `SH2-545`).
 ///
-/// Controls whether water surfaces use strict 1:1 Vanilla PS2 rendering, SH2:EE
+/// Controls whether water surfaces use strict 1:1 Vanilla PS2 rendering or SH2:EE
 /// `WaterEnhancement.cpp` DuDv refraction + scrolling caustics + `HotelWater.cpp`
-/// flashlight-off overrides, or Native Enhanced depth-buffer shoreline blending.
+/// flashlight-off overrides. Experimental `NativeEnhanced` shoreline blending is archived on
+/// `origin/archive/native-enhanced-rendering`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum WaterQualityMode {
     /// Strict 1:1 Vanilla PS2 water (untextured Gouraud pond/lake, `water02.tbn2` Hotel basement
@@ -192,10 +180,8 @@ pub enum WaterQualityMode {
     ClassicPs2,
     /// SH2:EE `WaterEnhancement.cpp` DuDv refraction + caustics + `HotelWater.cpp` flashlight-off
     /// visibility/specular overrides.
+    #[serde(alias = "NativeEnhanced")]
     EnhancedEdition,
-    /// SH2:EE DuDv + caustics + `HotelWater.cpp` + native depth-buffer shoreline blending
-    /// (`400.0` mm exterior / `150.0` mm indoor) and planar reflections / oar ripples.
-    NativeEnhanced,
 }
 
 impl WaterQualityMode {
@@ -204,35 +190,33 @@ impl WaterQualityMode {
         match self {
             Self::ClassicPs2 => "Classic PS2 (1:1 Original)",
             Self::EnhancedEdition => "SH2:EE (DuDv + Caustics)",
-            Self::NativeEnhanced => "Native Enhanced (Shoreline)",
         }
     }
 
     /// Returns `true` when SH2:EE DuDv refraction & scrolling caustics are active.
     #[must_use]
     pub const fn uses_dudv_refraction(self) -> bool {
-        matches!(self, Self::EnhancedEdition | Self::NativeEnhanced)
+        matches!(self, Self::EnhancedEdition)
     }
 
     /// Returns `true` when `HotelWater.cpp` flashlight-off RGB/specular overrides are active.
     #[must_use]
     pub const fn uses_hotel_water_fixes(self) -> bool {
-        matches!(self, Self::EnhancedEdition | Self::NativeEnhanced)
+        matches!(self, Self::EnhancedEdition)
     }
 
-    /// Returns `true` when native depth-buffer shoreline alpha blending is active.
+    /// Returns `true` when native depth-buffer shoreline alpha blending is active (archived in `SH2-545`).
     #[must_use]
     pub const fn uses_shoreline_blending(self) -> bool {
-        matches!(self, Self::NativeEnhanced)
+        false
     }
 
-    /// Returns the numeric shader mode (`0.0` = `ClassicPs2`, `1.0` = `EnhancedEdition`, `2.0` = `NativeEnhanced`).
+    /// Returns the numeric shader mode (`0.0` = `ClassicPs2`, `1.0` = `EnhancedEdition`).
     #[must_use]
     pub const fn shader_mode(self) -> f32 {
         match self {
             Self::ClassicPs2 => 0.0,
             Self::EnhancedEdition => 1.0,
-            Self::NativeEnhanced => 2.0,
         }
     }
 
@@ -240,18 +224,13 @@ impl WaterQualityMode {
     pub const fn next(self) -> Self {
         match self {
             Self::ClassicPs2 => Self::EnhancedEdition,
-            Self::EnhancedEdition => Self::NativeEnhanced,
-            Self::NativeEnhanced => Self::ClassicPs2,
+            Self::EnhancedEdition => Self::ClassicPs2,
         }
     }
 
     /// Cycles to the previous water quality mode.
     pub const fn prev(self) -> Self {
-        match self {
-            Self::ClassicPs2 => Self::NativeEnhanced,
-            Self::EnhancedEdition => Self::ClassicPs2,
-            Self::NativeEnhanced => Self::EnhancedEdition,
-        }
+        self.next()
     }
 }
 

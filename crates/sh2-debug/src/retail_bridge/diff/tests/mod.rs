@@ -1,6 +1,6 @@
 //! Unit tests for `sh2-debug::retail_bridge::diff` (`SH2-403`).
 
-use sh2_core::config::{AppConfig, EnhancedPreset, FogQuality, GameplayCameraMode};
+use sh2_core::config::{AppConfig, EnhancedPreset, GameplayCameraMode};
 
 use crate::retail_bridge::packet::{
     MirroredActor, MirroredAudio, MirroredCamera, MirroredEffect2Instance, MirroredFog,
@@ -95,8 +95,8 @@ fn vanilla_parity_guard_accepts_ps2_authentic_and_rejects_modern_overrides() {
     assert!(validate_vanilla_parity_config(&valid).is_ok());
 
     let mut enhanced = AppConfig::default();
-    enhanced.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
-    let err = validate_vanilla_parity_config(&enhanced).expect_err("must reject NativeEnhanced");
+    enhanced.apply_enhanced_preset(EnhancedPreset::Sh2ee);
+    let err = validate_vanilla_parity_config(&enhanced).expect_err("must reject Sh2ee");
     match err {
         TraceDiffError::VanillaParityViolation(v) => {
             assert!(v.len() >= 4, "expected multiple violations, got {v:?}");
@@ -112,7 +112,7 @@ fn vanilla_parity_guard_accepts_ps2_authentic_and_rejects_modern_overrides() {
         sh2_core::widescreen_rail::WidescreenClearanceMode::DynamicAspectScaled;
     single_override.controls.combat_input_mode =
         sh2_core::config::CombatInputMode::NativeZeroLatency;
-    single_override.video.fog_quality = FogQuality::ModernVolumetric;
+    single_override.video.aces_tonemapping = true;
     single_override.debug.instant_room_transitions = true;
     let err = validate_vanilla_parity_config(&single_override).expect_err("must reject overrides");
     match err {
@@ -273,7 +273,7 @@ fn headless_trace_diff_fails_fast_on_modern_config_and_pinpoints_first_divergenc
 
     // Fail-fast on non-vanilla config
     let mut bad_cfg = strict_vanilla_parity_config();
-    bad_cfg.video.volumetric_light = true;
+    bad_cfg.video.aces_tonemapping = true;
     assert!(matches!(
         run_headless_trace_diff(
             &trace,

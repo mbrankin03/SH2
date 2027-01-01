@@ -153,9 +153,9 @@ pub fn apply_draw_env_fixes(
 #[must_use]
 pub const fn flashlight_wall_brightness_multiplier(profile: LightingProfile) -> f32 {
     match profile {
-        LightingProfile::Ps2Authentic
-        | LightingProfile::EnhancedEdition
-        | LightingProfile::NativeEnhanced => SH2EE_FLASHLIGHT_BRIGHTNESS_MUL,
+        LightingProfile::Ps2Authentic | LightingProfile::EnhancedEdition => {
+            SH2EE_FLASHLIGHT_BRIGHTNESS_MUL
+        }
     }
 }
 

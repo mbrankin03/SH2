@@ -23,7 +23,7 @@ fn test_options_tab_switching_and_editing() {
     menu.navigate_vertical(1); // Advanced Options
     assert!(menu.enter_submenu());
     assert_eq!(menu.active_tab, OptionsTab::Video);
-    assert_eq!(menu.item_count(), 48);
+    assert_eq!(menu.item_count(), 42);
 
     // Verify Low-Latency Pacing toggle (index 4, `SH2-329`: default OFF)
     menu.selected_index = 4;
@@ -41,8 +41,8 @@ fn test_options_tab_switching_and_editing() {
     menu.adjust_value(-1);
     assert!(!menu.draft_config.video.low_latency_mode);
 
-    // Verify Font Renderer toggle (index 35, `SH2-124`)
-    menu.selected_index = 35;
+    // Verify Font Renderer toggle (index 31, `SH2-124`)
+    menu.selected_index = 31;
     assert_eq!(
         menu.draft_config.video.font_renderer,
         sh2_core::config::UiFontRenderer::AuthenticBitmap
@@ -58,16 +58,8 @@ fn test_options_tab_switching_and_editing() {
         sh2_core::config::UiFontRenderer::AuthenticBitmap
     );
 
-    // Verify Clustered Multi-Light & Atlas toggle (index 34, `SH2-11`)
-    menu.selected_index = 34;
-    assert!(!menu.draft_config.video.clustered_lighting);
-    menu.adjust_value(1);
-    assert!(menu.draft_config.video.clustered_lighting);
-    menu.adjust_value(-1);
-    assert!(!menu.draft_config.video.clustered_lighting);
-
-    // Verify 3-Column HDR & Display Calibration Wizard launch & row navigation (index 33, `SH2-97`)
-    menu.selected_index = 33;
+    // Verify 3-Column HDR & Display Calibration Wizard launch & row navigation (index 30, `SH2-97`)
+    menu.selected_index = 30;
     assert_eq!(menu.adjust_value(1), OptionsSoundCue::CursorMove);
     assert_eq!(menu.sub_screen, OptionsSubScreen::HdrCalibrationWizard);
     assert_eq!(menu.hdr_wizard_row, 0);
@@ -76,44 +68,44 @@ fn test_options_tab_switching_and_editing() {
     assert!(menu.close_sub_screen());
     assert_eq!(menu.sub_screen, OptionsSubScreen::None);
 
-    // Verify HDR & QD-OLED Care toggles (indices 28..=32, `SH2-97`)
-    menu.selected_index = 28;
+    // Verify HDR & QD-OLED Care toggles (indices 25..=29, `SH2-97`)
+    menu.selected_index = 25;
     assert!(!menu.draft_config.video.hdr_output);
     menu.adjust_value(1);
     assert!(menu.draft_config.video.hdr_output);
     menu.adjust_value(-1);
     assert!(!menu.draft_config.video.hdr_output);
 
-    menu.selected_index = 29;
+    menu.selected_index = 26;
     assert_eq!(menu.draft_config.video.hdr_peak_nits, 1000);
     menu.adjust_value(1);
     assert_eq!(menu.draft_config.video.hdr_peak_nits, 1100);
     menu.adjust_value(-1);
     assert_eq!(menu.draft_config.video.hdr_peak_nits, 1000);
 
-    menu.selected_index = 30;
+    menu.selected_index = 27;
     assert_eq!(menu.draft_config.video.hdr_paper_white_nits, 200);
     menu.adjust_value(1);
     assert_eq!(menu.draft_config.video.hdr_paper_white_nits, 225);
     menu.adjust_value(-1);
     assert_eq!(menu.draft_config.video.hdr_paper_white_nits, 200);
 
-    menu.selected_index = 31;
+    menu.selected_index = 28;
     assert!(!menu.draft_config.video.oled_care_mode);
     menu.adjust_value(1);
     assert!(menu.draft_config.video.oled_care_mode);
     menu.adjust_value(-1);
     assert!(!menu.draft_config.video.oled_care_mode);
 
-    menu.selected_index = 32;
+    menu.selected_index = 29;
     assert!(!menu.draft_config.video.oled_pillarbar_guard);
     menu.adjust_value(1);
     assert!(menu.draft_config.video.oled_pillarbar_guard);
     menu.adjust_value(-1);
     assert!(!menu.draft_config.video.oled_pillarbar_guard);
 
-    // Verify Pre-Grain SMAA / 4x MSAA + A2C & Film Grain Style toggles (indices 26 & 27, `SH2-86`, `SH2-433`)
-    menu.selected_index = 26;
+    // Verify Pre-Grain SMAA / 4x MSAA + A2C & Film Grain Style toggles (indices 23 & 24, `SH2-86`, `SH2-433`)
+    menu.selected_index = 23;
     assert_eq!(
         menu.draft_config.video.anti_aliasing,
         sh2_core::config::AntiAliasingMode::Off
@@ -167,7 +159,7 @@ fn test_options_tab_switching_and_editing() {
         sh2_core::config::AntiAliasingMode::Off
     );
 
-    menu.selected_index = 27;
+    menu.selected_index = 24;
     assert_eq!(
         menu.draft_config.video.film_grain_style,
         sh2_core::config::FilmGrainStyle::Ps2Classic448p
@@ -188,24 +180,16 @@ fn test_options_tab_switching_and_editing() {
         sh2_core::config::FilmGrainStyle::Ps2Classic448p
     );
 
-    // Verify Contact GTAO toggle (index 25, `SH2-102`: default OFF for strict 1:1 PS2/SH2:EE)
-    menu.selected_index = 25;
-    assert!(!menu.draft_config.video.contact_gtao);
-    menu.adjust_value(1);
-    assert!(menu.draft_config.video.contact_gtao);
-    menu.adjust_value(-1);
-    assert!(!menu.draft_config.video.contact_gtao);
-
-    // Verify Forward Fog Drift toggle (index 24, `SH2-229`: default OFF for strict 1:1 PS2)
-    menu.selected_index = 24;
+    // Verify Forward Fog Drift toggle (index 22, `SH2-229`: default OFF for strict 1:1 PS2)
+    menu.selected_index = 22;
     assert!(!menu.draft_config.video.enable_forward_fog_parallax);
     menu.adjust_value(1);
     assert!(menu.draft_config.video.enable_forward_fog_parallax);
     menu.adjust_value(-1);
     assert!(!menu.draft_config.video.enable_forward_fog_parallax);
 
-    // Verify Water Quality 3-tier selector (index 22, `SH2-104`) and Rain Particles toggle (index 23, `SH2-119`)
-    menu.selected_index = 22;
+    // Verify Water Quality 2-tier selector (index 20, `SH2-104`) and Rain Particles toggle (index 21, `SH2-119`)
+    menu.selected_index = 20;
     assert_eq!(
         menu.draft_config.video.water_quality,
         sh2_core::config::WaterQualityMode::ClassicPs2
@@ -220,17 +204,17 @@ fn test_options_tab_switching_and_editing() {
         menu.draft_config.video.water_quality,
         sh2_core::config::WaterQualityMode::ClassicPs2
     );
-    menu.selected_index = 23;
+    menu.selected_index = 21;
     assert!(!menu.draft_config.video.enable_enhanced_rain);
     menu.adjust_value(1);
     assert!(menu.draft_config.video.enable_enhanced_rain);
     menu.adjust_value(-1);
     assert!(!menu.draft_config.video.enable_enhanced_rain);
 
-    // Verify Cutaway & Puzzle Quality 3-tier selector (index 19) and Aspect Scaling (index 20)
-    menu.selected_index = 19;
+    // Verify Cutaway & Puzzle Quality 3-tier selector (index 17) and Aspect Scaling (index 18)
+    menu.selected_index = 17;
     assert_eq!(
-        menu.item_display(19),
+        menu.item_display(17),
         Some((
             "Cutaway & Puzzle Quality",
             std::borrow::Cow::Borrowed("SH2:EE HD (2048x2048)")
@@ -246,7 +230,7 @@ fn test_options_tab_switching_and_editing() {
         menu.draft_config.video.cutaway_quality,
         sh2_core::CutawayQuality::Ai4kMaster
     );
-    menu.selected_index = 20;
+    menu.selected_index = 18;
     menu.adjust_value(1);
     assert_eq!(
         menu.draft_config.video.cutaway_aspect_mode,

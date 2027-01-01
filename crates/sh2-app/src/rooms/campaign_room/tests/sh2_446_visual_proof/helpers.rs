@@ -225,7 +225,7 @@ pub(super) fn mode_profile_quality(
 ) -> (LightingProfile, WorldTextureQuality, &'static str) {
     if enhanced {
         (
-            LightingProfile::NativeEnhanced,
+            LightingProfile::EnhancedEdition,
             WorldTextureQuality::Ai4kMaster,
             "enhanced",
         )

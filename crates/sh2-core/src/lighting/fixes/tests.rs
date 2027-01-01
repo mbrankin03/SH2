@@ -236,7 +236,7 @@ fn resolve_room_shadow_opacity_honors_ps2_draw_env_shadow_color_and_sh2ee_overri
             false,
             ShadowChapter::MainScenario,
             0x55,
-            LightingProfile::NativeEnhanced,
+            LightingProfile::EnhancedEdition,
             ShadowQualityMode::EnhancedEditionSoft
         ) - expected_ps85)
             .abs()
@@ -277,7 +277,7 @@ fn resolve_room_shadow_opacity_honors_ps2_draw_env_shadow_color_and_sh2ee_overri
             false,
             ShadowChapter::MainScenario,
             0x00,
-            LightingProfile::NativeEnhanced,
+            LightingProfile::EnhancedEdition,
             ShadowQualityMode::EnhancedEditionSoft
         ) - (f32::from(SH2EE_DEFAULT_SHADOW_OPACITY_U8) / 255.0))
             .abs()
@@ -290,7 +290,7 @@ fn resolve_room_shadow_opacity_honors_ps2_draw_env_shadow_color_and_sh2ee_overri
             false,
             ShadowChapter::MainScenario,
             0xBD,
-            LightingProfile::NativeEnhanced,
+            LightingProfile::EnhancedEdition,
             ShadowQualityMode::EnhancedEditionSoft
         ) - (128.0 / 255.0))
             .abs()
@@ -302,7 +302,7 @@ fn resolve_room_shadow_opacity_honors_ps2_draw_env_shadow_color_and_sh2ee_overri
             false,
             ShadowChapter::MainScenario,
             0x27,
-            LightingProfile::NativeEnhanced,
+            LightingProfile::EnhancedEdition,
             ShadowQualityMode::EnhancedEditionSoft
         ) - (40.0 / 255.0))
             .abs()

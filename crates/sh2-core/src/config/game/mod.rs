@@ -219,18 +219,20 @@ impl Default for GameOptions {
     }
 }
 
-/// Master version preset collating all enhanced graphics, audio, and camera toggles so players
-/// can instantly swap between PS2 Authentic, SH2:EE, and Native Enhanced profiles to compare.
+/// Master version preset collating graphics, audio, and camera toggles so players
+/// can swap between strict 1:1 PS2 Authentic and Silent Hill 2: Enhanced Edition profiles.
+///
+/// Experimental `NativeEnhanced` rendering presets are archived on Git branch
+/// `origin/archive/native-enhanced-rendering` until Phase 2 (`SH2-545`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum EnhancedPreset {
     /// Strict 1:1 PlayStation 2 original visuals, audio, and camera behavior.
     Ps2Authentic,
     /// Silent Hill 2: Enhanced Edition (HD textures, soft stencil shadows, lighting fixes, lossless audio).
-    Sh2ee,
-    /// Full native Rust engine upgrades (4K AI textures, volumetric fog/lighting, PCSS self-shadows, HRTF, wall occlusion, OTS camera).
     #[default]
-    NativeEnhanced,
-    /// Mixed user-customized combination of individual enhanced toggles.
+    #[serde(alias = "NativeEnhanced")]
+    Sh2ee,
+    /// Mixed user-customized combination of individual toggles.
     Custom,
 }
 
@@ -240,7 +242,6 @@ impl EnhancedPreset {
         match self {
             Self::Ps2Authentic => "PS2 Authentic (1:1 Original)",
             Self::Sh2ee => "SH2:EE (Enhanced Edition)",
-            Self::NativeEnhanced => "Native Enhanced (All Upgrades)",
             Self::Custom => "Custom (Mixed)",
         }
     }
@@ -249,17 +250,15 @@ impl EnhancedPreset {
     pub const fn next_selectable(self) -> Self {
         match self {
             Self::Ps2Authentic => Self::Sh2ee,
-            Self::Sh2ee => Self::NativeEnhanced,
-            Self::NativeEnhanced | Self::Custom => Self::Ps2Authentic,
+            Self::Sh2ee | Self::Custom => Self::Ps2Authentic,
         }
     }
 
     /// Previous selectable preset (skips `Custom`, snapping to the previous full version profile).
     pub const fn prev_selectable(self) -> Self {
         match self {
-            Self::Ps2Authentic | Self::Custom => Self::NativeEnhanced,
+            Self::Ps2Authentic | Self::Custom => Self::Sh2ee,
             Self::Sh2ee => Self::Ps2Authentic,
-            Self::NativeEnhanced => Self::Sh2ee,
         }
     }
 }

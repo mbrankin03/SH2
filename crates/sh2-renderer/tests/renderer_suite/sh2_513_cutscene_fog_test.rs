@@ -75,7 +75,7 @@ fn sh2_513_gpu_cutscene_spotlight_buffer_zeroes_points_when_clustered() {
         },
         None,
         0.0,
-        LightingProfile::NativeEnhanced,
+        LightingProfile::EnhancedEdition,
     );
     spot_u.char_global_ambient = [0.05, 0.05, 0.05, 1.0];
     assert!(

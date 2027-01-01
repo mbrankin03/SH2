@@ -27,24 +27,13 @@ fn mean_abs_diff(a: &[u8], b: &[u8]) -> f32 {
 }
 
 #[test]
-fn sh2_11_presets_gate_clustered_lighting_strictly_out_of_vanilla_and_sh2ee() {
+fn sh2_11_presets_detect_ps2_and_sh2ee_cleanly() {
     let mut cfg = AppConfig::default();
-    assert!(
-        !cfg.video.clustered_lighting,
-        "clustered_lighting must default to false"
-    );
-
     cfg.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
-    assert!(!cfg.video.clustered_lighting);
     assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Ps2Authentic);
 
     cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
-    assert!(!cfg.video.clustered_lighting);
     assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Sh2ee);
-
-    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
-    assert!(cfg.video.clustered_lighting);
-    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::NativeEnhanced);
 }
 
 #[test]
@@ -128,9 +117,9 @@ fn sh2_11_ap30_room205_vanilla_parity_and_clustered_atlas_god_rays() {
     let mut fog_vol = fog_vanilla;
     fog_vol.layer_transparencies = [0.0, 0.44, 1.0, 1.0]; // ModernVolumetric + volumetric_light ON
     fog_vol.step_count = 32;
-    let _ = FogQuality::ModernVolumetric;
+    let _ = FogQuality::ClassicPs2;
     ctx.update_fog(&fog_vol);
-    ctx.update_shadow_config(ShadowQualityMode::NativePcss, 170.0 / 255.0, 0.5);
+    ctx.update_shadow_config(ShadowQualityMode::EnhancedEditionSoft, 170.0 / 255.0, 0.5);
     ctx.set_clustered_lighting_enabled(true);
 
     let bg_outer_cos = bg_spot.cos_outer.clamp(0.45, 0.96);

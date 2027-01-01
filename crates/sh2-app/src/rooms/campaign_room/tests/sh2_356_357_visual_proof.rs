@@ -267,7 +267,7 @@ fn sh2_356_ap104_kagikeri_cutscene_lighting_visual_proof() {
         "sh2_356_kagikeri_vanilla.png",
     );
     let luma_enhanced = render_mode(
-        LightingProfile::NativeEnhanced,
+        LightingProfile::EnhancedEdition,
         true,
         "sh2_356_kagikeri_enhanced.png",
     );

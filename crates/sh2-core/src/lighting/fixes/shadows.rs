@@ -153,7 +153,7 @@ impl ShadowFadeController {
     ) -> f32 {
         match shadow_mode {
             ShadowQualityMode::ClassicPs2Stencil => PS2_DEFAULT_SHADOW_OPACITY,
-            ShadowQualityMode::EnhancedEditionSoft | ShadowQualityMode::NativePcss => {
+            ShadowQualityMode::EnhancedEditionSoft => {
                 let base = f32::from(sh2ee_room_shadow_opacity_u8(chapter, room_id)) / 255.0;
                 (base * self.intensity).clamp(0.0, 1.0)
             }

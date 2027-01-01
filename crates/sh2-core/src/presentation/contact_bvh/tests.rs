@@ -66,7 +66,7 @@ fn disabled_presets_report_zero_bvh_need() {
     assert!(!needs_static_contact_bvh(&cfg.game));
     cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
     assert!(!needs_static_contact_bvh(&cfg.game));
-    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
+    cfg.game.enable_foot_ik = true;
     assert!(needs_static_contact_bvh(&cfg.game));
 }
 

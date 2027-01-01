@@ -177,12 +177,4 @@ fn test_cutaway_quality_presets_and_vanilla_ps2_gate() {
         CutawayAspectMode::Fill16x9WidescreenCrop
     );
     assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Sh2ee);
-
-    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
-    assert_eq!(cfg.video.cutaway_quality, CutawayQuality::Ai4kMaster);
-    assert_eq!(
-        cfg.video.cutaway_aspect_mode,
-        CutawayAspectMode::Fill16x9WidescreenCrop
-    );
-    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::NativeEnhanced);
 }

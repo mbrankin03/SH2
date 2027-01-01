@@ -346,8 +346,8 @@ fn sh2_432_ap92_puddles_and_splashes_audit() {
         ),
         (
             "enhanced",
-            LightingProfile::NativeEnhanced,
-            FogQuality::ModernVolumetric,
+            LightingProfile::EnhancedEdition,
+            FogQuality::ClassicPs2,
             true,
             &ap92_4k,
         ),

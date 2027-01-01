@@ -126,7 +126,7 @@ pub(crate) fn load_story_checkpoint_3d_stage(state: &mut AppState, cp_idx: usize
         state.fog_uniforms = fog_for_checkpoint_room(
             cp.room_id,
             cfg.video.fog_quality,
-            cfg.video.volumetric_light,
+            false,
             cfg.game.enable_sh2ee_world_fixes,
         );
         state.render_ctx.update_fog(&state.fog_uniforms);

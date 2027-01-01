@@ -85,7 +85,7 @@ fn sh2_124_render_4k_vanilla_and_vector_palatino_snapshots() {
     cfg.video.font_renderer = UiFontRenderer::HdVectorPalatino;
     let mut menu = OptionsMenu::new(cfg);
     menu.active_tab = OptionsTab::Video;
-    menu.selected_index = 35; // "Font Renderer"
+    menu.selected_index = 31; // "Font Renderer"
     menu.scroll_offset = 26;
 
     font.set_renderer(UiFontRenderer::HdVectorPalatino);
@@ -158,7 +158,7 @@ fn sh2_124_options_discard_changes_reverts_font_renderer() {
 
     // Toggle Font Renderer in Video tab -> draft changes live, discard reverts cleanly
     menu.active_tab = OptionsTab::Video;
-    menu.selected_index = 35;
+    menu.selected_index = 31;
     menu.adjust_value(1);
     assert_eq!(
         menu.draft_config.video.font_renderer,
@@ -173,10 +173,10 @@ fn sh2_124_options_discard_changes_reverts_font_renderer() {
     );
     assert!(!menu.is_dirty);
 
-    // Also verify Enhanced tab row 20 toggles Font Renderer and reverts on discard
+    // Also verify Enhanced tab row 18 toggles Font Renderer and reverts on discard
     menu.active_tab = OptionsTab::Enhanced;
-    menu.selected_index = 20;
-    let (label, _) = menu.item_display(20).expect("Enhanced row 20 exists");
+    menu.selected_index = 18;
+    let (label, _) = menu.item_display(18).expect("Enhanced row 18 exists");
     assert_eq!(label, "Font Renderer");
     menu.adjust_value(1);
     assert_eq!(

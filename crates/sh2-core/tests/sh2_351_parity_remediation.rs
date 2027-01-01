@@ -46,9 +46,6 @@ fn finding1_double_footstep_fix_option_gating_and_presets() {
     cfg.enforce_sh2ee_install_gate(false);
     assert!(!cfg.audio.enable_double_footstep_fix);
 
-    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
-    assert!(cfg.audio.enable_double_footstep_fix);
-
     cfg.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
     assert!(!cfg.audio.enable_double_footstep_fix);
 }

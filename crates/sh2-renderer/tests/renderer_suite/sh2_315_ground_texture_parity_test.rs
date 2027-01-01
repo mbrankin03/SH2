@@ -134,8 +134,8 @@ fn sh2_315_ca11_and_cb52_ground_texture_visual_parity() {
         (
             "ai_4k_master",
             WorldTextureQuality::Ai4kMaster,
-            FogQuality::ModernVolumetric,
-            LightingProfile::NativeEnhanced,
+            FogQuality::ClassicPs2,
+            LightingProfile::EnhancedEdition,
             true,
         ),
     ];

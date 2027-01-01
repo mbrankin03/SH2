@@ -427,7 +427,7 @@ fn render_ob01_hair_fog_proof(ctx: &RenderContext, data_dir: &std::path::Path) {
     let env = sh2_core::lighting::lookup_draw_env("OB", 1).expect("OB[0] ob01 DrawEnvData");
     for enhanced in [false, true] {
         let profile = if enhanced {
-            sh2_core::config::LightingProfile::NativeEnhanced
+            sh2_core::config::LightingProfile::EnhancedEdition
         } else {
             sh2_core::config::LightingProfile::Ps2Authentic
         };

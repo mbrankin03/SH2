@@ -330,7 +330,7 @@ fn sh2_209_stage3_town_east_cb57_and_cb52_transparent_floor_fog_parity() {
         (
             "enhanced_4k",
             WorldTextureQuality::Ai4kMaster,
-            FogQuality::ModernVolumetric,
+            FogQuality::ClassicPs2,
             true,
         ),
     ];
@@ -395,7 +395,7 @@ fn sh2_209_stage3_town_east_cb57_and_cb52_transparent_floor_fog_parity() {
             );
             let mut fog_u = FogUniforms::from_room_evaluation(&fog_eval, fog_quality, false);
             fog_u.screen_fog_uv = screen_state.to_gpu_vec4(&screen_eval);
-            if matches!(fog_quality, FogQuality::ModernVolumetric) {
+            if matches!(fog_quality, FogQuality::ClassicPs2) {
                 fog_u.time = 2.0;
             }
             ctx.update_fog(&fog_u);

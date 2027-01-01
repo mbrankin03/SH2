@@ -255,8 +255,10 @@ fn fmv_playback_state_defaults_and_syncs_from_presets() {
         );
     }
 
-    // NativeEnhanced enables soft sharpening and grain on non-VanillaPc sources.
-    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
+    // Opt-in FMV film grain & soft sharpening on non-VanillaPc sources.
+    cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
+    cfg.video.fmv_film_grain_enabled = true;
+    cfg.video.fmv_sharpen_level = FmvSharpenLevel::Soft;
     let src = super::super::FmvPlaybackSource::from_config(cfg.video.fmv_source, false);
     pb.sync_from_config(&cfg, src);
     assert!(pb.film_grain_enabled);

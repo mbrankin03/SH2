@@ -14,7 +14,7 @@ impl OptionsMenu {
     pub fn item_count(&self) -> usize {
         match self.active_tab {
             OptionsTab::Root => 11,
-            OptionsTab::Video => 48,
+            OptionsTab::Video => 42,
             OptionsTab::Audio => {
                 if self.audio_pack_status.both_detected() {
                     14
@@ -39,7 +39,7 @@ impl OptionsMenu {
 
     /// Returns true if the currently selected row is the interactive FMV Cutscene Viewer launcher.
     pub fn is_fmv_viewer_selected(&self) -> bool {
-        self.active_tab == OptionsTab::Video && self.selected_index == 11
+        self.active_tab == OptionsTab::Video && self.selected_index == 9
     }
 
     /// Returns true if the currently selected row is the Test Rooms launcher.
@@ -176,39 +176,34 @@ impl OptionsMenu {
                 "Low-Latency Pacing",
                 Cow::Borrowed(if v.low_latency_mode { "ON" } else { "OFF" }),
             )),
-            5 => Some(("Fog Quality", Cow::Borrowed(v.fog_quality.label()))),
-            6 => Some((
+            5 => Some((
                 "Film Grain / Noise",
                 Cow::Owned(format!("{}%", v.grain_intensity)),
             )),
-            7 => Some((
-                "Volumetric Lighting",
-                Cow::Borrowed(if v.volumetric_light { "ON" } else { "OFF" }),
-            )),
-            8 => Some((
+            6 => Some((
                 "Lens Flare",
                 Cow::Borrowed(if v.lens_flare { "ON" } else { "OFF" }),
             )),
-            9 => Some((
+            7 => Some((
                 "Depth of Field",
                 Cow::Borrowed(if v.depth_of_field { "ON" } else { "OFF" }),
             )),
-            10 => Some((
+            8 => Some((
                 "World & Character Textures",
                 Cow::Borrowed(v.texture_quality.label()),
             )),
-            11 => Some((
+            9 => Some((
                 "FMV Cutscene Viewer",
                 Cow::Borrowed("[Press Enter / Right to Launch]"),
             )),
-            12 => Some((
+            10 => Some((
                 "Brightness Calibration",
                 Cow::Owned(format!(
                     "Level {} (0..7)",
                     self.draft_config.game.brightness_level
                 )),
             )),
-            13 => Some((
+            11 => Some((
                 "ACES Tonemapping",
                 Cow::Borrowed(if v.aces_tonemapping {
                     "ON (Filmic HDR)"
@@ -216,7 +211,7 @@ impl OptionsMenu {
                     "OFF (PS2 Linear)"
                 }),
             )),
-            14 => Some((
+            12 => Some((
                 "Water Reflections",
                 Cow::Borrowed(if v.enable_water_reflections {
                     "ON (Planar)"
@@ -224,7 +219,7 @@ impl OptionsMenu {
                     "OFF (PS2 1:1)"
                 }),
             )),
-            15 => Some((
+            13 => Some((
                 "Oar Water Ripples",
                 Cow::Borrowed(if v.enable_oar_ripples {
                     "ON (Native)"
@@ -232,8 +227,8 @@ impl OptionsMenu {
                     "OFF (PS2 1:1)"
                 }),
             )),
-            16 => Some(("Enhanced Options", Cow::Borrowed(""))),
-            17 => Some((
+            14 => Some(("Enhanced Options", Cow::Borrowed(""))),
+            15 => Some((
                 "Title Screen Style",
                 Cow::Borrowed(if v.enable_enhanced_title_screen {
                     "Enhanced Edition"
@@ -241,18 +236,18 @@ impl OptionsMenu {
                     "Original (SILENT HILL 2)"
                 }),
             )),
-            18 => Some(("Mod Manager", Cow::Borrowed(""))),
-            19 => Some((
+            16 => Some(("Mod Manager", Cow::Borrowed(""))),
+            17 => Some((
                 "Cutaway & Puzzle Quality",
                 Cow::Borrowed(v.cutaway_quality.label()),
             )),
-            20 => Some((
+            18 => Some((
                 "Cutaway Aspect Scaling",
                 Cow::Borrowed(v.cutaway_aspect_mode.label()),
             )),
-            21 => Some(("FMV Cutscene Source", Cow::Borrowed(v.fmv_source.label()))),
-            22 => Some(("Water Quality", Cow::Borrowed(v.water_quality.label()))),
-            23 => Some((
+            19 => Some(("FMV Cutscene Source", Cow::Borrowed(v.fmv_source.label()))),
+            20 => Some(("Water Quality", Cow::Borrowed(v.water_quality.label()))),
+            21 => Some((
                 "Rain Particles",
                 Cow::Borrowed(if v.enable_enhanced_rain {
                     "Enhanced (SH2:EE Teardrops)"
@@ -260,7 +255,7 @@ impl OptionsMenu {
                     "Original (PS2 Streaks)"
                 }),
             )),
-            24 => Some((
+            22 => Some((
                 "Forward Fog Drift",
                 Cow::Borrowed(if v.enable_forward_fog_parallax {
                     "ON (Native Parallax)"
@@ -268,20 +263,12 @@ impl OptionsMenu {
                     "OFF (PS2 1:1)"
                 }),
             )),
-            25 => Some((
-                "Contact GTAO",
-                Cow::Borrowed(if v.contact_gtao {
-                    "ON (Native Grime)"
-                } else {
-                    "OFF (PS2 1:1)"
-                }),
-            )),
-            26 => Some(("Anti-Aliasing", Cow::Borrowed(v.anti_aliasing.label()))),
-            27 => Some((
+            23 => Some(("Anti-Aliasing", Cow::Borrowed(v.anti_aliasing.label()))),
+            24 => Some((
                 "Film Grain Style",
                 Cow::Borrowed(v.film_grain_style.label()),
             )),
-            28 => Some((
+            25 => Some((
                 "HDR Output (scRGB)",
                 Cow::Borrowed(if v.hdr_output {
                     "ON (16-bit HDR)"
@@ -289,15 +276,15 @@ impl OptionsMenu {
                     "OFF (SDR 8-bit)"
                 }),
             )),
-            29 => Some((
+            26 => Some((
                 "HDR Peak Brightness",
                 Cow::Owned(format!("{} nits", v.hdr_peak_nits)),
             )),
-            30 => Some((
+            27 => Some((
                 "HDR UI Paper-White",
                 Cow::Owned(format!("{} nits", v.hdr_paper_white_nits)),
             )),
-            31 => Some((
+            28 => Some((
                 "QD-OLED Care Mode",
                 Cow::Borrowed(if v.oled_care_mode {
                     "ON (Auto-Dim + Orbit)"
@@ -305,7 +292,7 @@ impl OptionsMenu {
                     "OFF (PS2 1:1)"
                 }),
             )),
-            32 => Some((
+            29 => Some((
                 "OLED 4:3 Pillarbar Guard",
                 Cow::Borrowed(if v.oled_pillarbar_guard {
                     "ON (Subtle Fog Fill)"
@@ -313,28 +300,20 @@ impl OptionsMenu {
                     "OFF (Pure Black)"
                 }),
             )),
-            33 => Some((
+            30 => Some((
                 "HDR & Display Wizard",
                 Cow::Borrowed("Launch Visual Calibration"),
             )),
-            34 => Some((
-                "Clustered Multi-Light & Atlas",
-                Cow::Borrowed(if v.clustered_lighting {
-                    "ON (Forward+ 4K Atlas)"
-                } else {
-                    "OFF (PS2 1:1)"
-                }),
-            )),
-            35 => Some(("Font Renderer", Cow::Borrowed(v.font_renderer.label()))),
-            36 => Some((
+            31 => Some(("Font Renderer", Cow::Borrowed(v.font_renderer.label()))),
+            32 => Some((
                 "Cutscene Framing",
                 Cow::Borrowed(v.cutscene_widescreen_mode.label()),
             )),
-            37 => Some((
+            33 => Some((
                 "Cutscene Letterbox",
                 Cow::Borrowed(v.cutscene_border_mode.label()),
             )),
-            38 => Some((
+            34 => Some((
                 "Handheld / Low-RAM Mode",
                 Cow::Borrowed(if v.handheld_low_ram_mode {
                     "ON (720p / Low-VRAM)"
@@ -342,7 +321,7 @@ impl OptionsMenu {
                     "OFF (Desktop)"
                 }),
             )),
-            39 => Some((
+            35 => Some((
                 "Modern Camera Fog Sync",
                 Cow::Borrowed(if v.modern_camera_fog_compensation {
                     "ON (Match PS2 Rail)"
@@ -350,7 +329,7 @@ impl OptionsMenu {
                     "OFF (PS2 1:1)"
                 }),
             )),
-            40 => Some((
+            36 => Some((
                 "Display / Monitor",
                 Cow::Owned(
                     v.display_monitor
@@ -358,21 +337,11 @@ impl OptionsMenu {
                         .unwrap_or_else(|| "Auto (Primary)".into()),
                 ),
             )),
-            41 => Some((
+            37 => Some((
                 "Outdoor Tile Streaming",
                 Cow::Borrowed(v.outdoor_streaming_mode.label()),
             )),
-            42 => Some((
-                "Bullet Spark Flash Lights",
-                Cow::Borrowed(if !v.enable_spark_flash_lights {
-                    "OFF (PS2 1:1)"
-                } else if v.clustered_lighting {
-                    "ON (Native)"
-                } else {
-                    "ON (Needs Clustered)"
-                }),
-            )),
-            43 => Some((
+            38 => Some((
                 "FMV Film Grain",
                 Cow::Borrowed(if !v.fmv_film_grain_enabled {
                     "OFF (PS2 1:1)"
@@ -384,7 +353,7 @@ impl OptionsMenu {
                     "ON (Native)"
                 }),
             )),
-            44 => Some((
+            39 => Some((
                 "FMV Sharpening",
                 Cow::Borrowed(
                     if v.fmv_source == sh2_core::config::FmvCutsceneSource::VanillaPc {
@@ -394,11 +363,11 @@ impl OptionsMenu {
                     },
                 ),
             )),
-            45 => Some((
+            40 => Some((
                 "UI Aspect Layout",
                 Cow::Borrowed(v.ui_aspect_layout_mode.label()),
             )),
-            46 => Some((
+            41 => Some((
                 "Seamless Door Streaming",
                 Cow::Borrowed(if !v.seamless_door_streaming {
                     "OFF (PS2 Fade)"
@@ -406,14 +375,6 @@ impl OptionsMenu {
                     "ON (Off in Low-RAM)"
                 } else {
                     "ON (Warm Cross-Fade)"
-                }),
-            )),
-            47 => Some((
-                "Decouple Baked Map Lighting",
-                Cow::Borrowed(if v.decouple_baked_vertex_lighting {
-                    "ON (Dynamic / PT Prep)"
-                } else {
-                    "OFF (PS2 1:1)"
                 }),
             )),
             _ => None,

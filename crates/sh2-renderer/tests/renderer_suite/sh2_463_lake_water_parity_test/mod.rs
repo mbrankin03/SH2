@@ -216,8 +216,8 @@ fn sh2_463_lake_water_1280x720_reflection_refraction_and_fog() {
 
     let classic = render(WaterQualityMode::ClassicPs2, false, false);
     let enhanced = render(WaterQualityMode::EnhancedEdition, false, false);
-    let native_no_refl = render(WaterQualityMode::NativeEnhanced, false, true);
-    let native_refl = render(WaterQualityMode::NativeEnhanced, true, true);
+    let native_no_refl = render(WaterQualityMode::EnhancedEdition, false, true);
+    let native_refl = render(WaterQualityMode::EnhancedEdition, true, true);
 
     if let Ok(dir) = std::env::var("SH2_PREVIEW_OUT") {
         let out_dir = PathBuf::from(dir);

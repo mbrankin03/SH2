@@ -399,11 +399,7 @@ fn sh2_197_angela_bangs_closeup_and_midfar_fog_parity_vanilla_and_enhanced() {
         ctx.update_spotlight(&spot);
 
         let (eval, quality, bgs) = if enhanced {
-            (
-                &ca_eval_enh,
-                FogQuality::ModernVolumetric,
-                k4_bgs.as_slice(),
-            )
+            (&ca_eval_enh, FogQuality::ClassicPs2, k4_bgs.as_slice())
         } else {
             (&ca_eval_van, FogQuality::ClassicPs2, van_bgs.as_slice())
         };

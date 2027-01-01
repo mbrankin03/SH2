@@ -59,11 +59,7 @@ fn configure_post_and_fog(ctx: &RenderContext, room: &str, cam_y: f32, ply_y: f3
         },
         enhanced,
     );
-    let q = if enhanced {
-        FogQuality::ModernVolumetric
-    } else {
-        FogQuality::ClassicPs2
-    };
+    let q = FogQuality::ClassicPs2;
     let mut fog_u = FogUniforms::from_room_evaluation(&fog_eval, q, enhanced);
     fog_u.time = 0.0;
     ctx.update_fog(&fog_u);
@@ -211,9 +207,7 @@ fn render_room_case(
     if !flashlight_on && active_bg_spot.is_none() && predraw.dir_lights[1].is_none() {
         let fill_scalar = match profile {
             LightingProfile::Ps2Authentic => CAMERA_FILL_BASE * darkness.flash_level,
-            LightingProfile::EnhancedEdition | LightingProfile::NativeEnhanced => {
-                darkness.camera_fill_k / CAMERA_FILL_NORM
-            }
+            LightingProfile::EnhancedEdition => darkness.camera_fill_k / CAMERA_FILL_NORM,
         };
         if fill_scalar > 1e-6 {
             let fdir = Vec3::from_array(predraw.smoothed_cam_fill_dir).normalize_or(Vec3::Z);

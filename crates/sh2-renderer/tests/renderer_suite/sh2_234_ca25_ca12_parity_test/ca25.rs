@@ -57,7 +57,7 @@ fn sh2_234_ca25_report4_fps_and_rail_stability() {
             } else {
                 WorldTextureQuality::OriginalPs2
             },
-            FogQuality::ModernVolumetric,
+            FogQuality::ClassicPs2,
             LightingProfile::EnhancedEdition,
             true,
         ),

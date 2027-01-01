@@ -307,8 +307,8 @@ fn sh2_435_tonemap_no_toe_crush_visual_proof() {
             ),
             (
                 "enhanced",
-                LightingProfile::NativeEnhanced,
-                FogQuality::ModernVolumetric,
+                LightingProfile::EnhancedEdition,
+                FogQuality::ClassicPs2,
                 WorldTextureQuality::Ai4kMaster,
                 POST_FLAG_PS2_LCG_NOISE
                     | POST_FLAG_ACES_TONEMAP

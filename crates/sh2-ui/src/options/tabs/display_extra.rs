@@ -116,21 +116,16 @@ impl OptionsMenu {
                 Cow::Borrowed(self.draft_config.detect_enhanced_preset().label()),
             )),
             1 => Some(("Textures", Cow::Borrowed(v.texture_quality.label()))),
-            2 => Some(("Fog Engine", Cow::Borrowed(v.fog_quality.label()))),
+            2 => Some(("Shadow Mode", Cow::Borrowed(v.shadow_quality.label()))),
             3 => Some((
-                "Volumetric Lighting",
-                Cow::Borrowed(if v.volumetric_light { "ON" } else { "OFF" }),
-            )),
-            4 => Some(("Shadow Mode", Cow::Borrowed(v.shadow_quality.label()))),
-            5 => Some((
                 "Lighting Profile",
                 Cow::Borrowed(v.lighting_profile.label()),
             )),
-            6 => Some((
+            4 => Some((
                 "3D Spatial Audio",
                 Cow::Borrowed(a.spatial_audio_mode.label()),
             )),
-            7 => Some((
+            5 => Some((
                 "Wall Occlusion",
                 Cow::Borrowed(if a.enable_acoustic_occlusion {
                     "ON (.cld Raycast)"
@@ -138,7 +133,7 @@ impl OptionsMenu {
                     "OFF (Original PS2)"
                 }),
             )),
-            8 => Some((
+            6 => Some((
                 "Restored Cut Audio",
                 Cow::Borrowed(if a.enable_restored_cut_audio {
                     "ON (Restored)"
@@ -146,8 +141,8 @@ impl OptionsMenu {
                     "OFF (Vanilla)"
                 }),
             )),
-            9 => Some(("Camera Mode", Cow::Borrowed(c.default_camera_mode.label()))),
-            10 => Some((
+            7 => Some(("Camera Mode", Cow::Borrowed(c.default_camera_mode.label()))),
+            8 => Some((
                 "Secondary Cloth Physics",
                 Cow::Borrowed(if self.draft_config.game.enable_secondary_physics {
                     "ON (Native)"
@@ -155,7 +150,7 @@ impl OptionsMenu {
                     "OFF (Original PS2)"
                 }),
             )),
-            11 => Some((
+            9 => Some((
                 "ACES Tonemapping",
                 Cow::Borrowed(if v.aces_tonemapping {
                     "ON (Filmic HDR)"
@@ -163,7 +158,7 @@ impl OptionsMenu {
                     "OFF (PS2 Linear)"
                 }),
             )),
-            12 => Some((
+            10 => Some((
                 "Dynamic Room Acoustics",
                 Cow::Borrowed(if a.enable_dynamic_room_acoustics {
                     "ON (.cam Reverb)"
@@ -171,7 +166,7 @@ impl OptionsMenu {
                     "OFF (Original PS2)"
                 }),
             )),
-            13 => Some((
+            11 => Some((
                 "Unlimited Save Slots",
                 Cow::Borrowed(if self.draft_config.game.enable_unlimited_save_slots {
                     "ON (Native + Export)"
@@ -179,7 +174,7 @@ impl OptionsMenu {
                     "OFF (PS2 2x15)"
                 }),
             )),
-            14 => Some((
+            12 => Some((
                 "Quicksave & Autosave",
                 Cow::Borrowed(if self.draft_config.game.enable_quicksave_autosave {
                     "ON (Native)"
@@ -187,7 +182,7 @@ impl OptionsMenu {
                     "OFF (Manual Only)"
                 }),
             )),
-            15 => Some((
+            13 => Some((
                 "Save Thumbnails",
                 Cow::Borrowed(if self.draft_config.game.enable_save_thumbnails {
                     "ON (3D + Tracker)"
@@ -195,7 +190,7 @@ impl OptionsMenu {
                     "OFF (Original PS2)"
                 }),
             )),
-            16 => Some((
+            14 => Some((
                 "Free 3D Item Orbit",
                 Cow::Borrowed(if self.draft_config.game.enable_free_item_orbit {
                     "ON (Orbit + Zoom)"
@@ -203,7 +198,7 @@ impl OptionsMenu {
                     "OFF (Original PS2)"
                 }),
             )),
-            17 => Some((
+            15 => Some((
                 "Cutscene Unequip",
                 Cow::Borrowed(if !self.sh2ee_installed {
                     "LOCKED (Requires SH2:EE)"
@@ -213,7 +208,7 @@ impl OptionsMenu {
                     "OFF (Original PS2)"
                 }),
             )),
-            18 => Some((
+            16 => Some((
                 "Foot IK (Stairs)",
                 Cow::Borrowed(if self.draft_config.game.enable_foot_ik {
                     "ON (Native)"
@@ -221,7 +216,7 @@ impl OptionsMenu {
                     "OFF (Original PS2)"
                 }),
             )),
-            19 => Some((
+            17 => Some((
                 "Persistent Blood Decals",
                 Cow::Borrowed(if self.draft_config.game.enable_persistent_blood_decals {
                     "ON (Coagulate)"
@@ -229,8 +224,8 @@ impl OptionsMenu {
                     "OFF (PS2 Clear)"
                 }),
             )),
-            20 => Some(("Font Renderer", Cow::Borrowed(v.font_renderer.label()))),
-            21 => Some((
+            18 => Some(("Font Renderer", Cow::Borrowed(v.font_renderer.label()))),
+            19 => Some((
                 "World Fixes (SH2:EE)",
                 Cow::Borrowed(if !self.sh2ee_installed {
                     "LOCKED (Requires SH2:EE)"
@@ -240,7 +235,7 @@ impl OptionsMenu {
                     "OFF (PS2 1:1)"
                 }),
             )),
-            22 => Some((
+            20 => Some((
                 "Hit-Reaction Springs",
                 Cow::Borrowed(if self.draft_config.game.enable_hit_reaction_springs {
                     "ON (Native)"
@@ -248,7 +243,7 @@ impl OptionsMenu {
                     "OFF (Original PS2)"
                 }),
             )),
-            23 => Some((
+            21 => Some((
                 "Corpse Ragdoll (Dead)",
                 Cow::Borrowed(if self.draft_config.game.enable_corpse_ragdoll {
                     "ON (XPBD Opt-In)"
@@ -256,7 +251,7 @@ impl OptionsMenu {
                     "OFF (Original PS2)"
                 }),
             )),
-            24 if self.audio_pack_status.both_detected() => {
+            22 if self.audio_pack_status.both_detected() => {
                 Some(("Audio Pack", Cow::Borrowed(a.audio_pack_source.label())))
             }
             idx if idx == self.enhanced_credits_row_index() => {

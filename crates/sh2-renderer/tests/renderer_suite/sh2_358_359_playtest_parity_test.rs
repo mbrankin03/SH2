@@ -244,8 +244,8 @@ fn sh2_359_ap30_ots_flashlight_faces_james_not_wall_behind_visual_proof() {
     ctx.update_camera(proj * view, proj.inverse(), cam_eye);
 
     let env = lookup_draw_env("AP", 30)
-        .map(|raw| apply_draw_env_fixes(raw, "ap30", LightingProfile::NativeEnhanced));
-    let fl_mul = flashlight_wall_brightness_multiplier(LightingProfile::NativeEnhanced);
+        .map(|raw| apply_draw_env_fixes(raw, "ap30", LightingProfile::EnhancedEdition));
+    let fl_mul = flashlight_wall_brightness_multiplier(LightingProfile::EnhancedEdition);
     let mut spot = SpotlightUniforms {
         position: [fl_origin.x, fl_origin.y, fl_origin.z, 1.0],
         direction_inner: [fl_dir.x, fl_dir.y, fl_dir.z, 0.80],
@@ -254,7 +254,7 @@ fn sh2_359_ap30_ots_flashlight_faces_james_not_wall_behind_visual_proof() {
         ..Default::default()
     };
     if let Some(ref e) = env {
-        spot.set_draw_env_constants(e, 0.0, 1.0, true, LightingProfile::NativeEnhanced);
+        spot.set_draw_env_constants(e, 0.0, 1.0, true, LightingProfile::EnhancedEdition);
     }
     ctx.update_spotlight(&spot);
 
@@ -267,7 +267,7 @@ fn sh2_359_ap30_ots_flashlight_faces_james_not_wall_behind_visual_proof() {
     );
     ctx.update_fog(&FogUniforms::from_room_evaluation(
         &fog_eval,
-        FogQuality::ModernVolumetric,
+        FogQuality::ClassicPs2,
         true,
     ));
 

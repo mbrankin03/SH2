@@ -164,7 +164,7 @@ fn preset_coercion_locks_ps2_and_sh2ee_to_authentic_4x3() {
         UiAspectLayoutMode::Authentic4x3Pillarbox
     );
 
-    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
+    cfg.video.ui_aspect_layout_mode = UiAspectLayoutMode::ResponsiveWidescreen;
     assert_eq!(
         cfg.effective_ui_aspect_layout_mode(),
         UiAspectLayoutMode::ResponsiveWidescreen

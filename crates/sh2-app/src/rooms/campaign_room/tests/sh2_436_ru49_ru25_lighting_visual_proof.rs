@@ -68,11 +68,7 @@ fn upload_fog(ctx: &RenderContext, room: &str, cam_y: f32, ply_y: f32, enhanced:
         },
         enhanced,
     );
-    let q = if enhanced {
-        FogQuality::ModernVolumetric
-    } else {
-        FogQuality::ClassicPs2
-    };
+    let q = FogQuality::ClassicPs2;
     let mut fog_u = FogUniforms::from_room_evaluation(&fog_eval, q, enhanced);
     fog_u.time = 0.0;
     ctx.update_fog(&fog_u);
@@ -134,7 +130,7 @@ fn render_ru49_case(
     flashlight_on: bool,
     out_file: &str,
 ) -> f32 {
-    let enhanced = profile == LightingProfile::NativeEnhanced;
+    let enhanced = profile == LightingProfile::EnhancedEdition;
     let quality = if enhanced {
         WorldTextureQuality::Ai4kMaster
     } else {
@@ -235,12 +231,8 @@ fn render_ru25_cutscene_case(
     profile: LightingProfile,
     out_file: &str,
 ) -> f32 {
-    let enhanced = profile == LightingProfile::NativeEnhanced;
-    let quality = if enhanced {
-        WorldTextureQuality::Ai4kMaster
-    } else {
-        WorldTextureQuality::OriginalPs2
-    };
+    let enhanced = false;
+    let quality = WorldTextureQuality::OriginalPs2;
     let map =
         load_map_for_quality_from_roots_with_fixes("bg/ru/ru25.map", "ru25", quality, enhanced)
             .expect("load ru25.map");
@@ -380,7 +372,7 @@ fn sh2_436_ru49_fl_off_and_ru25_trim_add_visual_proof() {
     );
     let ru49_ne = render_ru49_case(
         &ctx,
-        LightingProfile::NativeEnhanced,
+        LightingProfile::EnhancedEdition,
         false,
         "ru49_fl_off_ne.png",
     );
@@ -401,10 +393,6 @@ fn sh2_436_ru49_fl_off_and_ru25_trim_add_visual_proof() {
     assert!(
         (ru49_ee - ru49_ps2).abs() > 0.1,
         "ru49 FL-OFF EnhancedEdition must differ from Ps2Authentic: ee={ru49_ee:.2}, ps2={ru49_ps2:.2}"
-    );
-    assert!(
-        (ru49_ne - ru49_ps2).abs() < 0.5,
-        "ru49 FL-OFF NativeEnhanced (SH2-442 PS2 baseline) must stay matched to Ps2Authentic instead of mixing retail PC 8x c19 boost: ne={ru49_ne:.2}, ps2={ru49_ps2:.2}, ee={ru49_ee:.2}"
     );
     assert!(
         ru49_on > 1.0,
@@ -428,7 +416,7 @@ fn sh2_436_ru49_fl_off_and_ru25_trim_add_visual_proof() {
         let l_ne = render_ru25_cutscene_case(
             &ctx,
             frame,
-            LightingProfile::NativeEnhanced,
+            LightingProfile::EnhancedEdition,
             &format!("ru25_{tag}_ne.png"),
         );
         assert!(

@@ -206,7 +206,7 @@ fn render_gameplay_proof(
 
     for enhanced in [false, true] {
         let profile = if enhanced {
-            LightingProfile::NativeEnhanced
+            LightingProfile::EnhancedEdition
         } else {
             LightingProfile::Ps2Authentic
         };

@@ -15,7 +15,7 @@ fn test_fog_uniforms_layout_and_size() {
 }
 
 #[test]
-fn test_fog_uniforms_toggle_between_classic_and_volumetric() {
+fn test_fog_uniforms_classic_ps2_baseline() {
     let eval = evaluate_room_fog(&RoomFogContext {
         room_id: R_OBSV_DECK_ID,
         ..Default::default()
@@ -25,10 +25,11 @@ fn test_fog_uniforms_toggle_between_classic_and_volumetric() {
     assert_eq!(classic.layer_transparencies[2], 0.0);
     assert_eq!(classic.layer_transparencies[3], 0.0);
 
-    let modern = FogUniforms::from_room_evaluation(&eval, FogQuality::ModernVolumetric, true);
-    assert_eq!(modern.step_count, 24);
-    assert_eq!(modern.layer_transparencies[2], 1.0);
-    assert_eq!(modern.layer_transparencies[3], 1.0);
+    // `SH2-545`: even if `volumetric_light` arg is `true`, strict `ClassicPs2` keeps volumetric off.
+    let coerced = FogUniforms::from_room_evaluation(&eval, FogQuality::ClassicPs2, true);
+    assert_eq!(coerced.step_count, 1);
+    assert_eq!(coerced.layer_transparencies[2], 0.0);
+    assert_eq!(coerced.layer_transparencies[3], 0.0);
 }
 
 #[test]

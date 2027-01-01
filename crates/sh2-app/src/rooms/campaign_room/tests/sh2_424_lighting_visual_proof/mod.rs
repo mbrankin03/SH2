@@ -77,11 +77,7 @@ pub(super) fn upload_room_fog(
         },
         enhanced,
     );
-    let q = if enhanced {
-        FogQuality::ModernVolumetric
-    } else {
-        FogQuality::ClassicPs2
-    };
+    let q = FogQuality::ClassicPs2;
     let mut fog_u = FogUniforms::from_room_evaluation(&fog_eval, q, enhanced);
     fog_u.time = 0.0;
     ctx.update_fog(&fog_u);
@@ -319,7 +315,7 @@ pub(super) fn dark_env_and_profile(
     WorldTextureQuality,
 ) {
     let profile = if enhanced {
-        LightingProfile::NativeEnhanced
+        LightingProfile::EnhancedEdition
     } else {
         LightingProfile::Ps2Authentic
     };

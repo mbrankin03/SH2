@@ -63,7 +63,7 @@ fn sh2_208_ca25_tunnel_newspaper_no_shimmer_or_two_tone_bleed() {
         (
             "enhanced_4k",
             WorldTextureQuality::Ai4kMaster,
-            FogQuality::ModernVolumetric,
+            FogQuality::ClassicPs2,
             LightingProfile::EnhancedEdition,
             true,
         ),

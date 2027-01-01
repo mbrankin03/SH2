@@ -257,9 +257,9 @@ fn test_sh2_136_aces_tonemapping_options_toggle_and_persistence() {
     controller.handle_nav(MenuNavAction::Confirm); // Enter Advanced Options submenu
     assert_eq!(controller.options_menu.active_tab, OptionsTab::Video);
 
-    // Row 13 in Video tab is ACES Tonemapping (default OFF for 1:1 PS2/SH2:EE baseline, SH2-154)
-    controller.options_menu.selected_index = 13;
-    let (label, val0) = controller.options_menu.item_display(13).unwrap();
+    // Row 11 in Video tab is ACES Tonemapping (default OFF for 1:1 PS2/SH2:EE baseline, SH2-154, SH2-545)
+    controller.options_menu.selected_index = 11;
+    let (label, val0) = controller.options_menu.item_display(11).unwrap();
     assert_eq!(label, "ACES Tonemapping");
     assert_eq!(val0, "OFF (PS2 Linear)");
     assert!(!controller.options_menu.draft_config.video.aces_tonemapping);
@@ -268,7 +268,7 @@ fn test_sh2_136_aces_tonemapping_options_toggle_and_persistence() {
     controller.handle_nav(MenuNavAction::Right);
     assert!(controller.options_menu.draft_config.video.aces_tonemapping);
     assert_eq!(
-        controller.options_menu.item_display(13).unwrap().1,
+        controller.options_menu.item_display(11).unwrap().1,
         "ON (Filmic HDR)"
     );
     assert_eq!(
@@ -294,12 +294,12 @@ fn test_sh2_136_aces_tonemapping_options_toggle_and_persistence() {
     controller
         .options_menu
         .draft_config
-        .apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
+        .apply_enhanced_preset(EnhancedPreset::Sh2ee);
     assert!(!controller.options_menu.draft_config.video.aces_tonemapping);
 
-    controller.options_menu.selected_index = 11;
+    controller.options_menu.selected_index = 9;
     assert_eq!(
-        controller.options_menu.item_display(11).unwrap().0,
+        controller.options_menu.item_display(9).unwrap().0,
         "ACES Tonemapping"
     );
     controller.handle_nav(MenuNavAction::Right);
@@ -369,7 +369,7 @@ fn test_sh2_236_low_health_red_cross_toggle_presets_and_persistence() {
     controller
         .options_menu
         .draft_config
-        .apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
+        .apply_enhanced_preset(EnhancedPreset::Sh2ee);
     assert!(
         controller
             .options_menu
@@ -382,7 +382,7 @@ fn test_sh2_236_low_health_red_cross_toggle_presets_and_persistence() {
             .options_menu
             .draft_config
             .detect_enhanced_preset(),
-        EnhancedPreset::NativeEnhanced
+        EnhancedPreset::Sh2ee
     );
 
     // Open Game tab and toggle row 13 ("Low-Health Red Cross")

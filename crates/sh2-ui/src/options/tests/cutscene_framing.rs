@@ -18,9 +18,9 @@ fn video_tab_cutscene_framing_and_letterbox_defaults_and_toggling() {
         CutsceneBorderMode::Enabled
     );
 
-    // Index 36: Cutscene Framing (with SH2:EE installed, cycles Pillarbox4x3 -> Sh2eeZoom16x9 -> UltrawideHorPlusSmartCull).
+    // Index 32: Cutscene Framing (with SH2:EE installed, cycles Pillarbox4x3 -> Sh2eeZoom16x9 -> UltrawideHorPlusSmartCull).
     menu.sh2ee_installed = true;
-    menu.selected_index = 36;
+    menu.selected_index = 32;
     menu.adjust_value(1);
     assert_eq!(
         menu.draft_config.video.cutscene_widescreen_mode,
@@ -45,8 +45,8 @@ fn video_tab_cutscene_framing_and_letterbox_defaults_and_toggling() {
         CutsceneWidescreenMode::UltrawideHorPlusSmartCull
     );
 
-    // Index 37: Cutscene Letterbox cycles Enabled -> Auto -> Disabled -> Enabled.
-    menu.selected_index = 37;
+    // Index 33: Cutscene Letterbox cycles Enabled -> Auto -> Disabled -> Enabled.
+    menu.selected_index = 33;
     menu.adjust_value(1);
     assert_eq!(
         menu.draft_config.video.cutscene_border_mode,

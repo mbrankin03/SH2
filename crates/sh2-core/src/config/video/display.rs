@@ -105,31 +105,27 @@ impl WindowDisplayMode {
     }
 }
 
-/// Atmospheric fog quality mode.
+/// Atmospheric fog quality mode (`SH2-545`: strict 1:1 Classic PS2 baseline; experimental
+/// `ModernVolumetric` fog is archived on `origin/archive/native-enhanced-rendering`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum FogQuality {
     /// Classic fixed-function PS2 atmospheric emulation.
     #[default]
+    #[serde(alias = "ModernVolumetric")]
     ClassicPs2,
-    /// Modern 3D volumetric compute fog.
-    ModernVolumetric,
 }
 
 impl FogQuality {
     /// User-facing label.
     pub fn label(&self) -> &'static str {
         match self {
-            Self::ClassicPs2 => "Classic PS2 (Emulated)",
-            Self::ModernVolumetric => "Modern Volumetric (Compute)",
+            Self::ClassicPs2 => "Classic PS2 (1:1 Original)",
         }
     }
 
-    /// Cycle fog quality.
+    /// Cycle fog quality (no-op while only `ClassicPs2` is active on `main`).
     pub fn toggle(&self) -> Self {
-        match self {
-            Self::ClassicPs2 => Self::ModernVolumetric,
-            Self::ModernVolumetric => Self::ClassicPs2,
-        }
+        Self::ClassicPs2
     }
 }
 

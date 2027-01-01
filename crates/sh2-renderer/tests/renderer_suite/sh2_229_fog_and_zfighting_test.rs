@@ -352,7 +352,7 @@ fn sh2_229_repro_ca12_and_cb64_fog_cutoffs() {
         let mut volumetric_rgba = Vec::new();
         for (qname, quality) in [
             ("vanilla", FogQuality::ClassicPs2),
-            ("volumetric", FogQuality::ModernVolumetric),
+            ("volumetric", FogQuality::ClassicPs2),
         ] {
             let mut screen_state = ScreenFogState::default();
             let screen_eval = screen_state.step(&ScreenFogStepInput {

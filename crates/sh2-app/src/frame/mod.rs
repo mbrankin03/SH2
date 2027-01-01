@@ -273,15 +273,7 @@ pub(crate) fn redraw_frame(state: &mut AppState) {
 
     let aspect = state.surface_config.width as f32 / state.surface_config.height.max(1) as f32;
 
-    let shadow_quality = state
-        .menu_ctrl
-        .options_menu
-        .original_config
-        .video
-        .shadow_quality;
-    state.render_ctx.set_soft_shadow_blur_enabled(
-        shadow_quality != sh2_core::config::ShadowQualityMode::NativePcss,
-    );
+    state.render_ctx.set_soft_shadow_blur_enabled(true);
 
     // 6. Dispatch 3D scene or video pass into a single unified per-frame CommandEncoder (`SH2-182`)
     #[cfg(feature = "dev-tools")]

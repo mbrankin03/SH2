@@ -412,9 +412,7 @@ pub const fn evaluate_room_darkness(input: &RoomDarknessInput) -> RoomDarknessMo
     let ambient_scale = AMBIENT_SCALE_BASE + AMBIENT_SCALE_FLASH_COEFF * flash_level;
     let flashlight_reach_mm = match input.lighting_profile {
         LightingProfile::Ps2Authentic => PS2_FLASHLIGHT_RANGE_MM,
-        LightingProfile::EnhancedEdition | LightingProfile::NativeEnhanced => {
-            SH2EE_FLASHLIGHT_RANGE_MM
-        }
+        LightingProfile::EnhancedEdition => SH2EE_FLASHLIGHT_RANGE_MM,
     };
 
     RoomDarknessModulation {

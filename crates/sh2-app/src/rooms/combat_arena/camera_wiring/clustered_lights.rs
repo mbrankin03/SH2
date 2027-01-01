@@ -10,62 +10,20 @@ use sh2_renderer::shadow::ShadowTileSize;
 
 use crate::state::AppState;
 
-/// Synchronizes `VideoOptions::clustered_lighting` and uploads the active binary-sourced light
-/// list for the Clustered Forward+ grid, `4096x4096` shadow atlas, and multi-light god rays.
+/// Synchronizes Clustered Forward+ lighting (`SH2-545`: archived on
+/// `origin/archive/native-enhanced-rendering`, strictly disabled on `main`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn sync_clustered_lights(
     state: &AppState,
-    spot_uniforms: &SpotlightUniforms,
-    draw_env: Option<&DrawEnvData>,
-    demo_lights: Option<&[DemoLightState]>,
-    has_active_spotlight_cone: bool,
-    is_james_chest_flashlight: bool,
-    bg_spot_active: bool,
-    shadow_opacity: f32,
+    _spot_uniforms: &SpotlightUniforms,
+    _draw_env: Option<&DrawEnvData>,
+    _demo_lights: Option<&[DemoLightState]>,
+    _has_active_spotlight_cone: bool,
+    _is_james_chest_flashlight: bool,
+    _bg_spot_active: bool,
+    _shadow_opacity: f32,
 ) {
-    let video = &state.menu_ctrl.options_menu.original_config.video;
-    let enabled = video.clustered_lighting;
-    state.render_ctx.set_clustered_lighting_enabled(enabled);
-    if !enabled {
-        return;
-    }
-    let hero_pcss_shadows = video.shadow_quality == sh2_core::config::ShadowQualityMode::NativePcss;
-
-    let mut lights = build_clustered_light_inputs_with_profile(
-        spot_uniforms,
-        draw_env,
-        demo_lights,
-        has_active_spotlight_cone,
-        is_james_chest_flashlight,
-        bg_spot_active,
-        shadow_opacity,
-        hero_pcss_shadows,
-        video.lighting_profile,
-    );
-
-    // 5. Optional native-upgrade VFX dynamic point lights (strictly gated off in Vanilla PS2 mode,
-    // `SH2-283`): metallic bullet impact spark micro-flashes (`enable_spark_flash_lights`).
-    // Intentionally appended AFTER room/cutscene `CHARACTER_ONLY` point lights so dense clusters
-    // (`MAX_LIGHTS_PER_CLUSTER = 32`, early `break` in `cluster_cull.wgsl`) never evict room
-    // character lights (`SH2-513`).
-    // Synthetic orange `ru21` fire point light was removed for 1:1 retail PC parity (`sh2pc.exe`
-    // `0x005755c0..0x00575601` has no dynamic fire point light in `ru21`).
-    let video_cfg = &state.menu_ctrl.options_menu.original_config.video;
-    if video_cfg.enable_spark_flash_lights {
-        for fl in state.vfx.impact_sparks.active_flash_lights(true) {
-            lights.push(ClusteredLightInput {
-                kind: ClusterLightKind::Point,
-                position_mm: fl.position,
-                color: fl.color,
-                near_mm: fl.near_mm,
-                far_mm: fl.far_mm,
-                casts_shadow: false,
-                ..Default::default()
-            });
-        }
-    }
-
-    state.render_ctx.update_clustered_lights(&lights);
+    state.render_ctx.set_clustered_lighting_enabled(false);
 }
 
 /// Pure builder assembling binary-sourced clustered lights (primary spotlight, `.dds`
@@ -98,7 +56,7 @@ pub(crate) fn build_clustered_light_inputs(
         bg_spot_active,
         shadow_opacity,
         hero_pcss_shadows,
-        sh2_core::config::LightingProfile::NativeEnhanced,
+        sh2_core::config::LightingProfile::EnhancedEdition,
     )
 }
 

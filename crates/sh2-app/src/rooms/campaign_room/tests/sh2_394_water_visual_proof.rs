@@ -197,7 +197,7 @@ fn retail_all_13_indoor_water_rooms_decode_tbn2_and_render_visual_proof() {
                 ROOM_HTL_ALT_BAR,
                 eye,
                 bar_center,
-                WaterQualityMode::NativeEnhanced,
+                WaterQualityMode::EnhancedEdition,
                 true,
                 Some("sh2_394_hotel_bar_enhanced.png"),
             );
@@ -255,7 +255,7 @@ fn retail_all_13_indoor_water_rooms_decode_tbn2_and_render_visual_proof() {
                 ROOM_LAB_BOTTOM_H,
                 eye,
                 lab_center,
-                WaterQualityMode::NativeEnhanced,
+                WaterQualityMode::EnhancedEdition,
                 true,
                 Some("sh2_394_labyrinth_water06_enhanced.png"),
             );
@@ -300,7 +300,7 @@ fn retail_all_13_indoor_water_rooms_decode_tbn2_and_render_visual_proof() {
             "sh2_394_toluca_lake_vanilla.png",
         ),
         (
-            WaterQualityMode::NativeEnhanced,
+            WaterQualityMode::EnhancedEdition,
             "sh2_394_toluca_lake_enhanced.png",
         ),
     ] {
@@ -339,7 +339,7 @@ fn retail_all_13_indoor_water_rooms_decode_tbn2_and_render_visual_proof() {
         ctx.update_toluca_water(
             uniforms,
             lake_sim.heights_mm(),
-            quality == WaterQualityMode::NativeEnhanced,
+            quality == WaterQualityMode::EnhancedEdition,
         );
         ctx.render_scene(None, None, &[]);
         let frame = readback_ldr(&ctx, "sh2_394_lake_frame");

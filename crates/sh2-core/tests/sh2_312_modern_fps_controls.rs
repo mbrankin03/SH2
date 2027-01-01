@@ -37,7 +37,8 @@ fn vanilla_ps2_preset_disables_modern_fps_toggles() {
     assert!(!default_opts.first_person_track_event_anim_head);
 
     let mut ps2_cfg = AppConfig::default();
-    ps2_cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
+    ps2_cfg.controls.enable_modern_fps_aiming = true;
+    ps2_cfg.controls.first_person_track_event_anim_head = true;
     assert!(ps2_cfg.controls.enable_modern_fps_aiming);
     assert!(ps2_cfg.controls.first_person_track_event_anim_head);
 

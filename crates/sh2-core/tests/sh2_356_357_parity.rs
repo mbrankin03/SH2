@@ -206,12 +206,10 @@ fn sh2_357_disabled_toggle_and_preset_defaults() {
         );
     }
 
-    // Verify preset defaults (NativeEnhanced = true per SH2-357 sign-off, ClassicPs2/EE = false).
+    // Verify preset defaults (`Ps2Authentic`/`Sh2ee` = false).
     let mut cfg = AppConfig::default();
     cfg.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
     assert!(!cfg.video.modern_camera_fog_compensation);
     cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
     assert!(!cfg.video.modern_camera_fog_compensation);
-    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
-    assert!(cfg.video.modern_camera_fog_compensation);
 }

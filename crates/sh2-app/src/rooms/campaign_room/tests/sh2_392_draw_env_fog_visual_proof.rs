@@ -42,7 +42,7 @@ fn render_room_proof(
         WorldTextureQuality::OriginalPs2
     };
     let profile = if enhanced {
-        LightingProfile::NativeEnhanced
+        LightingProfile::EnhancedEdition
     } else {
         LightingProfile::Ps2Authentic
     };
@@ -92,11 +92,7 @@ fn render_room_proof(
         scenario,
         enhanced,
     );
-    let fog_quality = if enhanced {
-        FogQuality::ModernVolumetric
-    } else {
-        FogQuality::ClassicPs2
-    };
+    let fog_quality = FogQuality::ClassicPs2;
     let fog_u = FogUniforms::from_room_evaluation(&fog_eval, fog_quality, enhanced);
     ctx.update_fog(&fog_u);
 

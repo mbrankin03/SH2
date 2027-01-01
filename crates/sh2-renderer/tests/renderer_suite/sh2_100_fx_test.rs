@@ -217,7 +217,6 @@ fn sh2_100_headless_fx_pipeline_vanilla_ps2_vs_native_heat_haze() {
     // 1. Strict Vanilla PS2 mode (heat mirage removed for 1:1 retail `ru21` parity)
     let mut cfg = AppConfig::default();
     cfg.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
-    assert!(!cfg.video.enable_spark_flash_lights);
 
     ctx.update_post(&PostUniforms {
         time: 0.5,
@@ -227,8 +226,4 @@ fn sh2_100_headless_fx_pipeline_vanilla_ps2_vs_native_heat_haze() {
     ctx.render_scene(None, None, &[]);
     let vanilla_pixels = readback_ldr_rgba(&ctx, 320, 240);
     assert!(vanilla_pixels.iter().any(|&b| b > 0));
-
-    // 2. Native-Upgrade mode (spark flash lights enabled; no synthetic fire heat haze)
-    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
-    assert!(cfg.video.enable_spark_flash_lights);
 }

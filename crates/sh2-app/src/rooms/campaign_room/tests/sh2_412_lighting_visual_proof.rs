@@ -118,11 +118,7 @@ fn upload_fog(ctx: &RenderContext, room: &str, cam_y: f32, ply_y: f32, enhanced:
         },
         enhanced,
     );
-    let q = if enhanced {
-        FogQuality::ModernVolumetric
-    } else {
-        FogQuality::ClassicPs2
-    };
+    let q = FogQuality::ClassicPs2;
     let mut fog_u = FogUniforms::from_room_evaluation(&fog_eval, q, enhanced);
     fog_u.time = 0.0;
     ctx.update_fog(&fog_u);
@@ -148,7 +144,7 @@ fn render_cutscene_pair(
             WorldTextureQuality::OriginalPs2
         };
         let profile = if enhanced {
-            LightingProfile::NativeEnhanced
+            LightingProfile::EnhancedEdition
         } else {
             LightingProfile::Ps2Authentic
         };
@@ -277,7 +273,7 @@ fn render_ob01_ap30_cc68(ctx: &RenderContext) {
             WorldTextureQuality::OriginalPs2
         };
         let profile = if enhanced {
-            LightingProfile::NativeEnhanced
+            LightingProfile::EnhancedEdition
         } else {
             LightingProfile::Ps2Authentic
         };
@@ -346,7 +342,7 @@ fn render_ob01_ap30_cc68(ctx: &RenderContext) {
             WorldTextureQuality::OriginalPs2
         };
         let profile = if enhanced {
-            LightingProfile::NativeEnhanced
+            LightingProfile::EnhancedEdition
         } else {
             LightingProfile::Ps2Authentic
         };
@@ -494,7 +490,7 @@ fn render_ob01_ap30_cc68(ctx: &RenderContext) {
             None,
             0.0,
             if enhanced {
-                LightingProfile::NativeEnhanced
+                LightingProfile::EnhancedEdition
             } else {
                 LightingProfile::Ps2Authentic
             },

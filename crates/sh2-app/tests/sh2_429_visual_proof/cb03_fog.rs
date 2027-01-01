@@ -153,15 +153,15 @@ fn sh2_429_cb03_cam22_cam23_fps_fog_proof() {
             ),
             (
                 "enhanced",
-                LightingProfile::NativeEnhanced,
-                FogQuality::ModernVolumetric,
+                LightingProfile::EnhancedEdition,
+                FogQuality::ClassicPs2,
                 &tiles_4k,
             ),
         ] {
             let (mut fog_u, _eval) = configure_stage_scene(
                 &ctx, "cb03", "CB", 3, eye, target, 55.0, profile, fog_q, false,
             );
-            if is_fps && matches!(fog_q, FogQuality::ModernVolumetric) {
+            if is_fps && matches!(fog_q, FogQuality::ClassicPs2) {
                 let d_rail = horizontal_camera_distance_mm(cam23_eye, plr);
                 let d_active_xz = horizontal_camera_distance_mm(eye, plr);
                 let head = plr + Vec3::new(0.0, -745.0, 0.0);

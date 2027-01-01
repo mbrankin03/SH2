@@ -272,8 +272,8 @@ fn sh2_307_ap30_flashlight_pocket_origin_visual_proof() {
     ctx.update_camera(proj * view, proj.inverse(), cam_eye);
 
     let env = lookup_draw_env("AP", 30)
-        .map(|raw| apply_draw_env_fixes(raw, "ap30", LightingProfile::NativeEnhanced));
-    let fl_mul = flashlight_wall_brightness_multiplier(LightingProfile::NativeEnhanced);
+        .map(|raw| apply_draw_env_fixes(raw, "ap30", LightingProfile::EnhancedEdition));
+    let fl_mul = flashlight_wall_brightness_multiplier(LightingProfile::EnhancedEdition);
     let cam_to_james = (cam_target - cam_eye).normalize();
     let mut spot = SpotlightUniforms {
         position: [cam_eye.x, cam_eye.y, cam_eye.z, 1.0],
@@ -283,7 +283,7 @@ fn sh2_307_ap30_flashlight_pocket_origin_visual_proof() {
         ..Default::default()
     };
     if let Some(ref e) = env {
-        spot.set_draw_env_constants(e, 0.0, 1.0, true, LightingProfile::NativeEnhanced);
+        spot.set_draw_env_constants(e, 0.0, 1.0, true, LightingProfile::EnhancedEdition);
     }
     ctx.update_spotlight(&spot);
 
@@ -296,7 +296,7 @@ fn sh2_307_ap30_flashlight_pocket_origin_visual_proof() {
     );
     ctx.update_fog(&FogUniforms::from_room_evaluation(
         &fog_eval,
-        FogQuality::ModernVolumetric,
+        FogQuality::ClassicPs2,
         true,
     ));
 
@@ -420,7 +420,7 @@ fn sh2_307_ca13_forest_water_vanilla_and_enhanced_visual_proof() {
         ),
         (
             "enhanced",
-            WaterQualityMode::NativeEnhanced,
+            WaterQualityMode::EnhancedEdition,
             "sh2_307_ca13_water_enhanced.png",
         ),
     ] {
@@ -438,8 +438,7 @@ fn sh2_307_ca13_forest_water_vanilla_and_enhanced_visual_proof() {
             },
             true,
         );
-        let fog_u =
-            FogUniforms::from_room_evaluation(&fog_eval, FogQuality::ModernVolumetric, true);
+        let fog_u = FogUniforms::from_room_evaluation(&fog_eval, FogQuality::ClassicPs2, true);
         ctx.update_fog(&fog_u);
         let day_spot = SpotlightUniforms {
             position: [cam_eye.x, cam_eye.y - 5000.0, cam_eye.z, 0.0],
@@ -525,7 +524,7 @@ fn sh2_307_ap42_room208_wall_no_flicker_visual_proof() {
     let proj = perspective_rh_reverse_z(75.0_f32.to_radians(), w as f32 / h as f32, 8.0, 8000.0);
     ctx.update_camera(proj * view, proj.inverse(), cam_eye);
 
-    let fl_mul = flashlight_wall_brightness_multiplier(LightingProfile::NativeEnhanced);
+    let fl_mul = flashlight_wall_brightness_multiplier(LightingProfile::EnhancedEdition);
     let spot = SpotlightUniforms {
         position: [cam_eye.x, cam_eye.y, cam_eye.z, 1.0],
         direction_inner: [fwd.x, fwd.y, fwd.z, 0.88],

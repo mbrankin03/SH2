@@ -213,14 +213,7 @@ pub(crate) fn update_spotlight_uniforms(state: &mut AppState, alpha: f32) {
     let halogen_fullbright = lighting_profile != sh2_core::config::LightingProfile::Ps2Authentic
         && sh2_core::lighting::is_halogen_fullbright_room(&effective_room_owned);
     spot_uniforms.set_halogen_fullbright_mode3(halogen_fullbright);
-    let decouple_baked_v5 = state
-        .menu_ctrl
-        .options_menu
-        .original_config
-        .video
-        .decouple_baked_vertex_lighting
-        && lighting_profile != sh2_core::config::LightingProfile::Ps2Authentic;
-    spot_uniforms.set_decouple_baked_vertex_lighting(decouple_baked_v5);
+    spot_uniforms.set_decouple_baked_vertex_lighting(false);
 
     let (demo_id, demo_frame, angela_z_mm, cam_eye) =
         demo_meta.unwrap_or_else(|| (0, 0.0, 0.0, state.sim_core.active_camera_eye(alpha)));
@@ -384,9 +377,7 @@ fn sync_shadows_dust_and_clustered(
     state
         .render_ctx
         .set_room_clear_color(is_dark_room, effective_clear_rgba);
-    state.render_ctx.set_soft_shadow_blur_enabled(
-        effective_shadow_mode != sh2_core::config::ShadowQualityMode::NativePcss,
-    );
+    state.render_ctx.set_soft_shadow_blur_enabled(true);
     state.render_ctx.set_shadow_composite_mode(if is_dark_room {
         sh2_renderer::shadow::ShadowCompositeMode::Multiplicative
     } else {
@@ -404,8 +395,7 @@ fn sync_shadows_dust_and_clustered(
             == sh2_core::PlayerMeshVisibility::HideHeadOnly;
     let use_pc_drop_bias =
         video.lighting_profile != sh2_core::config::LightingProfile::Ps2Authentic;
-    let cull_behind_hemisphere_force_draw =
-        video.lighting_profile == sh2_core::config::LightingProfile::NativeEnhanced;
+    let cull_behind_hemisphere_force_draw = false;
     shadow_volumes::sync_runtime_shadow_volumes(
         state,
         shadow_volumes::ShadowPassContext {
@@ -413,7 +403,6 @@ fn sync_shadows_dust_and_clustered(
             packed_map_id,
             sh2ee_room_id,
             sh2ee_shadow_fixes_enabled,
-            effective_shadow_mode,
             opacity: stencil_opacity,
             is_dark_room,
             draw_env: draw_env.copied(),
@@ -477,14 +466,9 @@ pub(crate) fn resolve_flashlight_shadow_scale(
 /// remain untouched (`SH2-442`).
 pub(crate) fn resolve_effective_shadow_mode(
     requested: sh2_core::config::ShadowQualityMode,
-    has_active_spotlight_cone: bool,
+    _has_active_spotlight_cone: bool,
 ) -> sh2_core::config::ShadowQualityMode {
-    match requested {
-        sh2_core::config::ShadowQualityMode::NativePcss if !has_active_spotlight_cone => {
-            sh2_core::config::ShadowQualityMode::EnhancedEditionSoft
-        }
-        other => other,
-    }
+    requested
 }
 
 #[cfg(test)]
@@ -570,17 +554,6 @@ mod tests {
         );
         assert_eq!(
             resolve_effective_shadow_mode(ShadowQualityMode::EnhancedEditionSoft, false),
-            ShadowQualityMode::EnhancedEditionSoft
-        );
-
-        // NativePcss uses PCSS with an active spotlight cone and falls back to EnhancedEditionSoft
-        // (never blocky 256x256 PS2 blur) when no forward spotlight cone is active.
-        assert_eq!(
-            resolve_effective_shadow_mode(ShadowQualityMode::NativePcss, true),
-            ShadowQualityMode::NativePcss
-        );
-        assert_eq!(
-            resolve_effective_shadow_mode(ShadowQualityMode::NativePcss, false),
             ShadowQualityMode::EnhancedEditionSoft
         );
     }

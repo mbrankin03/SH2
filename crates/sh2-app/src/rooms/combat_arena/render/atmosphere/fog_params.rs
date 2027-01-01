@@ -81,7 +81,7 @@ pub(crate) fn evaluate_effective_room_fog(
     if ps2_room_id != 0 || !current_room.trim().is_empty() {
         effective_fog.apply_room_evaluation(&room_eval);
     }
-    effective_fog.apply_video_options(video.fog_quality, video.volumetric_light);
+    effective_fog.apply_video_options(video.fog_quality, false);
     (effective_fog, room_eval)
 }
 

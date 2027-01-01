@@ -11,7 +11,7 @@ fn test_enhanced_tab_version_presets_and_custom_detection() {
 
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Enhanced;
-    assert_eq!(menu.item_count(), 26);
+    assert_eq!(menu.item_count(), 24);
     assert!(!menu.draft_config.game.enable_secondary_physics);
     assert!(!menu.draft_config.game.enable_foot_ik);
     assert!(!menu.draft_config.game.enable_hit_reaction_springs);
@@ -64,30 +64,9 @@ fn test_enhanced_tab_version_presets_and_custom_detection() {
         ShadowQualityMode::EnhancedEditionSoft
     );
 
-    // Next preset: Native Enhanced (ACES Tonemapping & Contact GTAO default OFF for 1:1 lighting parity, SH2-412)
-    menu.adjust_value(1);
-    assert_eq!(
-        menu.draft_config.detect_enhanced_preset(),
-        EnhancedPreset::NativeEnhanced
-    );
-    assert!(!menu.draft_config.video.aces_tonemapping);
-    assert!(!menu.draft_config.video.contact_gtao);
-    assert_eq!(
-        menu.draft_config.video.shadow_quality,
-        ShadowQualityMode::NativePcss
-    );
-    assert_eq!(
-        menu.draft_config.audio.spatial_audio_mode,
-        SpatialAudioMode::BinauralHrtf
-    );
-    assert!(menu.draft_config.game.enable_secondary_physics);
-    assert!(menu.draft_config.game.enable_foot_ik);
-    assert!(menu.draft_config.game.enable_persistent_blood_decals);
-    assert!(menu.draft_config.audio.enable_dynamic_room_acoustics);
-
-    // Toggling ACES Tonemapping (row 11) switches Version Preset to Custom (Mixed)
-    menu.selected_index = 11;
-    assert_eq!(menu.item_display(11).unwrap().0, "ACES Tonemapping");
+    // Toggling ACES Tonemapping (row 9) switches Version Preset to Custom (Mixed)
+    menu.selected_index = 9;
+    assert_eq!(menu.item_display(9).unwrap().0, "ACES Tonemapping");
     menu.adjust_value(1);
     assert!(menu.draft_config.video.aces_tonemapping);
     assert_eq!(
@@ -98,28 +77,28 @@ fn test_enhanced_tab_version_presets_and_custom_detection() {
     assert!(!menu.draft_config.video.aces_tonemapping);
     assert_eq!(
         menu.draft_config.detect_enhanced_preset(),
-        EnhancedPreset::NativeEnhanced
+        EnhancedPreset::Sh2ee
     );
 
-    // Toggling Dynamic Room Acoustics (row 12) switches Version Preset to Custom (Mixed)
-    menu.selected_index = 12;
-    assert_eq!(menu.item_display(12).unwrap().0, "Dynamic Room Acoustics");
+    // Toggling Dynamic Room Acoustics (row 10) switches Version Preset to Custom (Mixed)
+    menu.selected_index = 10;
+    assert_eq!(menu.item_display(10).unwrap().0, "Dynamic Room Acoustics");
     menu.adjust_value(1);
-    assert!(!menu.draft_config.audio.enable_dynamic_room_acoustics);
+    assert!(menu.draft_config.audio.enable_dynamic_room_acoustics);
     assert_eq!(
         menu.draft_config.detect_enhanced_preset(),
         EnhancedPreset::Custom
     );
     menu.adjust_value(1);
-    assert!(menu.draft_config.audio.enable_dynamic_room_acoustics);
+    assert!(!menu.draft_config.audio.enable_dynamic_room_acoustics);
     assert_eq!(
         menu.draft_config.detect_enhanced_preset(),
-        EnhancedPreset::NativeEnhanced
+        EnhancedPreset::Sh2ee
     );
 
-    // Toggling Hit-Reaction Springs (row 22) switches Version Preset to Custom (Mixed)
-    menu.selected_index = 22;
-    assert_eq!(menu.item_display(22).unwrap().0, "Hit-Reaction Springs");
+    // Toggling Hit-Reaction Springs (row 20) switches Version Preset to Custom (Mixed)
+    menu.selected_index = 20;
+    assert_eq!(menu.item_display(20).unwrap().0, "Hit-Reaction Springs");
     menu.adjust_value(1);
     assert!(menu.draft_config.game.enable_hit_reaction_springs);
     assert_eq!(
@@ -130,12 +109,12 @@ fn test_enhanced_tab_version_presets_and_custom_detection() {
     assert!(!menu.draft_config.game.enable_hit_reaction_springs);
     assert_eq!(
         menu.draft_config.detect_enhanced_preset(),
-        EnhancedPreset::NativeEnhanced
+        EnhancedPreset::Sh2ee
     );
 
-    // Toggling Corpse Ragdoll (Dead) (row 23) switches Version Preset to Custom (Mixed)
-    menu.selected_index = 23;
-    assert_eq!(menu.item_display(23).unwrap().0, "Corpse Ragdoll (Dead)");
+    // Toggling Corpse Ragdoll (Dead) (row 21) switches Version Preset to Custom (Mixed)
+    menu.selected_index = 21;
+    assert_eq!(menu.item_display(21).unwrap().0, "Corpse Ragdoll (Dead)");
     menu.adjust_value(1);
     assert!(menu.draft_config.game.enable_corpse_ragdoll);
     assert_eq!(
@@ -146,18 +125,18 @@ fn test_enhanced_tab_version_presets_and_custom_detection() {
     assert!(!menu.draft_config.game.enable_corpse_ragdoll);
     assert_eq!(
         menu.draft_config.detect_enhanced_preset(),
-        EnhancedPreset::NativeEnhanced
+        EnhancedPreset::Sh2ee
     );
-    // When both audio packs are detected, rows 24 and 25 shift cleanly after row 23.
+    // When both audio packs are detected, rows 22 and 23 shift cleanly after row 21.
     menu.audio_pack_status.sh2ee_lossless_present = true;
     menu.audio_pack_status.ps2_original_present = true;
-    assert_eq!(menu.item_display(24).unwrap().0, "Audio Pack");
-    assert_eq!(menu.item_display(25).unwrap().0, "Credits & Attribution");
+    assert_eq!(menu.item_display(22).unwrap().0, "Audio Pack");
+    assert_eq!(menu.item_display(23).unwrap().0, "Credits & Attribution");
 
-    // Toggling Secondary Cloth Physics (row 10) switches Version Preset to Custom (Mixed)
-    menu.selected_index = 10;
+    // Toggling Secondary Cloth Physics (row 8) switches Version Preset to Custom (Mixed)
+    menu.selected_index = 8;
     menu.adjust_value(1);
-    assert!(!menu.draft_config.game.enable_secondary_physics);
+    assert!(menu.draft_config.game.enable_secondary_physics);
     assert_eq!(
         menu.draft_config.detect_enhanced_preset(),
         EnhancedPreset::Custom
@@ -224,8 +203,8 @@ fn test_sh2_29_mods_tab_toggle_and_priority_reorder() {
 fn test_sh2_90_video_fmv_source_option_and_ps2_preset() {
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Video;
-    menu.selected_index = 21;
-    let (label, val) = menu.item_display(21).unwrap();
+    menu.selected_index = 19;
+    let (label, val) = menu.item_display(19).unwrap();
     assert_eq!(label, "FMV Cutscene Source");
     assert_eq!(val, "SH2:EE 1080p60 (Bink)");
 
@@ -285,9 +264,9 @@ fn test_sh2_301_world_fixes_row_toggle_and_install_gating() {
     let mut menu = OptionsMenu::new(cfg);
     menu.set_sh2ee_install_status(&Sh2eeInstallStatus::default(), None);
     menu.active_tab = OptionsTab::Enhanced;
-    menu.selected_index = 21;
+    menu.selected_index = 19;
 
-    let (label, val) = menu.item_display(21).expect("World Fixes row");
+    let (label, val) = menu.item_display(19).expect("World Fixes row");
     assert_eq!(label, "World Fixes (SH2:EE)");
     assert_eq!(val, "LOCKED (Requires SH2:EE)");
     assert_eq!(menu.adjust_value(1), OptionsSoundCue::None);
@@ -299,12 +278,12 @@ fn test_sh2_301_world_fixes_row_toggle_and_install_gating() {
         ..Sh2eeInstallStatus::default()
     };
     menu.set_sh2ee_install_status(&installed, None);
-    let (_, val_off) = menu.item_display(21).expect("World Fixes row");
+    let (_, val_off) = menu.item_display(19).expect("World Fixes row");
     assert_eq!(val_off, "OFF (PS2 1:1)");
 
     assert_eq!(menu.adjust_value(1), OptionsSoundCue::ValueChange);
     assert!(menu.draft_config.game.enable_sh2ee_world_fixes);
-    let (_, val_on) = menu.item_display(21).expect("World Fixes row");
+    let (_, val_on) = menu.item_display(19).expect("World Fixes row");
     assert_eq!(val_on, "ON (SH2:EE)");
     assert_eq!(
         menu.draft_config.detect_enhanced_preset(),

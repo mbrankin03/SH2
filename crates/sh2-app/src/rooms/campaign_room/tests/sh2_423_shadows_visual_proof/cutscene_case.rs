@@ -118,7 +118,7 @@ pub(super) fn render_cutscene_case(
         WorldTextureQuality::OriginalPs2
     };
     let profile = if enhanced {
-        LightingProfile::NativeEnhanced
+        LightingProfile::EnhancedEdition
     } else {
         LightingProfile::Ps2Authentic
     };
@@ -248,15 +248,7 @@ pub(super) fn render_cutscene_case(
         },
         enhanced,
     );
-    let mut fog_u = FogUniforms::from_room_evaluation(
-        &fog_eval,
-        if enhanced {
-            FogQuality::ModernVolumetric
-        } else {
-            FogQuality::ClassicPs2
-        },
-        enhanced,
-    );
+    let mut fog_u = FogUniforms::from_room_evaluation(&fog_eval, FogQuality::ClassicPs2, enhanced);
     fog_u.time = 0.0;
     ctx.update_fog(&fog_u);
 

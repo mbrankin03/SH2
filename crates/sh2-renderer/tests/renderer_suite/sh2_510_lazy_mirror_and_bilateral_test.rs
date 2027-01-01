@@ -160,19 +160,6 @@ fn bilateral_temp_is_released_when_switching_away_from_enhanced_edition_soft() {
     render_empty_frame(&ctx);
     assert!(!ctx.is_bilateral_temp_allocated());
 
-    // Re-allocate under `EnhancedEditionSoft`, then switch to `NativePcss`.
-    ctx.update_shadow_config(ShadowQualityMode::EnhancedEditionSoft, 0.5, 0.5);
-    render_empty_frame(&ctx);
-    assert!(ctx.is_bilateral_temp_allocated());
-
-    ctx.update_shadow_config(ShadowQualityMode::NativePcss, 0.5, 0.5);
-    assert!(
-        !ctx.is_bilateral_temp_allocated(),
-        "switching to NativePcss must release bilateral_temp immediately"
-    );
-    render_empty_frame(&ctx);
-    assert!(!ctx.is_bilateral_temp_allocated());
-
     // Re-allocate under `EnhancedEditionSoft`, then disable soft shadow blur.
     ctx.update_shadow_config(ShadowQualityMode::EnhancedEditionSoft, 0.5, 0.5);
     render_empty_frame(&ctx);

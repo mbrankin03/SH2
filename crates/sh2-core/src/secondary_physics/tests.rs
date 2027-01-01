@@ -73,8 +73,8 @@ fn test_secondary_physics_native_upgrade_toggle_gate() {
     let mut cfg = AppConfig::default();
     cfg.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
     assert!(!cfg.game.enable_secondary_physics);
-    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
-    assert!(cfg.game.enable_secondary_physics);
+    cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
+    assert!(!cfg.game.enable_secondary_physics);
 
     let mut sim = SecondaryBonePhysics::for_james();
     let dt = 1.0 / 60.0;

@@ -396,8 +396,7 @@ impl SpotlightUniforms {
             && (self.color_outer[0] + self.color_outer[1] + self.color_outer[2]) > 1e-4;
         let c21_trim = match lighting_profile {
             sh2_core::config::LightingProfile::EnhancedEdition => trim2,
-            sh2_core::config::LightingProfile::Ps2Authentic
-            | sh2_core::config::LightingProfile::NativeEnhanced => {
+            sh2_core::config::LightingProfile::Ps2Authentic => {
                 if is_spot_mode {
                     dark_trim * DARK_HOSEI
                 } else {
@@ -451,8 +450,7 @@ impl SpotlightUniforms {
             sh2_core::config::LightingProfile::EnhancedEdition => {
                 PS2_CHAR_DARK_TRIM_ADD * dark_trim.min(1.0)
             }
-            sh2_core::config::LightingProfile::Ps2Authentic
-            | sh2_core::config::LightingProfile::NativeEnhanced => 0.0,
+            sh2_core::config::LightingProfile::Ps2Authentic => 0.0,
         };
         self.char_global_ambient = [
             env.ambient[0] * 2.0 * stage_mult + trim_add,
@@ -570,8 +568,7 @@ pub fn retail_pc_spot_cone_cos(param_d: f32) -> (f32, f32) {
 ///   `sh2gfw_Set_SpotLight` (`0x0017d750`) / `sh2gfw_setsp1para2LGT_blk` (`0x0017ddd0:624`) raw
 ///   `cos_outer` (e.g. `0.7071` for James's flashlight, `0.642` for `ap30` BG spot,
 ///   `spot.cone[0].cos()` for `.dds` spotlights).
-/// - [`sh2_core::config::LightingProfile::EnhancedEdition`] /
-///   [`sh2_core::config::LightingProfile::NativeEnhanced`]: retail PC `sh2pc.exe` `FUN_0047a420`
+/// - [`sh2_core::config::LightingProfile::EnhancedEdition`]: retail PC `sh2pc.exe` `FUN_0047a420`
 ///   (`0x0047a420:8136`) -> `FUN_005b3b00` (`0x005b3b00:1443`) [`retail_pc_spot_cone_cos`].
 #[inline]
 #[must_use]
@@ -583,8 +580,7 @@ pub fn spot_cone_cos_for_profile(
         sh2_core::config::LightingProfile::Ps2Authentic => {
             (sh2_core::lighting::PS2_FLASHLIGHT_INNER_COS, raw_cos_outer)
         }
-        sh2_core::config::LightingProfile::EnhancedEdition
-        | sh2_core::config::LightingProfile::NativeEnhanced => {
+        sh2_core::config::LightingProfile::EnhancedEdition => {
             retail_pc_spot_cone_cos(raw_cos_outer)
         }
     }

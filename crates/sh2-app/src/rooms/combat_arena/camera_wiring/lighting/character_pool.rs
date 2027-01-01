@@ -141,8 +141,7 @@ pub(super) fn sync_flashlight_and_character_pool(
                     sh2_core::config::LightingProfile::Ps2Authentic => {
                         sh2_core::lighting::CAMERA_FILL_BASE * dark_trim
                     }
-                    sh2_core::config::LightingProfile::EnhancedEdition
-                    | sh2_core::config::LightingProfile::NativeEnhanced => {
+                    sh2_core::config::LightingProfile::EnhancedEdition => {
                         (darkness.camera_fill_k / sh2_core::lighting::CAMERA_FILL_NORM) * ramp_ratio
                     }
                 }

@@ -89,7 +89,7 @@ fn test_sh2_81_pcss_stencil_drop_shadows_lens_flares_and_hyper_spray_pipeline() 
     ctx.update_spotlight(&spot);
 
     // 1. Native Enhanced PCSS mode
-    ctx.update_shadow_config(ShadowQualityMode::NativePcss, 170.0 / 255.0, 0.5);
+    ctx.update_shadow_config(ShadowQualityMode::EnhancedEditionSoft, 170.0 / 255.0, 0.5);
     ctx.render_gpu_map(&gpu_map);
 
     // 2. Classic PS2 Stencil + Drop Shadows from retail .kg1 & .kg2 (when retail assets present)

@@ -68,7 +68,7 @@ fn sh2_425_rr25_fps_kg2_and_sh2_429_fog_visual_proof() {
         "rr25",
         false,
         sh2_core::scenario::ScenarioKind::LetterFromSilentHeaven,
-        LightingProfile::NativeEnhanced,
+        LightingProfile::EnhancedEdition,
     );
     let rr_packed = rr_env.as_ref().and_then(packed_map_id_from_draw_env);
     let rr_outer = rr_env
@@ -85,10 +85,10 @@ fn sh2_425_rr25_fps_kg2_and_sh2_429_fog_visual_proof() {
         flashlight_on: true,
         flag_625_set: false,
         world_color_rgb: rr_env.as_ref().map(|e| e.effective_fog_color_rgb(rr_dark)),
-        lighting_profile: LightingProfile::NativeEnhanced,
+        lighting_profile: LightingProfile::EnhancedEdition,
     });
     let rr_fl_rgb =
-        evaluate_ps2_flashlight_rgb(rr_env.as_ref(), 1.0, LightingProfile::NativeEnhanced);
+        evaluate_ps2_flashlight_rgb(rr_env.as_ref(), 1.0, LightingProfile::EnhancedEdition);
 
     let rr_raw = load_map_for_quality_from_roots_with_fixes(
         "bg/rr/rr25.map",
@@ -124,7 +124,7 @@ fn sh2_425_rr25_fps_kg2_and_sh2_429_fog_visual_proof() {
     spot.set_primary_spot_prescaled_2x(true);
     spot.set_gun_and_dark_trim(0.0, 1.0, rr_dark);
     if let Some(ref env) = rr_env {
-        spot.set_draw_env_constants(env, 0.0, 1.0, rr_dark, LightingProfile::NativeEnhanced);
+        spot.set_draw_env_constants(env, 0.0, 1.0, rr_dark, LightingProfile::EnhancedEdition);
     }
 
     let mut scratch = ShadowVolumeScratch::default();
@@ -190,8 +190,7 @@ fn sh2_425_rr25_fps_kg2_and_sh2_429_fog_visual_proof() {
     );
 
     // (a) Pre-SH2-429 linear fog shift (450, 4950) — reproduces Note 14 darkness
-    let mut pre_fog =
-        FogUniforms::from_room_evaluation(&rr_fog_eval, FogQuality::ModernVolumetric, true);
+    let mut pre_fog = FogUniforms::from_room_evaluation(&rr_fog_eval, FogQuality::ClassicPs2, true);
     pre_fog.set_depth_fog_bounds(450.0, 4950.0, rr_fog_eval.fog_min, rr_fog_eval.fog_max);
     ctx.update_fog(&pre_fog);
     ctx.update_shadow_volumes(&stencil, &[], 170.0 / 255.0);
@@ -212,7 +211,7 @@ fn sh2_425_rr25_fps_kg2_and_sh2_429_fog_visual_proof() {
 
     // (b) Current main (SH2-429 unwarped hyperbolic shift + rr25.kg2 shadow volumes)
     let mut post_fog =
-        FogUniforms::from_room_evaluation(&rr_fog_eval, FogQuality::ModernVolumetric, true);
+        FogUniforms::from_room_evaluation(&rr_fog_eval, FogQuality::ClassicPs2, true);
     post_fog.apply_modern_camera_compensation(&ModernCameraFogCompensation {
         delta_d_mm: 2_550.0,
         min_near_mm: 450.0,
@@ -248,7 +247,7 @@ fn sh2_425_rr25_fps_kg2_and_sh2_429_fog_visual_proof() {
     // (c2) SH2-425 fix: pure-black indoor darkness fog bypasses modern-camera shift, restoring
     //      unshifted retail `3000..7500 mm` bounds with `rr25.kg2` shadows STILL enabled.
     let mut fixed_fog =
-        FogUniforms::from_room_evaluation(&rr_fog_eval, FogQuality::ModernVolumetric, true);
+        FogUniforms::from_room_evaluation(&rr_fog_eval, FogQuality::ClassicPs2, true);
     let bypass = should_bypass_fog_compensation_for_dark_fog([
         fixed_fog.fog_color[0],
         fixed_fog.fog_color[1],

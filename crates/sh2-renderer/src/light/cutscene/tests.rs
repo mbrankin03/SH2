@@ -287,7 +287,7 @@ fn sh2_407_ap84_para_num_suppresses_dir2_and_ru73_fake_point_and_c19_c22_wire_cl
         },
         None,
         0.0,
-        sh2_core::config::LightingProfile::NativeEnhanced,
+        sh2_core::config::LightingProfile::EnhancedEdition,
     );
     assert_eq!(
         u_ap84.parallel_dirs[2][3], 0.0,
@@ -403,7 +403,7 @@ fn sh2_412_ru25_red_taiketsu_dds_cone_scale_and_dark_trim_0_75_match_sh2pc() {
         },
         None,
         0.0,
-        sh2_core::config::LightingProfile::NativeEnhanced,
+        sh2_core::config::LightingProfile::EnhancedEdition,
     );
 
     let expected_outer = ((std::f32::consts::FRAC_PI_2 - spot.cone[0].cos()).max(0.0) * 0.5).cos();

@@ -360,11 +360,7 @@ fn sh2_206_haka_agl_cam2_shots_occlude_3d_fog_particles_and_solidify_hair_vanill
             ctx.update_spotlight(&spot);
 
             let (eval, quality, bgs) = if enhanced {
-                (
-                    &ca_eval_enh,
-                    FogQuality::ModernVolumetric,
-                    k4_bgs.as_slice(),
-                )
+                (&ca_eval_enh, FogQuality::ClassicPs2, k4_bgs.as_slice())
             } else {
                 (&ca_eval_van, FogQuality::ClassicPs2, van_bgs.as_slice())
             };

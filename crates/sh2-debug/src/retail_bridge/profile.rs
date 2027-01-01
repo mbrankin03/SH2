@@ -107,7 +107,7 @@ mod tests {
     #[test]
     fn vanilla_ps2_mirror_profile_disables_all_modern_upgrades() {
         let mut user_cfg = AppConfig::default();
-        user_cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
+        user_cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
         user_cfg.game.enable_foot_ik = true;
         user_cfg.audio.enable_acoustic_occlusion = true;
 
@@ -117,7 +117,6 @@ mod tests {
             WorldTextureQuality::OriginalPs2
         );
         assert_eq!(parity_cfg.video.fog_quality, FogQuality::ClassicPs2);
-        assert!(!parity_cfg.video.volumetric_light);
         assert!(!parity_cfg.audio.enable_acoustic_occlusion);
         assert_eq!(
             parity_cfg.audio.spatial_audio_mode,
@@ -134,7 +133,7 @@ mod tests {
     #[test]
     fn modern_preview_restores_user_config_and_marks_non_parity() {
         let mut user_cfg = AppConfig::default();
-        user_cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
+        user_cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
         let preview_cfg = build_config_for_mirror_mode(MirrorVisualMode::ModernPreview, &user_cfg);
         assert_eq!(preview_cfg, user_cfg);
         assert!(!MirrorVisualMode::ModernPreview.is_parity_valid());

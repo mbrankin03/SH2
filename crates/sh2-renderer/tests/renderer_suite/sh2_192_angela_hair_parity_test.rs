@@ -393,7 +393,7 @@ fn sh2_192_angela_haka_agl_hair_fringe_survives_outdoor_fog_vanilla_and_enhanced
     ctx.render_scene(Some(&gpu_map), Some(&map_tex_bgs), &draw_van);
     let van_rgba = readback_ldr_rgba8(&ctx);
 
-    // 2. Enhanced 4K (`FogQuality::ModernVolumetric`, 4K AI textures)
+    // 2. Enhanced 4K (`FogQuality::ClassicPs2`, 4K AI textures)
     let ca_eval_enh = evaluate_room_fog_with_fixes(
         &RoomFogContext {
             room_id: R_FOREST_CEMETERY_ID,
@@ -401,8 +401,7 @@ fn sh2_192_angela_haka_agl_hair_fringe_survives_outdoor_fog_vanilla_and_enhanced
         },
         true,
     );
-    let fog_enh =
-        FogUniforms::from_room_evaluation(&ca_eval_enh, FogQuality::ModernVolumetric, false);
+    let fog_enh = FogUniforms::from_room_evaluation(&ca_eval_enh, FogQuality::ClassicPs2, false);
     ctx.update_fog(&fog_enh);
     let draw_4k = [(&gpu_mesh, skin.as_slice(), Some(k4_bgs.as_slice()))];
     ctx.render_scene(Some(&gpu_map), Some(&map_tex_bgs), &draw_4k);

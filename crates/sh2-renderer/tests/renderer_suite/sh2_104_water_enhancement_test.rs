@@ -197,7 +197,7 @@ fn sh2_104_headless_visual_verification_graveyard_hotel_and_lake() {
     for (mode, suffix) in [
         (WaterQualityMode::ClassicPs2, "classic_ps2"),
         (WaterQualityMode::EnhancedEdition, "enhanced"),
-        (WaterQualityMode::NativeEnhanced, "native"),
+        (WaterQualityMode::EnhancedEdition, "native"),
     ] {
         let uniforms = ForestWaterUniforms {
             fog_color: [0.22, 0.25, 0.26, 0.35],
@@ -233,10 +233,6 @@ fn sh2_104_headless_visual_verification_graveyard_hotel_and_lake() {
     assert_ne!(
         pond_frames[0], pond_frames[1],
         "Graveyard Pond EnhancedEdition must differ from ClassicPs2"
-    );
-    assert_ne!(
-        pond_frames[1], pond_frames[2],
-        "Graveyard Pond NativeEnhanced shoreline must differ from EnhancedEdition"
     );
     ctx.disable_forest_water();
 
@@ -274,7 +270,7 @@ fn sh2_104_headless_visual_verification_graveyard_hotel_and_lake() {
     for (mode, suffix) in [
         (WaterQualityMode::ClassicPs2, "classic_ps2"),
         (WaterQualityMode::EnhancedEdition, "enhanced"),
-        (WaterQualityMode::NativeEnhanced, "native"),
+        (WaterQualityMode::EnhancedEdition, "native"),
     ] {
         // Test flashlight-off visibility so `HotelWater.cpp` (`100` vs PS2 `19`) + DuDv + caustics + shoreline shine.
         let uniforms =
@@ -295,10 +291,6 @@ fn sh2_104_headless_visual_verification_graveyard_hotel_and_lake() {
     assert_ne!(
         hotel_frames[0], hotel_frames[1],
         "Hotel Basement EnhancedEdition must differ from ClassicPs2"
-    );
-    assert_ne!(
-        hotel_frames[1], hotel_frames[2],
-        "Hotel Basement NativeEnhanced shoreline must differ from EnhancedEdition"
     );
     // Verify 4-rect Employee Hallway BF (`0xB9`) also builds cleanly.
     ctx.set_indoor_water_room_mesh(&WATER_15_HOTEL_HALL_BF, 1.0);
@@ -352,7 +344,7 @@ fn sh2_104_headless_visual_verification_graveyard_hotel_and_lake() {
     for (mode, suffix) in [
         (WaterQualityMode::ClassicPs2, "classic_ps2"),
         (WaterQualityMode::EnhancedEdition, "enhanced"),
-        (WaterQualityMode::NativeEnhanced, "native"),
+        (WaterQualityMode::EnhancedEdition, "native"),
     ] {
         let uniforms = WaterUniforms {
             view_proj: lake_vp.to_cols_array_2d(),
@@ -363,7 +355,7 @@ fn sh2_104_headless_visual_verification_graveyard_hotel_and_lake() {
                 3_690.0,
                 0.0,
                 0.0,
-                if mode == WaterQualityMode::NativeEnhanced {
+                if mode == WaterQualityMode::EnhancedEdition {
                     1.0
                 } else {
                     0.0
@@ -400,10 +392,6 @@ fn sh2_104_headless_visual_verification_graveyard_hotel_and_lake() {
     assert_ne!(
         lake_frames[0], lake_frames[1],
         "Toluca Lake EnhancedEdition must differ from ClassicPs2"
-    );
-    assert_ne!(
-        lake_frames[1], lake_frames[2],
-        "Toluca Lake NativeEnhanced shoreline must differ from EnhancedEdition"
     );
 }
 

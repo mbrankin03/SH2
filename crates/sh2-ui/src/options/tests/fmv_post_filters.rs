@@ -31,13 +31,13 @@ fn video_tab_exposes_fmv_post_filter_rows_42_and_43_with_ps2_defaults() {
     let mut menu = OptionsMenu::new(AppConfig::default());
     menu.active_tab = OptionsTab::Video;
 
-    assert_eq!(menu.item_count(), 48);
+    assert_eq!(menu.item_count(), 42);
     assert_eq!(
-        menu.item_display(43),
+        menu.item_display(38),
         Some(("FMV Film Grain", Cow::Borrowed("OFF (PS2 1:1)")))
     );
     assert_eq!(
-        menu.item_display(44),
+        menu.item_display(39),
         Some(("FMV Sharpening", Cow::Borrowed("OFF (PS2 1:1)")))
     );
     assert!(!menu.draft_config.video.fmv_film_grain_enabled);
@@ -45,15 +45,7 @@ fn video_tab_exposes_fmv_post_filter_rows_42_and_43_with_ps2_defaults() {
         menu.draft_config.video.fmv_sharpen_level,
         FmvSharpenLevel::Off
     );
-    assert_eq!(
-        menu.item_display(47),
-        Some((
-            "Decouple Baked Map Lighting",
-            Cow::Borrowed("OFF (PS2 1:1)")
-        ))
-    );
-    assert!(!menu.draft_config.video.decouple_baked_vertex_lighting);
-    assert!(menu.item_display(48).is_none());
+    assert!(menu.item_display(42).is_none());
 }
 
 #[test]
@@ -63,19 +55,19 @@ fn fmv_film_grain_and_sharpening_cycle_and_disclose_runtime_bypasses() {
     menu.draft_config.video.fmv_source = FmvCutsceneSource::Enhanced1080p60;
     menu.draft_config.video.grain_intensity = 100;
 
-    // Row 43: FMV Film Grain toggle + grain 0% + VanillaPc bypass warnings.
-    menu.selected_index = 43;
+    // Row 38: FMV Film Grain toggle + grain 0% + VanillaPc bypass warnings.
+    menu.selected_index = 38;
     assert_eq!(menu.adjust_value(1), OptionsSoundCue::ValueChange);
     assert!(menu.draft_config.video.fmv_film_grain_enabled);
-    assert_eq!(menu.item_display(43).expect("row 43").1, "ON (Native)");
-    assert!(menu.is_row_dirty(43));
+    assert_eq!(menu.item_display(38).expect("row 38").1, "ON (Native)");
+    assert!(menu.is_row_dirty(38));
 
     menu.draft_config.video.grain_intensity = 0;
-    assert_eq!(menu.item_display(43).expect("row 43").1, "ON (Grain 0%)");
+    assert_eq!(menu.item_display(38).expect("row 38").1, "ON (Grain 0%)");
 
     menu.draft_config.video.fmv_source = FmvCutsceneSource::VanillaPc;
     assert_eq!(
-        menu.item_display(43).expect("row 43").1,
+        menu.item_display(38).expect("row 38").1,
         "ON (Off on PC FMV)"
     );
 
@@ -83,11 +75,11 @@ fn fmv_film_grain_and_sharpening_cycle_and_disclose_runtime_bypasses() {
     menu.draft_config.video.fmv_source = FmvCutsceneSource::Enhanced1080p60;
     assert_eq!(menu.adjust_value(-1), OptionsSoundCue::ValueChange);
     assert!(!menu.draft_config.video.fmv_film_grain_enabled);
-    assert_eq!(menu.item_display(43).expect("row 43").1, "OFF (PS2 1:1)");
+    assert_eq!(menu.item_display(38).expect("row 38").1, "OFF (PS2 1:1)");
     assert!(!menu.is_dirty);
 
-    // Row 44: FMV Sharpening forward & reverse cycling across all 4 tiers.
-    menu.selected_index = 44;
+    // Row 39: FMV Sharpening forward & reverse cycling across all 4 tiers.
+    menu.selected_index = 39;
     for (expected_tier, expected_label) in [
         (FmvSharpenLevel::Soft, "Soft (0.35)"),
         (FmvSharpenLevel::Medium, "Medium (0.70)"),
@@ -96,7 +88,7 @@ fn fmv_film_grain_and_sharpening_cycle_and_disclose_runtime_bypasses() {
     ] {
         assert_eq!(menu.adjust_value(1), OptionsSoundCue::ValueChange);
         assert_eq!(menu.draft_config.video.fmv_sharpen_level, expected_tier);
-        assert_eq!(menu.item_display(44).expect("row 44").1, expected_label);
+        assert_eq!(menu.item_display(39).expect("row 39").1, expected_label);
     }
 
     // Reverse cycling + VanillaPc bypass labels.
@@ -107,7 +99,7 @@ fn fmv_film_grain_and_sharpening_cycle_and_disclose_runtime_bypasses() {
     );
     menu.draft_config.video.fmv_source = FmvCutsceneSource::VanillaPc;
     assert_eq!(
-        menu.item_display(44).expect("row 44").1,
+        menu.item_display(39).expect("row 39").1,
         "Strong (PC 1:1 Off)"
     );
     assert_eq!(menu.adjust_value(-1), OptionsSoundCue::ValueChange);
@@ -116,7 +108,7 @@ fn fmv_film_grain_and_sharpening_cycle_and_disclose_runtime_bypasses() {
         FmvSharpenLevel::Medium
     );
     assert_eq!(
-        menu.item_display(44).expect("row 44").1,
+        menu.item_display(39).expect("row 39").1,
         "Medium (PC 1:1 Off)"
     );
     assert_eq!(menu.adjust_value(-1), OptionsSoundCue::ValueChange);
@@ -125,7 +117,7 @@ fn fmv_film_grain_and_sharpening_cycle_and_disclose_runtime_bypasses() {
         FmvSharpenLevel::Soft
     );
     assert_eq!(
-        menu.item_display(44).expect("row 44").1,
+        menu.item_display(39).expect("row 39").1,
         "Soft (PC 1:1 Off)"
     );
     assert_eq!(menu.adjust_value(-1), OptionsSoundCue::ValueChange);
@@ -133,16 +125,14 @@ fn fmv_film_grain_and_sharpening_cycle_and_disclose_runtime_bypasses() {
         menu.draft_config.video.fmv_sharpen_level,
         FmvSharpenLevel::Off
     );
-    assert_eq!(menu.item_display(44).expect("row 44").1, "OFF (PS2 1:1)");
+    assert_eq!(menu.item_display(39).expect("row 39").1, "OFF (PS2 1:1)");
 }
 
 #[test]
 fn presets_handheld_and_custom_detection_cover_fmv_post_filters() {
     let mut cfg = AppConfig::default();
-    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
-    assert!(cfg.video.fmv_film_grain_enabled);
-    assert_eq!(cfg.video.fmv_sharpen_level, FmvSharpenLevel::Soft);
-    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::NativeEnhanced);
+    cfg.video.fmv_film_grain_enabled = true;
+    cfg.video.fmv_sharpen_level = FmvSharpenLevel::Soft;
 
     // Handheld profile does not disturb FMV post-filter choices (cheap fragment shader ops).
     cfg.apply_handheld_low_ram_profile();
@@ -172,14 +162,6 @@ fn presets_handheld_and_custom_detection_cover_fmv_post_filters() {
             EnhancedPreset::Custom
         );
     }
-
-    // NativeEnhanced also falls back to Custom if either field deviates.
-    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
-    cfg.video.fmv_sharpen_level = FmvSharpenLevel::Strong;
-    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Custom);
-    cfg.video.fmv_sharpen_level = FmvSharpenLevel::Soft;
-    cfg.video.fmv_film_grain_enabled = false;
-    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Custom);
 }
 
 #[test]

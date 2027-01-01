@@ -170,7 +170,8 @@ impl HeadlessRoomHarness {
                     );
                 self.ctx.set_msaa_sample_count(msaa_samples);
                 self.ctx.set_smaa_quality(smaa_quality);
-                self.ctx.set_contact_gtao_enabled(true);
+                // SH2-545: Contact GTAO is archived on origin/archive/native-enhanced-rendering.
+                self.ctx.set_contact_gtao_enabled(false);
             }
         }
         // Deterministic zero-baseline-noise suppression: grain=0, motion_blur=0, frozen time=0.

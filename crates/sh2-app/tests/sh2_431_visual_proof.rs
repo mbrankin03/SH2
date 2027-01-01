@@ -322,8 +322,8 @@ fn sh2_431_brightness_gamma_clear_color_visual_proof() {
             ),
             (
                 "enhanced_aces",
-                LightingProfile::NativeEnhanced,
-                FogQuality::ModernVolumetric,
+                LightingProfile::EnhancedEdition,
+                FogQuality::ClassicPs2,
                 WorldTextureQuality::Ai4kMaster,
                 POST_FLAG_PS2_LCG_NOISE
                     | POST_FLAG_ACES_TONEMAP

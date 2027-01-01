@@ -27,8 +27,8 @@ impl RenderContext {
         opacity: f32,
         specular_scale: f32,
     ) {
-        let pcss_on = matches!(shadow_mode, sh2_core::config::ShadowQualityMode::NativePcss);
-        self.set_pcss_enabled(pcss_on);
+        // `SH2-545`: `NativePcss` archived on `origin/archive/native-enhanced-rendering`.
+        self.set_pcss_enabled(false);
         let bilateral_on = matches!(
             shadow_mode,
             sh2_core::config::ShadowQualityMode::EnhancedEditionSoft
@@ -39,7 +39,7 @@ impl RenderContext {
             self.shadow_blur_pipeline.invalidate_bilateral_temp();
         }
         let params = [
-            if pcss_on { 1.0 } else { 0.0 },
+            0.0,
             opacity.clamp(0.0, 1.0),
             0.024,
             specular_scale.clamp(0.1, 2.0),

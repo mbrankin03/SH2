@@ -245,10 +245,10 @@ fn vanilla_ps2_defaults_strictly_4x3_for_cutscenes_and_aspect_rail() {
     );
 
     let mut ps2_cfg = AppConfig::default();
-    ps2_cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
+    ps2_cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
     assert_eq!(
         ps2_cfg.video.cutscene_widescreen_mode,
-        CutsceneWidescreenMode::UltrawideHorPlusSmartCull
+        CutsceneWidescreenMode::Sh2eeZoom16x9
     );
     ps2_cfg.apply_enhanced_preset(EnhancedPreset::Ps2Authentic);
     assert_eq!(
@@ -299,14 +299,6 @@ fn detect_enhanced_preset_tracks_cutscene_and_rail_modes() {
     cfg.video.cutscene_widescreen_mode = CutsceneWidescreenMode::Pillarbox4x3;
     assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Custom);
     cfg.apply_enhanced_preset(EnhancedPreset::Sh2ee);
-    cfg.video.cutscene_border_mode = CutsceneBorderMode::Enabled;
-    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Custom);
-
-    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
-    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::NativeEnhanced);
-    cfg.video.cutscene_widescreen_mode = CutsceneWidescreenMode::Sh2eeZoom16x9;
-    assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Custom);
-    cfg.apply_enhanced_preset(EnhancedPreset::NativeEnhanced);
     cfg.video.cutscene_border_mode = CutsceneBorderMode::Enabled;
     assert_eq!(cfg.detect_enhanced_preset(), EnhancedPreset::Custom);
 }

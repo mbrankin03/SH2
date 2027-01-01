@@ -4,9 +4,10 @@
 //! (`GpuSkeletalMesh` with full 4-bone Linear Blend Skinning) into a high-resolution
 //! (`2048x2048` `Depth32Float`) spotlight shadow map.
 //!
-//! In [`sh2_core::config::ShadowQualityMode::NativePcss`], both [`crate::pipeline::GeometryPipeline`]
-//! and [`crate::skeletal::SkeletalPipeline`] sample this shadow map with a 16-tap Vogel-disk
-//! blocker search, contact-hardening penumbra radius estimation, and 16-tap rotated PCF filter.
+//! In the archived `NativePcss` mode (`origin/archive/native-enhanced-rendering`), both
+//! [`crate::pipeline::GeometryPipeline`] and [`crate::skeletal::SkeletalPipeline`] sample this
+//! shadow map with a 16-tap Vogel-disk blocker search, contact-hardening penumbra radius
+//! estimation, and 16-tap rotated PCF filter.
 
 use bytemuck::{Pod, Zeroable};
 

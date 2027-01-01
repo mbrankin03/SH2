@@ -568,8 +568,7 @@ pub fn retail_pc_spot_cone_cos(param_d: f32) -> (f32, f32) {
 ///   `sh2gfw_Set_SpotLight` (`0x0017d750`) / `sh2gfw_setsp1para2LGT_blk` (`0x0017ddd0:624`) raw
 ///   `cos_outer` (e.g. `0.7071` for James's flashlight, `0.642` for `ap30` BG spot,
 ///   `spot.cone[0].cos()` for `.dds` spotlights).
-/// - [`sh2_core::config::LightingProfile::EnhancedEdition`] /
-///   [`sh2_core::config::LightingProfile::NativeEnhanced`]: retail PC `sh2pc.exe` `FUN_0047a420`
+/// - [`sh2_core::config::LightingProfile::EnhancedEdition`]: retail PC `sh2pc.exe` `FUN_0047a420`
 ///   (`0x0047a420:8136`) -> `FUN_005b3b00` (`0x005b3b00:1443`) [`retail_pc_spot_cone_cos`].
 #[inline]
 #[must_use]

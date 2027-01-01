@@ -167,15 +167,15 @@ fn read_hdr_color_rgba16f(ctx: &RenderContext) -> Vec<[f32; 4]> {
             label: Some("SH2-515 Door Portal Readback Encoder"),
         });
     encoder.copy_texture_to_buffer(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture: &ctx.hdr_color_texture,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
-        wgpu::ImageCopyBuffer {
+        wgpu::TexelCopyBufferInfo {
             buffer: &readback,
-            layout: wgpu::ImageDataLayout {
+            layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(padded),
                 rows_per_image: Some(h),
@@ -194,10 +194,10 @@ fn read_hdr_color_rgba16f(ctx: &RenderContext) -> Vec<[f32; 4]> {
     slice.map_async(wgpu::MapMode::Read, move |res| {
         let _ = tx.send(res);
     });
-    ctx.device.poll(wgpu::Maintain::Wait);
+    let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
     rx.recv().expect("map channel").expect("map ok");
 
-    let mapped = slice.get_mapped_range();
+    let mapped = slice.get_mapped_range().expect("mapped range");
     let mut out = Vec::with_capacity((w * h) as usize);
     for y in 0..h {
         let row = &mapped[(y * padded) as usize..(y * padded + unpadded) as usize];

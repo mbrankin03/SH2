@@ -19,7 +19,7 @@ pub(super) fn create_reflected_geometry_pipelines(
     device: &wgpu::Device,
     pipeline_layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
-    vertex_buffer_layout: &[wgpu::VertexBufferLayout<'_>],
+    vertex_buffer_layout: &[Option<wgpu::VertexBufferLayout<'_>>],
     color_format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
     primitive_state: wgpu::PrimitiveState,
@@ -69,13 +69,13 @@ pub(super) fn create_reflected_geometry_pipelines(
             primitive: mirror_primitive,
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: crate::shadow::StencilShadowPipeline::STENCIL_FORMAT,
-                depth_write_enabled,
-                depth_compare: wgpu::CompareFunction::GreaterEqual,
+                depth_write_enabled: Some(depth_write_enabled),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                 stencil: mirror_stencil.clone(),
                 bias,
             }),
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache,
         })
     };
@@ -124,13 +124,13 @@ pub(super) fn create_reflected_geometry_pipelines(
         primitive: mirror_primitive,
         depth_stencil: Some(wgpu::DepthStencilState {
             format: depth_format,
-            depth_write_enabled: true,
-            depth_compare: wgpu::CompareFunction::GreaterEqual,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
         multisample: wgpu::MultisampleState::default(),
-        multiview: None,
+        multiview_mask: None,
         cache,
     });
 

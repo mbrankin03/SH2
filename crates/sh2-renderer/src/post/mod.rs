@@ -312,8 +312,8 @@ impl PostProcessPipeline {
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Post Process Pipeline Layout"),
-            bind_group_layouts: &[&bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&bind_group_layout)],
+            immediate_size: 0,
         });
 
         let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -338,6 +338,7 @@ impl PostProcessPipeline {
             format: wgpu::TextureFormat::R8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let ps2_noise_view = ps2_noise_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let ps2_noise_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -374,14 +375,14 @@ impl PostProcessPipeline {
             return false;
         }
         queue.write_texture(
-            wgpu::ImageCopyTexture {
+            wgpu::TexelCopyTextureInfo {
                 texture: &self.ps2_noise_texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
             bytes,
-            wgpu::ImageDataLayout {
+            wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(PS2_NOISE_TEX_SIZE as u32),
                 rows_per_image: Some(PS2_NOISE_TEX_SIZE as u32),

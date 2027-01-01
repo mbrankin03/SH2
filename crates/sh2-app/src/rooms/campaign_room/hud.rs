@@ -247,10 +247,12 @@ pub(super) fn render_hud(
                             load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
                             store: wgpu::StoreOp::Store,
                         },
+                        depth_slice: None,
                     })],
                     depth_stencil_attachment: None,
                     timestamp_writes: None,
                     occlusion_query_set: None,
+                    multiview_mask: None,
                 }));
                 ls.apply_config_style(&state.menu_ctrl.options_menu.original_config);
                 let tint = [1.0f32, 1.0, 1.0, ls.fade_alpha];

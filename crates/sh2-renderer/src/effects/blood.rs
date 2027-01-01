@@ -426,12 +426,12 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Effect2 Blood Pipeline Layout"),
-            bind_group_layouts: &[&bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&bind_group_layout)],
+            immediate_size: 0,
         });
 
         // Note: `blood_bind_group` binds `camera` (0), `blood_tex` (1), `blood_sampler` (2), `fog` (3).
-        let vertex_buffers = [wgpu::VertexBufferLayout {
+        let vertex_buffers = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<GpuBloodQuad>() as wgpu::BufferAddress,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[
@@ -456,7 +456,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                     format: wgpu::VertexFormat::Float32x4,
                 },
             ],
-        }];
+        })];
 
         // PS2 GS `ALPHA_1 = 0x8000000042`: `Cd - Cs * As` (ReverseSubtract)
         let subtractive_blend = wgpu::BlendState {
@@ -514,13 +514,13 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: fmt,
-                    depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::GreaterEqual,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                     stencil,
                     bias: wgpu::DepthBiasState::default(),
                 }),
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache,
             })
         };

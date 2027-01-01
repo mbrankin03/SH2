@@ -47,6 +47,7 @@ impl EndingTrackerSurface {
                 format: wgpu::TextureFormat::Rgba8UnormSrgb,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = state
@@ -144,14 +145,14 @@ pub(crate) fn render_ending_tracker_if_enabled(
             surf.rasterizer.clear();
             draw_ending_tracker_at(&breakdown, mode, 0, 0, 1, &mut surf.rasterizer);
             state.render_ctx.queue.write_texture(
-                wgpu::ImageCopyTexture {
+                wgpu::TexelCopyTextureInfo {
                     texture: &surf.texture,
                     mip_level: 0,
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
                 },
                 &surf.rasterizer.pixels,
-                wgpu::ImageDataLayout {
+                wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(surf.width * 4),
                     rows_per_image: Some(surf.height),

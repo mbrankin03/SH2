@@ -25,14 +25,14 @@ pub(super) fn write_hdr_rgba16f(ctx: &RenderContext, rgba_f32: &[[f32; 4]]) {
         }
     }
     ctx.queue.write_texture(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture: &ctx.hdr_color_texture,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
         &half_bytes,
-        wgpu::ImageDataLayout {
+        wgpu::TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(ctx.config.width * 8),
             rows_per_image: Some(ctx.config.height),
@@ -74,15 +74,15 @@ pub(super) fn dispatch_and_read_hdr(ctx: &RenderContext) -> Vec<[f32; 4]> {
     ctx.dispatch_post_passes(&mut encoder);
     ctx.with_hdr_output_resources(|hdr| {
         encoder.copy_texture_to_buffer(
-            wgpu::ImageCopyTexture {
+            wgpu::TexelCopyTextureInfo {
                 texture: &hdr.output_texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            wgpu::ImageCopyBuffer {
+            wgpu::TexelCopyBufferInfo {
                 buffer: &readback,
-                layout: wgpu::ImageDataLayout {
+                layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(padded),
                     rows_per_image: Some(h),
@@ -103,10 +103,10 @@ pub(super) fn dispatch_and_read_hdr(ctx: &RenderContext) -> Vec<[f32; 4]> {
     slice.map_async(wgpu::MapMode::Read, move |res| {
         let _ = tx.send(res);
     });
-    ctx.device.poll(wgpu::Maintain::Wait);
+    let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
     rx.recv().expect("map channel").expect("map ok");
 
-    let mapped = slice.get_mapped_range();
+    let mapped = slice.get_mapped_range().expect("mapped range");
     let mut out = Vec::with_capacity((w * h) as usize);
     for y in 0..h {
         let row = &mapped[(y * padded) as usize..(y * padded + unpadded) as usize];
@@ -177,13 +177,13 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @builtin(frag_depth) f32 {{
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: ctx.depth_format,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::Always,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Always),
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
     let mut encoder = ctx
@@ -205,6 +205,7 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @builtin(frag_depth) f32 {{
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         rpass.set_pipeline(&pipeline);
         rpass.draw(0..3, 0..1);

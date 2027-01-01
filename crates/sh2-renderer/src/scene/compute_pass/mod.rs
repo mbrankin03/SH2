@@ -117,13 +117,13 @@ impl RenderContext {
                         // Fog-disabled fallback: downstream overlays and direct post/SMAA paths
                         // render into and read from `hdr_color_texture`.
                         encoder.copy_texture_to_texture(
-                            wgpu::ImageCopyTexture {
+                            wgpu::TexelCopyTextureInfo {
                                 texture: &gtao.color_texture,
                                 mip_level: 0,
                                 origin: wgpu::Origin3d::ZERO,
                                 aspect: wgpu::TextureAspect::All,
                             },
-                            wgpu::ImageCopyTexture {
+                            wgpu::TexelCopyTextureInfo {
                                 texture: &self.hdr_color_texture,
                                 mip_level: 0,
                                 origin: wgpu::Origin3d::ZERO,
@@ -214,6 +214,7 @@ impl RenderContext {
                                 load: wgpu::LoadOp::Load,
                                 store: wgpu::StoreOp::Store,
                             },
+                            depth_slice: None,
                         })],
                         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                             view: &self.depth_view,
@@ -228,6 +229,7 @@ impl RenderContext {
                         }),
                         timestamp_writes: None,
                         occlusion_query_set: None,
+                        multiview_mask: None,
                     });
                     if has_maps {
                         self.draw_post_fog_maps_in_pass(
@@ -269,6 +271,7 @@ impl RenderContext {
                                 load: wgpu::LoadOp::Load,
                                 store: wgpu::StoreOp::Store,
                             },
+                            depth_slice: None,
                         })],
                         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                             view: &self.depth_view,
@@ -283,6 +286,7 @@ impl RenderContext {
                         }),
                         timestamp_writes: None,
                         occlusion_query_set: None,
+                        multiview_mask: None,
                     });
                     if has_maps {
                         self.draw_post_fog_maps_in_pass(
@@ -320,6 +324,7 @@ impl RenderContext {
                                 load: wgpu::LoadOp::Load,
                                 store: wgpu::StoreOp::Store,
                             },
+                            depth_slice: None,
                         })],
                         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                             view: &self.depth_view,
@@ -334,6 +339,7 @@ impl RenderContext {
                         }),
                         timestamp_writes: None,
                         occlusion_query_set: None,
+                        multiview_mask: None,
                     });
                     if has_skel_transparent {
                         self.draw_skeletal_transparent_post_fog(&mut rpass, skeletal_meshes);
@@ -378,6 +384,7 @@ impl RenderContext {
                             load: wgpu::LoadOp::Load,
                             store: wgpu::StoreOp::Store,
                         },
+                        depth_slice: None,
                     })],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &self.depth_view,
@@ -392,6 +399,7 @@ impl RenderContext {
                     }),
                     timestamp_writes: None,
                     occlusion_query_set: None,
+                    multiview_mask: None,
                 });
                 if has_post_fog_fx {
                     self.draw_post_fog_billboard_fx_in_pass(&mut rpass);

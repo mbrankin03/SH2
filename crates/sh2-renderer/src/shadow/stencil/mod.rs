@@ -138,11 +138,11 @@ fn fs_darken_mrt() -> DarkenOut {
 
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Stencil Shadow Pipeline Layout"),
-            bind_group_layouts: &[camera_bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(camera_bind_group_layout)],
+            immediate_size: 0,
         });
 
-        let vol_vb = [wgpu::VertexBufferLayout {
+        let vol_vb = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<ShadowVolumeVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[wgpu::VertexAttribute {
@@ -150,7 +150,7 @@ fn fs_darken_mrt() -> DarkenOut {
                 shader_location: 0,
                 format: wgpu::VertexFormat::Float32x3,
             }],
-        }];
+        })];
 
         // 2. Z-fail two-sided stencil counting (back faces increment on depth fail, front faces decrement).
         // Enable `unclipped_depth` when `DEPTH_CLIP_CONTROL` is present so beyond-far back caps
@@ -189,8 +189,8 @@ fn fs_darken_mrt() -> DarkenOut {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: scene_depth_format,
-                    depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::GreaterEqual,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                     stencil: wgpu::StencilState {
                         front: wgpu::StencilFaceState {
                             compare: wgpu::CompareFunction::Always,
@@ -214,15 +214,15 @@ fn fs_darken_mrt() -> DarkenOut {
                     },
                 }),
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache,
             });
 
         // 3. Fullscreen darkening quad where stencil != 0 (`0x445540`) + MRT `screen_shadow` (`SH2-442`)
         let darken_quad_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("PS2 Stencil Shadow Darkening Quad Layout"),
-            bind_group_layouts: &[&darken_bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&darken_bind_group_layout)],
+            immediate_size: 0,
         });
         let darken_quad_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("PS2 Stencil Shadow Darkening Quad Pipeline"),
@@ -256,8 +256,8 @@ fn fs_darken_mrt() -> DarkenOut {
             },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: scene_depth_format,
-                depth_write_enabled: false,
-                depth_compare: wgpu::CompareFunction::Always,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
                 stencil: wgpu::StencilState {
                     front: wgpu::StencilFaceState {
                         compare: wgpu::CompareFunction::NotEqual,
@@ -277,11 +277,11 @@ fn fs_darken_mrt() -> DarkenOut {
                 bias: wgpu::DepthBiasState::default(),
             }),
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache,
         });
 
-        let drop_vb = [wgpu::VertexBufferLayout {
+        let drop_vb = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<ShadowVolumeVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[
@@ -296,7 +296,7 @@ fn fs_darken_mrt() -> DarkenOut {
                     format: wgpu::VertexFormat::Float32,
                 },
             ],
-        }];
+        })];
 
         // 4a. Single-hit floor drop-shadow mask pipeline (`0x5a7c90`, `SH2-423`) writing
         //     order-independent `max(alpha)` into `shadow_mask_view` (`Rgba8Unorm`) tested against
@@ -339,8 +339,8 @@ fn fs_darken_mrt() -> DarkenOut {
             },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: scene_depth_format,
-                depth_write_enabled: false,
-                depth_compare: wgpu::CompareFunction::GreaterEqual,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                 stencil: wgpu::StencilState::default(),
                 // Exact PS2/PC Z-buffer behavior (`SLUS_202.28` `0x001a4890` / `sh2pc.exe`
                 // `FUN_004421b0`): zero depth bias so the drop-shadow plane at `floor_y - 10.0 mm`
@@ -348,7 +348,7 @@ fn fs_darken_mrt() -> DarkenOut {
                 bias: wgpu::DepthBiasState::default(),
             }),
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache,
         });
 
@@ -356,8 +356,11 @@ fn fs_darken_mrt() -> DarkenOut {
         let drop_composite_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("PS2 Single-Hit Drop Shadow Composite Layout"),
-                bind_group_layouts: &[mask_bind_group_layout, &darken_bind_group_layout],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[
+                    Some(mask_bind_group_layout),
+                    Some(&darken_bind_group_layout),
+                ],
+                immediate_size: 0,
             });
         let drop_composite_pipeline =
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -392,7 +395,7 @@ fn fs_darken_mrt() -> DarkenOut {
                 },
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache,
             });
 

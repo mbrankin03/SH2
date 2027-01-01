@@ -48,6 +48,7 @@ impl RenderContext {
             return;
         }
 
+        let geo_bg = self.geometry_bind_group();
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Scene Geometry & Skeletal Render Pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -61,6 +62,7 @@ impl RenderContext {
                     },
                     store: wgpu::StoreOp::Store,
                 },
+                depth_slice: None,
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &self.depth_view,
@@ -75,6 +77,7 @@ impl RenderContext {
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
 
         // 1a-0. Prime mirror-plane depth into `depth_view` ONLY inside the authentic mirror
@@ -83,7 +86,6 @@ impl RenderContext {
         //       leaving the surrounding concrete upper wall (at `X = -20064.1` in `er01.map`)
         //       and all foreground geometry (`X > -20000.0`) completely intact, and also gives
         //       volumetric fog the mirror-wall depth rather than the far plane.
-        let geo_bg = self.geometry_bind_group();
         if let Some(mirror_spec) = active_mirror {
             let mut wrote_decal_depth = false;
             if let Some(map) = maps.first().map(|m| m.gpu_map) {

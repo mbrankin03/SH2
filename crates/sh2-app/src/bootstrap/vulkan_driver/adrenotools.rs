@@ -254,6 +254,7 @@ pub fn load_custom_vulkan_instance(
     let instance_for_drop = raw_instance.clone();
     let dl_guard = DlHandleGuard(dl_handle);
     let drop_callback: wgpu_hal::DropCallback = Box::new(move || {
+        let dl_guard = dl_guard;
         // SAFETY: Called once when the last `wgpu_hal::vulkan::InstanceShared` drops.
         unsafe {
             instance_for_drop.destroy_instance(None);
@@ -275,7 +276,10 @@ pub fn load_custom_vulkan_instance(
             None,
             extensions,
             instance_flags,
+            wgpu::MemoryBudgetThresholds::default(),
             false,
+            wgpu::VulkanSwapchainKind::default(),
+            None,
             Some(drop_callback),
         )
     }

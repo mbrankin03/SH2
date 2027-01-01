@@ -84,10 +84,12 @@ impl RenderContext {
                             load: wgpu::LoadOp::Clear(self.room_clear_color()),
                             store: wgpu::StoreOp::Store,
                         },
+                        depth_slice: None,
                     })],
                     depth_stencil_attachment: None,
                     timestamp_writes: None,
                     occlusion_query_set: None,
+                    multiview_mask: None,
                 });
                 seed_pass.set_pipeline(color_seed_pipe);
                 seed_pass.set_bind_group(0, &msaa.color_seed_bind_group, &[]);
@@ -109,6 +111,7 @@ impl RenderContext {
                             },
                             store: wgpu::StoreOp::Discard,
                         },
+                        depth_slice: None,
                     })],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &msaa.depth_view,
@@ -123,6 +126,7 @@ impl RenderContext {
                     }),
                     timestamp_writes: None,
                     occlusion_query_set: None,
+                    multiview_mask: None,
                 });
 
                 // 1a-0. Prime mirror-plane depth into Nx MSAA depth buffer.
@@ -223,6 +227,7 @@ impl RenderContext {
                     }),
                     timestamp_writes: None,
                     occlusion_query_set: None,
+                    multiview_mask: None,
                 });
                 resolve_pass.set_pipeline(depth_resolve_pipe);
                 resolve_pass.set_bind_group(0, &msaa.depth_resolve_bind_group, &[]);
@@ -264,6 +269,7 @@ impl RenderContext {
                         load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
                     },
+                    depth_slice: None,
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.depth_view,
@@ -278,6 +284,7 @@ impl RenderContext {
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             if needs_fog_disabled_skel_trans {
                 self.draw_skeletal_meshes_transparent_only(&mut rpass, skeletal_meshes);

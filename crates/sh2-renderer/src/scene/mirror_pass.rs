@@ -106,6 +106,7 @@ impl RenderContext {
                     load: wgpu::LoadOp::Clear(self.room_clear_color()),
                     store: wgpu::StoreOp::Store,
                 },
+                depth_slice: None,
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: stencil_view,
@@ -120,6 +121,7 @@ impl RenderContext {
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
 
         rpass.set_stencil_reference(1);

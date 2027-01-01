@@ -36,6 +36,7 @@ impl PhotoModeOverlaySurface {
                 format: OVERLAY_TEXTURE_FORMAT,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = state
@@ -87,14 +88,14 @@ pub(crate) fn render_photo_mode_if_active(
         if surf.last_revision != rev {
             draw_photo_mode_overlay(&state.photo_mode, base_grain_pct, &mut surf.rasterizer);
             state.render_ctx.queue.write_texture(
-                wgpu::ImageCopyTexture {
+                wgpu::TexelCopyTextureInfo {
                     texture: &surf.texture,
                     mip_level: 0,
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
                 },
                 &surf.rasterizer.pixels,
-                wgpu::ImageDataLayout {
+                wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(surf.width * 4),
                     rows_per_image: Some(surf.height),

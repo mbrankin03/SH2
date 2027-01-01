@@ -58,10 +58,10 @@ impl DoorPortalGpuPipelines {
         });
         let mask_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Door Portal Mask Pipeline Layout (SH2-515)"),
-            bind_group_layouts: &[&geometry_pipeline.bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&geometry_pipeline.bind_group_layout)],
+            immediate_size: 0,
         });
-        let quad_layout = wgpu::VertexBufferLayout {
+        let quad_layout = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<PortalQuadVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[wgpu::VertexAttribute {
@@ -69,7 +69,7 @@ impl DoorPortalGpuPipelines {
                 shader_location: 0,
                 format: wgpu::VertexFormat::Float32x3,
             }],
-        };
+        })];
 
         let stencil_replace = wgpu::StencilFaceState {
             compare: wgpu::CompareFunction::Always,
@@ -84,7 +84,7 @@ impl DoorPortalGpuPipelines {
                 vertex: wgpu::VertexState {
                     module: &quad_shader,
                     entry_point: Some("vs_quad"),
-                    buffers: std::slice::from_ref(&quad_layout),
+                    buffers: &quad_layout,
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -104,8 +104,8 @@ impl DoorPortalGpuPipelines {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: StencilShadowPipeline::STENCIL_FORMAT,
-                    depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::Always,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
                     stencil: wgpu::StencilState {
                         front: stencil_replace,
                         back: stencil_replace,
@@ -115,7 +115,7 @@ impl DoorPortalGpuPipelines {
                     bias: wgpu::DepthBiasState::default(),
                 }),
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache,
             });
 
@@ -126,7 +126,7 @@ impl DoorPortalGpuPipelines {
                 vertex: wgpu::VertexState {
                     module: &quad_shader,
                     entry_point: Some("vs_quad"),
-                    buffers: std::slice::from_ref(&quad_layout),
+                    buffers: &quad_layout,
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -146,8 +146,8 @@ impl DoorPortalGpuPipelines {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth_format,
-                    depth_write_enabled: true,
-                    depth_compare: wgpu::CompareFunction::GreaterEqual,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState {
                         constant: -2,
@@ -160,7 +160,7 @@ impl DoorPortalGpuPipelines {
                     mask: !0,
                     alpha_to_coverage_enabled: false,
                 },
-                multiview: None,
+                multiview_mask: None,
                 cache,
             })
         };
@@ -187,10 +187,10 @@ impl DoorPortalGpuPipelines {
         let geo_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Door Portal Geometry Pipeline Layout (SH2-515)"),
             bind_group_layouts: &[
-                &geometry_pipeline.bind_group_layout,
-                &geometry_pipeline.texture_bind_group_layout,
+                Some(&geometry_pipeline.bind_group_layout),
+                Some(&geometry_pipeline.texture_bind_group_layout),
             ],
-            push_constant_ranges: &[],
+            immediate_size: 0,
         });
         let vertex_buffer_layout = map_vertex_buffer_layout();
         let opaque_state =
@@ -242,13 +242,13 @@ impl DoorPortalGpuPipelines {
                 primitive,
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: StencilShadowPipeline::STENCIL_FORMAT,
-                    depth_write_enabled,
-                    depth_compare: wgpu::CompareFunction::GreaterEqual,
+                    depth_write_enabled: Some(depth_write_enabled),
+                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                     stencil: portal_stencil.clone(),
                     bias,
                 }),
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache,
             })
         };

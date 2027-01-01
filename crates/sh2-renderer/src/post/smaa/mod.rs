@@ -246,8 +246,8 @@ impl SmaaPipeline {
             });
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
-                bind_group_layouts: &[bgl],
-                push_constant_ranges: &[],
+                bind_group_layouts: &[Some(bgl)],
+                immediate_size: 0,
             });
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
@@ -329,6 +329,7 @@ impl SmaaPipeline {
                 format,
                 usage,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
             (tex, view)

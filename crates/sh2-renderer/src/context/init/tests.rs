@@ -135,9 +135,14 @@ fn sample_adapter_info(driver_info: &str) -> wgpu::AdapterInfo {
         vendor: 0x10de,
         device: 0x2704,
         device_type: wgpu::DeviceType::DiscreteGpu,
+        device_pci_bus_id: String::new(),
         driver: "NVIDIA".to_string(),
         driver_info: driver_info.to_string(),
         backend: wgpu::Backend::Vulkan,
+        subgroup_min_size: 32,
+        subgroup_max_size: 32,
+        transient_saves_memory: None,
+        limit_bucket: None,
     }
 }
 

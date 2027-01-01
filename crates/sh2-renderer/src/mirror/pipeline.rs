@@ -106,17 +106,20 @@ impl PlanarMirrorPipeline {
 
         let mask_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Mirror Mask Pipeline Layout"),
-            bind_group_layouts: &[common_bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(common_bind_group_layout)],
+            immediate_size: 0,
         });
 
         let glass_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Mirror Glass Overlay Pipeline Layout"),
-            bind_group_layouts: &[common_bind_group_layout, &glass_bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[
+                Some(common_bind_group_layout),
+                Some(&glass_bind_group_layout),
+            ],
+            immediate_size: 0,
         });
 
-        let quad_layout = wgpu::VertexBufferLayout {
+        let quad_layout = Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<MirrorQuadVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[
@@ -131,9 +134,9 @@ impl PlanarMirrorPipeline {
                     format: wgpu::VertexFormat::Float32x2,
                 },
             ],
-        };
+        });
 
-        let map_layout = wgpu::VertexBufferLayout {
+        let map_layout = Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<MapVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[
@@ -158,7 +161,7 @@ impl PlanarMirrorPipeline {
                     format: wgpu::VertexFormat::Float32x4,
                 },
             ],
-        };
+        });
 
         let stencil_replace = wgpu::StencilFaceState {
             compare: wgpu::CompareFunction::Always,
@@ -194,8 +197,8 @@ impl PlanarMirrorPipeline {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: StencilShadowPipeline::STENCIL_FORMAT,
-                    depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::Always,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
                     stencil: wgpu::StencilState {
                         front: stencil_replace,
                         back: stencil_replace,
@@ -205,7 +208,7 @@ impl PlanarMirrorPipeline {
                     bias: wgpu::DepthBiasState::default(),
                 }),
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache,
             });
 
@@ -236,8 +239,8 @@ impl PlanarMirrorPipeline {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: StencilShadowPipeline::STENCIL_FORMAT,
-                    depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::Always,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
                     stencil: wgpu::StencilState {
                         front: stencil_replace,
                         back: stencil_replace,
@@ -247,13 +250,13 @@ impl PlanarMirrorPipeline {
                     bias: wgpu::DepthBiasState::default(),
                 }),
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache,
             });
 
         let build_depth_write = |label: &str,
                                  vs_entry: &str,
-                                 layout: &wgpu::VertexBufferLayout<'_>,
+                                 layout: &Option<wgpu::VertexBufferLayout<'_>>,
                                  sample_count: u32| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
@@ -281,8 +284,8 @@ impl PlanarMirrorPipeline {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth_format,
-                    depth_write_enabled: true,
-                    depth_compare: wgpu::CompareFunction::GreaterEqual,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                     stencil: wgpu::StencilState::default(),
                     // Negative reversed-Z bias pushes mirror-plane depth slightly further so coplanar
                     // real-room wall/frame triangles (`th09.map` `Z = 20750.002`) never Z-fight while
@@ -298,7 +301,7 @@ impl PlanarMirrorPipeline {
                     mask: !0,
                     alpha_to_coverage_enabled: false,
                 },
-                multiview: None,
+                multiview_mask: None,
                 cache,
             })
         };
@@ -375,8 +378,8 @@ impl PlanarMirrorPipeline {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth_format,
-                    depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::GreaterEqual,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState {
                         constant: 2,
@@ -385,7 +388,7 @@ impl PlanarMirrorPipeline {
                     },
                 }),
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache,
             });
 

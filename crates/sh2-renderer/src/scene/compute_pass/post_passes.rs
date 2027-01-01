@@ -156,13 +156,13 @@ impl RenderContext {
         };
         if should_copy_prev_frame {
             encoder.copy_texture_to_texture(
-                wgpu::ImageCopyTexture {
+                wgpu::TexelCopyTextureInfo {
                     texture: &self.ldr_output_texture,
                     mip_level: 0,
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
                 },
-                wgpu::ImageCopyTexture {
+                wgpu::TexelCopyTextureInfo {
                     texture: &self.prev_frame_texture,
                     mip_level: 0,
                     origin: wgpu::Origin3d::ZERO,
@@ -174,13 +174,13 @@ impl RenderContext {
                 if let Ok(hdr_guard) = self.hdr_output_resources.read() {
                     if let Some(ref hdr) = *hdr_guard {
                         encoder.copy_texture_to_texture(
-                            wgpu::ImageCopyTexture {
+                            wgpu::TexelCopyTextureInfo {
                                 texture: &hdr.output_texture,
                                 mip_level: 0,
                                 origin: wgpu::Origin3d::ZERO,
                                 aspect: wgpu::TextureAspect::All,
                             },
-                            wgpu::ImageCopyTexture {
+                            wgpu::TexelCopyTextureInfo {
                                 texture: &hdr.prev_frame_texture,
                                 mip_level: 0,
                                 origin: wgpu::Origin3d::ZERO,

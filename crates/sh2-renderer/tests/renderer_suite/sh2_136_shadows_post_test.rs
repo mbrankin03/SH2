@@ -242,5 +242,5 @@ fn test_sh2_136_soft_stencil_blur_self_shadow_exclusion_clear_color_and_post_pip
         ..PostUniforms::default()
     });
     ctx.render_scene(None, None, &[]);
-    let _ = ctx.device.poll(wgpu::Maintain::wait());
+    let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
 }

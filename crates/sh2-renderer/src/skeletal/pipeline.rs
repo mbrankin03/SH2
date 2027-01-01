@@ -133,12 +133,12 @@ impl SkeletalPipeline {
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Skeletal Render Pipeline Layout"),
             bind_group_layouts: &[
-                common_bind_group_layout,
-                &bone_bind_group_layout,
-                texture_bind_group_layout,
-                &material_bind_group_layout,
+                Some(common_bind_group_layout),
+                Some(&bone_bind_group_layout),
+                Some(texture_bind_group_layout),
+                Some(&material_bind_group_layout),
             ],
-            push_constant_ranges: &[],
+            immediate_size: 0,
         });
 
         let shader_src = format!(
@@ -172,7 +172,7 @@ impl SkeletalPipeline {
                     vertex: wgpu::VertexState {
                         module: &shader,
                         entry_point: Some("vs_main"),
-                        buffers: &[SkeletalVertex::desc()],
+                        buffers: &[Some(SkeletalVertex::desc())],
                         compilation_options: Default::default(),
                     },
                     fragment: Some(wgpu::FragmentState {
@@ -196,8 +196,8 @@ impl SkeletalPipeline {
                     },
                     depth_stencil: Some(wgpu::DepthStencilState {
                         format: depth_format,
-                        depth_write_enabled,
-                        depth_compare: wgpu::CompareFunction::GreaterEqual,
+                        depth_write_enabled: Some(depth_write_enabled),
+                        depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                         stencil: wgpu::StencilState::default(),
                         bias: wgpu::DepthBiasState::default(),
                     }),
@@ -206,7 +206,7 @@ impl SkeletalPipeline {
                         mask: !0,
                         alpha_to_coverage_enabled: false,
                     },
-                    multiview: None,
+                    multiview_mask: None,
                     cache,
                 })
             })
@@ -281,7 +281,7 @@ impl SkeletalPipeline {
                     vertex: wgpu::VertexState {
                         module: &shader,
                         entry_point: Some("vs_main"),
-                        buffers: &[SkeletalVertex::desc()],
+                        buffers: &[Some(SkeletalVertex::desc())],
                         compilation_options: Default::default(),
                     },
                     fragment: Some(wgpu::FragmentState {
@@ -305,8 +305,8 @@ impl SkeletalPipeline {
                     },
                     depth_stencil: Some(wgpu::DepthStencilState {
                         format: crate::shadow::StencilShadowPipeline::STENCIL_FORMAT,
-                        depth_write_enabled,
-                        depth_compare: wgpu::CompareFunction::GreaterEqual,
+                        depth_write_enabled: Some(depth_write_enabled),
+                        depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                         stencil: wgpu::StencilState {
                             front: stencil_equal_keep,
                             back: stencil_equal_keep,
@@ -316,7 +316,7 @@ impl SkeletalPipeline {
                         bias: wgpu::DepthBiasState::default(),
                     }),
                     multisample: wgpu::MultisampleState::default(),
-                    multiview: None,
+                    multiview_mask: None,
                     cache,
                 })
             })

@@ -46,15 +46,15 @@ pub(crate) fn readback_rgba(ctx: &RenderContext) -> Vec<u8> {
             label: Some("SH2-416 Proof Enc"),
         });
     enc.copy_texture_to_buffer(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture: &ctx.ldr_output_texture,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
-        wgpu::ImageCopyBuffer {
+        wgpu::TexelCopyBufferInfo {
             buffer: &staging,
-            layout: wgpu::ImageDataLayout {
+            layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(padded),
                 rows_per_image: Some(h),
@@ -72,9 +72,9 @@ pub(crate) fn readback_rgba(ctx: &RenderContext) -> Vec<u8> {
     slice.map_async(wgpu::MapMode::Read, move |r| {
         let _ = tx.send(r);
     });
-    ctx.device.poll(wgpu::Maintain::Wait);
+    let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
     rx.recv().unwrap().unwrap();
-    let mapped = slice.get_mapped_range();
+    let mapped = slice.get_mapped_range().expect("mapped range");
     let mut out = vec![0u8; (unpadded * h) as usize];
     for row in 0..h as usize {
         out[row * unpadded as usize..(row + 1) * unpadded as usize].copy_from_slice(

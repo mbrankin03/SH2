@@ -261,20 +261,20 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
 
         let static_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("PCSS Static Shadow Pipeline Layout"),
-            bind_group_layouts: &[&bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&bind_group_layout)],
+            immediate_size: 0,
         });
 
         let skeletal_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("PCSS Skeletal Shadow Pipeline Layout"),
-            bind_group_layouts: &[&bind_group_layout, bone_bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&bind_group_layout), Some(bone_bind_group_layout)],
+            immediate_size: 0,
         });
 
         let depth_stencil = Some(wgpu::DepthStencilState {
             format: depth_format,
-            depth_write_enabled: true,
-            depth_compare: wgpu::CompareFunction::Less,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState {
                 constant: 2,
@@ -284,7 +284,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
         });
 
         // Match MapVertex stride, reading only @location(0) position
-        let static_vb = [wgpu::VertexBufferLayout {
+        let static_vb = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<sh2_assets::formats::map::MapVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[wgpu::VertexAttribute {
@@ -292,7 +292,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
                 shader_location: 0,
                 format: wgpu::VertexFormat::Float32x3,
             }],
-        }];
+        })];
 
         let static_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("PCSS Static Shadow Depth Pipeline"),
@@ -315,13 +315,13 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
             },
             depth_stencil: depth_stencil.clone(),
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache,
         });
 
         // Match `SkeletalVertex` exact field offsets via `offset_of!` so bone indices & weights
         // never drift from `skeletal/mesh/types.rs` (`pos=0, bone_indices=40, weights=56`, 72-byte stride).
-        let skeletal_vb = [wgpu::VertexBufferLayout {
+        let skeletal_vb = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<crate::skeletal::SkeletalVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[
@@ -342,7 +342,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
                     format: wgpu::VertexFormat::Float32x4,
                 },
             ],
-        }];
+        })];
 
         let skeletal_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("PCSS Skeletal Shadow Depth Pipeline"),
@@ -365,7 +365,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
             },
             depth_stencil,
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache,
         });
 
@@ -404,6 +404,7 @@ fn vs_main(in: VertexInput) -> @builtin(position) vec4<f32> {
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
 
         let mut static_bound = false;

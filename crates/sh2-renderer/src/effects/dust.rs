@@ -172,11 +172,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Airborne Dust Mote Pipeline Layout"),
-            bind_group_layouts: &[&bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&bind_group_layout)],
+            immediate_size: 0,
         });
 
-        let instance_vb = [wgpu::VertexBufferLayout {
+        let instance_vb = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<GpuDustParticle>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[
@@ -196,7 +196,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                     format: wgpu::VertexFormat::Float32x4,
                 },
             ],
-        }];
+        })];
 
         let stencil_equal_keep = wgpu::StencilFaceState {
             compare: wgpu::CompareFunction::Equal,
@@ -243,13 +243,13 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: fmt,
-                    depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::GreaterEqual,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                     stencil,
                     bias: wgpu::DepthBiasState::default(),
                 }),
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache,
             })
         };

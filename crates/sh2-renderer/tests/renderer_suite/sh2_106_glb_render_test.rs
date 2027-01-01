@@ -94,6 +94,7 @@ fn glb_gpu_model_renders_opaque_and_alpha_blend_passes() {
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("sh2_106_glb_render_test"),
         });
+    let geo_bg = ctx.geometry_bind_group();
     {
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("glb_hdr_pass"),
@@ -104,6 +105,7 @@ fn glb_gpu_model_renders_opaque_and_alpha_blend_passes() {
                     load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
                     store: wgpu::StoreOp::Store,
                 },
+                depth_slice: None,
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &ctx.depth_view,
@@ -115,8 +117,8 @@ fn glb_gpu_model_renders_opaque_and_alpha_blend_passes() {
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
-        let geo_bg = ctx.geometry_bind_group();
         opaque.draw(&mut rpass, &ctx, &geo_bg, false);
         alpha.draw(&mut rpass, &ctx, &geo_bg, true);
     }

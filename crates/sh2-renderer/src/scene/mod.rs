@@ -409,6 +409,7 @@ impl RenderContext {
                         load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
                     },
+                    depth_slice: None,
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.depth_view,
@@ -423,6 +424,7 @@ impl RenderContext {
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             self.draw_skeletal_meshes(&mut rpass, skeletal_meshes);
         }

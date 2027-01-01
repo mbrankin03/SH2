@@ -93,13 +93,13 @@ pub(super) fn create_bilateral_pipelines(
 
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Depth-Aware Shadow Bilateral Pipeline Layout"),
-        bind_group_layouts: &[&bind_group_layout],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(&bind_group_layout)],
+        immediate_size: 0,
     });
     let drop_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Depth-Aware Bilateral Drop Shadow Pipeline Layout (SH2-445)"),
-        bind_group_layouts: &[&bind_group_layout, darken_bind_group_layout],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(&bind_group_layout), Some(darken_bind_group_layout)],
+        immediate_size: 0,
     });
 
     let horiz_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -124,7 +124,7 @@ pub(super) fn create_bilateral_pipelines(
         primitive: wgpu::PrimitiveState::default(),
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
-        multiview: None,
+        multiview_mask: None,
         cache,
     });
 
@@ -162,7 +162,7 @@ pub(super) fn create_bilateral_pipelines(
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache,
         })
     };
@@ -301,6 +301,7 @@ impl ShadowBlurPipeline {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                     | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
             let vert_bind_group = self.create_bilateral_bind_group(
@@ -330,10 +331,12 @@ impl ShadowBlurPipeline {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                         store: wgpu::StoreOp::Store,
                     },
+                    depth_slice: None,
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             rpass.set_pipeline(&self.bilateral_horiz_pipeline);
             rpass.set_bind_group(0, ctx.src_bind_group, &[]);
@@ -352,6 +355,7 @@ impl ShadowBlurPipeline {
                             load: wgpu::LoadOp::Load,
                             store: wgpu::StoreOp::Store,
                         },
+                        depth_slice: None,
                     }),
                     Some(wgpu::RenderPassColorAttachment {
                         view: screen_shadow_view,
@@ -360,11 +364,13 @@ impl ShadowBlurPipeline {
                             load: shadow_load_op,
                             store: wgpu::StoreOp::Store,
                         },
+                        depth_slice: None,
                     }),
                 ],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             rpass.set_pipeline(vert_pipeline);
             rpass.set_bind_group(0, &temp.vert_bind_group, &[]);

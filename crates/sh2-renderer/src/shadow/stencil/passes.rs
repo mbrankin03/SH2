@@ -50,6 +50,7 @@ impl StencilShadowPipeline {
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
 
             let byte_len =
@@ -72,6 +73,7 @@ impl StencilShadowPipeline {
                             load: wgpu::LoadOp::Load,
                             store: wgpu::StoreOp::Store,
                         },
+                        depth_slice: None,
                     }),
                     Some(wgpu::RenderPassColorAttachment {
                         view: screen_shadow_view,
@@ -80,6 +82,7 @@ impl StencilShadowPipeline {
                             load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                             store: wgpu::StoreOp::Store,
                         },
+                        depth_slice: None,
                     }),
                 ],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -95,6 +98,7 @@ impl StencilShadowPipeline {
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
 
             rpass.set_pipeline(&self.darken_quad_pipeline);
@@ -149,6 +153,7 @@ impl StencilShadowPipeline {
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
 
             let byte_len =
@@ -170,6 +175,7 @@ impl StencilShadowPipeline {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                         store: wgpu::StoreOp::Store,
                     },
+                    depth_slice: None,
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: depth_stencil_view,
@@ -184,6 +190,7 @@ impl StencilShadowPipeline {
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             rpass.set_pipeline(&blur_pipeline.mask_extract_pipeline);
             rpass.set_stencil_reference(0);
@@ -251,6 +258,7 @@ impl StencilShadowPipeline {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                         store: wgpu::StoreOp::Store,
                     },
+                    depth_slice: None,
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: depth_stencil_view,
@@ -265,6 +273,7 @@ impl StencilShadowPipeline {
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             let byte_len =
                 (drop_vertex_count as usize * std::mem::size_of::<ShadowVolumeVertex>()) as u64;
@@ -303,6 +312,7 @@ impl StencilShadowPipeline {
                             load: wgpu::LoadOp::Load,
                             store: wgpu::StoreOp::Store,
                         },
+                        depth_slice: None,
                     }),
                     Some(wgpu::RenderPassColorAttachment {
                         view: screen_shadow_view,
@@ -311,11 +321,13 @@ impl StencilShadowPipeline {
                             load: shadow_load_op,
                             store: wgpu::StoreOp::Store,
                         },
+                        depth_slice: None,
                     }),
                 ],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             rpass.set_pipeline(&self.drop_composite_pipeline);
             rpass.set_bind_group(0, mask_bind_group, &[]);

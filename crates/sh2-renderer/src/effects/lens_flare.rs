@@ -437,11 +437,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Lens Flare Pipeline Layout"),
-            bind_group_layouts: &[&texture_bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&texture_bind_group_layout)],
+            immediate_size: 0,
         });
 
-        let instance_vb = [wgpu::VertexBufferLayout {
+        let instance_vb = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<GpuLensFlareQuad>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[
@@ -491,7 +491,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
                     format: wgpu::VertexFormat::Float32x4,
                 },
             ],
-        }];
+        })];
 
         let additive = wgpu::BlendState {
             color: wgpu::BlendComponent {
@@ -527,7 +527,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             },
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache,
         });
 

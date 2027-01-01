@@ -253,6 +253,7 @@ impl RenderContext {
             label: Some("Stenciled Doorway Portal Pass (SH2-515)"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &self.hdr_color_view,
+                depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
                     load: if preserve_existing_hdr {
@@ -276,6 +277,7 @@ impl RenderContext {
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
 
         rpass.set_stencil_reference(1);

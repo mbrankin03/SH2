@@ -73,19 +73,25 @@ pub(super) fn request_headless_adapter(instance: &wgpu::Instance) -> Option<wgpu
             power_preference: wgpu::PowerPreference::LowPower,
             compatible_surface: None,
             force_fallback_adapter: true,
+            apply_limit_buckets: false,
         }))
+        .ok()
     } else {
         pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: None,
             force_fallback_adapter: false,
+            apply_limit_buckets: false,
         }))
+        .ok()
         .or_else(|| {
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::LowPower,
                 compatible_surface: None,
                 force_fallback_adapter: true,
+                apply_limit_buckets: false,
             }))
+            .ok()
         })
     }
 }
@@ -119,22 +125,21 @@ impl RenderContext {
         low_ram_profile: bool,
         pipeline_cache_path: Option<std::path::PathBuf>,
     ) -> Option<Self> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::all(),
-            ..Default::default()
-        });
+        let mut instance_desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        instance_desc.backends = wgpu::Backends::all();
+        let instance = wgpu::Instance::new(instance_desc);
         let adapter = request_headless_adapter(&instance)?;
         let required_features = select_required_device_features(adapter.features());
         let memory_hints = select_memory_hints(cfg!(target_os = "android"), low_ram_profile);
-        let (device, queue) = pollster::block_on(adapter.request_device(
-            &wgpu::DeviceDescriptor {
-                label: Some("SH2 Render Device"),
-                required_features,
-                required_limits: wgpu::Limits::default(),
-                memory_hints,
-            },
-            None,
-        ))
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("SH2 Render Device"),
+            required_features,
+            required_limits: wgpu::Limits::default(),
+            experimental_features: wgpu::ExperimentalFeatures::disabled(),
+            memory_hints,
+            trace: wgpu::Trace::Off,
+            default_queue: wgpu::QueueDescriptor::default(),
+        }))
         .ok()?;
         Some(Self::from_device_with_pipeline_cache(
             instance,
@@ -201,13 +206,13 @@ mod tests {
             | wgpu::Features::DEPTH_CLIP_CONTROL
             | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
             | wgpu::Features::PIPELINE_CACHE
-            | wgpu::Features::MULTI_DRAW_INDIRECT;
+            | wgpu::Features::MULTI_DRAW_INDIRECT_COUNT;
         let selected = select_required_device_features(available);
         assert!(selected.contains(wgpu::Features::TEXTURE_COMPRESSION_BC));
         assert!(selected.contains(wgpu::Features::DEPTH_CLIP_CONTROL));
         assert!(selected.contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES));
         assert!(selected.contains(wgpu::Features::PIPELINE_CACHE));
         assert!(!selected.contains(wgpu::Features::TEXTURE_COMPRESSION_ASTC));
-        assert!(!selected.contains(wgpu::Features::MULTI_DRAW_INDIRECT));
+        assert!(!selected.contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT));
     }
 }

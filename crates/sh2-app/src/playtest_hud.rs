@@ -161,6 +161,7 @@ impl PlaytestOverlaySurface {
                 format: wgpu::TextureFormat::Rgba8UnormSrgb,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = state
@@ -373,14 +374,14 @@ pub(crate) fn render_playtest_overlay_if_enabled(
             let _rect = sh2_ui::draw_playtest_overlay_at(&snapshot, 0, 0, 1, &mut surf.rasterizer);
 
             state.render_ctx.queue.write_texture(
-                wgpu::ImageCopyTexture {
+                wgpu::TexelCopyTextureInfo {
                     texture: &surf.texture,
                     mip_level: 0,
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
                 },
                 &surf.rasterizer.pixels,
-                wgpu::ImageDataLayout {
+                wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(4 * canvas_w),
                     rows_per_image: Some(canvas_h),

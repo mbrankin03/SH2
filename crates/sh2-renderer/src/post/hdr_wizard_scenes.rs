@@ -68,15 +68,15 @@ fn readback_ldr_rgba8(ctx: &RenderContext) -> Vec<u8> {
             label: Some("SH2-97 Wizard Readback Encoder"),
         });
     enc.copy_texture_to_buffer(
-        wgpu::ImageCopyTexture {
+        wgpu::TexelCopyTextureInfo {
             texture: &ctx.ldr_output_texture,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
-        wgpu::ImageCopyBuffer {
+        wgpu::TexelCopyBufferInfo {
             buffer: &staging,
-            layout: wgpu::ImageDataLayout {
+            layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(padded),
                 rows_per_image: Some(h),
@@ -95,15 +95,23 @@ fn readback_ldr_rgba8(ctx: &RenderContext) -> Vec<u8> {
     slice.map_async(wgpu::MapMode::Read, move |res| {
         let _ = tx.send(res);
     });
-    ctx.device.poll(wgpu::Maintain::Wait);
+    if let Err(err) = ctx.device.poll(wgpu::PollType::wait_indefinitely()) {
+        log::warn!("GPU poll failed during HDR wizard scene readback: {err}");
+    }
     let mut out = Vec::with_capacity((w * h * 4) as usize);
     if rx.recv().ok().and_then(Result::ok).is_some() {
-        let data = slice.get_mapped_range();
-        for row in 0..h {
-            let start = (row * padded) as usize;
-            out.extend_from_slice(&data[start..start + unpadded as usize]);
+        match slice.get_mapped_range() {
+            Ok(data) => {
+                for row in 0..h {
+                    let start = (row * padded) as usize;
+                    out.extend_from_slice(&data[start..start + unpadded as usize]);
+                }
+                drop(data);
+            }
+            Err(err) => {
+                log::warn!("HDR wizard scene readback get_mapped_range failed: {err}");
+            }
         }
-        drop(data);
     }
     staging.unmap();
     out

@@ -15,9 +15,7 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Root, "BGM Volume") => "Background music volume level",
         (OptionsTab::Root, "SFX Volume") => "Sound effects and monster audio volume level",
 
-        (OptionsTab::Video, "Enhanced Options") => {
-            "Configure 1:1 PS2, SH2:EE, and Native Enhanced toggles"
-        }
+        (OptionsTab::Video, "Enhanced Options") => "Configure 1:1 PS2 and SH2:EE toggles",
         (OptionsTab::Video, "Mod Manager") => {
             "Enable, disable, and reorder installed mods in mods/"
         }
@@ -38,11 +36,7 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Video, "Low-Latency Pacing") => {
             "Reduce input lag (1-frame queue, Mailbox/Immediate) vs default (2-frame)"
         }
-        (OptionsTab::Video, "Fog Quality") => "Volumetric 3D fog raymarching and density quality",
         (OptionsTab::Video, "Film Grain / Noise") => "Authentic film grain noise filter intensity",
-        (OptionsTab::Video, "Volumetric Lighting") => {
-            "Dynamic volumetric light scattering from streetlamps and flashlight"
-        }
         (OptionsTab::Video, "Lens Flare") => "Camera lens flare effects on bright light sources",
         (OptionsTab::Video, "Depth of Field") => {
             "Cinematic camera focal blur and distance depth of field"
@@ -61,9 +55,6 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         }
         (OptionsTab::Video, "ACES Tonemapping") => {
             "Modern ACES filmic HDR tonemapping (Native) vs strict PS2 linear clamp (1:1)"
-        }
-        (OptionsTab::Video, "Contact GTAO") => {
-            "Subtle tight-radius grime contact ambient occlusion (Native) vs strict PS2 (1:1)"
         }
         (OptionsTab::Video, "Anti-Aliasing") => {
             "Pre-grain SMAA or 4x/8x MSAA + A2C for foliage & edges, or OFF (PS2 1:1)"
@@ -101,17 +92,11 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         (OptionsTab::Video, "Seamless Door Streaming") => {
             "Preloaded indoor door warm transition & fog/light cross-fade (OFF = PS2 1:1)"
         }
-        (OptionsTab::Video, "Bullet Spark Flash Lights") => {
-            "Bullet spark micro-light flash (needs Clustered Multi-Light) vs PS2 1:1"
-        }
         (OptionsTab::Video, "FMV Film Grain") => {
             "Procedural FMV grain scaled by Film Grain % (OFF on 2001 PC / PS2 1:1)"
         }
         (OptionsTab::Video, "FMV Sharpening") => {
             "CAS sharpening over enhanced FMVs (OFF on 2001 PC / PS2 1:1)"
-        }
-        (OptionsTab::Video, "Decouple Baked Map Lighting") => {
-            "Bypass baked PS2 v5 radiance on modes 4/5/7 (PT prep) vs PS2 1:1"
         }
         (OptionsTab::Video, "Cutscene Framing") => {
             "Cutscene framing: 4:3 Pillarbox (PS2 1:1), SH2:EE Zoom, or Hor+ Cull"
@@ -241,22 +226,16 @@ pub(crate) fn option_help_text(tab: OptionsTab, name: &str) -> &'static str {
         }
 
         (OptionsTab::Enhanced, "Version Preset") => {
-            "Instantly swap ALL enhanced toggles between PS2 Authentic, SH2:EE, and Native Enhanced"
+            "Instantly swap ALL enhanced toggles between PS2 Authentic and SH2:EE"
         }
         (OptionsTab::Enhanced, "Textures") => {
             "4-tier world (.map) & character (.mdl) textures (4K Neural PBR / 4K Sobel / SH2:EE / PS2)"
         }
-        (OptionsTab::Enhanced, "Fog Engine") => {
-            "Modern 3D volumetric compute raymarched fog vs Classic PS2 atmospheric fog"
-        }
-        (OptionsTab::Enhanced, "Volumetric Lighting") => {
-            "Dynamic volumetric flashlight god-rays & streetlamp scattering"
-        }
         (OptionsTab::Enhanced, "Shadow Mode") => {
-            "Native PCSS soft self-shadows vs SH2:EE soft stencil vs Classic PS2 .kg1/.kg2 stencil"
+            "SH2:EE soft stencil shadows vs Classic PS2 .kg1/.kg2 stencil"
         }
         (OptionsTab::Enhanced, "Lighting Profile") => {
-            "PS2 Authentic DrawEnvData vs SH2:EE lighting fixes vs Native Enhanced"
+            "PS2 Authentic DrawEnvData vs SH2:EE lighting fixes"
         }
         (OptionsTab::Enhanced, "3D Spatial Audio") => {
             "Binaural HRTF 3D headphone spatialization vs Classic PS2 Stereo panning"

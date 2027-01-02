@@ -4,7 +4,9 @@
 //! - `allow_l`/`allow_r` (`0x002196c0`/`0x00219bd0`): pulsing lavender `< >` selection arrows.
 
 use super::super::localized_strings;
-use super::super::subscreens::{draw_option_row_arrow, ArrowDir};
+use super::super::subscreens::{
+    arrow_pulse_alpha, draw_option_row_arrow, viewport_512_448_dims, ArrowDir, OptionsSubScreen,
+};
 use super::super::{OptionsMenu, OptionsTab};
 use super::primitives::draw_volume_block;
 use crate::atlas_font::{AtlasFont, Sh2TextColor};
@@ -49,6 +51,163 @@ pub(super) struct RowLayout {
     pub visible_start: usize,
     pub visible_end: usize,
     pub has_scrollbar: bool,
+    pub draw_arrows: bool,
+}
+
+/// Screen-space bounding rectangle and pulse alpha for a GPU-composited `allow_l`/`allow_r`
+/// (`SLUS_202.28` `0x002196c0`/`0x00219bd0`, `sh2pc.exe` `FUN_00460a00`/`FUN_00460e80`)
+/// pulsing selection arrow (`SH2-530`).
+///
+/// Coordinates `(x, y, w, h)` are in `rast_vp` pixel space (matching `draw_option_row_arrow` /
+/// `draw_option_arrow`), so GPU blitters map them into the orbited presentation viewport via
+/// `vp_x + x * (vp_w / rast_w)`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OptionsPulsingArrow {
+    /// Arrow direction (`ArrowDir::Left` or `ArrowDir::Right`).
+    pub dir: ArrowDir,
+    /// Left edge X in `rast_vp` pixels.
+    pub x: f32,
+    /// Top edge Y in `rast_vp` pixels.
+    pub y: f32,
+    /// Bounding box width in `rast_vp` pixels.
+    pub w: f32,
+    /// Bounding box height in `rast_vp` pixels.
+    pub h: f32,
+    /// Exact `sh2pc.exe` `FUN_00460a00` unshifted alpha (`50..=110` idle, `100..=160` pressed).
+    pub alpha: u8,
+}
+
+/// Computes `(max_visible_rows, base_y_v, step_y_v)` for `OptionsSubScreen::None`.
+#[inline]
+pub(super) fn options_tab_row_metrics(tab: OptionsTab) -> (usize, f32, f32) {
+    if tab == OptionsTab::Root {
+        (11usize, 74.0f32, 25.0f32)
+    } else {
+        (10usize, 81.0f32, 27.0f32)
+    }
+}
+
+/// Returns the pair of pulsing `allow_l`/`allow_r` arrows (`SLUS_202.28` `0x002196c0`/`0x00219bd0`,
+/// `sh2pc.exe` `FUN_00460a00`/`FUN_00460e80`) visible for the current `OptionsMenu` state in
+/// `rast_vp` pixel coordinates, or `None` when the active screen/row has no pulsing arrows.
+#[must_use]
+pub fn options_pulsing_arrows(
+    menu: &OptionsMenu,
+    font: &AtlasFont,
+    rast_vp: (usize, usize),
+) -> Option<[OptionsPulsingArrow; 2]> {
+    if rast_vp.0 == 0 || rast_vp.1 == 0 {
+        return None;
+    }
+    let (x_offset, scale_x, scale_y) = viewport_512_448_dims(rast_vp.0, rast_vp.1);
+    let alpha = arrow_pulse_alpha(menu.anim_frame, false);
+    let make_arrow =
+        |dir: ArrowDir, vx_min: f32, vy_min: f32, vw: f32, vh: f32| OptionsPulsingArrow {
+            dir,
+            x: x_offset + (vx_min + 256.0) * scale_x,
+            y: (vy_min + 224.0) * scale_y,
+            w: vw * scale_x,
+            h: vh * scale_y,
+            alpha,
+        };
+
+    match menu.sub_screen {
+        OptionsSubScreen::BrightnessCalibration => {
+            // `bright_main` (`0x00212ec0`, `Item/otn_option.c:730-731`) & `sh2pc.exe`
+            // `FUN_00460a00` (`sh2pc_00460000.c:3590`): `allow_l(10, 180)`, `allow_r(90, 180)`,
+            // full-size `12.0 × 36.0` (`±18.0` vertical).
+            let left = make_arrow(ArrowDir::Left, 10.0, 180.0 - 18.0, 12.0, 36.0);
+            let right = make_arrow(ArrowDir::Right, 90.0 - 12.0, 180.0 - 18.0, 12.0, 36.0);
+            Some([left, right])
+        }
+        OptionsSubScreen::None => {
+            let item_count = menu.item_count();
+            if item_count == 0 || menu.selected_index >= item_count {
+                return None;
+            }
+            let (max_visible_rows, base_y_v, step_y_v) = options_tab_row_metrics(menu.active_tab);
+            let visible_start = menu.scroll_offset.min(item_count.saturating_sub(1));
+            let visible_end = (visible_start + max_visible_rows).min(item_count);
+            if menu.selected_index < visible_start || menu.selected_index >= visible_end {
+                return None;
+            }
+            let vis_row = menu.selected_index - visible_start;
+            let y_v = base_y_v + vis_row as f32 * step_y_v;
+            let row_cy = y_v - 224.0 + 12.0;
+
+            let (label, val) = menu.item_display_cow(menu.selected_index)?;
+            let raw_label = menu
+                .item_display(menu.selected_index)
+                .map(|(l, _)| l)
+                .unwrap_or(label.as_ref());
+            let opt_msgs = menu.localized_messages.as_deref();
+            let val = if menu.active_tab == OptionsTab::Mods {
+                val
+            } else {
+                localized_strings::localize_value(opt_msgs, raw_label, val)
+            };
+
+            let is_slider = (menu.active_tab == OptionsTab::Audio
+                || menu.active_tab == OptionsTab::Root)
+                && matches!(
+                    raw_label,
+                    "BGM Volume" | "SFX Volume" | "Master Volume" | "Dialogue Volume"
+                );
+            if !is_slider && !is_row_adjustable(menu, raw_label, val.as_ref()) {
+                return None;
+            }
+
+            let right_tip_cx = if is_slider {
+                ALLOW_R_SLIDER_CENTERED_X
+            } else {
+                let has_mods_buttons = menu.active_tab == OptionsTab::Mods && !menu.mods.is_empty();
+                let has_scrollbar = item_count > max_visible_rows;
+                let val_left_x = (x_offset + 270.0 * scale_x).round() as usize;
+                let val_right_v = if has_mods_buttons {
+                    408.0 - VALUE_RIGHT_MARGIN_V
+                } else {
+                    468.0 - VALUE_RIGHT_MARGIN_V
+                };
+                let val_right_x = (x_offset + val_right_v * scale_x).round() as usize;
+                let max_val_w = val_right_x.saturating_sub(val_left_x);
+                let max_arrow_r_cx = if has_mods_buttons {
+                    408.0 - 4.0 - 256.0
+                } else if has_scrollbar {
+                    468.0 - 4.0 - 256.0
+                } else {
+                    ALLOW_R_MAX_CENTERED_X
+                };
+                let font_size = (22.5 * scale_y).round().max(14.0) as usize;
+                let min_val_font_size = (14.0 * scale_y).round().max(11.0) as usize;
+                let val_font_size =
+                    fit_value_font_size(font, &val, font_size, min_val_font_size, max_val_w);
+                let val_w_v = font.text_width(&val, val_font_size) as f32 / scale_x.max(0.01);
+                let val_end_cx = (270.0 - 256.0) + val_w_v;
+                (val_end_cx + ARROW_VALUE_GAP_V + ARROW_WIDTH_V)
+                    .clamp(ALLOW_R_MIN_CENTERED_X, max_arrow_r_cx)
+            };
+
+            let left = make_arrow(
+                ArrowDir::Left,
+                ALLOW_L_CENTERED_X,
+                row_cy - 11.5,
+                ARROW_WIDTH_V,
+                23.0,
+            );
+            let right = make_arrow(
+                ArrowDir::Right,
+                right_tip_cx - ARROW_WIDTH_V,
+                row_cy - 11.5,
+                ARROW_WIDTH_V,
+                23.0,
+            );
+            Some([left, right])
+        }
+        OptionsSubScreen::HdrCalibrationWizard
+        | OptionsSubScreen::ControllerConfig
+        | OptionsSubScreen::CreditsAttribution
+        | OptionsSubScreen::UnsavedChangesPrompt => None,
+    }
 }
 
 /// Returns `true` if a row with `(tab, raw_label, val)` is a horizontally adjustable option
@@ -262,7 +421,7 @@ pub(super) fn draw_options_rows(
                     is_selected,
                 );
             }
-            if is_selected {
+            if is_selected && layout.draw_arrows {
                 draw_option_row_arrow(
                     rast,
                     ALLOW_L_CENTERED_X,
@@ -292,7 +451,7 @@ pub(super) fn draw_options_rows(
                     row_selected_color,
                     true,
                 );
-                if is_row_adjustable(menu, raw_label, val.as_ref()) {
+                if layout.draw_arrows && is_row_adjustable(menu, raw_label, val.as_ref()) {
                     let val_w_v = font.text_width(&val, val_font_size) as f32 / scale_x.max(0.01);
                     let val_end_cx = (270.0 - 256.0) + val_w_v;
                     let right_tip_cx = (val_end_cx + ARROW_VALUE_GAP_V + ARROW_WIDTH_V)

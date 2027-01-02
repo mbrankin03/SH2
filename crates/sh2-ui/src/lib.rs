@@ -93,7 +93,9 @@ pub use mes::{
     YES_NO_YES_CENTER_X,
 };
 pub use options::{
-    draw_options_screen, options_render_fingerprint, ModUiEntry, OptionsMenu, OptionsSoundCue,
+    draw_options_screen, draw_options_screen_with_options, draw_options_screen_without_arrows,
+    options_pulsing_arrows, options_render_fingerprint, options_static_render_fingerprint,
+    ModUiEntry, OptionsMenu, OptionsPulsingArrow, OptionsRenderOptions, OptionsSoundCue,
     OptionsSubScreen, OptionsTab,
 };
 pub use pause::{

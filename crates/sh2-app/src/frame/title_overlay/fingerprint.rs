@@ -76,7 +76,7 @@ pub(super) fn compute_title_overlay_fingerprint(
         }
         TitlePhase::OptionsMenu => {
             let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x5449_544C_454F_5054);
-            h.write_u64(sh2_ui::options_render_fingerprint(
+            h.write_u64(sh2_ui::options_static_render_fingerprint(
                 inp.options_menu,
                 inp.rast_vp,
             ));
@@ -192,5 +192,31 @@ mod tests {
         sm.ui_layout_mode = sh2_ui::layout::UiAspectLayoutMode::ResponsiveWidescreen;
         let fp_wide = compute_title_overlay_fingerprint(&make_input(&sm, &opts, true));
         assert_ne!(fp_e2, fp_wide);
+    }
+
+    #[test]
+    fn sh2_530_options_overlay_fingerprint_is_zero_upload_across_arrow_pulse() {
+        let mut sm = sh2_ui::menu::TitleStateMachine::new();
+        sm.phase = TitlePhase::OptionsMenu;
+        let mut opts = sh2_ui::OptionsMenu::new(sh2_core::config::AppConfig::default());
+        opts.active_tab = sh2_ui::OptionsTab::Video;
+        opts.selected_index = 2;
+
+        let fp0 = compute_title_overlay_fingerprint(&make_input(&sm, &opts, true));
+        assert!(fp0.is_some());
+        for f in 1..40 {
+            opts.anim_frame = f;
+            assert_eq!(
+                compute_title_overlay_fingerprint(&make_input(&sm, &opts, true)),
+                fp0,
+                "OptionsMenu title overlay fingerprint must stay invariant at anim_frame={f}"
+            );
+        }
+        opts.selected_index = 3;
+        assert_ne!(
+            compute_title_overlay_fingerprint(&make_input(&sm, &opts, true)),
+            fp0,
+            "OptionsMenu title overlay fingerprint must invalidate on cursor move"
+        );
     }
 }

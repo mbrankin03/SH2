@@ -2,6 +2,7 @@
 
 mod fingerprint;
 mod gpu_layers;
+mod options_arrows_gpu;
 
 use crate::state::AppState;
 use fingerprint::{compute_title_overlay_fingerprint, TitleOverlayFingerprintInput};
@@ -9,6 +10,7 @@ pub(crate) use gpu_layers::{
     render_pulsing_title_logo_gpu, render_software_cursor_gpu, SoftwareCursorGpuSurface,
     TitleLogoGpuSurface,
 };
+pub(crate) use options_arrows_gpu::{render_options_arrows_gpu, OptionsArrowsGpuSurface};
 use sh2_ui::menu::TitlePhase;
 
 pub(super) fn render_title_menu_overlay(
@@ -270,7 +272,7 @@ pub(super) fn render_title_menu_overlay(
                     );
                 }
                 TitlePhase::OptionsMenu => {
-                    sh2_ui::draw_options_screen(
+                    sh2_ui::draw_options_screen_without_arrows(
                         &state.menu_ctrl.options_menu,
                         font,
                         &mut state.inventory_rasterizer,
@@ -332,6 +334,9 @@ pub(super) fn render_title_menu_overlay(
         }
 
         state.present_inventory_overlay_in_viewport(encoder, surface_view, ui_vp, needs_redraw);
+        if phase == TitlePhase::OptionsMenu {
+            render_options_arrows_gpu(state, encoder, surface_view, ui_vp);
+        }
         render_software_cursor_gpu(state, encoder, surface_view, cursor_pos);
         let fade = state.menu_ctrl.title_sm.fade_alpha.clamp(0.0, 1.0);
         if fade < 0.999 && (phase != TitlePhase::TransitionToGame || is_new_game_fade_out) {

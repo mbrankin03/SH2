@@ -9,31 +9,71 @@ mod rows;
 
 use super::localized_strings;
 use super::subscreens::{
-    draw_brightness_subscreen, draw_controller_config_subscreen, glyph_prompt_labels,
+    draw_brightness_subscreen_with_arrows, draw_controller_config_subscreen, glyph_prompt_labels,
     viewport_512_448, OptionsSubScreen,
 };
 use super::unsaved_prompt::draw_unsaved_changes_prompt;
 use super::{OptionsMenu, OptionsTab};
 use crate::atlas_font::{AtlasFont, Sh2TextColor};
 use crate::font::TextRasterizer;
-pub use fingerprint::options_render_fingerprint;
+pub use fingerprint::{options_render_fingerprint, options_static_render_fingerprint};
 pub(crate) use help_text::option_help_text;
 use primitives::draw_look_cur_bar;
 pub use primitives::draw_polygon;
 pub(crate) use rows::fit_value_font_size;
 #[cfg(test)]
 pub(crate) use rows::VALUE_RIGHT_MARGIN_V;
-use rows::{draw_options_rows, RowLayout};
+use rows::{draw_options_rows, options_tab_row_metrics, RowLayout};
+pub use rows::{options_pulsing_arrows, OptionsPulsingArrow};
+
+/// Controls optional dynamic sub-layers when rasterizing the Options screen (`SH2-530`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OptionsRenderOptions {
+    /// When `true` (default), rasterizes pulsing `allow_l`/`allow_r` arrows on the CPU.
+    /// Set to `false` when compositing pulsing arrows on the GPU for zero-upload steady state.
+    pub draw_arrows: bool,
+}
+
+impl Default for OptionsRenderOptions {
+    fn default() -> Self {
+        Self { draw_arrows: true }
+    }
+}
 
 /// Draws the authentic options screen matching PS2 `Item/otn_option.c` (`look_board` `0x002171a0`,
 /// `option_font` `0x0021a320`, `look_cur` `0x002184e0`, `look_bgm`/`look_se` `0x002159d0`/`0x00216500`,
 /// `allow_l`/`allow_r` `0x002196c0`/`0x00219bd0`) and dispatches active PS2 subscreens (`bright_main`,
 /// `config_main`).
-#[allow(clippy::excessive_precision)]
 pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut TextRasterizer) {
+    draw_options_screen_with_options(menu, font, rast, OptionsRenderOptions::default());
+}
+
+/// Draws the static Options screen layer without CPU-rasterized pulsing `allow_l`/`allow_r`
+/// arrows so callers can composite arrows on the GPU (`SH2-530`).
+pub fn draw_options_screen_without_arrows(
+    menu: &OptionsMenu,
+    font: &AtlasFont,
+    rast: &mut TextRasterizer,
+) {
+    draw_options_screen_with_options(
+        menu,
+        font,
+        rast,
+        OptionsRenderOptions { draw_arrows: false },
+    );
+}
+
+/// Draws the Options screen with configurable dynamic sub-layers (`SH2-530`).
+#[allow(clippy::excessive_precision)]
+pub fn draw_options_screen_with_options(
+    menu: &OptionsMenu,
+    font: &AtlasFont,
+    rast: &mut TextRasterizer,
+    opts: OptionsRenderOptions,
+) {
     match menu.sub_screen {
         OptionsSubScreen::BrightnessCalibration => {
-            draw_brightness_subscreen(menu, font, rast);
+            draw_brightness_subscreen_with_arrows(menu, font, rast, opts.draw_arrows);
             return;
         }
         OptionsSubScreen::HdrCalibrationWizard => {
@@ -136,11 +176,7 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
     // `option_font` (`0x0021a320`): PS2 baseline `y = 100` (`0x64`), pitch `27` (`0x1b`) in 512×448.
     // Cap visible rows to 10 (`scroll_offset..scroll_offset+10`) so rows never overflow past `y = 379`.
     let item_count = menu.item_count();
-    let (max_visible_rows, base_y_v, step_y_v) = if menu.active_tab == OptionsTab::Root {
-        (11usize, 74.0f32, 25.0f32)
-    } else {
-        (10usize, 81.0f32, 27.0f32)
-    };
+    let (max_visible_rows, base_y_v, step_y_v) = options_tab_row_metrics(menu.active_tab);
     let visible_start = menu.scroll_offset.min(item_count.saturating_sub(1));
     let visible_end = (visible_start + max_visible_rows).min(item_count);
     let visible_sel_row = menu.selected_index.saturating_sub(visible_start);
@@ -172,6 +208,7 @@ pub fn draw_options_screen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut Text
         visible_start,
         visible_end,
         has_scrollbar,
+        draw_arrows: opts.draw_arrows,
     };
     draw_options_rows(menu, font, rast, &layout);
 

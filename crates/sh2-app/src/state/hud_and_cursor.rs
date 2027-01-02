@@ -385,6 +385,7 @@ impl AppState {
         self.ingame_menus.invalidate_gpu_backdrops();
         self.title_logo_gpu = None;
         self.software_cursor_gpu = None;
+        self.options_arrows_gpu = None;
         self.blit_bind_group = self
             .render_ctx
             .create_present_blit_bind_group(&self.blitter);

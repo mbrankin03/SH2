@@ -23,7 +23,11 @@ pub use hdr_wizard::{
 pub use hdr_wizard_input::{
     handle_hdr_wizard_mouse_click, handle_hdr_wizard_mouse_move, hit_test_hdr_wizard_row,
 };
-pub use render::{draw_options_screen, draw_polygon, options_render_fingerprint};
+pub use render::{
+    draw_options_screen, draw_options_screen_with_options, draw_options_screen_without_arrows,
+    draw_polygon, options_pulsing_arrows, options_render_fingerprint,
+    options_static_render_fingerprint, OptionsPulsingArrow, OptionsRenderOptions,
+};
 pub use subscreens::{
     arrow_pulse_alpha, draw_brightness_subscreen, draw_controller_config_subscreen,
     draw_option_arrow, format_ps2_button_mask, format_ps2_button_mask_for_style,
@@ -180,6 +184,9 @@ pub struct OptionsMenu {
     pub config_preset_col: usize,
     /// Frame counter driving pulsing `allow_u/d/l/r` arrows (`frame % 40`).
     pub anim_frame: u32,
+    /// Sub-frame 60 Hz accumulator for [`Self::tick`] (`SLUS_202.28` `option_main` `0x002108c0`,
+    /// `Item/otn_option.c:50-51`, `shGetDF()`).
+    anim_accum: f32,
     /// Discovered mods in `mods/` displayed in the `MOD MANAGER` tab (`SH2-29`).
     pub mods: Vec<ModUiEntry>,
     /// `true` when an external SH2:EE (`sh2e/`) installation was detected on disk (`SH2-256`).
@@ -224,6 +231,7 @@ impl OptionsMenu {
             config_row: 0,
             config_preset_col: 1,
             anim_frame: 0,
+            anim_accum: 0.0,
             mods: Vec::new(),
             sh2ee_installed: true,
             sh2ee_credits_bik_present: false,
@@ -326,9 +334,22 @@ impl OptionsMenu {
         OptionsSoundCue::None
     }
 
-    /// Advances the options animation frame counter (for pulsing `allow_u/d/l/r` arrows).
+    /// Advances the options animation frame counter by one 60 Hz tick (for pulsing `allow_u/d/l/r`
+    /// arrows in deterministic unit tests).
     pub fn tick_frame(&mut self) {
         self.anim_frame = self.anim_frame.wrapping_add(1);
+    }
+
+    /// Advances `anim_frame` at the authentic PS2 60 Hz rate (`SLUS_202.28` `option_main`
+    /// `0x002108c0`, `Item/otn_option.c:50-51`, `_DAT_011b6a7c += (float)shGetDF()`) so the
+    /// 40-frame `allow_l`/`allow_r` pulse runs at 1.5 Hz regardless of host display refresh rate.
+    pub fn tick(&mut self, dt_sec: f32) {
+        self.anim_accum += dt_sec.clamp(0.0, 0.1) * 60.0;
+        let steps = self.anim_accum.floor() as u32;
+        if steps > 0 {
+            self.anim_accum -= steps as f32;
+            self.anim_frame = self.anim_frame.wrapping_add(steps);
+        }
     }
 
     /// Opens a PS2 Options subscreen (`bright_main`, `config_main`, or `position_main`).

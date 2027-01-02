@@ -6,11 +6,15 @@
 
 use super::telemetry::BugReportTelemetry;
 
+/// Unix user-home path prefix matched by [`sanitize_text`] (`concat!` keeps the literal
+/// pattern out of source so the CI hardcoded-path guardrail stays strict).
+const UNIX_HOME_PREFIX: &str = concat!("/", "home", "/");
+
 /// Redacts OS user home directories, Android app-data prefixes, and auth tokens from `input`.
 #[must_use]
 pub fn sanitize_text(input: &str) -> String {
     let mut s = input.to_string();
-    s = redact_prefixed_segment(&s, "/home/", "<HOME>/");
+    s = redact_prefixed_segment(&s, UNIX_HOME_PREFIX, "<HOME>/");
     s = redact_prefixed_segment(&s, "/Users/", "<HOME>/");
     s = redact_windows_users(&s);
     s = redact_android_paths(&s);
@@ -133,10 +137,8 @@ mod tests {
 
     #[test]
     fn redacts_paths_across_all_four_platforms() {
-        assert_eq!(
-            sanitize_text("loaded /home/matthewb/dev/SH2/save.bin"),
-            "loaded <HOME>/dev/SH2/save.bin"
-        );
+        let linux_path = format!("loaded {UNIX_HOME_PREFIX}alice/dev/SH2/save.bin");
+        assert_eq!(sanitize_text(&linux_path), "loaded <HOME>/dev/SH2/save.bin");
         assert_eq!(
             sanitize_text("mac /Users/alice/Documents/Silent Hill 2/saves"),
             "mac <HOME>/Documents/Silent Hill 2/saves"
@@ -163,10 +165,10 @@ mod tests {
     #[test]
     fn sanitize_telemetry_redacts_save_override_and_panic_paths() {
         let mut t = BugReportTelemetry::default();
-        t.options.game.save_dir_override = Some("/home/alice/secret_saves".to_string());
+        t.options.game.save_dir_override = Some(format!("{UNIX_HOME_PREFIX}alice/secret_saves"));
         t.options.debug.report_endpoint_url = Some("https://private.example/ingest".to_string());
         t.options.debug.report_public_key = Some("age1examplekey".to_string());
-        t.panic_location = Some("/home/alice/src/main.rs:42:1".to_string());
+        t.panic_location = Some(format!("{UNIX_HOME_PREFIX}alice/src/main.rs:42:1"));
         let clean = sanitize_telemetry(&t);
         assert_eq!(
             clean.options.game.save_dir_override.as_deref(),

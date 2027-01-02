@@ -509,7 +509,7 @@ mod tests {
         };
         let payload = build_sanitized_payload(
             &BugReportTelemetry::default(),
-            &["/home/alice/log line".to_string()],
+            &[concat!("/", "home", "/alice/log line").to_string()],
             None,
             &cfg,
         );

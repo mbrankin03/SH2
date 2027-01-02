@@ -21,68 +21,91 @@ pub fn draw_polygon(
         .min(rast.height as i32 - 1) as usize;
 
     if let Some(fill_color) = fill {
-        const STACK_NODE_CAP: usize = 16;
-        let n = points.len();
-        let mut nodes_stack = [0.0f32; STACK_NODE_CAP];
-        let mut nodes_heap = if n > STACK_NODE_CAP {
-            Vec::with_capacity(n)
-        } else {
-            Vec::new()
-        };
+        let src_a = fill_color[3] as u32;
+        if src_a > 0 && rast.width > 0 && rast.height > 0 {
+            let inv_a = 255 - src_a;
+            let src_r = fill_color[0] as u32 * src_a;
+            let src_g = fill_color[1] as u32 * src_a;
+            let src_b = fill_color[2] as u32 * src_a;
+            let row_stride = rast.width * 4;
 
-        for y in min_y..=max_y {
-            let py = y as f32 + 0.5;
-            let nodes: &mut [f32] = if n <= STACK_NODE_CAP {
-                let mut count = 0usize;
-                for i in 0..n {
-                    let j = (i + 1) % n;
-                    let (x0, y0) = (points[i].0 as f32, points[i].1 as f32);
-                    let (x1, y1) = (points[j].0 as f32, points[j].1 as f32);
-
-                    if (y0 < py && y1 >= py) || (y1 < py && y0 >= py) {
-                        nodes_stack[count] = x0 + (py - y0) / (y1 - y0) * (x1 - x0);
-                        count += 1;
-                    }
-                }
-                &mut nodes_stack[..count]
+            // `native-upgrade` stack scratch capacity for scanline edge intersections:
+            // covers all Options UI polygons (3-vertex arrows, 4-vertex quads, 8-vertex octagons)
+            // without per-row heap allocation; larger polygons spill to `nodes_heap`.
+            const STACK_NODE_CAP: usize = 16;
+            let n = points.len();
+            let mut nodes_stack = [0.0f32; STACK_NODE_CAP];
+            let mut nodes_heap = if n > STACK_NODE_CAP {
+                Vec::with_capacity(n)
             } else {
-                nodes_heap.clear();
-                for i in 0..n {
-                    let j = (i + 1) % n;
-                    let (x0, y0) = (points[i].0 as f32, points[i].1 as f32);
-                    let (x1, y1) = (points[j].0 as f32, points[j].1 as f32);
-
-                    if (y0 < py && y1 >= py) || (y1 < py && y0 >= py) {
-                        let intersect_x = x0 + (py - y0) / (y1 - y0) * (x1 - x0);
-                        nodes_heap.push(intersect_x);
-                    }
-                }
-                nodes_heap.as_mut_slice()
+                Vec::new()
             };
-            nodes.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-            for chunk in nodes.chunks(2) {
-                if chunk.len() == 2 {
-                    let start_x = chunk[0].round().max(0.0) as usize;
-                    let end_x = (chunk[1].round() as usize).min(rast.width - 1);
-                    for x in start_x..=end_x {
-                        let idx = (y * rast.width + x) * 4;
-                        let s_a = fill_color[3] as f32 / 255.0;
-                        let d_a = rast.pixels[idx + 3] as f32 / 255.0;
-                        let out_a = s_a + d_a * (1.0 - s_a);
-                        if out_a > 0.0 {
-                            let r = (fill_color[0] as f32 * s_a
-                                + rast.pixels[idx] as f32 * d_a * (1.0 - s_a))
-                                / out_a;
-                            let g = (fill_color[1] as f32 * s_a
-                                + rast.pixels[idx + 1] as f32 * d_a * (1.0 - s_a))
-                                / out_a;
-                            let b = (fill_color[2] as f32 * s_a
-                                + rast.pixels[idx + 2] as f32 * d_a * (1.0 - s_a))
-                                / out_a;
-                            rast.pixels[idx] = r.clamp(0.0, 255.0) as u8;
-                            rast.pixels[idx + 1] = g.clamp(0.0, 255.0) as u8;
-                            rast.pixels[idx + 2] = b.clamp(0.0, 255.0) as u8;
-                            rast.pixels[idx + 3] = (out_a * 255.0).clamp(0.0, 255.0) as u8;
+
+            for y in min_y..=max_y {
+                let py = y as f32 + 0.5;
+                let nodes: &mut [f32] = if n <= STACK_NODE_CAP {
+                    let mut count = 0usize;
+                    for i in 0..n {
+                        let j = (i + 1) % n;
+                        let (x0, y0) = (points[i].0 as f32, points[i].1 as f32);
+                        let (x1, y1) = (points[j].0 as f32, points[j].1 as f32);
+
+                        if (y0 < py && y1 >= py) || (y1 < py && y0 >= py) {
+                            nodes_stack[count] = x0 + (py - y0) / (y1 - y0) * (x1 - x0);
+                            count += 1;
+                        }
+                    }
+                    &mut nodes_stack[..count]
+                } else {
+                    nodes_heap.clear();
+                    for i in 0..n {
+                        let j = (i + 1) % n;
+                        let (x0, y0) = (points[i].0 as f32, points[i].1 as f32);
+                        let (x1, y1) = (points[j].0 as f32, points[j].1 as f32);
+
+                        if (y0 < py && y1 >= py) || (y1 < py && y0 >= py) {
+                            let intersect_x = x0 + (py - y0) / (y1 - y0) * (x1 - x0);
+                            nodes_heap.push(intersect_x);
+                        }
+                    }
+                    nodes_heap.as_mut_slice()
+                };
+                nodes.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                let row_base = y * row_stride;
+                for chunk in nodes.chunks(2) {
+                    if chunk.len() == 2 && chunk[1] >= 0.0 {
+                        let start_x = chunk[0].round().max(0.0) as usize;
+                        let end_x = (chunk[1].round() as usize).min(rast.width - 1);
+                        if start_x > end_x {
+                            continue;
+                        }
+                        let span_start = row_base + start_x * 4;
+                        let span_end = row_base + (end_x + 1) * 4;
+                        if src_a == 255 {
+                            for px in rast.pixels[span_start..span_end].as_chunks_mut::<4>().0 {
+                                *px = fill_color;
+                            }
+                        } else {
+                            // Fast path (`SH2-530`): direct 4-byte copy on transparent pixels
+                            // (`dst_a == 0`, hitting 100% of ~4.48M chamfered panel pixels after
+                            // `clear()`) + integer Porter-Duff over non-empty pixels (matching
+                            // `TextRasterizer::fill_rect`, eliminating 5 `f32` divisions/pixel).
+                            for px in rast.pixels[span_start..span_end].as_chunks_mut::<4>().0 {
+                                let dst_a = px[3] as u32;
+                                if dst_a == 0 {
+                                    *px = fill_color;
+                                } else {
+                                    let dst_weight = (dst_a * inv_a) / 255;
+                                    let out_a = (src_a + dst_weight).clamp(1, 255);
+                                    px[0] = ((src_r + px[0] as u32 * dst_weight) / out_a).min(255)
+                                        as u8;
+                                    px[1] = ((src_g + px[1] as u32 * dst_weight) / out_a).min(255)
+                                        as u8;
+                                    px[2] = ((src_b + px[2] as u32 * dst_weight) / out_a).min(255)
+                                        as u8;
+                                    px[3] = out_a as u8;
+                                }
+                            }
                         }
                     }
                 }
@@ -206,26 +229,51 @@ pub(super) fn draw_volume_block(
     let bevel_br = [0x40, 0x40, 0x40, a];
     let inner_fill = [0x80, 0x80, 0x80, a];
 
-    for dy in 0..h {
-        let py = y + dy;
-        if py < 0 || py >= rast.height as i32 {
-            continue;
-        }
-        for dx in 0..w {
-            let px = x + dx;
-            if px < 0 || px >= rast.width as i32 {
-                continue;
+    // Clip signed rect `(rx, ry, rw, rh)` to rasterizer bounds and fill via row-slice `fill_rect`
+    // (`SH2-530`), avoiding per-pixel `blend_pixel` loops while keeping 5 non-overlapping regions
+    // (zero double-blending when `a == 128`).
+    let fill_clipped =
+        |rast: &mut TextRasterizer, rx: i32, ry: i32, rw: i32, rh: i32, c: [u8; 4]| {
+            if rw <= 0 || rh <= 0 {
+                return;
             }
-            let c = if dx < bx || dy < by {
-                bevel_tl
-            } else if dx >= w - bx || dy >= h - by {
-                bevel_br
-            } else {
-                inner_fill
-            };
-            rast.blend_pixel(px as usize, py as usize, c);
-        }
-    }
+            let x0 = rx.max(0);
+            let y0 = ry.max(0);
+            let x1 = (rx + rw).min(rast.width as i32);
+            let y1 = (ry + rh).min(rast.height as i32);
+            if x0 < x1 && y0 < y1 {
+                rast.fill_rect(
+                    x0 as usize,
+                    y0 as usize,
+                    (x1 - x0) as usize,
+                    (y1 - y0) as usize,
+                    c,
+                );
+            }
+        };
+
+    let bx_eff = bx.min(w / 2);
+    let by_eff = by.min(h / 2);
+    let mid_w = w - 2 * bx_eff;
+    let mid_h = h - 2 * by_eff;
+
+    // Top bevel: `[0..w, 0..by]`
+    fill_clipped(rast, x, y, w, by_eff, bevel_tl);
+    // Left bevel below top: `[0..bx, by..h]`
+    fill_clipped(rast, x, y + by_eff, bx_eff, h - by_eff, bevel_tl);
+    // Right bevel below top: `[w - bx..w, by..h]`
+    fill_clipped(
+        rast,
+        x + w - bx_eff,
+        y + by_eff,
+        bx_eff,
+        h - by_eff,
+        bevel_br,
+    );
+    // Bottom bevel between left & right: `[bx..w - bx, h - by..h]`
+    fill_clipped(rast, x + bx_eff, y + h - by_eff, mid_w, by_eff, bevel_br);
+    // Inner face: `[bx..w - bx, by..h - by]`
+    fill_clipped(rast, x + bx_eff, y + by_eff, mid_w, mid_h, inner_fill);
 }
 
 /// Draws the PS2 dark gradient row selection highlight bar (`look_cur` `0x002184e0`):

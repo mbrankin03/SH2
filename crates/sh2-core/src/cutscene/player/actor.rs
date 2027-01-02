@@ -189,6 +189,27 @@ pub(super) fn build_cutscene_actors(
             // is absent from `gekijou_a` and starts at frame `0` (`sh2pc.exe` `0x008bbb64 = 0x24c64`,
             // `0x008bbf9c = 0x253ac`, `0x008bacd4 = 0x0`, `SH2-536`).
             560u16
+        } else if info.dds_path.ends_with("killer_edi_2.dds")
+            && clean_actor.eq_ignore_ascii_case("b_d06_pos")
+        {
+            // `#73 killer_edi_2` (`SH2-523`): `data/demo/killer_edi/b_d06.anm` (2,948f) concatenates
+            // `killer_edi.dds` (2,872f) + `killer_edi_2.dds` (76f). Retail `sh2pc.exe` `0x008cd210`
+            // `aid = 0x27ba`, `FUN_0053bbd0` (`DAT_008badf8 = 0x002d1c` -> frame 2872).
+            2872u16
+        } else if info.dds_path.ends_with("killer_edi_4.dds")
+            && (clean_actor.eq_ignore_ascii_case("b_d10_pos")
+                || clean_actor.eq_ignore_ascii_case("hhh_edi_pos")
+                || clean_actor.eq_ignore_ascii_case("i_colt_pos"))
+        {
+            // `#75 killer_edi_4` (`SH2-523`): `data/demo/killer_edi_e/{b_d10.anm, hhh_edi.{anm,cls}, i_colt.anm}`
+            // concatenate `#74 killer_edi_3` (2,570f = 670+779+470+651) followed by `#75 killer_edi_4`
+            // (1,482f = 211+1271). Retail `sh2pc.exe` `0x008cd3e8`:
+            // - `b_d10_pos` (`aid 0x27f2`, `DAT_008baed8 = 0x0028fc` -> f2570)
+            // - `hhh_edi_pos` (`aid 0x11ae`, `ModelLoadInfo 0x008cd328`/`0x008cd460`,
+            //   `.cls` `DAT_008bb8e0 = 0x000578` -> f2570, `.anm` `DAT_008bb870 = 0x01f990` -> f2572 = 2570+2)
+            // - `i_colt_pos` (`aid 0x27ca`, `DAT_008bae38 = 0x00342c` -> f2572 = 2570+2)
+            // (`hhh_jms_pos` uses `data/demo/killer_edi_i/hhh_jms.{anm,cls}` starting at f0.)
+            2570u16
         } else {
             0u16
         };
@@ -212,9 +233,31 @@ pub(super) fn build_cutscene_actors(
                 72u16
             } else if info.dds_path.contains("/bp_edi_2/") {
                 71u16
+            } else if info.dds_path.contains("/killer_edi_e/") {
+                // `#74 killer_edi_3` & `#75 killer_edi_4` (`SH2-523`): `data/demo/killer_edi_e/hhh_edi.anm`
+                // (4,054f) prepends a 2-frame base clip absent from `hhh_edi.cls` (4,052f).
+                // Retail `sh2pc.exe` `FUN_00540970`: `aid 0x11aa` `DAT_008bb860 = 0x000658` (f2) vs
+                // `.cls` `DAT_008bb8d0 = 0x0` (f0); `aid 0x11ae` `DAT_008bb870 = 0x01f990` (f2572) vs
+                // `.cls` `DAT_008bb8e0 = 0x000578` (f2570).
+                2u16
             } else {
                 0u16
             }
+        } else if clean_actor.eq_ignore_ascii_case("lll_edi_pos")
+            && info.dds_path.ends_with("killer_edi_2.dds")
+        {
+            // `#73 killer_edi_2` (`SH2-523`): `data/demo/killer_edi_d/lll_edi.anm` (513f) prepends
+            // 437 gameplay/defeat frames before the 76-frame escape clip (`[437..513)`).
+            // Retail `sh2pc.exe` `0x008cd210` `aid = 0x1a91`, `FUN_0053c360` (`DAT_008bb010 = 0x030394` -> f437).
+            437u16
+        } else if clean_actor.eq_ignore_ascii_case("i_colt_pos")
+            && info.dds_path.contains("/killer_edi_e/")
+        {
+            // `#74 killer_edi_3` & `#75 killer_edi_4` (`SH2-523`): `data/demo/killer_edi_e/i_colt.anm`
+            // (4,054f) prepends a 2-frame base clip before `#74` (2,570f) + `#75` (1,482f).
+            // Retail `sh2pc.exe` `FUN_0053bbd0`: `aid 0x27c6` `DAT_008bae28 = 0x00002c` (f2);
+            // `aid 0x27ca` `DAT_008bae38 = 0x00342c` (f2572 = 2570 + 2).
+            2u16
         } else if clean_actor.eq_ignore_ascii_case("b_piz_pos")
             && info.dds_path.contains("/bp_edi_2/")
         {

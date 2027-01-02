@@ -37,6 +37,14 @@ pub fn find_drama_demo_anim_info(actor_name: &str) -> Option<&'static DramaDemoA
 /// For example, in `"data/demo/haka_agl/haka_agl.dds"`:
 /// - `"hhh_jms_pos"` -> `("data/demo/haka_agl/hhh_jms.anm", Some("data/demo/haka_agl/hhh_jms.cls"))`
 /// - `"agl_pos"` -> `("data/demo/haka_agl/agl.anm", Some("data/demo/haka_agl/agl.cls"))`
+///
+/// Cross-directory retail `File_Def` overrides verified against `sh2pc.exe` Stage 37 `ModelLoadInfo`
+/// (matching `SLUS_202.28` 1:1):
+/// - `#73 killer_edi_2` (`data/demo/killer_edi/killer_edi_2.dds`), `"lll_edi_pos"`:
+///   `data/demo/killer_edi_d/lll_edi.anm` (`File_Def 0x007db9b4`, `ModelLoadInfo 0x008cd120`).
+/// - `#75 killer_edi_4` (`data/demo/killer_edi_e/killer_edi_4.dds`), `"hhh_jms_pos"`:
+///   `data/demo/killer_edi_i/hhh_jms.{anm,cls}` (`File_Def 0x007d55e4`/`0x007d55f4`,
+///   `ModelLoadInfo 0x008cd364`/`0x008cd36c`).
 pub fn derive_demo_actor_anm_and_cls_paths(
     dds_rel_path: &str,
     actor_name: &str,
@@ -55,6 +63,18 @@ pub fn derive_demo_actor_anm_and_cls_paths(
         .strip_suffix("_1")
         .or_else(|| stem_raw.strip_suffix("_2"))
         .unwrap_or(stem_raw);
+
+    // Cross-directory retail `File_Def` routes for Stage 37 Eddie Meat Locker DramaDemos (`SH2-523`).
+    if dds_rel_path.ends_with("killer_edi_2.dds") && file_stem.eq_ignore_ascii_case("lll_edi") {
+        return ("data/demo/killer_edi_d/lll_edi.anm".to_string(), None);
+    }
+    if dds_rel_path.ends_with("killer_edi_4.dds") && file_stem.eq_ignore_ascii_case("hhh_jms") {
+        return (
+            "data/demo/killer_edi_i/hhh_jms.anm".to_string(),
+            Some("data/demo/killer_edi_i/hhh_jms.cls".to_string()),
+        );
+    }
+
     let anm_path = format!("{dir}/{file_stem}.anm");
     let has_cls = matches!(
         file_stem,

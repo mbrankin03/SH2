@@ -29,6 +29,9 @@ pub fn draw_polygon(
             let src_b = fill_color[2] as u32 * src_a;
             let row_stride = rast.width * 4;
 
+            // `native-upgrade` stack scratch capacity for scanline edge intersections:
+            // covers all Options UI polygons (3-vertex arrows, 4-vertex quads, 8-vertex octagons)
+            // without per-row heap allocation; larger polygons spill to `nodes_heap`.
             const STACK_NODE_CAP: usize = 16;
             let n = points.len();
             let mut nodes_stack = [0.0f32; STACK_NODE_CAP];

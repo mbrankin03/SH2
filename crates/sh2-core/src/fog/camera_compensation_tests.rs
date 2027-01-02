@@ -45,7 +45,7 @@ fn classic_ps2_rail_zero_shift_is_bit_identical() {
 
 #[test]
 fn ca12_playtest_golden_vector_parity_across_rail_ots_fps() {
-    // Exact playtest telemetry from `/home/matthewb/dev/SH2/reports/2026-12-15/` (`ca12`, zone 7):
+    // Exact playtest telemetry from `reports/2026-12-15/` (`ca12`, zone 7):
     // `fog_near = 3000.0 mm`, `fog_far = 5500.0 mm` (`sh2gfw_Set_DepthFog` `0x00175df0`).
     let fog_near = 3000.0_f32;
     let fog_far = 5500.0_f32;

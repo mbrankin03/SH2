@@ -111,6 +111,7 @@ pub struct ForestPondWaterPipeline {
     pub index_count: u32,
     pub grid_nx: usize,
     pub grid_nz: usize,
+    needs_refraction: std::sync::atomic::AtomicBool,
 }
 
 impl ForestPondWaterPipeline {
@@ -370,6 +371,7 @@ impl ForestPondWaterPipeline {
             index_count: indices.len() as u32,
             grid_nx,
             grid_nz,
+            needs_refraction: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -454,7 +456,19 @@ impl ForestPondWaterPipeline {
 
     /// Uploads updated [`ForestWaterUniforms`] to the GPU.
     pub fn update_uniforms(&self, queue: &wgpu::Queue, uniforms: &ForestWaterUniforms) {
+        self.needs_refraction.store(
+            uniforms.enhance_params[0] > 0.0,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(uniforms));
+    }
+
+    /// Returns `true` when the last uploaded uniforms require refraction (`enhance_params[0] > 0.0`).
+    #[inline]
+    #[must_use]
+    pub fn needs_refraction(&self) -> bool {
+        self.needs_refraction
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Uploads the wave heightfield (`52×34` for `Water_90` or `35×35` for `Water_80`).

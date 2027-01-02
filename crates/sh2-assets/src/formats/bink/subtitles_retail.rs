@@ -215,21 +215,25 @@ fn read_retail_message_file_for_language(
     root: &Path,
     stem: &str,
     lang_code: char,
+    prefer_sh2ee: bool,
 ) -> Option<Vec<u8>> {
     let en_name = format!("stage_{stem}_msg_e.mes");
     let code = lang_code.to_ascii_lowercase();
+    let dirs: &[&str] = if prefer_sh2ee {
+        &["sh2e/etc/message", "data/etc/message"]
+    } else {
+        &["data/etc/message"]
+    };
     if code != 'e' {
         let loc_name = crate::formats::mes::localize_mes_path(&en_name, code);
-        if let Some(bytes) = ["sh2e/etc/message", "data/etc/message"]
+        if let Some(bytes) = dirs
             .iter()
             .find_map(|dir| std::fs::read(root.join(dir).join(&loc_name)).ok())
         {
             return Some(bytes);
         }
     }
-    // The Enhanced Edition's copy wins when installed (`sh2e/etc/message`), like the game does.
-    ["sh2e/etc/message", "data/etc/message"]
-        .iter()
+    dirs.iter()
         .find_map(|dir| std::fs::read(root.join(dir).join(&en_name)).ok())
 }
 
@@ -239,18 +243,20 @@ pub fn retail_messages_available(root: &Path) -> bool {
 }
 
 /// Builds the retail cues of `movie_id` from the localized `.mes` file for `lang_code`
-/// (`'e'`, `'j'`, `'f'`, `'g'`, `'i'`, `'s'`), falling back cleanly to English (`_e.mes`) if
-/// the localized file or a specific message ID is missing (`SH2-262`).
-pub fn load_retail_subtitles_for_language(
+/// (`'e'`, `'j'`, `'f'`, `'g'`, `'i'`, `'s'`), with explicit `prefer_sh2ee` gating so strict
+/// Vanilla mode never loads `sh2e/etc/message` overrides (`SH2-262`, `SH2-544`).
+pub fn load_retail_subtitles_for_language_with_sh2ee(
     root: &Path,
     movie_id: &str,
     lang_code: char,
+    prefer_sh2ee: bool,
 ) -> Option<Vec<RetailSubtitleCue>> {
     let table = RETAIL_FMV_SUBTITLES.iter().find(|t| t.movie == movie_id)?;
     let msgs = parse_mes_messages(&read_retail_message_file_for_language(
         root,
         table.message_file,
         lang_code,
+        prefer_sh2ee,
     )?);
     let mut en_fallback: Option<Vec<String>> = None;
     let mut cues = Vec::with_capacity(table.frames.len());
@@ -260,9 +266,14 @@ pub fn load_retail_subtitles_for_language(
             Some(t) => t.clone(),
             None if !lang_code.eq_ignore_ascii_case(&'e') => {
                 let fallback = en_fallback.get_or_insert_with(|| {
-                    read_retail_message_file_for_language(root, table.message_file, 'e')
-                        .map(|b| parse_mes_messages(&b))
-                        .unwrap_or_default()
+                    read_retail_message_file_for_language(
+                        root,
+                        table.message_file,
+                        'e',
+                        prefer_sh2ee,
+                    )
+                    .map(|b| parse_mes_messages(&b))
+                    .unwrap_or_default()
                 });
                 fallback.get(idx)?.clone()
             }
@@ -277,23 +288,40 @@ pub fn load_retail_subtitles_for_language(
     Some(cues)
 }
 
+/// Builds the retail cues of `movie_id` from the localized `.mes` file for `lang_code`
+/// (`'e'`, `'j'`, `'f'`, `'g'`, `'i'`, `'s'`), falling back cleanly to English (`_e.mes`) if
+/// the localized file or a specific message ID is missing (`SH2-262`).
+pub fn load_retail_subtitles_for_language(
+    root: &Path,
+    movie_id: &str,
+    lang_code: char,
+) -> Option<Vec<RetailSubtitleCue>> {
+    load_retail_subtitles_for_language_with_sh2ee(root, movie_id, lang_code, true)
+}
+
 /// Builds the English (`_e.mes`) retail cues of `movie_id` from the retail rip at `root`.
 pub fn load_retail_subtitles(root: &Path, movie_id: &str) -> Option<Vec<RetailSubtitleCue>> {
     load_retail_subtitles_for_language(root, movie_id, 'e')
 }
 
-type RetailCueCache = Mutex<Vec<((PathBuf, String, char), Option<Arc<Vec<RetailSubtitleCue>>>)>>;
+type RetailCueCache = Mutex<
+    Vec<(
+        (PathBuf, String, char, bool),
+        Option<Arc<Vec<RetailSubtitleCue>>>,
+    )>,
+>;
 const MAX_RETAIL_CUE_CACHE_ENTRIES: usize = 32;
 
 fn retail_cues_cached(
     root: &Path,
     movie_id: &str,
     lang_code: char,
+    prefer_sh2ee: bool,
 ) -> Option<Arc<Vec<RetailSubtitleCue>>> {
     static CACHE: OnceLock<RetailCueCache> = OnceLock::new();
     let mut entries = CACHE.get_or_init(Default::default).lock().ok()?;
     let code = lang_code.to_ascii_lowercase();
-    let key = (root.to_path_buf(), movie_id.to_string(), code);
+    let key = (root.to_path_buf(), movie_id.to_string(), code, prefer_sh2ee);
 
     if let Some(pos) = entries.iter().position(|(k, _)| k == &key) {
         let entry = entries.remove(pos);
@@ -302,12 +330,36 @@ fn retail_cues_cached(
         return val;
     }
 
-    let loaded = load_retail_subtitles_for_language(root, movie_id, code).map(Arc::new);
+    let loaded = load_retail_subtitles_for_language_with_sh2ee(root, movie_id, code, prefer_sh2ee)
+        .map(Arc::new);
     if entries.len() >= MAX_RETAIL_CUE_CACHE_ENTRIES {
         entries.remove(0);
     }
     entries.push((key, loaded.clone()));
     loaded
+}
+
+/// Localized subtitle text for a movie frame with explicit `prefer_sh2ee` override gating
+/// (`SH2-544`), falling back cleanly to English `_e.mes` or built-in static cues if absent.
+pub fn active_subtitle_text_for_language_with_sh2ee(
+    movie_id: &str,
+    header: &BinkHeader,
+    video_frame: u32,
+    movie_path: Option<&Path>,
+    lang_code: char,
+    prefer_sh2ee: bool,
+) -> Option<String> {
+    let ntsc = header.subtitle_ntsc_frame(video_frame);
+    if let Some(root) = movie_path.and_then(game_root_from_movie_path) {
+        if retail_messages_available(&root) {
+            let cues = retail_cues_cached(&root, movie_id, lang_code, prefer_sh2ee)?;
+            return cues
+                .iter()
+                .find(|c| ntsc > c.start_ntsc_frame && ntsc <= c.end_ntsc_frame)
+                .map(|c| c.text.clone());
+        }
+    }
+    active_subtitle_for_frame(movie_id, header, video_frame).map(str::to_string)
 }
 
 /// Localized subtitle text for a movie frame (`lang_code` in `'e' | 'j' | 'f' | 'g' | 'i' | 's'`),
@@ -319,17 +371,14 @@ pub fn active_subtitle_text_for_language(
     movie_path: Option<&Path>,
     lang_code: char,
 ) -> Option<String> {
-    let ntsc = header.subtitle_ntsc_frame(video_frame);
-    if let Some(root) = movie_path.and_then(game_root_from_movie_path) {
-        if retail_messages_available(&root) {
-            let cues = retail_cues_cached(&root, movie_id, lang_code)?;
-            return cues
-                .iter()
-                .find(|c| ntsc > c.start_ntsc_frame && ntsc <= c.end_ntsc_frame)
-                .map(|c| c.text.clone());
-        }
-    }
-    active_subtitle_for_frame(movie_id, header, video_frame).map(str::to_string)
+    active_subtitle_text_for_language_with_sh2ee(
+        movie_id,
+        header,
+        video_frame,
+        movie_path,
+        lang_code,
+        true,
+    )
 }
 
 /// Subtitle text for a movie frame in English (`_e.mes`): the retail table and `.mes` text when

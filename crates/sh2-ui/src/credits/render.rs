@@ -19,8 +19,8 @@ use crate::gpu_primitives::Ui2dQuad;
 
 use super::{CreditsSequencePhase, EndingCreditsSequence};
 
-/// Maximum GPU texture tile height (px) for pre-rasterized scrolling credit strips (`SH2-543`).
-/// Fits safely within Vulkan/D3D12/Metal minimum `maxTextureDimension2D` (`>= 4096`).
+/// Maximum `wgpu` texture tile height (px) for pre-rasterized scrolling credit strips
+/// (non-binary GPU allocation; fits within Vulkan/D3D12/Metal minimum `maxTextureDimension2D >= 4096`).
 pub const CREDITS_GPU_TILE_MAX_HEIGHT: usize = 4096;
 
 /// One pre-rasterized horizontal strip tile (`height <= 4096` px) of a scrolling Credits sequence.

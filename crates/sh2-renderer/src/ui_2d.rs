@@ -45,7 +45,7 @@ pub struct Ui2dDrawBatch<'a> {
     pub tris: &'a [Ui2dRawTri],
 }
 
-/// Initial vertex buffer capacity (4,096 vertices = 128 KiB).
+/// Initial `wgpu` vertex buffer capacity (4,096 vertices = 128 KiB; non-binary GPU allocation).
 const INITIAL_VERTEX_CAPACITY: usize = 4096;
 
 /// Batched 2D UI primitive renderer matching `blit.wgsl` SDR/HDR/OLED Care presentation.

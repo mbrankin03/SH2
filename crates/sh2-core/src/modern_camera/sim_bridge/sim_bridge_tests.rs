@@ -341,3 +341,51 @@ fn test_sh2_359_ots_flashlight_follows_james_facing_not_camera_when_turned_oppos
         fp_frame.aim_dir
     );
 }
+
+#[test]
+fn sh2_527_returning_to_classic_rail_avoids_radial_to_planar_fog_pop() {
+    let mut sim = SimulationCore::new(ScenarioKind::LetterFromSilentHeaven);
+    sim.scenario.current_room = "ca12".to_string();
+    sim.scenario.player_position = Vec3::new(11_190.589, 1_590.229_2, -23_599.842);
+    sim.camera.curr_snapshot.eye = Vec3::new(12_470.0, -297.3, -24_550.6);
+    sim.camera.prev_snapshot.eye = sim.camera.curr_snapshot.eye;
+
+    // Enter First-Person mode: radial distance is active to prevent free-look yaw fog pumping.
+    sim.modern_camera.set_mode_smooth(
+        GameplayCameraMode::FirstPerson,
+        &sim.camera.curr_snapshot,
+        sim.scenario.character,
+        sim.scenario.player_position,
+        sim.scenario.player_yaw,
+    );
+    sim.tick();
+    let fp_comp = sim.evaluate_modern_camera_fog_compensation(1.0, 1.0 / 60.0, false, true);
+    assert!(
+        fp_comp.use_radial_distance,
+        "FirstPerson must keep radial fog distance active"
+    );
+
+    // Switch back to ClassicPs2Rail: while transitioning (not yet Settled), use_radial_distance
+    // must already be false so off-axis landmarks (ca12 stone gate) do not pop ~30-40% clearer
+    // on the frame ModeTransitionState settles (`SH2-527`, `123338` -> `123345`).
+    sim.modern_camera.set_mode_smooth(
+        GameplayCameraMode::ClassicPs2Rail,
+        &sim.camera.curr_snapshot,
+        sim.scenario.character,
+        sim.scenario.player_position,
+        sim.scenario.player_yaw,
+    );
+    sim.tick();
+    assert!(
+        !matches!(
+            sim.modern_camera.transition,
+            crate::modern_camera::ModeTransitionState::Settled
+        ),
+        "test must exercise mid-transition ClassicPs2Rail state"
+    );
+    let mid_comp = sim.evaluate_modern_camera_fog_compensation(1.0, 1.0 / 60.0, false, true);
+    assert!(
+        !mid_comp.use_radial_distance,
+        "returning to ClassicPs2Rail must use planar view_z (no radial->planar pop on settle)"
+    );
+}

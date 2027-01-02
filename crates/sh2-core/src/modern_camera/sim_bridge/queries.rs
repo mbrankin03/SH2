@@ -226,10 +226,16 @@ impl SimulationCore {
         let head_pos = player_pos + Vec3::new(0.0, crate::fog::MODERN_CAMERA_HEAD_ANCHOR_Y_MM, 0.0);
         let d_active_3d = (active_eye - head_pos).length();
         let delta_d_mm = (d_rail_smoothed - d_active_xz).max(0.0) * exit_blend;
+        // Avoid a discontinuous radial->planar background fog pop when returning from OTS/FPS to
+        // `ClassicPs2Rail` (`SH2-527`, `ca12` `note_20270101_123338` -> `123345`): keep planar
+        // `view_z` (`use_radial_distance = false`) while settling back onto the PS2 rail so
+        // off-axis landmarks never snap ~30-40% clearer on the frame `ModeTransitionState` settles.
+        let use_radial_distance =
+            self.modern_camera.active_mode != GameplayCameraMode::ClassicPs2Rail;
         crate::fog::ModernCameraFogCompensation {
             delta_d_mm,
             min_near_mm: crate::fog::modern_camera_min_near_mm(d_active_3d),
-            use_radial_distance: true,
+            use_radial_distance,
         }
     }
 }

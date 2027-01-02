@@ -337,7 +337,7 @@ impl PyramidHeadController {
             }
 
             RedState::Leave => {
-                self.step_leave(target, dist, target_dir, rot_step, dt);
+                self.step_leave(target, dist, target_dir, walk_q12, rot_step, dt);
             }
 
             RedState::Stand => {

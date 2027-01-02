@@ -271,6 +271,25 @@ impl CollisionWorld {
         )
     }
 
+    /// Vertical `.cld` floor height snapping for grounded enemies whose wall collision cylinder is
+    /// bypassed (`work+0x10 & 0x10` -> `radius = 0.0` in `enSetHitColumn` `SLUS_202.28` `0x001440c0`
+    /// / `sh2pc.exe` `0x004a9680`, where `clSetCharaHitColumn` `0x00527c70` sets
+    /// `wall_hit_active = 0` while keeping `clCollectCharaHeightNormal` active, e.g. Pyramid Head
+    /// `RedState::Leave` `sub_state 6..=8` descending `ap88.cld` stairs).
+    ///
+    /// Preserves `desired_pos.x` and `desired_pos.z` unchanged (no anti-tunneling sweep or wall
+    /// pushback) and snaps `pos.y` via `clCheckHitEyesOnlyFloor` + `clCollectCharaPosition`
+    /// vertical smoothing (`arm_freefall = false`).
+    pub fn resolve_enemy_floor_only(
+        &self,
+        current_pos: Vec3,
+        desired_pos: Vec3,
+        config: &CollisionConfig,
+    ) -> Vec3 {
+        let mut unused_timer = 0;
+        self.apply_floor_snap(current_pos, desired_pos, config, &mut unused_timer, false)
+    }
+
     fn resolve_character_movement_inner(
         &self,
         current_pos: Vec3,
@@ -280,14 +299,24 @@ impl CollisionWorld {
         arm_freefall: bool,
         chara_type: i32,
     ) -> Vec3 {
-        let mut pos = self.resolve_walls_only_inner(
+        let pos = self.resolve_walls_only_inner(
             current_pos,
             desired_pos,
             config,
             post_flag_timer,
             chara_type,
         );
+        self.apply_floor_snap(current_pos, pos, config, post_flag_timer, arm_freefall)
+    }
 
+    fn apply_floor_snap(
+        &self,
+        current_pos: Vec3,
+        mut pos: Vec3,
+        config: &CollisionConfig,
+        post_flag_timer: &mut i32,
+        arm_freefall: bool,
+    ) -> Vec3 {
         // 3. Sample floor height via `clCheckHitEyesOnlyFloor` (`0x00138f10`, `PlayerSetHeight`
         //    `0x00107aa0`: `[-250.0, +1500.0]` mm probe) when `raw_floors` is populated, falling
         //    back to `sample_floor_height` only for synthetic worlds without `raw_floors`, then

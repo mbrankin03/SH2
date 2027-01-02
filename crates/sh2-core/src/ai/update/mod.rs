@@ -373,7 +373,9 @@ impl AiSubsystem {
                 .update_with_context(target, self.lighting, self.difficulty, ctx, dt);
             enemy.step_hitback(dt);
             if let Some(world) = collision {
-                if enemy.should_resolve_world_collision() {
+                let resolve_walls = enemy.should_resolve_world_collision();
+                let snap_floor = enemy.should_snap_to_floor();
+                if resolve_walls || snap_floor {
                     let sz = enemy.size();
                     let col_cfg = crate::collision::CollisionConfig {
                         radius: sz.radius,
@@ -382,20 +384,25 @@ impl AiSubsystem {
                         ..crate::collision::CollisionConfig::default()
                     };
                     let desired_pos = enemy.position();
-                    let resolved_pos = if enemy.should_snap_to_floor() {
-                        world.resolve_enemy_movement_with_timer(
+                    let resolved_pos = match (resolve_walls, snap_floor) {
+                        (true, true) => world.resolve_enemy_movement_with_timer(
                             enemy.prev_position,
                             desired_pos,
                             &col_cfg,
                             &mut enemy.post_flag_timer,
-                        )
-                    } else {
-                        world.resolve_character_movement_walls_only_with_timer(
+                        ),
+                        (true, false) => world.resolve_character_movement_walls_only_with_timer(
                             enemy.prev_position,
                             desired_pos,
                             &col_cfg,
                             &mut enemy.post_flag_timer,
-                        )
+                        ),
+                        (false, true) => world.resolve_enemy_floor_only(
+                            enemy.prev_position,
+                            desired_pos,
+                            &col_cfg,
+                        ),
+                        (false, false) => unreachable!(),
                     };
                     enemy.set_position(resolved_pos);
                 }

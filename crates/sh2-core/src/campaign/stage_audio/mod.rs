@@ -41,6 +41,26 @@ pub const SE_RAIN_AMBIENT: u32 = 0x4db8;
 pub const ROOM_HOSPITAL_1FW_B_COURTYARD: u16 = 0x49;
 /// Stage 22 (`0x0058be2a`: `0x1f7a9f8 & 0x0100_0000`) flag `216` courtyard rain already heard.
 pub const FLAG_HOSPITAL_COURTYARD_RAIN_SEEN: usize = 216;
+/// Stage 22 (`0x0058c005`: `0x1f7a9f8 & 0x0040_0000`) flag `214` raised at `go_to_ura_b` frame
+/// `> 430.0`, triggering Room `0x49` siren `0x2716` fade-out and rain SE `0x4db8` fade-in.
+pub const FLAG_HOSPITAL_GO_TO_URA_B_DONE: usize = 214;
+/// Stage 22 (`0x0058c054`) Brookhaven Otherworld transition siren SE `0x2716`.
+pub const SE_HOSPITAL_SIREN: u32 = 0x2716;
+/// Stage 22 `EvMain` (`sh2pc.exe` `0x0058c01a`, `0x0062bf7c` = `0.25f`): siren `0x2716` fade-out
+/// rate per second once `flag(214)` is set in Room `0x49`.
+pub const STG22_SIREN_FADE_OUT_RATE: f32 = 0.25;
+/// Stage 22 `EvMain` (`sh2pc.exe` `0x0058c0ed`, `0x0069db64` = `0.4f`): siren `0x2716` fade-in
+/// rate per second while `!flag(214)` in Room `0x49`.
+pub const STG22_SIREN_FADE_IN_RATE: f32 = 0.4;
+/// Stage 22 `EvMain` (`sh2pc.exe` `0x0058c066`, `0x20` = `32`): total rain SE / particle ramp steps
+/// in Room `0x49` (`hp170`).
+pub const STG22_COURTYARD_RAIN_STEPS: u8 = 32;
+/// Stage 22 `EvMain` (`sh2pc.exe` `0x0058c077`, `0x0062fe1c` = `0.5f`): seconds between rain ramp
+/// increments in Room `0x49` (`hp170`).
+pub const STG22_COURTYARD_RAIN_STEP_SECS: f32 = 0.5;
+/// Stage 22 `EvMain` (`sh2pc.exe` `0x0058c08e`, `0x006a7944` = `0.03125f` = `1/32`): rain SE
+/// `0x4db8` volume increment per ramp step in Room `0x49`.
+pub const STG22_COURTYARD_RAIN_VOL_STEP: f32 = 0.031_25;
 /// Stages 48–51 (`0x00440250`: `0x1f7aa1c & 0x0200_0000`) flag `505` inhibiting ending rain loop.
 pub const FLAG_ENDING_RAIN_MUTE: usize = 505;
 
@@ -68,6 +88,17 @@ pub const HOTEL_1F_ROOM_A9_AMBIENT_POS_MM: [f32; 3] = [-58_009.996, -500.0, -63_
 /// Stage 39 Room `0xa9` (`0x0057d914`: `0x3e4ccccd` = `0.2f`) base volume for `0x44c6`.
 pub const HOTEL_1F_ROOM_A9_AMBIENT_VOL: f32 = 0.2;
 
+/// Persistent BSS state for Stage 22 Room `0x49` (`hp170`) `EvMain` (`sh2pc.exe` `0x0058c005..0x0058c130`).
+#[derive(Debug, Clone, Default)]
+pub struct Stage22CourtyardAudioState {
+    /// Siren `0x2716` volume (`DAT_01d838a8`, `[0.0, 1.0]`).
+    pub siren_vol: f32,
+    /// Number of rain ramp steps completed (`DAT_01d838a4`, `0..=32`).
+    pub rain_steps: u8,
+    /// Elapsed seconds toward the next `0.5s` (`0x0062fe1c`) rain step.
+    pub rain_timer_secs: f32,
+}
+
 /// Unified runtime coordinator for `EvSoundCallAfterLoad` and `EvAllTimeFunc` stage ambient
 /// & horror SFX across all 58 stages (`CampaignOrchestrator::stage_audio`).
 #[derive(Debug, Clone, Default)]
@@ -78,6 +109,8 @@ pub struct StageAudioCoordinator {
     pub active_room_id: Option<u16>,
     /// Persistent BSS state for Stage 4 (`stg_forest.c` `0x0059fcf0`).
     pub forest: ForestAmbientState,
+    /// Persistent BSS state for Stage 22 Room `0x49` (`hp170`, `0x0058c005`).
+    pub stg22_courtyard: Stage22CourtyardAudioState,
 }
 
 impl StageAudioCoordinator {
@@ -92,6 +125,7 @@ impl StageAudioCoordinator {
         self.active_stage_id = None;
         self.active_room_id = None;
         self.forest = ForestAmbientState::default();
+        self.stg22_courtyard = Stage22CourtyardAudioState::default();
     }
 
     /// Evaluates `EvSoundCallAfterLoad` (`Stage_Data::sound_call_after_load_fn`) whenever a stage
@@ -158,9 +192,19 @@ impl StageAudioCoordinator {
             // Stage 22 (`stg_hospital_1fw_b.c` `0x0058be20`): Room `0x49` courtyard rain `0x4db8`.
             22 if room_id == ROOM_HOSPITAL_1FW_B_COURTYARD => {
                 let vol = if flags.get(FLAG_HOSPITAL_COURTYARD_RAIN_SEEN) {
+                    self.stg22_courtyard = Stage22CourtyardAudioState {
+                        siren_vol: 0.0,
+                        rain_steps: STG22_COURTYARD_RAIN_STEPS,
+                        rain_timer_secs: 0.0,
+                    };
                     1.0
                 } else {
                     flags.set(FLAG_HOSPITAL_COURTYARD_RAIN_SEEN, true);
+                    self.stg22_courtyard = Stage22CourtyardAudioState {
+                        siren_vol: 1.0,
+                        rain_steps: 0,
+                        rain_timer_secs: 0.0,
+                    };
                     0.0
                 };
                 effects.looping_se_starts.push((SE_RAIN_AMBIENT, vol));
@@ -317,6 +361,47 @@ impl StageAudioCoordinator {
                     outcome.camera_override = out.camera_override;
                     outcome.collision_commands = out.collision_commands;
                     outcome.model_states = out.model_states;
+                }
+            }
+            // Stage 22 (`stg_hospital_1fw_b.c` `EvMain` `0x0058c005..0x0058c130`):
+            // Room `0x49` (`hp170`) siren `0x2716` fade-out and rain SE `0x4db8` fade-in once
+            // `flag(214)` is set at `go_to_ura_b` frame `> 430.0`.
+            22 if room_id == ROOM_HOSPITAL_1FW_B_COURTYARD => {
+                let st = &mut self.stg22_courtyard;
+                if flags.get(FLAG_HOSPITAL_GO_TO_URA_B_DONE) {
+                    if st.siren_vol > 0.0 {
+                        st.siren_vol = (st.siren_vol - dt * STG22_SIREN_FADE_OUT_RATE).max(0.0);
+                        effects
+                            .looping_se_volumes
+                            .push((SE_HOSPITAL_SIREN, st.siren_vol));
+                        if st.siren_vol == 0.0 {
+                            effects.stop_sound_effects.push(SE_HOSPITAL_SIREN);
+                        }
+                    }
+                    if st.rain_steps < STG22_COURTYARD_RAIN_STEPS {
+                        st.rain_timer_secs += dt;
+                        while st.rain_steps < STG22_COURTYARD_RAIN_STEPS
+                            && st.rain_timer_secs >= STG22_COURTYARD_RAIN_STEP_SECS
+                        {
+                            st.rain_timer_secs -= STG22_COURTYARD_RAIN_STEP_SECS;
+                            let vol = (f32::from(st.rain_steps) * STG22_COURTYARD_RAIN_VOL_STEP)
+                                .clamp(0.0, 1.0);
+                            st.rain_steps += 1;
+                            let target_vol = if st.rain_steps >= STG22_COURTYARD_RAIN_STEPS {
+                                1.0
+                            } else {
+                                vol
+                            };
+                            effects
+                                .looping_se_volumes
+                                .push((SE_RAIN_AMBIENT, target_vol));
+                        }
+                    }
+                } else {
+                    st.siren_vol = (st.siren_vol + dt * STG22_SIREN_FADE_IN_RATE).min(1.0);
+                    effects
+                        .looping_se_volumes
+                        .push((SE_HOSPITAL_SIREN, st.siren_vol));
                 }
             }
             _ => {}

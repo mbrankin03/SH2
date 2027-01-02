@@ -195,6 +195,15 @@ fn sh2_451_home_hotkey_drives_real_live_handoff_across_all_seven_boss_stops() {
     let (demo2_4, _, _) = run_stage_prog(&mut sc2, 22, 4, Some(212));
     assert_eq!(demo2_4, Some(43));
     assert!(sc2.has_flag(214));
+    assert_eq!(
+        compute_boss_tour_status_line(&s2, &sc2, &ai2).as_deref(),
+        Some("BOSS CLEARED")
+    );
+    sc2.current_room = "hp170".to_string();
+    assert_eq!(
+        compute_boss_tour_status_line(&s2, &sc2, &ai2).as_deref(),
+        Some("BOSS CLEARED (hp170 - PgDn for Next Stop)")
+    );
 
     // Stop 3: Abstract Daddy (`ps97`, Stage 35)
     let (s3, mut sc3, mut ai3) = setup_boss_stop(2);

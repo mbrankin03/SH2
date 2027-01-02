@@ -249,6 +249,9 @@ pub(crate) struct AppState {
     pub blood_system: sh2_core::effects::BloodEffectSystem,
     /// PS2 rain streak & ground splash simulation (`Effect/ef_rain.c`, `SH2-119`).
     pub rain_system: sh2_core::effects::RainDropSystem,
+    /// Elapsed seconds toward the next `0.5s` Stage 22 `hp170` rain particle ramp step
+    /// (`sh2pc.exe` `EvMain` `0x0058c066..0x0058c0c1`, `SH2-524`).
+    pub hp170_rain_ramp_secs: f32,
     /// Shattering glass simulation (`ef_broken_glass.c` + `hh_class_glass_piece_00.c`, `SH2-119`).
     pub glass_system: sh2_core::effects::GlassBreakSystem,
     /// `Effect/ef_stage.c` GunFire (12-vane) & GunSmoke (3-layer) runtime VFX (`SH2-268`).

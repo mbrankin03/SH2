@@ -508,6 +508,23 @@ pub(crate) fn apply_prepared_room_load(
         .blood_system
         .on_room_change(&prev_room_id, &manifest.room_id, persistent_blood);
     state.rain_system.clear();
+    state.hp170_rain_ramp_secs = 0.0;
+    // Stage 22 `EvInit` (`sh2pc.exe` `0x0058bdc0..0x0058bde9`): Room `0x49` (`hp170`, Otherworld
+    // 1F Garden) immediately spawns `32` (`0x20`) rain particles via `FUN_004ee9a0(0x20, 0)` when
+    // `flag(216)` (courtyard rain already seen) or `flag(214)` (`go_to_ura_b` done) is set.
+    if manifest.stage_id == 22
+        && (room_name == 0x49 || manifest.room_id.eq_ignore_ascii_case("hp170"))
+        && (state.sim_core.scenario.has_flag(216) || state.sim_core.scenario.has_flag(214))
+    {
+        let cam_eye = state.sim_core.active_camera_eye(1.0);
+        let player_yaw = state.sim_core.scenario.player_yaw;
+        state.rain_system.spawn_around_yaw(
+            cam_eye,
+            player_yaw,
+            crate::rooms::combat_arena::render::weather_fx::STG22_GARDEN_RAIN_PARTICLE_COUNT,
+            &mut state.fx_rng,
+        );
+    }
     state.glass_system.clear();
     state.dust_system.clear();
     state.vfx.clear_room_vfx();

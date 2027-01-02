@@ -15,6 +15,46 @@ use sh2_renderer::effects::{
     ShellCasingLighting, GUN_FX_TEXTURE_SLOT,
 };
 
+/// Retail Stage 22 Room `0x49` (`hp170`, Brookhaven Otherworld 1F Garden) rain particle count
+/// (`sh2pc.exe` `EvInit` `0x0058bdd5` / `EvMain` `0x0058c066`: `FUN_004ee9a0(0x20, 0)` = `32`).
+pub(crate) const STG22_GARDEN_RAIN_PARTICLE_COUNT: usize = 32;
+
+/// Retail Stage 22 Room `0x49` (`hp170`) `EvMain` (`sh2pc.exe` `0x0058c077`, `0x0062fe1c` = `0.5f`)
+/// interval in seconds between incremental `FUN_004ee9a0(1, 0)` rain particle spawns after
+/// `flag(214)` is raised at `go_to_ura_b` frame `> 430.0`.
+pub(crate) const STG22_GARDEN_RAIN_STEP_SECS: f32 = 0.5;
+
+/// Steps retail Stage 22 Room `0x49` (`hp170`) rain particle spawning (`sh2pc.exe` `EvMain`
+/// `0x0058c066..0x0058c0c1`: `FUN_004ee9a0(1, 0)` every `0.5s` up to `32` particles once
+/// `flag(214)` is set).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn step_stg22_garden_rain_spawner(
+    stage_id: u16,
+    room_code: &str,
+    flag_214: bool,
+    cam_eye: Vec3,
+    cam_yaw: f32,
+    dt_secs: f32,
+    ramp_secs: &mut f32,
+    rain_system: &mut sh2_core::effects::RainDropSystem,
+    rng: &mut sh2_core::effects::FxRng,
+) {
+    if stage_id != 22
+        || !room_code.eq_ignore_ascii_case("hp170")
+        || !flag_214
+        || rain_system.drops.len() >= STG22_GARDEN_RAIN_PARTICLE_COUNT
+    {
+        return;
+    }
+    *ramp_secs += dt_secs.max(0.0);
+    while rain_system.drops.len() < STG22_GARDEN_RAIN_PARTICLE_COUNT
+        && *ramp_secs >= STG22_GARDEN_RAIN_STEP_SECS
+    {
+        *ramp_secs -= STG22_GARDEN_RAIN_STEP_SECS;
+        rain_system.spawn_around_yaw(cam_eye, cam_yaw, 1, rng);
+    }
+}
+
 /// Steps and uploads rain particles, shattering glass shards, and the 4-layer flashlight lens
 /// flare for the current frame (`SH2-119`).
 #[allow(clippy::too_many_arguments)]
@@ -96,6 +136,19 @@ fn update_rain(
     vw: f32,
     vh: f32,
 ) {
+    let cam_forward = Vec3::new(-view_mat.x_axis.z, 0.0, -view_mat.z_axis.z).normalize_or_zero();
+    let cam_yaw = cam_forward.x.atan2(cam_forward.z);
+    step_stg22_garden_rain_spawner(
+        state.sim_core.scenario.current_stage,
+        state.sim_core.scenario.current_room.as_str(),
+        state.sim_core.scenario.has_flag(214),
+        cam_eye,
+        cam_yaw,
+        dt_secs,
+        &mut state.hp170_rain_ramp_secs,
+        &mut state.rain_system,
+        &mut state.fx_rng,
+    );
     if state.rain_system.drops.is_empty() {
         state
             .render_ctx
@@ -109,8 +162,6 @@ fn update_rain(
         .original_config
         .video
         .enable_enhanced_rain;
-    let cam_forward = Vec3::new(-view_mat.x_axis.z, 0.0, -view_mat.z_axis.z).normalize_or_zero();
-    let cam_yaw = cam_forward.x.atan2(cam_forward.z);
     // `clCollectCharaHeightNormal` (`SLUS_202.28` `0x00135090`, `cl_main.c:1198-1202`):
     // probe `[y - 500, y + 1500]` mm.
     let floor_y = state
@@ -434,5 +485,37 @@ fn update_flashlight_lens_flare(
             .update_lens_flares(&state.gpu_lens_flare_scratch);
     } else {
         state.render_ctx.update_lens_flares(&[]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sh2_524_stg22_hp170_rain_spawner_ramps_to_32_drops_only_when_flag214_set() {
+        let mut rain = sh2_core::effects::RainDropSystem::default();
+        let mut rng = sh2_core::effects::FxRng::new(0x5348_0524);
+        let mut ramp = 0.0_f32;
+        let eye = Vec3::new(-68_146.0, -1_500.0, -299_992.0);
+
+        // Before `flag(214)` or in another room (`hp37`), zero drops spawn.
+        step_stg22_garden_rain_spawner(
+            22, "hp170", false, eye, 0.0, 2.0, &mut ramp, &mut rain, &mut rng,
+        );
+        step_stg22_garden_rain_spawner(
+            22, "hp37", true, eye, 0.0, 2.0, &mut ramp, &mut rain, &mut rng,
+        );
+        assert!(rain.drops.is_empty());
+
+        // Once `flag(214)` is set in `hp170` (`0x49`), 1 drop spawns every 0.5s up to 32 drops.
+        step_stg22_garden_rain_spawner(
+            22, "hp170", true, eye, 0.0, 0.5, &mut ramp, &mut rain, &mut rng,
+        );
+        assert_eq!(rain.drops.len(), 1);
+        step_stg22_garden_rain_spawner(
+            22, "hp170", true, eye, 0.0, 20.0, &mut ramp, &mut rain, &mut rng,
+        );
+        assert_eq!(rain.drops.len(), STG22_GARDEN_RAIN_PARTICLE_COUNT);
     }
 }

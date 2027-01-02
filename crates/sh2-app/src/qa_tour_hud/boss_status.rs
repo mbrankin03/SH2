@@ -90,6 +90,9 @@ fn format_ph_stairwell_status(scenario: &ScenarioState, ai: &AiSubsystem) -> Str
 /// Lips sets `flag(210)` -> Stage 22 `prog[3]` `demo 42` -> `prog[4]` `demo 43` -> `flag(214)`).
 fn format_flesh_lips_status(scenario: &ScenarioState, ai: &AiSubsystem) -> String {
     if scenario.has_flag(214) || scenario.has_flag(212) {
+        if scenario.current_room.eq_ignore_ascii_case("hp170") {
+            return "BOSS CLEARED (hp170 - PgDn for Next Stop)".to_string();
+        }
         return "BOSS CLEARED".to_string();
     }
     let mut active_count: usize = 0;

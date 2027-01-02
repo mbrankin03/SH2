@@ -12,7 +12,7 @@ pub(crate) mod skinning;
 pub(crate) mod vfx;
 pub(crate) mod vfx_spawners;
 mod visibility;
-mod weather_fx;
+pub(crate) mod weather_fx;
 
 use std::time::Duration;
 

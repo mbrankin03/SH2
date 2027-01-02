@@ -6,12 +6,17 @@
 
 #![forbid(unsafe_code)]
 
+pub mod render;
+pub use render::{
+    credits_strip_visible_quads, rasterize_letter_scroll_strip, rasterize_staff_roll_strip,
+    ufo_slide_gpu_quad, CreditsScrollStrip, CreditsStripTile, CREDITS_GPU_TILE_MAX_HEIGHT,
+};
+
 use sh2_core::endings::{
     credits_descriptor_for_ending, letter_scroll_total_duration_secs, visible_letter_entries_at,
     CreditsMusicTheme, CreditsPresentationKind, EndingCreditsDescriptor, GameEnding,
-    MaryLetterScrollEntry, StaffCreditsSection, UfoSlideShowPlayer, LETTER_MSG_E_ENTRIES,
-    LETTER_W1_MSG_E_ENTRIES, LETTER_W2_MSG_E_ENTRIES, MARIA_LETTER_VOICE_DURATION_SECS,
-    TEAM_SILENT_STAFF_SECTIONS,
+    MaryLetterScrollEntry, UfoSlideShowPlayer, LETTER_MSG_E_ENTRIES, LETTER_W1_MSG_E_ENTRIES,
+    LETTER_W2_MSG_E_ENTRIES, MARIA_LETTER_VOICE_DURATION_SECS,
 };
 pub use sh2_core::endings::{
     CREDITS_BIK_DURATION_SECS, END_BIK_DURATION_SECS, END_DOG_BIK_DURATION_SECS,
@@ -21,8 +26,6 @@ pub use sh2_core::endings::{
 
 use std::path::Path;
 
-use crate::atlas_font::{AtlasFont, Sh2TextColor};
-use crate::font::TextRasterizer;
 use sh2_assets::formats::texture::parse_texture_container;
 
 /// Decoded RGBA8 UFO ending slide texture (`staff01..07.tex` / `hj01..07.tex` / `words01..07.tex` /
@@ -317,68 +320,6 @@ impl EndingCreditsSequence {
         }
     }
 
-    /// Renders the upward-scrolling `.mes` letter stanzas or scrolling staff credits overlay into `rast`.
-    pub fn render(&self, rast: &mut TextRasterizer, font: &AtlasFont) {
-        match &self.phase {
-            CreditsSequencePhase::PreludeFmv { elapsed_secs, .. } => {
-                render_letter_scroll(rast, font, LETTER_W1_MSG_E_ENTRIES, *elapsed_secs);
-            }
-            CreditsSequencePhase::MaryLetterScroll {
-                entries,
-                elapsed_secs,
-                ..
-            } => {
-                render_letter_scroll(rast, font, entries, *elapsed_secs);
-            }
-            CreditsSequencePhase::ScrollingStaffRoll { elapsed_secs } => {
-                render_scrolling_staff_sections(
-                    rast,
-                    font,
-                    &TEAM_SILENT_STAFF_SECTIONS,
-                    self.descriptor.music_theme.title(),
-                    *elapsed_secs,
-                );
-            }
-            CreditsSequencePhase::UfoSlideShow(player) => {
-                // Blit the decoded retail UFO slide texture (`staff01..07.tex`, etc., `EvProgUfoMado` `0x00578c50`)
-                // centered with 4:3 aspect preservation rather than rendering filename text.
-                rast.fill_rect(0, 0, rast.width, rast.height, [0, 0, 0, 255]);
-                let cur_path = player.current_texture_path();
-                if let Some(slide) = self
-                    .cached_ufo_slide
-                    .as_ref()
-                    .filter(|s| s.path == cur_path)
-                {
-                    // Keep UFO ending slides (`IsScaled == false`) uncropped inside the `4:3` core canvas.
-                    let (_, _, target_wf, target_hf) = crate::layout::UiViewport::ps2_512x448(
-                        rast.width as f32,
-                        rast.height as f32,
-                        crate::layout::UiAspectLayoutMode::Authentic4x3Pillarbox,
-                    )
-                    .rect();
-                    let target_w = target_wf.round().max(1.0) as usize;
-                    let target_h = target_hf.round().max(1.0) as usize;
-                    let dst_x = rast.width.saturating_sub(target_w) / 2;
-                    let dst_y = rast.height.saturating_sub(target_h) / 2;
-                    rast.blit_rgba_scaled(
-                        dst_x,
-                        dst_y,
-                        target_w,
-                        target_h,
-                        &slide.rgba,
-                        slide.width,
-                        slide.height,
-                        1.0,
-                    );
-                }
-            }
-            CreditsSequencePhase::Idle
-            | CreditsSequencePhase::InWaterBedside { .. }
-            | CreditsSequencePhase::EpilogueScene { .. }
-            | CreditsSequencePhase::Finished => {}
-        }
-    }
-
     /// Ensures the active UFO ending slide `.tex` (`staff01..07.tex`, etc.) is decoded from
     /// `game_root` before rendering (`EvProgUfoMado` `0x00578c50`).
     pub fn prepare_ufo_slide_from_disk(&mut self, game_root: &Path, prefer_sh2ee: bool) -> bool {
@@ -399,85 +340,6 @@ impl EndingCreditsSequence {
         } else {
             false
         }
-    }
-}
-
-fn render_letter_scroll(
-    rast: &mut TextRasterizer,
-    font: &AtlasFont,
-    entries: &'static [MaryLetterScrollEntry],
-    elapsed_secs: f32,
-) {
-    let viewport_h = rast.height.max(1) as i32;
-    let y_scale = (rast.height as f32) / 512.0;
-    for (virtual_y, entry) in visible_letter_entries_at(entries, elapsed_secs, 512) {
-        let base_y = (virtual_y as f32 * y_scale).round() as isize;
-        for (line_idx, line) in entry.text.lines().enumerate() {
-            let y = base_y + (line_idx as isize) * 28;
-            if y >= 0 && (y as usize) + 22 <= rast.height && (virtual_y < viewport_h + 64) {
-                font.draw_line_centered(
-                    rast,
-                    line,
-                    (rast.width / 2, y as usize),
-                    22,
-                    Sh2TextColor::White,
-                    true,
-                );
-            }
-        }
-    }
-}
-
-fn render_scrolling_staff_sections(
-    rast: &mut TextRasterizer,
-    font: &AtlasFont,
-    sections: &[StaffCreditsSection],
-    music_title: &str,
-    elapsed_secs: f32,
-) {
-    let progress = (elapsed_secs / CREDITS_BIK_DURATION_SECS).clamp(0.0, 1.0);
-    let total_virtual_h = (rast.height + sections.len() * 110 + 160) as f32;
-    let scroll_px = (progress * total_virtual_h) as isize;
-    let center_x = rast.width / 2;
-
-    let mut cursor_y = rast.height as isize - scroll_px;
-    for section in sections {
-        if cursor_y >= 0 && (cursor_y as usize) + 20 <= rast.height {
-            font.draw_line_centered(
-                rast,
-                section.role,
-                (center_x, cursor_y as usize),
-                18,
-                Sh2TextColor::AmberHeader,
-                true,
-            );
-        }
-        cursor_y += 28;
-        for name in section.names {
-            if cursor_y >= 0 && (cursor_y as usize) + 22 <= rast.height {
-                font.draw_line_centered(
-                    rast,
-                    name,
-                    (center_x, cursor_y as usize),
-                    22,
-                    Sh2TextColor::White,
-                    true,
-                );
-            }
-            cursor_y += 28;
-        }
-        cursor_y += 28;
-    }
-
-    if cursor_y >= 0 && (cursor_y as usize) + 20 <= rast.height {
-        font.draw_line_centered(
-            rast,
-            music_title,
-            (center_x, cursor_y as usize),
-            18,
-            Sh2TextColor::SilverUnselected,
-            true,
-        );
     }
 }
 

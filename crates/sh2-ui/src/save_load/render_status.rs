@@ -170,6 +170,7 @@ pub(super) fn draw_status(
     font: &AtlasFont,
     rasterizer: &mut TextRasterizer,
     sel_alpha: u8,
+    include_blink_bar: bool,
 ) {
     let normal_px = c.hi(30.0).max(12);
     let status_px = c.hi(36.0).max(14);
@@ -214,23 +215,25 @@ pub(super) fn draw_status(
                 false,
             );
             // `80 × 32` blinking amber highlight box (`mcDrawStatus:1766-1780` / `FUN_00450e70`).
-            let cx = if screen.yes_no == YesNoChoice::Yes {
-                200.0
-            } else {
-                312.0
-            };
-            rasterizer.fill_rect(
-                c.xi(cx - 40.0),
-                c.yi(yes_no_y - 14.0),
-                c.wi(80.0),
-                c.hi(32.0),
-                [
-                    gs_channel_to_u8(0x80),
-                    gs_channel_to_u8(0x80),
-                    gs_channel_to_u8(0x20),
-                    sel_alpha,
-                ],
-            );
+            if include_blink_bar {
+                let cx = if screen.yes_no == YesNoChoice::Yes {
+                    200.0
+                } else {
+                    312.0
+                };
+                rasterizer.fill_rect(
+                    c.xi(cx - 40.0),
+                    c.yi(yes_no_y - 14.0),
+                    c.wi(80.0),
+                    c.hi(32.0),
+                    [
+                        gs_channel_to_u8(0x80),
+                        gs_channel_to_u8(0x80),
+                        gs_channel_to_u8(0x20),
+                        sel_alpha,
+                    ],
+                );
+            }
             let hint = save_load_control_hint(
                 screen.gamepad_active,
                 screen.glyph_style,

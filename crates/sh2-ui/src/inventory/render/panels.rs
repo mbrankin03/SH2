@@ -24,6 +24,7 @@ pub(super) fn draw_top_headers(
     font: &AtlasFont,
     rasterizer: &mut TextRasterizer,
     c: Ps2Canvas,
+    include_dynamic_layers: bool,
 ) {
     // `font_print` (`0x001d5cb4..0x001d5cfc`, `sh2pc_00470000.c:2614` `fontCrushOff()` -> `FontSize[0]` = `20x30`)
     // centered over each `sprite` (`0x001d8890`) 6-layer cyan-blue bar (`x0 = 26, 186, 346`, `w = 140`, `cy = 35`).
@@ -56,15 +57,17 @@ pub(super) fn draw_top_headers(
     ];
     for (col_idx, (label, bar_x, active)) in cols.into_iter().enumerate() {
         let anchor = UiAnchor::for_3col(col_idx);
-        draw_sprite_bar_anchored(
-            rasterizer,
-            c,
-            anchor,
-            bar_x,
-            SPRITE_TOP_BAR_CY,
-            active,
-            screen.tab_pulse,
-        );
+        if include_dynamic_layers {
+            draw_sprite_bar_anchored(
+                rasterizer,
+                c,
+                anchor,
+                bar_x,
+                SPRITE_TOP_BAR_CY,
+                active,
+                screen.tab_pulse,
+            );
+        }
         let cx = c.anchor_xi(anchor, bar_x + SPRITE_BAR_WIDTH * 0.5);
         font.draw_line_centered_aspect(
             rasterizer,
@@ -136,6 +139,7 @@ pub(super) fn draw_equipped_weapon_panel(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_command_column(
     screen: &InventoryScreen,
     inventory: &InventoryManager,
@@ -143,6 +147,7 @@ pub(super) fn draw_command_column(
     font: &AtlasFont,
     rasterizer: &mut TextRasterizer,
     c: Ps2Canvas,
+    include_dynamic_layers: bool,
 ) {
     // `sh2pc_00470000.c:2614` (`fontCrushOff()` -> `FontSize[0]` = `20x30` in `512x448` space).
     let font_px = ((28.0 * c.sy).round() as usize).max(12);
@@ -184,7 +189,7 @@ pub(super) fn draw_command_column(
     // full 140px Command column (`x = 90..230` centered = `346..486`), 6-layer green-teal glow.
     let y0_448 = CMD_WIN_MOUSE_Y_MIN;
     let in_cmd = screen.focus == InventoryFocus::CommandWindow;
-    if screen.command_glow > 0.0 && !cmds.is_empty() {
+    if include_dynamic_layers && screen.command_glow > 0.0 && !cmds.is_empty() {
         let half_font_448 = (font_px as f32 / c.sy) * 0.5;
         let bar_cy_448 = y0_448 + half_font_448 + screen.command_cursor_y * LOOK_COMMAND_ROW_PITCH;
         draw_look_command(rasterizer, c, bar_cy_448, screen.command_glow);
@@ -221,6 +226,7 @@ pub(super) fn draw_carousel_arc(
     font: &AtlasFont,
     rasterizer: &mut TextRasterizer,
     c: Ps2Canvas,
+    include_dynamic_layers: bool,
 ) {
     // Center of `512x448` PS2 screen (`256, 224`)
     let cx = c.x(PS2_UI_WIDTH * 0.5);
@@ -299,7 +305,7 @@ pub(super) fn draw_carousel_arc(
     }
 
     // `item_allay` (`0x001d7640`): pulsing double-chevron L/R arrows flanking carousel reticle
-    if screen.owned_items.len() > 1 {
+    if include_dynamic_layers && screen.owned_items.len() > 1 {
         draw_item_allay(rasterizer, c, screen.arrow_pulse, screen.arrow_fade);
     }
 

@@ -25,6 +25,7 @@
 //!   `Option`, `Map`, `Memo`.
 
 mod examine;
+mod gpu_layers;
 mod overlays;
 mod panels;
 
@@ -38,6 +39,7 @@ pub use examine::{
     draw_fullscreen_examine_foreground, fullscreen_examine_backdrop_srgb_brightness,
     fullscreen_examine_backdrop_viewport, fullscreen_examine_fade_scrim_alpha,
 };
+pub use gpu_layers::{inventory_dynamic_gpu_primitives, InventoryGpuPrimitives};
 use overlays::{draw_bottom_nav_bar, draw_inline_examine_popup, draw_item_footer};
 use panels::{
     draw_carousel_arc, draw_command_column, draw_equipped_weapon_panel, draw_top_headers,
@@ -104,6 +106,33 @@ pub fn inventory_render_fingerprint_with_fade(
     viewport: (usize, usize),
     include_fade_scrim: bool,
 ) -> u64 {
+    inventory_render_fingerprint_with_options(
+        screen,
+        inventory,
+        snapshot,
+        item_atlas_rgba,
+        examine_tex_rgba,
+        viewport,
+        include_fade_scrim,
+        true,
+    )
+}
+
+/// Computes a deterministic 64-bit state fingerprint for [`draw_inventory_screen_with_options`],
+/// excluding `arrow_pulse`/`arrow_fade`, `tab_pulse`, `command_cursor_y`/`command_glow`, and
+/// `health_ecg.pulse_brightness` when `include_dynamic_layers == false` (`SH2-543`).
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn inventory_render_fingerprint_with_options(
+    screen: &InventoryScreen,
+    inventory: &InventoryManager,
+    snapshot: &InventoryPlayerSnapshot,
+    item_atlas_rgba: Option<(&[u8], usize, usize)>,
+    examine_tex_rgba: Option<(&[u8], usize, usize)>,
+    viewport: (usize, usize),
+    include_fade_scrim: bool,
+    include_dynamic_layers: bool,
+) -> u64 {
     let mut h = UiFingerprintHasher::with_tag(0x494E_5645_4E54_4F52);
     h.write_usize(viewport.0);
     h.write_usize(viewport.1);
@@ -162,9 +191,8 @@ pub fn inventory_render_fingerprint_with_fade(
     h.write_f32(screen.combine_fade);
     h.write_f32(screen.selected_scale);
     // `item_allay` (`0x001d7640`): arrows render only when `owned_items.len() > 1` and
-    // `(arrow_fade as i32) > 0`; hash exact quantized draw values so hidden arrow ticks never
-    // invalidate cached 4K frames (`SH2-410`).
-    if screen.owned_items.len() > 1 && (screen.arrow_fade as i32) > 0 {
+    // `(arrow_fade as i32) > 0`; skipped from static fingerprint when GPU dynamic layers are active.
+    if include_dynamic_layers && screen.owned_items.len() > 1 && (screen.arrow_fade as i32) > 0 {
         h.write_u8(1);
         h.write_u8(item_allay_brightness(screen.arrow_pulse));
         h.write_u8((screen.arrow_fade * 2.0).round().clamp(0.0, 255.0) as u8);
@@ -173,21 +201,24 @@ pub fn inventory_render_fingerprint_with_fade(
         h.write_u8(0);
     }
     // `sprite` (`0x001d8890`, `otn_itemmain.c:3029-3036`): `tab_pulse` modulates RGB exclusively
-    // when a top or bottom tab bar is active (`CommandWindow`, `RadioVolume`, or `Corner(_)`).
+    // when a top or bottom tab bar is active; skipped when GPU dynamic layers draw `sprite`.
     let has_active_tab = matches!(
         screen.focus,
         InventoryFocus::CommandWindow | InventoryFocus::RadioVolume | InventoryFocus::Corner(_)
     );
-    if has_active_tab {
+    if include_dynamic_layers && has_active_tab {
         h.write_f32(screen.tab_pulse);
     }
-    h.write_f32(screen.command_cursor_y);
-    h.write_f32(screen.command_glow);
+    if include_dynamic_layers {
+        h.write_f32(screen.command_cursor_y);
+        h.write_f32(screen.command_glow);
+    }
     h.write_u8(screen.radio_volume);
     // `look_hp` (`0x001d9660`): CPU `draw_snapshot_tint` depends strictly on `pulse_brightness`
-    // (constant `1.0` when `hp >= 0.8 * max_hp`); `sweep_x`/`pulse_timer` are unused by the
-    // renderer and `static_frame` glitch strips are blitted directly on the GPU (`SH2-410`).
-    h.write_f32(screen.health_ecg.pulse_brightness);
+    // (constant `1.0` when `hp >= 0.8 * max_hp`); skipped when GPU dynamic layers draw `look_hp`.
+    if include_dynamic_layers {
+        h.write_f32(screen.health_ecg.pulse_brightness);
+    }
     match screen.status_toast.as_deref() {
         Some(t) => {
             h.write_u8(1);
@@ -319,6 +350,34 @@ pub fn draw_inventory_screen_with_fade(
     rasterizer: &mut TextRasterizer,
     include_fade_scrim: bool,
 ) {
+    draw_inventory_screen_with_options(
+        screen,
+        inventory,
+        snapshot,
+        item_atlas_rgba,
+        examine_tex_rgba,
+        font,
+        rasterizer,
+        include_fade_scrim,
+        true,
+    );
+}
+
+/// Renders the authentic 1:1 PS2 Status & Inventory screen onto `rasterizer`, optionally skipping
+/// `include_fade_scrim` and `include_dynamic_layers` (`look_hp`, `sprite`, `look_command`,
+/// `item_allay`) when `sh2-app` composites them via `Ui2dRenderer` (`SH2-543`).
+#[allow(clippy::too_many_arguments)]
+pub fn draw_inventory_screen_with_options(
+    screen: &InventoryScreen,
+    inventory: &InventoryManager,
+    snapshot: &InventoryPlayerSnapshot,
+    item_atlas_rgba: Option<(&[u8], usize, usize)>,
+    examine_tex_rgba: Option<(&[u8], usize, usize)>,
+    font: &AtlasFont,
+    rasterizer: &mut TextRasterizer,
+    include_fade_scrim: bool,
+    include_dynamic_layers: bool,
+) {
     if !screen.is_open {
         return;
     }
@@ -329,9 +388,6 @@ pub fn draw_inventory_screen_with_fade(
         screen.ui_layout_mode,
     );
 
-    // Fullscreen `examine_main` (`0x001d3a00`, `command_kind == 9`: Letter from Mary, Laura's Letter,
-    // Rebirth books) renders exclusively on pure black. Inline popup (`command_kind == 0xb/8`: Photo of
-    // Mary, etc.) keeps the Inventory screen visible underneath and draws the `200x200` framed popup on top.
     if screen.focus == InventoryFocus::ExamineOverlay
         && matches!(
             screen.examine_phase,
@@ -343,22 +399,32 @@ pub fn draw_inventory_screen_with_fade(
     }
 
     // 1. Top-left `Status` health modulation + glitch scanlines (`look_hp` `0x001d9660`)
-    screen.health_ecg.draw_snapshot_tint_with_mode(
-        snapshot.hp,
-        snapshot.max_hp,
-        screen.ui_layout_mode,
-        rasterizer,
-    );
+    if include_dynamic_layers {
+        screen.health_ecg.draw_snapshot_tint_with_mode(
+            snapshot.hp,
+            snapshot.max_hp,
+            screen.ui_layout_mode,
+            rasterizer,
+        );
+    }
 
     // 2. Top row headers with 6-layer tapering cyan-blue bars (`sprite` `0x001d8890`)
-    draw_top_headers(screen, font, rasterizer, c);
+    draw_top_headers(screen, font, rasterizer, c, include_dynamic_layers);
 
     // 3. Equipped weapon icon from `itemmenu2.tex` + bare ammo count flanked by `stock_line`
     draw_equipped_weapon_panel(snapshot, item_atlas_rgba, font, rasterizer, c);
 
     // 4. Command list with eased 6-layer green-teal glow (`look_command` `0x001d8f50`) or
     //    16-bar green Radio volume meter (`look_volume` `0x001d9480`)
-    draw_command_column(screen, inventory, snapshot, font, rasterizer, c);
+    draw_command_column(
+        screen,
+        inventory,
+        snapshot,
+        font,
+        rasterizer,
+        c,
+        include_dynamic_layers,
+    );
 
     // 5. 7-slot floating `itemmenu2.tex` carousel, `lookline` reticle + L-brackets,
     //    `item_allay` double-chevron arrows, and `stock_line` counts / ON-OFF badges
@@ -370,6 +436,7 @@ pub fn draw_inventory_screen_with_fade(
         font,
         rasterizer,
         c,
+        include_dynamic_layers,
     );
 
     // 6. 3 green-tinted combine preview slots at bottom-right (`look_combine` `0x001da490`)
@@ -385,7 +452,14 @@ pub fn draw_inventory_screen_with_fade(
     draw_item_footer(screen, font, rasterizer, c);
 
     // 8. Bottom navigation row with 6-layer tapering cyan-blue bars (`sprite` `0x001d8890`)
-    draw_bottom_nav_bar(screen, snapshot, font, rasterizer, c);
+    draw_bottom_nav_bar(
+        screen,
+        snapshot,
+        font,
+        rasterizer,
+        c,
+        include_dynamic_layers,
+    );
 
     // 9. Inline `200x200` Examine Popup (`sh2pc.exe` `FUN_0046af30` `case 0xc`: Photo of Mary, etc.)
     if screen.focus == InventoryFocus::ExamineOverlay

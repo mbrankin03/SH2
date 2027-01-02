@@ -13,7 +13,10 @@ mod input;
 mod map_open;
 mod render;
 mod render_examine;
+mod render_inventory;
+mod render_map;
 mod render_memo;
+mod render_save_load;
 mod save_load;
 #[cfg(test)]
 mod tests;
@@ -40,7 +43,8 @@ pub(crate) use map_open::{
     is_map_too_dark_at_player, open_map_by_id, open_map_direct, resolve_live_map_room_id,
     restore_gameplay_phase_on_map_close,
 };
-pub(crate) use render::{render_overlay, render_save_load_overlay};
+pub(crate) use render::render_overlay;
+pub(crate) use render_save_load::render_save_load_overlay;
 pub(crate) use save_load::{build_save_load_screen, open_save_load};
 
 use crate::menu_events::emit_menu_sound;
@@ -50,6 +54,17 @@ use sh2_ui::inventory::{InventoryAction, InventoryPlayerSnapshot, InventoryScree
 use sh2_ui::map::PaperMapViewer;
 use sh2_ui::memo::{MemoReader, DEFAULT_MEMO_BACKDROP_TEX};
 use sh2_ui::menu::MenuSoundCue;
+
+/// Pre-rasterized GPU strip tiles (`<= 4096` px tall each) for `MaryLetterScroll` /
+/// `ScrollingStaffRoll` (`SH2-543`).
+pub(crate) struct CreditsGpuStripCache {
+    /// Cache identity `(phase_tag, entries_ptr_or_0, width, height, is_vector_font)`.
+    pub key: (u8, usize, usize, usize, bool),
+    /// Per-tile `(y_offset_px, height_px)` in strip pixel space.
+    pub tile_bounds: Vec<(usize, usize)>,
+    /// Uploaded GPU textures matching `tile_bounds`.
+    pub tiles: Vec<sh2_renderer::Ui2dTexture>,
+}
 
 /// Runtime state & lazy retail asset caches for single-screen Inventory, Paper Map & Memo Reader.
 #[derive(Default)]
@@ -82,10 +97,16 @@ pub(crate) struct InGameMenuState {
     pub(crate) item_messages: Option<std::sync::Arc<MessageTable>>,
     /// Cached decoded map sheet `(map_id, width, height, rgba)`.
     pub(crate) cached_map_sheet: Option<(u8, usize, usize, Vec<u8>)>,
+    /// GPU-cached map sheet texture keyed by `map_id` (`SH2-543`).
+    pub(crate) cached_map_sheet_gpu: Option<(u8, sh2_renderer::Ui2dTexture)>,
     /// Cached decoded map marker atlas `(map_id, width, height, rgba)`.
     pub(crate) cached_map_marks: Option<(u8, usize, usize, Vec<u8>)>,
+    /// GPU-cached map marker atlas texture keyed by `map_id` (`SH2-543`).
+    pub(crate) cached_map_marks_gpu: Option<(u8, sh2_renderer::Ui2dTexture)>,
     /// Cached decoded `pic/etc/carsol.tex` (`256x128` connect arrows + player heading arrow).
     pub(crate) cached_map_cursor: Option<(usize, usize, Vec<u8>)>,
+    /// GPU-cached `pic/etc/carsol.tex` texture (`SH2-543`).
+    pub(crate) cached_map_cursor_gpu: Option<sh2_renderer::Ui2dTexture>,
     /// Cached decoded memo backdrop `(rel_path, width, height, rgba)`.
     pub(crate) cached_memo_backdrop: Option<(&'static str, usize, usize, Vec<u8>)>,
     /// GPU-cached memo backdrop `(rel_path, bind_group, uniform_buffer)` so `MemoSelect` scrolling,
@@ -120,6 +141,12 @@ pub(crate) struct InGameMenuState {
     pub save_load: Option<sh2_ui::SaveLoadScreen>,
     pub(crate) gameover_tex_loaded: bool,
     pub(crate) cached_gameover_tex: Option<(usize, usize, Vec<u8>)>,
+    /// GPU-cached `gameover1.tex` texture (`GameoverMain` `0x001c4c70`, `SH2-543`).
+    pub(crate) cached_gameover_gpu: Option<sh2_renderer::Ui2dTexture>,
+    /// GPU-cached active UFO ending `.tex` slide keyed by relative path (`SH2-543`).
+    pub(crate) cached_credits_ufo_gpu: Option<(String, sh2_renderer::Ui2dTexture)>,
+    /// GPU-cached pre-rasterized `MaryLetterScroll` / `ScrollingStaffRoll` strip tiles (`SH2-543`).
+    pub(crate) cached_credits_strip_gpu: Option<CreditsGpuStripCache>,
     pub(crate) red_cross_tex_loaded: bool,
     pub(crate) cached_red_cross_tex: Option<(usize, usize, Vec<u8>)>,
     pub(crate) savebg_tex_loaded: Option<sh2_core::scenario::ScenarioKind>,
@@ -169,6 +196,12 @@ impl InGameMenuState {
         self.cached_memo_backdrop_gpu = None;
         self.cached_savebg_gpu = None;
         self.cached_examine_backdrop_gpu = None;
+        self.cached_map_sheet_gpu = None;
+        self.cached_map_marks_gpu = None;
+        self.cached_map_cursor_gpu = None;
+        self.cached_gameover_gpu = None;
+        self.cached_credits_ufo_gpu = None;
+        self.cached_credits_strip_gpu = None;
     }
 
     /// Releases all cached decoded menu textures (including the 64 MiB SH2:EE `itemmenu2.tex`

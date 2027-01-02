@@ -31,9 +31,11 @@ pub use localized_strings::{
 };
 pub use render::{
     draw_fullscreen_examine_foreground, draw_inventory_screen, draw_inventory_screen_with_fade,
-    fullscreen_examine_backdrop_srgb_brightness, fullscreen_examine_backdrop_viewport,
-    fullscreen_examine_fade_scrim_alpha, fullscreen_examine_foreground_fingerprint,
+    draw_inventory_screen_with_options, fullscreen_examine_backdrop_srgb_brightness,
+    fullscreen_examine_backdrop_viewport, fullscreen_examine_fade_scrim_alpha,
+    fullscreen_examine_foreground_fingerprint, inventory_dynamic_gpu_primitives,
     inventory_render_fingerprint, inventory_render_fingerprint_with_fade,
+    inventory_render_fingerprint_with_options, InventoryGpuPrimitives,
 };
 pub use state::InventoryScreen;
 

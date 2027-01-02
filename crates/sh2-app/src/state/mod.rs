@@ -42,7 +42,7 @@ use sh2_core::campaign::{CampaignOrchestrator, CampaignTickInput};
 use sh2_core::{FramePacer, SimulationCore};
 #[cfg(feature = "dev-tools")]
 use sh2_debug::{FmvVideoSource, FmvViewerState, GrappleViewerState, ModelViewerState};
-use sh2_renderer::{FmvVideoPipeline, GpuMap, RenderContext, SurfaceBlitter};
+use sh2_renderer::{FmvVideoPipeline, GpuMap, RenderContext, SurfaceBlitter, Ui2dRenderer};
 use sh2_ui::menu::{LaunchTarget, TestRoomKind};
 use sh2_ui::{ButtonSpriteSheet, LoadingScreen, TextRasterizer};
 
@@ -65,6 +65,7 @@ pub(crate) struct AppState {
     pub surface_config: wgpu::SurfaceConfiguration,
     pub render_ctx: RenderContext,
     pub blitter: SurfaceBlitter,
+    pub ui_2d: Ui2dRenderer,
     pub blit_bind_group: wgpu::BindGroup,
     pub splash_konami_bg: Option<Arc<wgpu::BindGroup>>,
     pub splash_title_bg: Option<Arc<wgpu::BindGroup>>,

@@ -18,6 +18,7 @@ pub mod scene;
 pub mod shadow;
 pub mod skeletal;
 pub mod tile_pool;
+pub mod ui_2d;
 pub mod water;
 
 #[cfg(test)]
@@ -67,3 +68,4 @@ pub use tile_pool::{
     IndoorMapTextureKey, ResidentOutdoorTile, SeedTileTexture, INDOOR_TEX_CACHE_DESKTOP_BYTES,
     INDOOR_TEX_CACHE_LOW_RAM_BYTES,
 };
+pub use ui_2d::{Ui2dDrawBatch, Ui2dRenderer, Ui2dTexture, Ui2dVertex};

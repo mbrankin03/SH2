@@ -8,6 +8,8 @@ pub(crate) mod boat;
 pub(crate) mod cutaway;
 mod effects;
 mod hud;
+mod hud_credits;
+mod hud_gameover;
 pub(crate) mod input;
 pub(crate) mod loader;
 pub(crate) mod messages;

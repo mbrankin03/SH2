@@ -94,6 +94,15 @@ pub(super) fn present_to_surface(
     state
         .blitter
         .update_ui_tint(&state.render_ctx.queue, ui_rgb_scale, ui_alpha);
+    state.ui_2d.ensure_target_format(
+        &state.render_ctx.device,
+        state.surface_config.format,
+        state.render_ctx.pipeline_cache(),
+    );
+    state.ui_2d.begin_frame();
+    state
+        .ui_2d
+        .update_ui_tint(&state.render_ctx.queue, ui_rgb_scale, ui_alpha);
 
     #[cfg(feature = "dev-tools")]
     let t_acquire_start = Instant::now();

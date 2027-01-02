@@ -27,12 +27,12 @@ impl RenderContext {
         active_mirror: Option<PlanarMirrorSpec>,
         active_portal: bool,
         shadow_before_character: bool,
-    ) {
+    ) -> bool {
         let msaa_samples = self.msaa_sample_count();
         if (msaa_samples == 4 && self.msaa4x_supported)
             || (msaa_samples == 8 && self.msaa8x_supported)
         {
-            self.encode_main_geometry_pass_msaa(
+            return self.encode_main_geometry_pass_msaa(
                 encoder,
                 maps,
                 skeletal_meshes,
@@ -45,7 +45,6 @@ impl RenderContext {
                 shadow_before_character,
                 msaa_samples,
             );
-            return;
         }
 
         let geo_bg = self.geometry_bind_group();
@@ -158,6 +157,7 @@ impl RenderContext {
             active_mirror,
             &geo_bg,
         );
+        false
     }
 
     /// Draws all single-sample main-pass overlays (`1c` decals when `!enable_fog`, `1c-2` mirror

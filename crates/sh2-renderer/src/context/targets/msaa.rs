@@ -107,6 +107,9 @@ impl RenderContext {
                     Self::HDR_FORMAT,
                     self.depth_format,
                     &self.hdr_color_view,
+                    &self.fog_buffer,
+                    &self.camera_buffer,
+                    &self.spotlight_buffer,
                     sample_count,
                 ));
             }
@@ -133,6 +136,9 @@ impl RenderContext {
                     Self::HDR_FORMAT,
                     self.depth_format,
                     &self.hdr_color_view,
+                    &self.fog_buffer,
+                    &self.camera_buffer,
+                    &self.spotlight_buffer,
                     samples,
                 ));
             }

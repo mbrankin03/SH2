@@ -371,7 +371,7 @@ impl RenderContext {
         };
 
         // 1. Main HDR Geometry, Skeletal, Decals, Transparent, Effects, and Debug Lines Pass
-        self.encode_main_geometry_pass(
+        let msaa_fog_resolved = self.encode_main_geometry_pass(
             encoder,
             maps,
             skeletal_meshes,
@@ -440,6 +440,7 @@ impl RenderContext {
             main_frustum.as_ref(),
             active_mirror,
             shadow_dispatch,
+            msaa_fog_resolved,
         );
     }
 }

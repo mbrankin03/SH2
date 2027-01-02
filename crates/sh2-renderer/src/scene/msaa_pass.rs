@@ -36,7 +36,7 @@ impl RenderContext {
         active_portal: bool,
         shadow_before_character: bool,
         sample_count: u32,
-    ) {
+    ) -> bool {
         self.ensure_msaa_allocated(sample_count);
         let (
             Some(resolve_pipeline),
@@ -55,20 +55,35 @@ impl RenderContext {
                 .and_then(|p| p.color_seed_pipeline(sample_count)),
         )
         else {
-            return;
+            return false;
         };
-        let _ = resolve_pipeline;
+        let color_fog_resolve_pipe = resolve_pipeline.color_fog_resolve_pipeline(sample_count);
+        let decal_msaa_pipe = self.geometry_pipeline.decal_msaa_pipeline(sample_count);
+        let transparent_msaa_pipe = self
+            .geometry_pipeline
+            .transparent_msaa_pipeline(sample_count);
+        let use_per_sample_fog_resolve = self.config.enable_fog
+            && !shadow_before_character
+            && !self.contact_gtao_enabled.load(Ordering::Relaxed)
+            && color_fog_resolve_pipe.is_some()
+            && decal_msaa_pipe.is_some()
+            && transparent_msaa_pipe.is_some();
 
         let geo_bg = self.geometry_bind_group();
+        let decal_bg = if active_mirror.is_some_and(|m| m.should_clip_post_fog_decals()) {
+            self.mirror_decal_geometry_bind_group()
+        } else {
+            std::sync::Arc::clone(&geo_bg)
+        };
         {
             let Ok(msaa_guard) = self.msaa_resources.read() else {
-                return;
+                return false;
             };
             let Some(ref msaa) = *msaa_guard else {
-                return;
+                return false;
             };
             if msaa.sample_count != sample_count {
-                return;
+                return false;
             }
 
             // If Pass 0d wrote a stenciled planar mirror reflection into `hdr_color_view`, seed
@@ -102,14 +117,22 @@ impl RenderContext {
                     label: Some("Scene Geometry & Skeletal MSAA + A2C Pass (SH2-433)"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &msaa.color_view,
-                        resolve_target: Some(&self.hdr_color_view),
+                        resolve_target: if use_per_sample_fog_resolve {
+                            None
+                        } else {
+                            Some(&self.hdr_color_view)
+                        },
                         ops: wgpu::Operations {
                             load: if active_mirror.is_some() || active_portal {
                                 wgpu::LoadOp::Load
                             } else {
                                 wgpu::LoadOp::Clear(self.room_clear_color())
                             },
-                            store: wgpu::StoreOp::Discard,
+                            store: if use_per_sample_fog_resolve {
+                                wgpu::StoreOp::Store
+                            } else {
+                                wgpu::StoreOp::Discard
+                            },
                         },
                         depth_slice: None,
                     })],
@@ -207,10 +230,94 @@ impl RenderContext {
                         sample_count,
                     );
                 }
+
+                // 1c. When per-sample ClassicPs2 depth-fog resolve is active (`SH2-529`), draw
+                // `BatchGroup::Decal` and `BatchGroup::Transparent` inside Pass 1A at Nx MSAA
+                // so transparent surfaces behind a foreground character (e.g. `rr83` dark curtain
+                // over bright opaque window) depth-test against each subsample's true depth
+                // instead of being rejected at 1x by the resolved nearest character depth.
+                if let (true, Some(decal_pipe), Some(trans_pipe)) = (
+                    use_per_sample_fog_resolve,
+                    decal_msaa_pipe,
+                    transparent_msaa_pipe,
+                ) {
+                    for item in maps {
+                        let (item_bg, item_frustum) =
+                            crate::context::select_map_bind_group_and_frustum(
+                                item.gpu_map.base_room_id,
+                                &shifted_bgs,
+                                &decal_bg,
+                                main_frustum,
+                            );
+                        self.draw_map_batches_for_group_with_camera(
+                            &mut rpass,
+                            item.gpu_map,
+                            item.texture_bind_groups,
+                            BatchGroup::Decal,
+                            decal_pipe,
+                            item_bg,
+                            vis_filter,
+                            item_frustum,
+                        );
+                    }
+                    for item in maps {
+                        let (item_bg, item_frustum) =
+                            crate::context::select_map_bind_group_and_frustum(
+                                item.gpu_map.base_room_id,
+                                &shifted_bgs,
+                                &geo_bg,
+                                main_frustum,
+                            );
+                        self.draw_map_batches_for_group_with_camera(
+                            &mut rpass,
+                            item.gpu_map,
+                            item.texture_bind_groups,
+                            BatchGroup::Transparent,
+                            trans_pipe,
+                            item_bg,
+                            vis_filter,
+                            item_frustum,
+                        );
+                    }
+                }
             }
 
-            // Pass 1-Resolve: Reverse-Z nearest (`max`) Nx MSAA depth resolve -> single-sample `depth_view`.
+            // Pass 1-Resolve: Either per-sample ClassicPs2 depth-fog + nearest Reverse-Z depth
+            // resolve -> `fog_color_view` + `depth_view` (`SH2-529`, eliminating MSAA silhouette
+            // outlines), or depth-only Reverse-Z resolve -> `depth_view`.
+            if let (true, Some(fog_resolve_pipe)) =
+                (use_per_sample_fog_resolve, color_fog_resolve_pipe)
             {
+                let mut resolve_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("MSAA Per-Sample Depth-Fog + Depth Resolve Pass (SH2-529)"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.fog_color_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(self.room_clear_color()),
+                            store: wgpu::StoreOp::Store,
+                        },
+                        depth_slice: None,
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.depth_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(0.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(0),
+                            store: wgpu::StoreOp::Discard,
+                        }),
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                resolve_pass.set_pipeline(fog_resolve_pipe);
+                resolve_pass.set_bind_group(0, &msaa.color_fog_resolve_bind_group, &[]);
+                resolve_pass.draw(0..3, 0..1);
+            } else {
                 let mut resolve_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("MSAA Reverse-Z Depth Resolve Pass (SH2-433)"),
                     color_attachments: &[],
@@ -260,10 +367,15 @@ impl RenderContext {
             || !debug_lines.is_empty();
 
         if needs_overlays {
+            let overlay_target_view = if use_per_sample_fog_resolve {
+                &self.fog_color_view
+            } else {
+                &self.hdr_color_view
+            };
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Scene 1x Post-MSAA-Resolve Overlay Pass (SH2-433)"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.hdr_color_view,
+                    view: overlay_target_view,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,
@@ -300,5 +412,6 @@ impl RenderContext {
                 &geo_bg,
             );
         }
+        use_per_sample_fog_resolve
     }
 }

@@ -62,5 +62,6 @@ mod sh2_520_ragdoll_visual_proof;
 mod sh2_521_visual_proof;
 mod sh2_522_hp25_near_clip_visual_proof;
 mod sh2_525_ph_retreat_visual_proof;
+mod sh2_529_visual_proof;
 mod stage4_visuals;
 mod stage5_visuals;

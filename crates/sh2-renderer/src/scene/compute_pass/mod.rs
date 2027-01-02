@@ -76,6 +76,7 @@ impl RenderContext {
         main_frustum: Option<&Frustum>,
         active_mirror: Option<PlanarMirrorSpec>,
         shadow_dispatch: super::shadow_pass::ShadowPassDispatch,
+        msaa_fog_resolved: bool,
     ) {
         let workgroups_x = self.config.width.div_ceil(16);
         let workgroups_y = self.config.height.div_ceil(16);
@@ -141,15 +142,17 @@ impl RenderContext {
         }
 
         if self.config.enable_fog {
-            let fog_bg = gtao_fog_bg.unwrap_or_else(|| self.fog_bind_group());
-            {
-                let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("Volumetric Fog Compute Pass"),
-                    timestamp_writes: None,
-                });
-                cpass.set_pipeline(&self.fog_pipeline.pipeline);
-                cpass.set_bind_group(0, &*fog_bg, &[]);
-                cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+            if !msaa_fog_resolved {
+                let fog_bg = gtao_fog_bg.unwrap_or_else(|| self.fog_bind_group());
+                {
+                    let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some("Volumetric Fog Compute Pass"),
+                        timestamp_writes: None,
+                    });
+                    cpass.set_pipeline(&self.fog_pipeline.pipeline);
+                    cpass.set_bind_group(0, &*fog_bg, &[]);
+                    cpass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+                }
             }
 
             // 1:1 PS2 Shadow-After-Fog Order (`SLUS_202.28` `Draw_Character_And_Shadow` `0x001a0500`,
@@ -169,7 +172,10 @@ impl RenderContext {
             // - Additive `FxTextureSlot::Fire` (`ru21` flames, fog-faded via `fs_additive_fogged`;
             //   after hair cards per `Draw_Character_And_Shadow` `0x001a0500`, `SH2-424`)
             // - Hyper Spray / Lying Figure acid-spit mist billboards (`SH2-228`)
-            let has_maps = !maps.is_empty();
+            // When `msaa_fog_resolved` is true (`SH2-529`), `BatchGroup::Decal` and
+            // `BatchGroup::Transparent` were already rendered at Nx MSAA in Pass 1A and
+            // per-sample fog-resolved into `fog_color_view`.
+            let has_maps = !maps.is_empty() && !msaa_fog_resolved;
             let has_blood = self
                 .blood_quad_count
                 .load(std::sync::atomic::Ordering::Relaxed)

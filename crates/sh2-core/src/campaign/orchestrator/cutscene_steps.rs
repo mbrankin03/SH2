@@ -115,24 +115,15 @@ impl CampaignOrchestrator {
             // Guard against stale/zero `chain_cursor` when a mid-chain entry finishes (e.g.
             // `deai` `demo_no = 22` in `SEQ_DEAI` or `papa_agl` `demo_no = 68` in `SEQ_PAPA_AGL`)
             // so Part 2 can never replay itself (`SH2-411`).
-            let effective_cursor = if chain.get(chain_cursor).is_some_and(|step| {
-                matches!(
-                    step,
-                    CutsceneSequenceStep::InEngineDemo { demo_no: step_no }
-                        if u32::from(*step_no) == demo_no
-                )
-            }) {
+            let effective_cursor = if chain
+                .get(chain_cursor)
+                .is_some_and(|step| step.in_engine_demo_no().map(u32::from) == Some(demo_no))
+            {
                 chain_cursor
             } else {
                 chain
                     .iter()
-                    .position(|step| {
-                        matches!(
-                            step,
-                            CutsceneSequenceStep::InEngineDemo { demo_no: step_no }
-                                if u32::from(*step_no) == demo_no
-                        )
-                    })
+                    .position(|step| step.in_engine_demo_no().map(u32::from) == Some(demo_no))
                     .unwrap_or(chain_cursor)
             };
             let next_step = chain.get(effective_cursor + 1).copied();
@@ -202,6 +193,28 @@ impl CampaignOrchestrator {
                             effects,
                         );
                     }
+                }
+                Some(CutsceneSequenceStep::InEngineDemoById {
+                    demo_no: next_demo,
+                    id: next_id,
+                }) => {
+                    apply_post_demo_stage_flags_with_rng(
+                        demo_no,
+                        &mut sim.scenario.flags,
+                        &mut self.rng,
+                    );
+                    apply_post_demo_stage_effects(demo_no, sim, effects);
+                    self.start_drama_demo_at_cursor(
+                        DramaDemoTrigger {
+                            demo_no: u32::from(next_demo),
+                            demo_id: Some(next_id),
+                            post_pos,
+                            post_yaw,
+                            restore_policy,
+                        },
+                        effective_cursor + 1,
+                        effects,
+                    );
                 }
                 _ => {
                     for rule in AUTO_STAGE_DEMO_RULES {

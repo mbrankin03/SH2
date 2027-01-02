@@ -257,16 +257,31 @@ impl CampaignOrchestrator {
         };
     }
 
-    /// Resolves the initial `sequence_chain` cursor for `demo_no` so starting a mid-chain entry
-    /// (e.g. `deai` `demo_no = 22` at index `2` of `SEQ_DEAI` or `papa_agl` `demo_no = 68` at
-    /// index `1` of `SEQ_PAPA_AGL`) never starts at cursor `0` and replays Part 2 twice (`SH2-411`).
-    fn initial_sequence_chain_cursor(&self, demo_no: u32) -> usize {
+    /// Resolves the initial `sequence_chain` cursor for `(demo_no, demo_id)` so starting a
+    /// mid-chain entry (e.g. `deai` `demo_no = 22` at index `2` of `SEQ_DEAI`, `papa_agl`
+    /// `demo_no = 68` at index `1` of `SEQ_PAPA_AGL`, or `edi_korosu_c` / `edi_korosu_e` at
+    /// indices `2` / `4` of `SEQ_EDI_KOROSU`) never starts at cursor `0` and replays earlier
+    /// segments (`SH2-411`, `SH2-541`).
+    fn initial_sequence_chain_cursor(&self, demo_no: u32, demo_id: Option<&str>) -> usize {
         let demo_u16 = demo_no as u16;
         let chain = self
             .active_manifest
             .as_ref()
             .map(|m| crate::cutscene::sequence_chain_for_stage_demo(m.stage_id, demo_u16))
             .unwrap_or_else(|| crate::cutscene::sequence_chain_for_demo_no(demo_u16));
+        if let Some(target_id) = demo_id {
+            if let Some(idx) = chain.iter().position(|step| {
+                matches!(
+                    step,
+                    crate::cutscene::CutsceneSequenceStep::InEngineDemoById {
+                        demo_no: step_no,
+                        id,
+                    } if *step_no == demo_u16 && id.eq_ignore_ascii_case(target_id)
+                )
+            }) {
+                return idx;
+            }
+        }
         chain
             .iter()
             .position(|step| {
@@ -286,7 +301,7 @@ impl CampaignOrchestrator {
     /// `gero` -> `13`, `knife` -> `18`, `deai` -> `21`, `saikai` -> `45`) play their leading
     /// `.bik` FMV first and hand off into the preloaded `.dds` cutscene on natural EOF.
     pub fn start_drama_demo(&mut self, trigger: DramaDemoTrigger, effects: &mut CampaignEffects) {
-        let initial_cursor = self.initial_sequence_chain_cursor(trigger.demo_no);
+        let initial_cursor = self.initial_sequence_chain_cursor(trigger.demo_no, trigger.demo_id);
         if let Some(pre_fmv) = pre_demo_fmv_for_demo_no(trigger.demo_no) {
             let post_pos = trigger.post_pos;
             let post_yaw = trigger.post_yaw;

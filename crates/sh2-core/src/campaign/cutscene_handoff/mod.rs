@@ -203,6 +203,19 @@ pub fn build_fmv_trigger_from_chain(
             })),
             None,
         ),
+        Some(CutsceneSequenceStep::InEngineDemoById {
+            demo_no: next_demo,
+            id: next_id,
+        }) => (
+            Some(Box::new(DramaDemoTrigger {
+                demo_no: u32::from(next_demo),
+                demo_id: Some(next_id),
+                post_pos,
+                post_yaw,
+                restore_policy,
+            })),
+            None,
+        ),
         Some(CutsceneSequenceStep::FmvMovie { .. }) => (
             None,
             build_fmv_trigger_from_chain(

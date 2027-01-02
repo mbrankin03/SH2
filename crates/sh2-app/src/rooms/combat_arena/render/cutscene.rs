@@ -365,19 +365,36 @@ pub(super) fn step_cutscene_player(
             // `piano_lau_b` -> `piano_lau_e`, `bp_edi_1` -> `bp_edi_2`), automatically chain into the next in-engine step!
             let next_catalog_idx = state.drama_demo_session.as_ref().and_then(|s| {
                 let cur_no = s.player.info.demo_no;
+                let cur_id = s.player.info.id;
                 let chain = s.player.info.sequence_chain;
-                let pos_in_chain = chain.iter().position(|step| {
-                    matches!(step, CutsceneSequenceStep::InEngineDemo { demo_no } if *demo_no == cur_no)
-                })?;
-                if let Some(CutsceneSequenceStep::InEngineDemo { demo_no: next_no }) =
-                    chain.get(pos_in_chain + 1)
-                {
-                    drama_demo_catalog_position_for_stage(
-                        state.sim_core.scenario.current_stage,
-                        *next_no,
-                    )
-                } else {
-                    None
+                let pos_in_chain = chain
+                    .iter()
+                    .position(|step| {
+                        matches!(
+                            step,
+                            CutsceneSequenceStep::InEngineDemoById { demo_no, id }
+                                if *demo_no == cur_no && id.eq_ignore_ascii_case(cur_id)
+                        )
+                    })
+                    .or_else(|| {
+                        chain.iter().position(|step| {
+                            matches!(
+                                step,
+                                CutsceneSequenceStep::InEngineDemo { demo_no } if *demo_no == cur_no
+                            )
+                        })
+                    })?;
+                match chain.get(pos_in_chain + 1) {
+                    Some(CutsceneSequenceStep::InEngineDemo { demo_no: next_no }) => {
+                        drama_demo_catalog_position_for_stage(
+                            state.sim_core.scenario.current_stage,
+                            *next_no,
+                        )
+                    }
+                    Some(CutsceneSequenceStep::InEngineDemoById { id: next_id, .. }) => {
+                        sh2_core::drama_demo_catalog_position_by_id(next_id)
+                    }
+                    _ => None,
                 }
             });
             if let Some(next_idx) = next_catalog_idx {

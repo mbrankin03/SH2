@@ -42,15 +42,26 @@ pub(super) const SEQ_VTR: &[CutsceneSequenceStep] = &[
     CutsceneSequenceStep::InEngineDemo { demo_no: 82 },
 ];
 
-/// Toluca Prison / Labyrinth Eddie kill (`sh2pc.exe` `0x00584df0`, `demo_no = 56`):
-/// `edi_korosu` (`0x008d35f4`) -> `korosu_a.bik` (`0x00584f0d`) -> `korosu_b.bik` (`0x00584fda`).
+/// Toluca Prison Cafeteria Eddie kill (`sh2pc.exe` Stage 31 `#1` `0x00584df0`, all three
+/// `.dds` segments share retail `demo_no = 56`):
+/// `edi_korosu_a` (`0x00584e9a` / `0x008d35f4`, silent) -> `korosu_a.bik` (`0x00584f0d`) ->
+/// `edi_korosu_c` (`0x00584f87` / `0x008d361c`, `stream_no = 60008`) -> `korosu_b.bik`
+/// (`0x00584fda`) -> `edi_korosu_e` (`0x0058504e` / `0x008d3644`, `stream_no = 60009`).
 pub(in crate::cutscene) const SEQ_EDI_KOROSU: &[CutsceneSequenceStep] = &[
     CutsceneSequenceStep::InEngineDemo { demo_no: 56 },
     CutsceneSequenceStep::FmvMovie {
         movie_id: "korosu_a",
     },
+    CutsceneSequenceStep::InEngineDemoById {
+        demo_no: 56,
+        id: "edi_korosu_c",
+    },
     CutsceneSequenceStep::FmvMovie {
         movie_id: "korosu_b",
+    },
+    CutsceneSequenceStep::InEngineDemoById {
+        demo_no: 56,
+        id: "edi_korosu_e",
     },
 ];
 

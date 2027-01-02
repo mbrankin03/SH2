@@ -1,54 +1,32 @@
-//! Act 2A (`Stages 28..=38`) in-engine 3D DramaDemo catalog (`SH2-250`).
+//! Act 2A (`Stages 28..=38`) in-engine 3D DramaDemo catalog (`SH2-250`, `SH2-541`).
 //!
-//! Separated from [`super::catalog`] (`AGENTS.md` §2 anti-monolith rule) to keep `catalog.rs`
-//! uncluttered while providing 1:1 `.dds` paths, stage `.map` paths, and `.mes` dialogue tables
-//! extracted directly from `sh2pc.exe` `File_Def` / `EvSubDemo` (`0x004a2110`) call sites across
-//! `0x0057db50..0x00587a50`.
+//! Separated from [`super::catalog`] (`AGENTS.md` §2 anti-monolith rule) and split into
+//! `mod.rs` + [`subtitles`] to stay strictly under the 600 LOC ceiling while providing 1:1
+//! `.dds` paths, stage `.map` paths, `voice.afs` `stream_no`/`stream_start` bindings, and
+//! `.mes` dialogue tables extracted directly from `sh2pc.exe` `EvSubDemo` (`0x004a2110`)
+//! call sites across `0x0057dc42..0x00587881` (`.data` `0x008cc990..0x008d4690`).
 //!
-//! Demos `67` (`papa_agl_a`), `68` (`papa_agl`), and `72` (`killer_edi`) already reside in
-//! [`super::catalog::DRAMA_DEMO_CATALOG`]; this module supplies the remaining 23 Act 2A demos
-//! (`53..=66`, `69..=71`, `73..=77`, `97`).
+//! Demos `67` (`papa_agl_a`), `68` (`papa_agl`), and `72` (`killer_edi`) reside in
+//! [`super::catalog::DRAMA_DEMO_CATALOG`]; `demo_no = 97` (`fukatsu_d`) resides solely in
+//! [`super::catalog_act2b::ACT2B_DRAMA_DEMO_CATALOG`]. This module supplies the remaining 24
+//! Act 2A descriptors (`53..=66`, `69..=71`, `73..=77`, including all three `demo_no = 56`
+//! `edi_korosu` segments `a`/`c`/`e`).
 
-use super::catalog::{
-    DramaDemoPlayInfo, SubtitleWindow, SEQ_EDI_KOROSU, SEQ_REBIRTH_ENDING, SEQ_ROUYA,
+mod subtitles;
+
+pub use subtitles::{
+    SUBTITLES_BOAT2, SUBTITLES_EDI_KOROSU_C, SUBTITLES_EDI_KOROSU_E, SUBTITLES_IKITERUKA_1,
+    SUBTITLES_IKITERUKA_2, SUBTITLES_KILLER_EDI_3, SUBTITLES_KILLER_EDI_4, SUBTITLES_MAR_2DEAD,
 };
 
-/// `demo_no == 63` (`ikiteruka_1` — Labyrinth Cell: Maria Behind Bars Part 1).
-///
-/// Extracted 1:1 from `sh2pc.exe` `DramaDemoPlayInfo` @ `0x008d15d8` (`p_msg = 0x008d1544`,
-/// `msg_start = 3`, `stream_no = 60092` -> `voice.afs[92]`, `stream_start = 278.0f`,
-/// `stage_labyrinth_w_msg_e.mes` entries `3..=12`, terminated by `(0xFFFF, 0xFFFF)`).
-pub const SUBTITLES_IKITERUKA_1: &[SubtitleWindow] = &[
-    SubtitleWindow::new(0, 278, 341),
-    SubtitleWindow::new(1, 341, 443),
-    SubtitleWindow::new(2, 443, 497),
-    SubtitleWindow::new(3, 497, 593),
-    SubtitleWindow::new(4, 668, 713),
-    SubtitleWindow::new(5, 728, 875),
-    SubtitleWindow::new(6, 875, 962),
-    SubtitleWindow::new(7, 962, 1028),
-    SubtitleWindow::new(8, 1028, 1109),
-    SubtitleWindow::new(9, 1109, 1208),
-];
-
-/// `demo_no == 64` (`ikiteruka_2` — Labyrinth Cell: Maria Behind Bars Part 2).
-///
-/// Extracted 1:1 from `sh2pc.exe` `DramaDemoPlayInfo` @ `0x008d1600` (`p_msg = 0x008d15bc`,
-/// `msg_start = 31`, `stream_no = 60093` -> `voice.afs[93]`, `stream_start = 6.0f`,
-/// `stage_labyrinth_w_msg_e.mes` entries `31..=36`, terminated by `(0xFFFF, 0xFFFF)`).
-pub const SUBTITLES_IKITERUKA_2: &[SubtitleWindow] = &[
-    SubtitleWindow::new(0, 6, 78),
-    SubtitleWindow::new(1, 78, 177),
-    SubtitleWindow::new(2, 177, 225),
-    SubtitleWindow::new(3, 225, 327),
-    SubtitleWindow::new(4, 327, 408),
-    SubtitleWindow::new(5, 408, 501),
-];
+use super::catalog::{DramaDemoPlayInfo, SEQ_EDI_KOROSU, SEQ_ROUYA};
 
 /// Binary-verified Act 2A (`Stages 28..=38`) `DramaDemoPlayInfo` entries (`sh2pc.exe`
-/// `0x0057db50..0x00587a50`).
+/// `EvSubDemo` `0x004a2110` call sites `0x0057dc42..0x00587881`, `.data`
+/// `0x008cc990..0x008d4690`).
 pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
-    // Stage 29 `#1` (`0x00587750`): Historical Society Underground hole jump 1
+    // Stage 29 `#1` (`0x00587881`, `DramaDemoPlayInfo` @ `0x008d4690`):
+    // Historical Society Underground hole jump 1 (`stream_no = 60062` -> `voice.afs[62]`).
     DramaDemoPlayInfo {
         demo_no: 53,
         id: "jump1",
@@ -59,7 +37,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         mes_path: "data/etc/message/stage_delusion_2_msg_e.mes",
         msg_start: 0,
         subtitle_windows: &[],
-        stream_no: 0,
+        stream_no: 60062,
         stream_start: 0,
         stream_seek_frames: 0,
         anm_frame_offset: 0,
@@ -67,7 +45,8 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 30 `#1` (`0x00585e70`): Underground Well descent
+    // Stage 30 `#1` (`0x00585f65`, `DramaDemoPlayInfo` @ `0x008d4250`):
+    // Underground Well descent (silent in retail: `stream_no = 0`).
     DramaDemoPlayInfo {
         demo_no: 54,
         id: "ido",
@@ -86,7 +65,8 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 30 `#6` (`0x00586b70`): Jump down from Bug Room into Toluca Prison
+    // Stage 30 `#6` (`0x00586c9e`, `DramaDemoPlayInfo` @ `0x008d42dc`):
+    // Jump down from Bug Room into Toluca Prison (`stream_no = 60063` -> `voice.afs[63]`).
     DramaDemoPlayInfo {
         demo_no: 55,
         id: "jump2",
@@ -97,7 +77,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         mes_path: "data/etc/message/stage_delusion_3_msg_e.mes",
         msg_start: 0,
         subtitle_windows: &[],
-        stream_no: 0,
+        stream_no: 60063,
         stream_start: 0,
         stream_seek_frames: 0,
         anm_frame_offset: 0,
@@ -105,7 +85,9 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 31 `#1` (`0x00584df0`): Toluca Prison Cafeteria — Eddie & corpse
+    // Stage 31 `#1` (`0x00584e9a`, `DramaDemoPlayInfo` @ `0x008d35f4`):
+    // Toluca Prison Cafeteria — Eddie & corpse Part 1 (silent in retail: `stream_no = 0`;
+    // chains into `korosu_a.bik` -> `edi_korosu_c` -> `korosu_b.bik` -> `edi_korosu_e`).
     DramaDemoPlayInfo {
         demo_no: 56,
         id: "edi_korosu",
@@ -124,7 +106,52 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: SEQ_EDI_KOROSU,
     },
-    // Stage 31 `#10` (`0x00585780`): Toluca Prison North floor trapdoor jump
+    // Stage 31 `#1` (`0x00584f87`, `DramaDemoPlayInfo` @ `0x008d361c`):
+    // Toluca Prison Cafeteria — Eddie Part 2 (`stream_no = 60008` -> `voice.afs[8]`,
+    // `msg_start = 15`, `p_msg = 0x008d358c` 10 windows, `anm_frame_offset = 491` =
+    // `edi_korosu_a.dds` total frames).
+    DramaDemoPlayInfo {
+        demo_no: 56,
+        id: "edi_korosu_c",
+        title: "Toluca Prison Cafeteria: Eddie Part 2 (edi_korosu_c)",
+        dds_path: "data/demo/edi_korosu/edi_korosu_c.dds",
+        stage_map_path: "bg/ps/ps21.map",
+        stage_name: "ps21",
+        mes_path: "data/etc/message/stage_prison_n_msg_e.mes",
+        msg_start: 15,
+        subtitle_windows: SUBTITLES_EDI_KOROSU_C,
+        stream_no: 60008,
+        stream_start: 0,
+        stream_seek_frames: 0,
+        anm_frame_offset: 491,
+        offset_x: 0.0,
+        offset_z: 0.0,
+        sequence_chain: SEQ_EDI_KOROSU,
+    },
+    // Stage 31 `#1` (`0x0058504e`, `DramaDemoPlayInfo` @ `0x008d3644`):
+    // Toluca Prison Cafeteria — Eddie Part 3 (`stream_no = 60009` -> `voice.afs[9]`,
+    // `msg_start = 33`, `p_msg = 0x008d35dc` 5 windows, `anm_frame_offset = 1302` =
+    // `491 + 811` frames of `edi_korosu_a` + `edi_korosu_c`).
+    DramaDemoPlayInfo {
+        demo_no: 56,
+        id: "edi_korosu_e",
+        title: "Toluca Prison Cafeteria: Eddie Part 3 (edi_korosu_e)",
+        dds_path: "data/demo/edi_korosu/edi_korosu_e.dds",
+        stage_map_path: "bg/ps/ps21.map",
+        stage_name: "ps21",
+        mes_path: "data/etc/message/stage_prison_n_msg_e.mes",
+        msg_start: 33,
+        subtitle_windows: SUBTITLES_EDI_KOROSU_E,
+        stream_no: 60009,
+        stream_start: 0,
+        stream_seek_frames: 0,
+        anm_frame_offset: 1302,
+        offset_x: 0.0,
+        offset_z: 0.0,
+        sequence_chain: SEQ_EDI_KOROSU,
+    },
+    // Stage 31 `#10` (`0x005858b2`, `DramaDemoPlayInfo` @ `0x008d372c`):
+    // Toluca Prison North floor trapdoor jump (`stream_no = 60064` -> `voice.afs[64]`).
     DramaDemoPlayInfo {
         demo_no: 57,
         id: "jump3",
@@ -135,7 +162,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         mes_path: "data/etc/message/stage_prison_n_msg_e.mes",
         msg_start: 0,
         subtitle_windows: &[],
-        stream_no: 0,
+        stream_no: 60064,
         stream_start: 0,
         stream_seek_frames: 0,
         anm_frame_offset: 0,
@@ -143,7 +170,8 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 33 `#1` (`0x00583a90`): Toluca Prison Basement landing 1
+    // Stage 33 `#1` (`0x00583bb3`, `DramaDemoPlayInfo` @ `0x008d1c90`):
+    // Toluca Prison Basement landing 1 (silent in retail: `stream_no = 0`).
     DramaDemoPlayInfo {
         demo_no: 58,
         id: "5f_start",
@@ -162,7 +190,8 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 33 `#2` (`0x00583be0`): Toluca Prison Basement hole jump 4
+    // Stage 33 `#2` (`0x00583ce7`, `DramaDemoPlayInfo` @ `0x008d1cbc`):
+    // Toluca Prison Basement hole jump 4 (`stream_no = 60065` -> `voice.afs[65]`).
     DramaDemoPlayInfo {
         demo_no: 59,
         id: "jump4",
@@ -173,7 +202,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         mes_path: "data/etc/message/stage_prison_bf_msg_e.mes",
         msg_start: 0,
         subtitle_windows: &[],
-        stream_no: 0,
+        stream_no: 60065,
         stream_start: 0,
         stream_seek_frames: 0,
         anm_frame_offset: 0,
@@ -181,7 +210,8 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 33 `#3` (`0x00583de0`): Toluca Prison Basement landing 2
+    // Stage 33 `#3` (`0x00583f08`, `DramaDemoPlayInfo` @ `0x008d1ce8`):
+    // Toluca Prison Basement landing 2 (silent in retail: `stream_no = 0`).
     DramaDemoPlayInfo {
         demo_no: 60,
         id: "6f_start",
@@ -200,7 +230,8 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 33 `#5` (`0x00583fe0`): Toluca Prison Basement final jump into Labyrinth
+    // Stage 33 `#5` (`0x005840e7`, `DramaDemoPlayInfo` @ `0x008d1d24`):
+    // Toluca Prison Basement final jump into Labyrinth (`stream_no = 60066` -> `voice.afs[66]`).
     DramaDemoPlayInfo {
         demo_no: 61,
         id: "jump5",
@@ -211,7 +242,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         mes_path: "data/etc/message/stage_prison_bf_msg_e.mes",
         msg_start: 0,
         subtitle_windows: &[],
-        stream_no: 0,
+        stream_no: 60066,
         stream_start: 0,
         stream_seek_frames: 0,
         anm_frame_offset: 0,
@@ -219,7 +250,8 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 34 `#1` (`0x00581af0`): Labyrinth West elevator landing
+    // Stage 34 `#1` (`0x00581c18`, `DramaDemoPlayInfo` @ `0x008d14e8`):
+    // Labyrinth West elevator landing (silent in retail: `stream_no = 0`).
     DramaDemoPlayInfo {
         demo_no: 62,
         id: "7f_start",
@@ -238,8 +270,8 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 34 `#4` (`0x00582580`, `DramaDemoPlayInfo` @ `0x008d15d8`):
-    // Maria Behind Bars Part 1 (`ikiteruka_1.dds` -> `rouya.bik` -> `ikiteruka_2.dds`)
+    // Stage 34 `#4` (`0x005825fa`, `DramaDemoPlayInfo` @ `0x008d15d8`):
+    // Maria Behind Bars Part 1 (`ikiteruka_1.dds` -> `rouya.bik` -> `ikiteruka_2.dds`).
     DramaDemoPlayInfo {
         demo_no: 63,
         id: "ikiteruka_1",
@@ -279,7 +311,8 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: SEQ_ROUYA,
     },
-    // Stage 34 `#7` (`0x00582810`): Wire Cutter fence cut
+    // Stage 34 `#7` (`0x005828da`, `DramaDemoPlayInfo` @ `0x008d1678`):
+    // Wire Cutter fence cut (`stream_no = 60056` -> `voice.afs[56]`).
     DramaDemoPlayInfo {
         demo_no: 65,
         id: "harigane",
@@ -290,7 +323,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         mes_path: "data/etc/message/stage_labyrinth_w_msg_e.mes",
         msg_start: 0,
         subtitle_windows: &[],
-        stream_no: 0,
+        stream_no: 60056,
         stream_start: 0,
         stream_seek_frames: 0,
         anm_frame_offset: 0,
@@ -298,7 +331,8 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 35 `#2` (`0x00580a30`): Angela's scream through Labyrinth East corridor
+    // Stage 35 `#2` (`0x00580b7a`, `DramaDemoPlayInfo` @ `0x008d0280`):
+    // Angela's scream through Labyrinth East corridor (silent in retail: `stream_no = 0`).
     DramaDemoPlayInfo {
         demo_no: 66,
         id: "agl_himei",
@@ -317,7 +351,9 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 36 `#2` (`0x0057f780`): Labyrinth 6 Hanged Men noose pull
+    // Stage 36 `#2` (`0x0057f8dd`, `DramaDemoPlayInfo` @ `0x008cf320`):
+    // Labyrinth 6 Hanged Men noose pull (`stream_no = 60077` -> `voice.afs[77]`,
+    // `stream_start = 38.0f`).
     DramaDemoPlayInfo {
         demo_no: 69,
         id: "kubitsuri",
@@ -328,15 +364,16 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         mes_path: "data/etc/message/stage_labyrinth_n_msg_e.mes",
         msg_start: 0,
         subtitle_windows: &[],
-        stream_no: 0,
-        stream_start: 0,
+        stream_no: 60077,
+        stream_start: 38,
         stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 36 `#7` (`0x0057fb80`): Handcuffs valve unlock
+    // Stage 36 `#7` (`0x0057fec2`, `DramaDemoPlayInfo` @ `0x008cf3a4`):
+    // Handcuffs valve unlock (`stream_no = 60121` -> `voice.afs[121]`).
     DramaDemoPlayInfo {
         demo_no: 70,
         id: "kaiten",
@@ -347,7 +384,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         mes_path: "data/etc/message/stage_labyrinth_n_msg_e.mes",
         msg_start: 0,
         subtitle_windows: &[],
-        stream_no: 0,
+        stream_no: 60121,
         stream_start: 0,
         stream_seek_frames: 0,
         anm_frame_offset: 0,
@@ -355,7 +392,9 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 36 `#8` (`0x0057fff0`): Maria dead in Labyrinth cell
+    // Stage 36 `#8` (`0x00580090`, `DramaDemoPlayInfo` @ `0x008cf420`):
+    // Maria dead in Labyrinth cell (`stream_no = 60096` -> `voice.afs[96]`,
+    // `stream_start = 88.0f`, `msg_start = 21`, `p_msg = 0x008cf404` 6 windows).
     DramaDemoPlayInfo {
         demo_no: 71,
         id: "mar_2dead",
@@ -364,17 +403,18 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         stage_map_path: "bg/ps/ps85.map",
         stage_name: "ps85",
         mes_path: "data/etc/message/stage_labyrinth_n_msg_e.mes",
-        msg_start: 0,
-        subtitle_windows: &[],
-        stream_no: 0,
-        stream_start: 0,
+        msg_start: 21,
+        subtitle_windows: SUBTITLES_MAR_2DEAD,
+        stream_no: 60096,
+        stream_start: 88,
         stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 37 `#2` (`0x0057ee90`): Eddie Room 1 escape
+    // Stage 37 `#2` (`0x0057ef59`, `DramaDemoPlayInfo` @ `0x008cd218`):
+    // Eddie Room 1 escape (`stream_no = 60071` -> `voice.afs[71]`).
     DramaDemoPlayInfo {
         demo_no: 73,
         id: "killer_edi_2",
@@ -385,7 +425,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         mes_path: "data/etc/message/stage_eddie_boss_msg_e.mes",
         msg_start: 0,
         subtitle_windows: &[],
-        stream_no: 0,
+        stream_no: 60071,
         stream_start: 0,
         stream_seek_frames: 0,
         anm_frame_offset: 0,
@@ -393,7 +433,9 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 37 `#3` (`0x0057ef80`): Eddie Room 2 intro
+    // Stage 37 `#3` (`0x0057f0cd`, `DramaDemoPlayInfo` @ `0x008cd2cc`):
+    // Eddie Room 2 intro (`stream_no = 60072` -> `voice.afs[72]`, `msg_start = 22`,
+    // `p_msg = 0x008cd280` 18 windows).
     DramaDemoPlayInfo {
         demo_no: 74,
         id: "killer_edi_3",
@@ -402,9 +444,9 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         stage_map_path: "bg/ps/ps193.map",
         stage_name: "ps193",
         mes_path: "data/etc/message/stage_eddie_boss_msg_e.mes",
-        msg_start: 0,
-        subtitle_windows: &[],
-        stream_no: 0,
+        msg_start: 22,
+        subtitle_windows: SUBTITLES_KILLER_EDI_3,
+        stream_no: 60072,
         stream_start: 0,
         stream_seek_frames: 0,
         anm_frame_offset: 0,
@@ -412,7 +454,9 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 37 `#4` (`0x0057f0f0`): Eddie Room 2 death outro
+    // Stage 37 `#4` (`0x0057f265`, `DramaDemoPlayInfo` @ `0x008cd410`):
+    // Eddie Room 2 death outro (`stream_no = 60073` -> `voice.afs[73]`,
+    // `stream_start = 18.0f`, `msg_start = 40`, `p_msg = 0x008cd3f8` 5 windows).
     DramaDemoPlayInfo {
         demo_no: 75,
         id: "killer_edi_4",
@@ -421,17 +465,18 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         stage_map_path: "bg/ps/ps193.map",
         stage_name: "ps193",
         mes_path: "data/etc/message/stage_eddie_boss_msg_e.mes",
-        msg_start: 0,
-        subtitle_windows: &[],
-        stream_no: 0,
-        stream_start: 0,
+        msg_start: 40,
+        subtitle_windows: SUBTITLES_KILLER_EDI_4,
+        stream_no: 60073,
+        stream_start: 18,
         stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 38 `#1` (`0x0057db50`): Board Toluca Lake rowboat
+    // Stage 38 `#1` (`0x0057dc42`, `DramaDemoPlayInfo` @ `0x008cc990`):
+    // Board Toluca Lake rowboat (`stream_no = 60133` -> `voice.afs[133]`).
     DramaDemoPlayInfo {
         demo_no: 76,
         id: "boat1",
@@ -442,7 +487,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         mes_path: "data/etc/message/stage_lake_msg_e.mes",
         msg_start: 0,
         subtitle_windows: &[],
-        stream_no: 0,
+        stream_no: 60133,
         stream_start: 0,
         stream_seek_frames: 0,
         anm_frame_offset: 0,
@@ -450,7 +495,9 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
-    // Stage 38 `#2` (`0x0057dc70`): Arrive at Lakeview Hotel dock
+    // Stage 38 `#2` (`0x0057dd7f`, `DramaDemoPlayInfo` @ `0x008cc9e4`):
+    // Arrive at Lakeview Hotel dock (`stream_no = 60134` -> `voice.afs[134]`,
+    // `msg_start = 0`, `p_msg = 0x008cc9dc` 1 window).
     DramaDemoPlayInfo {
         demo_no: 77,
         id: "boat2",
@@ -460,32 +507,13 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         stage_name: "cd01",
         mes_path: "data/etc/message/stage_lake_msg_e.mes",
         msg_start: 0,
-        subtitle_windows: &[],
-        stream_no: 0,
+        subtitle_windows: SUBTITLES_BOAT2,
+        stream_no: 60134,
         stream_start: 0,
         stream_seek_frames: 0,
         anm_frame_offset: 0,
         offset_x: 0.0,
         offset_z: 0.0,
         sequence_chain: &[],
-    },
-    // Stage 38 `#4` (`0x0057ddc0`): Rebirth ending on Toluca Lake (`ending_bit 0x08`)
-    DramaDemoPlayInfo {
-        demo_no: 97,
-        id: "fukatsu_d",
-        title: "Toluca Lake: Rebirth Ending (end_rebirth_d)",
-        dds_path: "data/demo/fukatsu_d/end_rebirth_d.dds",
-        stage_map_path: "bg/cd/cd01.map",
-        stage_name: "cd01",
-        mes_path: "data/etc/message/stage_lake_msg_e.mes",
-        msg_start: 0,
-        subtitle_windows: &[],
-        stream_no: 0,
-        stream_start: 0,
-        stream_seek_frames: 0,
-        anm_frame_offset: 0,
-        offset_x: 0.0,
-        offset_z: 0.0,
-        sequence_chain: SEQ_REBIRTH_ENDING,
     },
 ];

@@ -12,7 +12,7 @@ use sh2_core::campaign::{
     CampaignBoatPhase, CampaignBoatTracker, GoldenPathAction, GoldenPathAssertion, GoldenPathRunner,
 };
 use sh2_core::config::{ActionDifficulty, RiddleDifficulty};
-use sh2_core::cutscene::{find_drama_demo_by_no, ACT2A_DRAMA_DEMO_CATALOG};
+use sh2_core::cutscene::{find_drama_demo_by_id, find_drama_demo_by_no, ACT2A_DRAMA_DEMO_CATALOG};
 use sh2_core::events::stage_programs::act2_labyrinth_lake::{
     eddie_lake::{EDDIE_R1_SPAWN_POS_MM, EDDIE_R2_SPAWN_POS_MM},
     labyrinth::ABSTRACT_DADDY_SPAWN_POS_MM,
@@ -246,14 +246,25 @@ fn sh2_250_all_act2a_drama_demo_catalog_assets_exist_and_parse() {
     if !Path::new(&format!("{RETAIL_ROOT}/data/demo/boat1/boat1.dds")).exists() {
         return;
     }
-    assert_eq!(ACT2A_DRAMA_DEMO_CATALOG.len(), 23);
+    assert_eq!(ACT2A_DRAMA_DEMO_CATALOG.len(), 24);
     for entry in ACT2A_DRAMA_DEMO_CATALOG {
         assert_eq!(
-            find_drama_demo_by_no(entry.demo_no).map(|d| d.id),
+            find_drama_demo_by_id(entry.id).map(|d| d.id),
             Some(entry.id),
+            "find_drama_demo_by_id({}) must resolve {}",
+            entry.id,
+            entry.id
+        );
+        let expected_by_no = match entry.id {
+            "edi_korosu_c" | "edi_korosu_e" => "edi_korosu",
+            other => other,
+        };
+        assert_eq!(
+            find_drama_demo_by_no(entry.demo_no).map(|d| d.id),
+            Some(expected_by_no),
             "find_drama_demo_by_no({}) must resolve {}",
             entry.demo_no,
-            entry.id
+            expected_by_no
         );
         let dds_bytes = std::fs::read(format!("{RETAIL_ROOT}/{}", entry.dds_path))
             .unwrap_or_else(|e| panic!("Missing {}: {e}", entry.dds_path));

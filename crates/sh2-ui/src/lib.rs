@@ -10,6 +10,7 @@ pub mod ending_tracker;
 pub mod fingerprint;
 pub mod font;
 pub mod gameover;
+pub mod gpu_primitives;
 pub mod inventory;
 pub mod layout;
 pub mod loading;
@@ -53,13 +54,18 @@ pub use ending_tracker::{
 };
 pub use fingerprint::UiFingerprintHasher;
 pub use font::TextRasterizer;
-pub use gameover::{draw_gameover_screen, GameOverPhase, GameOverScreen, GAMEOVER_TEX_PATH};
+pub use gameover::{
+    draw_gameover_screen, gameover_gpu_quads, GameOverPhase, GameOverScreen, GAMEOVER_TEX_PATH,
+};
+pub use gpu_primitives::{ui2d_line_segment_tris, Ui2dQuad, Ui2dTri};
 pub use inventory::{
     draw_fullscreen_examine_foreground, draw_inventory_screen, draw_inventory_screen_with_fade,
-    fullscreen_examine_backdrop_srgb_brightness, fullscreen_examine_backdrop_viewport,
-    fullscreen_examine_fade_scrim_alpha, fullscreen_examine_foreground_fingerprint,
-    inventory_render_fingerprint, inventory_render_fingerprint_with_fade, CornerButton,
-    HealthEcgState, HealthStatus, InventoryAction, InventoryFocus, InventoryPlayerSnapshot,
+    draw_inventory_screen_with_options, fullscreen_examine_backdrop_srgb_brightness,
+    fullscreen_examine_backdrop_viewport, fullscreen_examine_fade_scrim_alpha,
+    fullscreen_examine_foreground_fingerprint, inventory_dynamic_gpu_primitives,
+    inventory_render_fingerprint, inventory_render_fingerprint_with_fade,
+    inventory_render_fingerprint_with_options, CornerButton, HealthEcgState, HealthStatus,
+    InventoryAction, InventoryFocus, InventoryGpuPrimitives, InventoryPlayerSnapshot,
     InventoryScreen, ItemCommand, RedCrossIconState, RED_CROSS_ICON_PATH,
 };
 pub use layout::{UiAnchor, UiAspectLayoutMode, UiViewport};
@@ -68,13 +74,14 @@ pub use loading::{
     LoadingPathPattern, LoadingScreen, LoadingScreenMode,
 };
 pub use map::{
-    active_markers_for_map, chizu_can_read_map, chizu_connect_check, chizu_connect_neighbor,
-    chizu_current_position_check, chizu_marker_layers, chizu_possession_check, chizu_select,
-    chizu_world_to_sheet_norm, draw_no_map_message, draw_paper_map, map_spec,
-    paper_map_render_fingerprint, stage_to_default_room_id, ChizuDecodedMarker, ChizuPackedMarker,
-    MapCanvasClipper, MapDescriptor, MapDirection, MapPlayerMarker, MapReadCheck, MapSheetSpec,
-    MapTranscriptionPhase, MapZoomStep, PaperMapAction, PaperMapPlayerState, PaperMapTextures,
-    PaperMapViewer, CHIZU_CURSOR_TEX_PATH, CHIZU_PAPER_SE_ID,
+    active_markers_for_map, build_paper_map_gpu_draw_list, chizu_can_read_map, chizu_connect_check,
+    chizu_connect_neighbor, chizu_current_position_check, chizu_marker_layers,
+    chizu_possession_check, chizu_select, chizu_world_to_sheet_norm, draw_no_map_message,
+    draw_paper_map, map_spec, paper_map_render_fingerprint, stage_to_default_room_id,
+    ChizuDecodedMarker, ChizuPackedMarker, MapCanvasClipper, MapDescriptor, MapDirection,
+    MapPlayerMarker, MapReadCheck, MapSheetSpec, MapTranscriptionPhase, MapZoomStep,
+    PaperMapAction, PaperMapGpuDrawList, PaperMapPlayerState, PaperMapTextures, PaperMapViewer,
+    CHIZU_CURSOR_TEX_PATH, CHIZU_PAPER_SE_ID,
 };
 pub use memo::{
     collected_memos, draw_memo_reader, draw_memo_reader_foreground, memo_command_check,

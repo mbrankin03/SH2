@@ -13,7 +13,7 @@
 pub mod render;
 pub mod state;
 
-pub use render::{draw_gameover_screen, GAMEOVER_TEX_PATH};
+pub use render::{draw_gameover_screen, gameover_gpu_quads, GAMEOVER_TEX_PATH};
 pub use state::{
     GameOverPhase, GameOverScreen, GAMEOVER_DELAY_FRAMES, GAMEOVER_FADE_IN_STEP,
     GAMEOVER_FADE_OUT_STEP, GAMEOVER_HOLD_FRAMES, GAMEOVER_MAX_PS2_ALPHA, GAMEOVER_STRIP_COUNT,

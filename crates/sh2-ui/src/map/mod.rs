@@ -26,8 +26,8 @@ pub use position::{
     CHZ_CRT_BLOCK_COUNT,
 };
 pub use render::{
-    draw_no_map_message, draw_paper_map, map_sheet_texture_aspect, paper_map_render_fingerprint,
-    PaperMapPlayerState, PaperMapTextures,
+    build_paper_map_gpu_draw_list, draw_no_map_message, draw_paper_map, map_sheet_texture_aspect,
+    paper_map_render_fingerprint, PaperMapGpuDrawList, PaperMapPlayerState, PaperMapTextures,
 };
 pub use tables::{
     chizu_can_read_map, chizu_connect_check, chizu_connect_neighbor, chizu_possession_check,

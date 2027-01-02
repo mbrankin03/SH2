@@ -60,6 +60,7 @@ pub(super) fn draw_slots(
     font: &AtlasFont,
     rasterizer: &mut TextRasterizer,
     sel_alpha: u8,
+    include_blink_bar: bool,
 ) {
     let normal_px = c.hi(30.0).max(12);
     let x_scale = c.font_x_scale();
@@ -188,7 +189,8 @@ pub(super) fn draw_slots(
 
     // Selection highlight bar blended AFTER row text (`mcDrawSlot:1430-1448` / `FUN_00450770`):
     // PS2 GS `0x208080` (`RGB = [255, 255, 64]`), height `h(39.0)`.
-    if screen.cursor_row >= screen.scroll_top
+    if include_blink_bar
+        && screen.cursor_row >= screen.scroll_top
         && screen.cursor_row < screen.scroll_top + MC_VISIBLE_ROWS
     {
         let vis_cursor = (screen.cursor_row - screen.scroll_top) as f32;

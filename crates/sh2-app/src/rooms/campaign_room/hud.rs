@@ -41,42 +41,7 @@ pub(super) fn render_hud(
     let font = sh2_ui::AtlasFont::shared(None);
     match phase_snapshot {
         CampaignPhase::GameOver => {
-            crate::ingame_menus::ensure_gameover_tex_loaded(state);
-            let tex = state
-                .ingame_menus
-                .cached_gameover_tex
-                .as_ref()
-                .map(|(w, h, rgba)| (rgba.as_slice(), *w, *h));
-            let ui_mode = state
-                .menu_ctrl
-                .committed_config()
-                .effective_ui_aspect_layout_mode();
-            state.ingame_menus.gameover.ui_layout_mode = ui_mode;
-            let go = &state.ingame_menus.gameover;
-            let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x4741_4D45_4F56_4552);
-            h.write_usize(state.menu_rasterizer.width);
-            h.write_usize(state.menu_rasterizer.height);
-            h.write_u8(ui_mode as u8);
-            h.write_u8(u8::from(font.renderer().is_vector()));
-            h.write_opt_texture(tex);
-            h.write_u8(go.phase as u8);
-            h.write_u8(go.ps2_alpha);
-            h.write_u32(go.frame_counter);
-            h.write_u32(go.rng_state);
-            let fp = h.finish();
-            state.reset_hud_overlay_tint();
-            let needs_redraw = state.menu_overlay_fingerprint != Some(fp);
-            if needs_redraw {
-                state.menu_rasterizer.clear();
-                sh2_ui::draw_gameover_screen(
-                    &state.ingame_menus.gameover,
-                    tex,
-                    font,
-                    &mut state.menu_rasterizer,
-                );
-                state.menu_overlay_fingerprint = Some(fp);
-            }
-            state.present_hud_overlay(encoder, surface_view, needs_redraw);
+            super::hud_gameover::render_gameover_hud(state, encoder, surface_view, font);
             return;
         }
         CampaignPhase::OverlayMenu(OverlayMenuKind::Save) | CampaignPhase::SaveMenuFadeOut => {
@@ -186,11 +151,7 @@ pub(super) fn render_hud(
             showing_results: false,
             ..
         } => {
-            state.begin_hud_overlay();
-            if let Some(ref seq) = state.campaign_credits_seq {
-                seq.render(&mut state.menu_rasterizer, font);
-            }
-            state.finish_hud_overlay(encoder, surface_view);
+            super::hud_credits::render_credits_hud(state, encoder, surface_view, font);
             return;
         }
         CampaignPhase::FmvPlayback { .. } => {

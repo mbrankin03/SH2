@@ -179,6 +179,7 @@ pub(super) fn draw_bottom_nav_bar(
     font: &AtlasFont,
     rasterizer: &mut TextRasterizer,
     c: Ps2Canvas,
+    include_dynamic_layers: bool,
 ) {
     // Retail PC `sh2pc.exe` (`0x00472c20..0x00472c50`, `fontCrushOff()` -> `FontSize[0]` = `20x30`):
     // `Options | Memo | Map` centered over each `sprite` (`0x001d8890`) 6-layer cyan-blue bar (`cy = 413`).
@@ -192,15 +193,17 @@ pub(super) fn draw_bottom_nav_bar(
         let disabled = btn == CornerButton::Memo && !snapshot.has_any_memo;
         let anchor = corner_button_anchor(btn);
 
-        draw_sprite_bar_anchored(
-            rasterizer,
-            c,
-            anchor,
-            SPRITE_BAR_X0[col_idx],
-            SPRITE_BOT_BAR_CY,
-            is_selected,
-            screen.tab_pulse,
-        );
+        if include_dynamic_layers {
+            draw_sprite_bar_anchored(
+                rasterizer,
+                c,
+                anchor,
+                SPRITE_BAR_X0[col_idx],
+                SPRITE_BOT_BAR_CY,
+                is_selected,
+                screen.tab_pulse,
+            );
+        }
         let text_color = if disabled {
             Sh2TextColor::MutedFooter
         } else if is_selected {

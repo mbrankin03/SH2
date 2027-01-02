@@ -10,6 +10,9 @@
 //!    from `pic/etc/carsol.tex`,
 //! 5. Pure black `SetBlackPillarBoxes` bars outside the `4:3` canvas.
 
+mod gpu_list;
+pub use gpu_list::{build_paper_map_gpu_draw_list, PaperMapGpuDrawList};
+
 use crate::atlas_font::AtlasFont;
 use crate::fingerprint::UiFingerprintHasher;
 use crate::font::TextRasterizer;
@@ -119,7 +122,7 @@ pub fn map_sheet_texture_aspect(sheet_rgba: Option<(&[u8], usize, usize)>) -> f3
 /// On `1024x1024` vanilla sheets (`map_tex_aspect == 1.0`) this equals the exact `4:3` clipper;
 /// on `5464x4096` SH2:EE widescreen sheets it widens to `~16:9` (filling `16:9` when zoomed and
 /// letterboxing nothing on `4:3`, while pillarboxing cleanly on `21:9`/`32:9` ultrawide).
-fn build_sheet_clipper(
+pub(super) fn build_sheet_clipper(
     vw: f32,
     vh: f32,
     paper_clipper: &MapCanvasClipper,

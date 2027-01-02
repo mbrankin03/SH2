@@ -11,9 +11,12 @@
 use super::canvas::{gs_channel_to_u8, McCanvas};
 use super::render_slots::draw_slots;
 use super::render_status::draw_status;
-use super::state::{mc_get_blink_alpha, SaveLoadScreen};
+use super::state::{
+    mc_get_blink_alpha, SaveLoadScreen, SaveLoadStep, YesNoChoice, MC_VISIBLE_ROWS,
+};
 use crate::atlas_font::{AtlasFont, Sh2TextColor};
 use crate::font::TextRasterizer;
+use crate::gpu_primitives::Ui2dQuad;
 
 /// Retail PC Save/Load background for Main Scenario (`sh2pc.exe` `0x0044b3e0`).
 pub const SAVEBG_TBN2_PATH: &str = "menu/mc/savebg.tbn2";
@@ -69,6 +72,18 @@ pub fn draw_save_load_foreground(
     font: &AtlasFont,
     rasterizer: &mut TextRasterizer,
 ) {
+    draw_save_load_foreground_with_options(screen, font, rasterizer, true);
+}
+
+/// Renders the Save/Load foreground onto `rasterizer`, optionally excluding the blinking amber
+/// selection highlight bar(s) (`mcDrawSlot` `0x00245e30` / `FUN_00450e70`) when `sh2-app`
+/// composites them on the GPU via [`save_load_blink_bar_quads`] (`SH2-543`).
+pub fn draw_save_load_foreground_with_options(
+    screen: &SaveLoadScreen,
+    font: &AtlasFont,
+    rasterizer: &mut TextRasterizer,
+    include_blink_bar: bool,
+) {
     let c = McCanvas::from_viewport_with_mode(
         rasterizer.width,
         rasterizer.height,
@@ -80,10 +95,71 @@ pub fn draw_save_load_foreground(
 
     // 3. `mcDrawSlot` (`0x00245e30`), `mcDrawPlace` (`0x002467a0`), `mcDrawAddInfo` (`0x00246910`).
     let sel_alpha = blink_highlight_alpha(screen.blink_phase);
-    draw_slots(screen, &c, font, rasterizer, sel_alpha);
+    draw_slots(screen, &c, font, rasterizer, sel_alpha, include_blink_bar);
 
     // 4. `mcDrawStatus` (`0x00246c30`) / `FUN_00450e70`: bottom stats or Yes/No confirmation.
-    draw_status(screen, &c, font, rasterizer, sel_alpha);
+    draw_status(screen, &c, font, rasterizer, sel_alpha, include_blink_bar);
+}
+
+/// Computes the GPU [`Ui2dQuad`]s for the blinking amber Save/Load highlight bar(s)
+/// (`mcDrawSlot:1430-1448` / `FUN_00450770` slot bar and `mcDrawStatus:1766-1780` /
+/// `FUN_00450e70` `80 × 32` Yes/No confirmation box) in `viewport` pixel coordinates (`SH2-543`).
+///
+/// Must be rendered **after** `present_hud_overlay` so the translucent amber bar blends over
+/// the slot/Yes-No text in exact `MC/mc_menu.c` Z-order.
+#[must_use]
+pub fn save_load_blink_bar_quads(
+    screen: &SaveLoadScreen,
+    viewport: (usize, usize),
+) -> Vec<Ui2dQuad> {
+    let mut quads = Vec::with_capacity(2);
+    if viewport.0 == 0 || viewport.1 == 0 {
+        return quads;
+    }
+    let c = McCanvas::from_viewport_with_mode(viewport.0, viewport.1, screen.ui_layout_mode);
+    let sel_alpha = blink_highlight_alpha(screen.blink_phase);
+    let color = [
+        gs_channel_to_u8(0x80),
+        gs_channel_to_u8(0x80),
+        gs_channel_to_u8(0x20),
+        sel_alpha,
+    ];
+
+    if screen.total_selectable_rows() > 0
+        && screen.cursor_row >= screen.scroll_top
+        && screen.cursor_row < screen.scroll_top + MC_VISIBLE_ROWS
+    {
+        let vis_cursor = (screen.cursor_row - screen.scroll_top) as f32;
+        let bar_y_512 = 150.0 + vis_cursor * 40.0 + screen.scroll_anim * 40.0;
+        let x0 = c.xi(36.0) as f32;
+        let y0 = c.yi(bar_y_512) as f32;
+        let w = c.wi(440.0) as f32;
+        let h = c.hi(39.0) as f32;
+        quads.push(Ui2dQuad::solid(x0, y0, x0 + w, y0 + h, color));
+    }
+
+    if matches!(
+        screen.step,
+        SaveLoadStep::ConfirmOverwrite | SaveLoadStep::ConfirmDelete
+    ) {
+        let yes_no_y = if screen.step == SaveLoadStep::ConfirmDelete {
+            458.0
+        } else {
+            448.0
+        };
+        let cx = if screen.yes_no == YesNoChoice::Yes {
+            200.0
+        } else {
+            312.0
+        };
+        let x0 = c.xi(cx - 40.0) as f32;
+        let y0 = c.yi(yes_no_y - 14.0) as f32;
+        let w = c.wi(80.0) as f32;
+        let h = c.hi(32.0) as f32;
+        quads.push(Ui2dQuad::solid(x0, y0, x0 + w, y0 + h, color));
+    }
+
+    quads
 }
 
 /// Computes the aspect-preserving cover-fill UV rect `[u_min, v_min, u_max, v_max]` for

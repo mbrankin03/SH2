@@ -54,6 +54,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
     let queue = gpu.queue;
     let mut render_ctx = gpu.render_ctx;
     let blitter = gpu.blitter;
+    let ui_2d = gpu.ui_2d;
     let blit_bind_group = gpu.blit_bind_group;
 
     let initial_room = cli
@@ -189,6 +190,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         surface_config,
         render_ctx,
         blitter,
+        ui_2d,
         blit_bind_group,
         splash_konami_bg: ui_res.splash_konami_bg,
         splash_title_bg: ui_res.splash_title_bg,

@@ -3,6 +3,7 @@ use sh2_core::endings::{
 };
 
 use super::*;
+use crate::{AtlasFont, TextRasterizer};
 
 #[test]
 fn leave_maria_and_in_water_trigger_authentic_voice_streams_and_bik_durations() {

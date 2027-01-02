@@ -3,10 +3,73 @@
 use super::state::{GameOverPhase, GameOverScreen};
 use crate::atlas_font::{AtlasFont, Sh2TextColor};
 use crate::font::TextRasterizer;
+use crate::gpu_primitives::Ui2dQuad;
 use crate::inventory::widgets::Ps2Canvas;
 
 /// Retail PC / PS2 Game Over texture path (`sh2pc.exe` `0x007ba718` / `FUN_00497ad0` `0x00497ad0`).
 pub const GAMEOVER_TEX_PATH: &str = "pic/etc/gameover1.tex";
+
+/// Builds the up-to-7 GPU [`Ui2dQuad`]s (`6` `opd_w` jitter strips + `1` `org_title` quad)
+/// sampling cached `gameover1.tex` (`GameoverMain` `0x001c4c70` / `draw_opd_wowk_main`
+/// `0x001c4de0`, `SH2-543`).
+#[must_use]
+pub fn gameover_gpu_quads(
+    screen: &GameOverScreen,
+    tex_size: (usize, usize),
+    viewport: (usize, usize),
+) -> Vec<Ui2dQuad> {
+    let mut quads = Vec::with_capacity(7);
+    let (tex_w, tex_h) = tex_size;
+    if screen.phase == GameOverPhase::Done
+        || screen.ps2_alpha == 0
+        || tex_w == 0
+        || tex_h == 0
+        || viewport.0 == 0
+        || viewport.1 == 0
+    {
+        return quads;
+    }
+
+    let c = Ps2Canvas::from_viewport_with_mode(viewport.0, viewport.1, screen.ui_layout_mode);
+    let alpha = screen.rgba_alpha();
+    let uv_scale_x = (tex_w as f32 / 512.0).max(1.0);
+    let uv_scale_y = (tex_h as f32 / 512.0).max(1.0);
+    let src_w = ((160.0 * uv_scale_x).round() as usize).min(tex_w).max(1);
+    let src_h = ((48.0 * uv_scale_y).round() as usize).min(tex_h).max(1);
+    let strip_h = ((47.0 * uv_scale_y).round() as usize).min(tex_h).max(1);
+
+    let dst_x = c.xi(256.0 - 80.0) as f32;
+    let dst_w = c.x(160.0).round().max(1.0);
+    let dst_h = c.y(48.0).round().max(1.0);
+    let u0 = 0.0f32;
+    let u1 = src_w as f32 / tex_w as f32;
+
+    if (screen.phase as u8) >= (GameOverPhase::Hold as u8) {
+        let strip_alpha = (u16::from(alpha) * 2 / 3) as u8;
+        for (i, &jitter) in screen.strip_jitter.iter().enumerate() {
+            let band = (i % 2) + 1;
+            let src_y0 = (((band as f32) * 48.0 * uv_scale_y).round() as usize)
+                .min(tex_h.saturating_sub(strip_h));
+            let v0 = src_y0 as f32 / tex_h as f32;
+            let v1 = (src_y0 + strip_h) as f32 / tex_h as f32;
+            let dst_y = c.yi(224.0 - 24.0 + jitter) as f32;
+            quads.push(Ui2dQuad::textured_alpha(
+                [dst_x, dst_y, dst_x + dst_w, dst_y + dst_h],
+                [u0, v0, u1, v1],
+                strip_alpha,
+            ));
+        }
+    }
+
+    let dst_y = c.yi(224.0 - 24.0) as f32;
+    let v1 = src_h as f32 / tex_h as f32;
+    quads.push(Ui2dQuad::textured_alpha(
+        [dst_x, dst_y, dst_x + dst_w, dst_y + dst_h],
+        [u0, 0.0, u1, v1],
+        alpha,
+    ));
+    quads
+}
 
 /// Renders the Game Over screen onto `rasterizer` using `gameover1.tex` if available,
 /// or a crisp fallback `"GAME OVER"` title if texture bytes were not loaded.

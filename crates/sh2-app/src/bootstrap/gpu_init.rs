@@ -4,7 +4,7 @@ use std::sync::Arc;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
 
-use sh2_renderer::{RenderContext, RendererConfig, SurfaceBlitter};
+use sh2_renderer::{RenderContext, RendererConfig, SurfaceBlitter, Ui2dRenderer};
 
 pub(super) struct GpuSurfaceBundle {
     pub(super) window: Arc<Window>,
@@ -14,6 +14,7 @@ pub(super) struct GpuSurfaceBundle {
     pub(super) queue: Arc<wgpu::Queue>,
     pub(super) render_ctx: RenderContext,
     pub(super) blitter: SurfaceBlitter,
+    pub(super) ui_2d: Ui2dRenderer,
     pub(super) blit_bind_group: wgpu::BindGroup,
 }
 
@@ -353,6 +354,7 @@ pub(super) fn init_window_and_gpu(
     ));
     let blitter =
         SurfaceBlitter::new_with_cache(&device, surface_format, render_ctx.pipeline_cache());
+    let ui_2d = Ui2dRenderer::new(&device, &queue, surface_format, render_ctx.pipeline_cache());
     let blit_bind_group = render_ctx.create_present_blit_bind_group(&blitter);
 
     GpuSurfaceBundle {
@@ -363,6 +365,7 @@ pub(super) fn init_window_and_gpu(
         queue,
         render_ctx,
         blitter,
+        ui_2d,
         blit_bind_group,
     }
 }

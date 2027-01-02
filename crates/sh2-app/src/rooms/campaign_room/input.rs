@@ -158,6 +158,7 @@ pub(crate) fn apply_campaign_gamepad_directions(
         *prev_stick_mask = 0;
         return 0;
     }
+    // `sh2pc.exe` `FUN_004a2a50` (`0x004a2b7c..0x004a2bd4`): neutral band `101..155` around `128`.
     const STICK_DEADZONE: f32 = 27.0 / 128.0;
     let mut stick_mask = 0u32;
     if gp.raw_left_stick_y > STICK_DEADZONE {

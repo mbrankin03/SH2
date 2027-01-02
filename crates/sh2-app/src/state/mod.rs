@@ -169,6 +169,8 @@ pub(crate) struct AppState {
     pub title_logo_gpu: Option<crate::frame::title_overlay::TitleLogoGpuSurface>,
     /// Lazy 52×76 GPU texture for the PC software mouse cursor (`SH2-385`).
     pub software_cursor_gpu: Option<crate::frame::title_overlay::SoftwareCursorGpuSurface>,
+    /// Lazy 64×128 GPU triangle textures for pulsing Options `< >` arrows (`SH2-530`).
+    pub options_arrows_gpu: Option<crate::frame::title_overlay::OptionsArrowsGpuSurface>,
     /// Lazy-loaded Stage 38 Toluca Lake rowboat asset (`0x010b`, `data/chr/boat/boat.mdl` + `boat.anm`).
     pub campaign_boat_asset: Option<CharacterAsset>,
     /// Latest Stage 38 rowboat render/lifecycle state emitted by `CampaignOrchestrator`.

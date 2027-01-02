@@ -145,10 +145,11 @@ pub fn draw_option_arrow(
     rast.fill_triangle(screen_verts, color);
 }
 
-/// Computes `(x_offset, scale_x, scale_y)` projecting 4:3 512×448 space into `rast`.
-pub(crate) fn viewport_512_448(rast: &TextRasterizer) -> (f32, f32, f32) {
-    let w = rast.width as f32;
-    let h = rast.height as f32;
+/// Computes `(x_offset, scale_x, scale_y)` projecting 4:3 `512×448` space into `(width, height)`.
+#[must_use]
+pub(crate) fn viewport_512_448_dims(width: usize, height: usize) -> (f32, f32, f32) {
+    let w = width as f32;
+    let h = height as f32;
     let target_4_3_w = h * (4.0 / 3.0);
     let (x_offset, base_w) = if target_4_3_w <= w {
         ((w - target_4_3_w) * 0.5, target_4_3_w)
@@ -156,6 +157,11 @@ pub(crate) fn viewport_512_448(rast: &TextRasterizer) -> (f32, f32, f32) {
         (0.0, w)
     };
     (x_offset, base_w / 512.0, h / 448.0)
+}
+
+/// Computes `(x_offset, scale_x, scale_y)` projecting 4:3 512×448 space into `rast`.
+pub(crate) fn viewport_512_448(rast: &TextRasterizer) -> (f32, f32, f32) {
+    viewport_512_448_dims(rast.width, rast.height)
 }
 
 /// Renders the PS2 20-bar Brightness Calibration subscreen (`bright_main` `0x00212ec0`).
@@ -166,6 +172,17 @@ pub(crate) fn viewport_512_448(rast: &TextRasterizer) -> (f32, f32, f32) {
 /// - Arrows: `allow_l(10, 180)`, `allow_r(90, 180)`.
 /// - Instruction text at `(25, 100)` and `"Level N"` readout at `(160, 420)` (512×448 top-left).
 pub fn draw_brightness_subscreen(menu: &OptionsMenu, font: &AtlasFont, rast: &mut TextRasterizer) {
+    draw_brightness_subscreen_with_arrows(menu, font, rast, true);
+}
+
+/// Renders the PS2 20-bar Brightness Calibration subscreen (`bright_main` `0x00212ec0`), optionally
+/// omitting CPU `allow_l`/`allow_r` arrows when composited on the GPU (`SH2-530`).
+pub(crate) fn draw_brightness_subscreen_with_arrows(
+    menu: &OptionsMenu,
+    font: &AtlasFont,
+    rast: &mut TextRasterizer,
+    draw_arrows: bool,
+) {
     let (x_off, sx, sy) = viewport_512_448(rast);
     let level = menu
         .draft_config
@@ -189,8 +206,10 @@ pub fn draw_brightness_subscreen(menu: &OptionsMenu, font: &AtlasFont, rast: &mu
     }
 
     // Arrows `allow_l(10, 180)` & `allow_r(90, 180)`
-    draw_option_arrow(rast, 10.0, 180.0, ArrowDir::Left, menu.anim_frame, false);
-    draw_option_arrow(rast, 90.0, 180.0, ArrowDir::Right, menu.anim_frame, false);
+    if draw_arrows {
+        draw_option_arrow(rast, 10.0, 180.0, ArrowDir::Left, menu.anim_frame, false);
+        draw_option_arrow(rast, 90.0, 180.0, ArrowDir::Right, menu.anim_frame, false);
+    }
 
     // Instruction text `(25, 100)` & level readout `(160, 420)` (`option_font` `0x0021a320`, `t == 3`)
     let font_sz = (15.0 * sy).round().max(11.0) as usize;

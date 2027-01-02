@@ -349,6 +349,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         menu_ctrl,
         title_logo_gpu: None,
         software_cursor_gpu: None,
+        options_arrows_gpu: None,
         ingame_menus: crate::ingame_menus::InGameMenuState::default(),
         campaign_credits_seq: None,
         combat_arena,

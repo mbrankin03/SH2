@@ -296,9 +296,8 @@ pub(super) fn present_to_surface(
                 state.inventory_rasterizer.height,
             );
             let mut fp_hash = sh2_ui::UiFingerprintHasher::with_tag(0x5041_5553_455F_5752);
-            let screen_fp = if state.menu_ctrl.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu
-            {
-                sh2_ui::options_render_fingerprint(&state.menu_ctrl.options_menu, rast_vp)
+            let screen_fp = if in_options {
+                sh2_ui::options_static_render_fingerprint(&state.menu_ctrl.options_menu, rast_vp)
             } else {
                 sh2_ui::pause_render_fingerprint(&state.menu_ctrl.pause_menu, false, rast_vp)
             };
@@ -314,8 +313,8 @@ pub(super) fn present_to_surface(
                 state.inventory_rasterizer.clear();
                 let font = sh2_ui::AtlasFont::shared(None);
 
-                if state.menu_ctrl.pause_menu.sub_phase == PauseSubPhase::InOptionsMenu {
-                    sh2_ui::draw_options_screen(
+                if in_options {
+                    sh2_ui::draw_options_screen_without_arrows(
                         &state.menu_ctrl.options_menu,
                         font,
                         &mut state.inventory_rasterizer,
@@ -337,6 +336,14 @@ pub(super) fn present_to_surface(
                 vp,
                 needs_redraw,
             );
+            if in_options {
+                crate::frame::title_overlay::render_options_arrows_gpu(
+                    state,
+                    &mut encoder,
+                    &surface_view,
+                    vp,
+                );
+            }
             let cursor_pos = state.visible_software_cursor_pos();
             crate::frame::title_overlay::render_software_cursor_gpu(
                 state,

@@ -231,7 +231,7 @@ impl AppMenuController {
             let prev_phase = self.title_sm.phase;
             self.title_sm.tick(dt);
             if self.title_sm.phase == TitlePhase::OptionsMenu {
-                self.options_menu.tick_frame();
+                self.options_menu.tick(dt);
             }
             if self.title_sm.phase != prev_phase {
                 self.revision = self.revision.wrapping_add(1);
@@ -290,7 +290,7 @@ impl AppMenuController {
         {
             return;
         }
-        self.options_menu.tick_frame();
+        self.options_menu.tick(dt);
         let dt_clamped = dt.clamp(0.0, 0.1);
         if self.pause_options_closing {
             self.pause_options_fade_alpha = (self.pause_options_fade_alpha + dt_clamped).min(1.0);

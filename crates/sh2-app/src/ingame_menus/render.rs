@@ -9,7 +9,7 @@ use sh2_ui::map::{
     chizu_current_position_check, draw_no_map_message, draw_paper_map, PaperMapPlayerState,
     PaperMapTextures,
 };
-use sh2_ui::{draw_options_screen, AtlasFont};
+use sh2_ui::{draw_options_screen_without_arrows, AtlasFont};
 
 use super::actions::build_player_snapshot;
 use super::assets::{ensure_examine_tex_loaded, ensure_item_messages_loaded, ensure_savebg_loaded};
@@ -198,44 +198,65 @@ pub(crate) fn render_overlay(
     let menu_vp = (state.menu_rasterizer.width, state.menu_rasterizer.height);
 
     if state.ingame_menus.options_from_inventory {
-        // `otn_option.c` (`0x002170c0`): solid black fullscreen backdrop + native widescreen
-        // Options UI (`menu_rasterizer`) with full-viewport `1.0` s fade-in scrim.
+        // `otn_option.c` (`0x002170c0`): solid black fullscreen backdrop + 4:3 `inventory_rasterizer`
+        // static layer + GPU-composited pulsing arrows, software cursor, and `1.0` s fade scrim
+        // (`SH2-530`).
         state.reset_hud_overlay_tint();
-        state.draw_fullscreen_dim_scrim(encoder, surface_view, 255);
+        let in_hdr_wizard = state.menu_ctrl.options_menu.sub_screen
+            == sh2_ui::OptionsSubScreen::HdrCalibrationWizard;
+        if !in_hdr_wizard {
+            state.draw_fullscreen_dim_scrim(encoder, surface_view, 255);
+        }
+        let vp = if in_hdr_wizard {
+            (
+                0.0,
+                0.0,
+                state.surface_config.width.max(1) as f32,
+                state.surface_config.height.max(1) as f32,
+            )
+        } else {
+            state.ps2_ui_viewport()
+        };
+        let rast_vp = (
+            state.inventory_rasterizer.width,
+            state.inventory_rasterizer.height,
+        );
         let mut h = sh2_ui::UiFingerprintHasher::with_tag(0x494E_564F_5054_3031);
-        h.write_u64(sh2_ui::options_render_fingerprint(
+        h.write_u64(sh2_ui::options_static_render_fingerprint(
             &state.menu_ctrl.options_menu,
-            menu_vp,
+            rast_vp,
         ));
-        h.write_f32(state.ingame_menus.options_fade_alpha);
-        h.write_u32(state.surface_config.width);
-        h.write_u32(state.surface_config.height);
-        let cursor_pos = state.visible_software_cursor_pos();
-        h.write_opt_cursor(cursor_pos);
+        h.write_f32(vp.0);
+        h.write_f32(vp.1);
+        h.write_f32(vp.2);
+        h.write_f32(vp.3);
         let fp = h.finish();
-        let needs_redraw = state.menu_overlay_fingerprint != Some(fp);
+        let needs_redraw = state.inventory_overlay_fingerprint != Some(fp);
         if needs_redraw {
-            state.menu_rasterizer.clear();
-            draw_options_screen(
+            state.inventory_rasterizer.clear();
+            draw_options_screen_without_arrows(
                 &state.menu_ctrl.options_menu,
                 font,
-                &mut state.menu_rasterizer,
+                &mut state.inventory_rasterizer,
             );
-            if let Some((mx, my)) = cursor_pos {
-                let norm_x = (mx as f32) / state.surface_config.width.max(1) as f32;
-                let norm_y = (my as f32) / state.surface_config.height.max(1) as f32;
-                sh2_ui::menu::draw_pc_mouse_cursor(&mut state.menu_rasterizer, norm_x, norm_y);
-            }
-            if state.ingame_menus.options_fade_alpha > 0.001 {
-                let a =
-                    (state.ingame_menus.options_fade_alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
-                let rw = state.menu_rasterizer.width;
-                let rh = state.menu_rasterizer.height;
-                state.menu_rasterizer.fill_rect(0, 0, rw, rh, [0, 0, 0, a]);
-            }
-            state.menu_overlay_fingerprint = Some(fp);
+            state.inventory_overlay_fingerprint = Some(fp);
         }
-        state.present_hud_overlay(encoder, surface_view, needs_redraw);
+        state.present_inventory_overlay_in_viewport(encoder, surface_view, vp, needs_redraw);
+        crate::frame::title_overlay::render_options_arrows_gpu(state, encoder, surface_view, vp);
+        let cursor_pos = state.visible_software_cursor_pos();
+        crate::frame::title_overlay::render_software_cursor_gpu(
+            state,
+            encoder,
+            surface_view,
+            cursor_pos,
+        );
+        if !in_hdr_wizard && state.ingame_menus.options_fade_alpha > 0.001 {
+            let fade_a =
+                (state.ingame_menus.options_fade_alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+            if fade_a > 0 {
+                state.draw_fullscreen_dim_scrim(encoder, surface_view, fade_a);
+            }
+        }
     } else if state.ingame_menus.save_load.is_some() {
         let fade_overlay = compute_save_load_fade_overlay(state.campaign_orchestrator.as_ref());
         render_save_load_overlay(state, encoder, surface_view, font, fade_overlay);

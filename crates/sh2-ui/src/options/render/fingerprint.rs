@@ -12,6 +12,26 @@ use sh2_core::config::volume_gain_to_ps2_level;
 /// values, volume slider levels, and viewport dimensions.
 #[must_use]
 pub fn options_render_fingerprint(menu: &OptionsMenu, viewport: (usize, usize)) -> u64 {
+    options_render_fingerprint_inner(menu, viewport, true)
+}
+
+/// Computes a deterministic 64-bit state fingerprint for [`super::draw_options_screen_without_arrows`]
+/// (`SH2-530`).
+///
+/// Identical to [`options_render_fingerprint`] except it omits the 40-frame `allow_l`/`allow_r`
+/// (`SLUS_202.28` `0x002196c0`/`0x00219bd0`, `sh2pc.exe` `FUN_00460a00`/`FUN_00460e80`) pulse
+/// phase (`anim_frame % 40`) so GPU-composited arrows achieve zero CPU rasterization and zero
+/// PCIe texture uploads on steady-state idle frames.
+#[must_use]
+pub fn options_static_render_fingerprint(menu: &OptionsMenu, viewport: (usize, usize)) -> u64 {
+    options_render_fingerprint_inner(menu, viewport, false)
+}
+
+fn options_render_fingerprint_inner(
+    menu: &OptionsMenu,
+    viewport: (usize, usize),
+    include_arrow_pulse: bool,
+) -> u64 {
     let mut h = UiFingerprintHasher::with_tag(0x4F50_5449_4F4E_5331);
     h.write_usize(viewport.0);
     h.write_usize(viewport.1);
@@ -24,7 +44,9 @@ pub fn options_render_fingerprint(menu: &OptionsMenu, viewport: (usize, usize)) 
     match menu.sub_screen {
         OptionsSubScreen::BrightnessCalibration => {
             h.write_u8(menu.draft_config.game.brightness_level);
-            h.write_u32(menu.anim_frame % 40);
+            if include_arrow_pulse {
+                h.write_u32(menu.anim_frame % 40);
+            }
         }
         OptionsSubScreen::ControllerConfig => {
             h.write_usize(menu.config_row);
@@ -52,8 +74,10 @@ pub fn options_render_fingerprint(menu: &OptionsMenu, viewport: (usize, usize)) 
             return h.finish();
         }
         OptionsSubScreen::None => {
-            // `allow_l`/`allow_r` (`0x002196c0`/`0x00219bd0`) 40-frame lavender pulse cycle
-            h.write_u32(menu.anim_frame % 40);
+            if include_arrow_pulse {
+                // `allow_l`/`allow_r` (`0x002196c0`/`0x00219bd0`) 40-frame lavender pulse cycle
+                h.write_u32(menu.anim_frame % 40);
+            }
             h.write_usize(
                 menu.localized_messages
                     .as_ref()

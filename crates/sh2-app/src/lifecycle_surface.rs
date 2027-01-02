@@ -131,6 +131,7 @@ pub(crate) fn recreate_window_surface(
     state.ingame_menus.invalidate_gpu_backdrops();
     state.title_logo_gpu = None;
     state.software_cursor_gpu = None;
+    state.options_arrows_gpu = None;
     state.blit_bind_group = state
         .render_ctx
         .create_present_blit_bind_group(&state.blitter);

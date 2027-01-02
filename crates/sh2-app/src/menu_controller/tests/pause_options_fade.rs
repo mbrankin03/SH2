@@ -23,13 +23,14 @@ fn pause_options_fade_in_and_fade_out_transitions_and_anim_tick() {
     assert!((ctrl.pause_options_fade_alpha - 1.0).abs() < 1e-6);
     assert!(!ctrl.pause_options_closing);
 
-    // Tick 0.5 s -> fade_alpha drops to ~0.5 and anim_frame advances for arrow pulse
+    // Tick 0.5 s -> fade_alpha drops to ~0.5 and anim_frame advances at authentic 60 Hz
+    // (`SLUS_202.28` `option_main` `0x002108c0`, `shGetDF()`: 0.5 s * 60 Hz = 30 ticks).
     let start_frame = ctrl.options_menu.anim_frame;
     for _ in 0..5 {
         ctrl.tick_with_loading(&mut None, 0.1);
     }
     assert!((ctrl.pause_options_fade_alpha - 0.5).abs() < 1e-4);
-    assert_eq!(ctrl.options_menu.anim_frame, start_frame + 5);
+    assert_eq!(ctrl.options_menu.anim_frame, start_frame + 30);
 
     // Tick remaining 0.5 s -> fully visible (`fade_alpha == 0.0`)
     for _ in 0..5 {

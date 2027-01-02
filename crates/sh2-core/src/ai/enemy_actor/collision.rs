@@ -79,14 +79,41 @@ impl EnemyActor {
         }
     }
 
-    /// Returns `true` when world collision should snap `pos.y` to the `.cld` floor (`false` for
-    /// hovering `MaryBoss` and under-grate `Mandarin`, matching `enFlyingFunc` `0x00144a60`).
+    /// Returns `true` when world collision should snap `pos.y` to the `.cld` floor via
+    /// `clCollectCharaHeightNormal` (`enSetHitColumn` `SLUS_202.28` `0x001440c0` / `sh2pc.exe`
+    /// `0x004a9680`: `(work+0x10 & 0x08) == 0 && (work+0x10 & 0x02) == 0`).
+    ///
+    /// - Decoupled from [`Self::should_resolve_world_collision`] so `PyramidHead` in
+    ///   `RedState::Leave` `sub_state 6..=8` (`work+0x10 |= 0x10`, `SLUS 0x0015eeb0` / `sh2pc
+    ///   0x004c0a70`) bypasses `.cld` walls while continuing to snap down `ap88.cld` stairs, and
+    ///   only `sub_state >= 9` (`work+0x10 |= 0x02`) disables floor snapping to submerge.
+    /// - Returns `false` for dead corpses, event/under-car Lying Figures, ceiling-waiting
+    ///   Mannequins, `FleshLips`, `RoomInsect`, `MaryBoss`, and under-grate `Mandarin`
+    ///   (`enFlyingFunc` `0x00144a60` / `sh2pc &DAT_004a73e0`).
     #[inline]
     pub fn should_snap_to_floor(&self) -> bool {
-        !matches!(
-            self.controller,
-            ActiveEnemy::MaryBoss(ref e) if !e.is_phase2_floor
-        ) && !matches!(self.controller, ActiveEnemy::Mandarin(_))
+        if self.is_dead() {
+            return false;
+        }
+        match &self.controller {
+            ActiveEnemy::LyingFigure(e) => {
+                !e.is_event_actor
+                    && !(e.state == ScuState::WaitCar && e.under_vehicle_collision_bit)
+            }
+            ActiveEnemy::Mannequin(e) => {
+                !(matches!(e.state, MknState::Fall | MknState::Fall2) && e.sub_state < 2)
+            }
+            ActiveEnemy::FleshLips(_)
+            | ActiveEnemy::RoomInsect(_)
+            | ActiveEnemy::MaryBoss(_)
+            | ActiveEnemy::Mandarin(_) => false,
+            ActiveEnemy::PyramidHead(e) => !(e.state == RedState::Leave && e.sub_state >= 9),
+            ActiveEnemy::Nurse(_)
+            | ActiveEnemy::Creeper(_)
+            | ActiveEnemy::AbstractDaddy(_)
+            | ActiveEnemy::Eddie(_)
+            | ActiveEnemy::TwinPyramidHead(_) => true,
+        }
     }
 
     /// Vertical cylinder bottom offset (`y_bottom = pos.y + offset`) for `clCheckBg2Chara`

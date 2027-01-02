@@ -196,6 +196,7 @@ impl PyramidHeadController {
         target: &PerceivableTarget,
         dist: f32,
         target_dir: f32,
+        walk_q12: f32,
         rot_step: f32,
         dt: f32,
     ) {
@@ -251,19 +252,33 @@ impl PyramidHeadController {
                     && self.position.x < 100_000.0
                     && dist < 1500.0
                 {
-                    // Retail PC `0x004c0a70`: interrupts stair walk to counter-attack approaching player.
+                    // Retail PC `0x004c0a70:516-531`: interrupts stair walk to counter-attack
+                    // approaching player (clearing `work+0x10 & 0x10` via transition to `sub 2 | 3`).
                     self.anim_finished = false;
-                    self.sub_state = if dist <= 900.0 { 2 } else { 3 };
+                    self.sub_state = if dist <= 900.0
+                        && target.position.x <= 99_000.0
+                        && self.position.x >= 99_000.0
+                    {
+                        2
+                    } else {
+                        3
+                    };
                     return;
                 }
+                // Retail PC `0x004c0a70:535-538`: `enREDGetWalkSpeed()` with minimum `0x1000`
+                // (`4096`, `1.0x`) floor so retreat never crawls at low endurance/Easy/Normal.
+                let leave_walk_q12 = walk_q12.max(4096.0);
+                self.anim_speed_q12 = leave_walk_q12;
+                let leave_walk_mm_s = 340.0 * (leave_walk_q12 / 4096.0);
                 let wp_idx = (self.sub_state - 4) as usize;
                 let wp = RED_AP_BATTLE_END_POINTS[wp_idx];
                 let wdx = wp.x - self.position.x;
                 let wdz = wp.z - self.position.z;
                 let wdist = (wdx * wdx + wdz * wdz).sqrt();
-                self.turn_towards(wdx.atan2(wdz), 1.8 * dt);
-                self.position.x += self.yaw.sin() * 340.0 * dt;
-                self.position.z += self.yaw.cos() * 340.0 * dt;
+                // Retail PC `0x004c0a70:542-544` / `SLUS 0x0015eeb0:996`: `enREDGetRotSpeed()`.
+                self.turn_towards(wdx.atan2(wdz), rot_step);
+                self.position.x += self.yaw.sin() * leave_walk_mm_s * dt;
+                self.position.z += self.yaw.cos() * leave_walk_mm_s * dt;
                 if self.sub_state == 9 {
                     self.position.y += 500.0 * dt;
                 }

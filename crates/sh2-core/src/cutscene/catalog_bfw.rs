@@ -204,6 +204,8 @@ pub const BFW_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
+    // `hhh_mar.anm` (5533 frames) concatenates `henjee` (5102) + `no_answer` (431);
+    // `sh2pc.exe` `0x008bbc08 = 0x1f48e0` -> frame `5102` (`SH2-536`).
     DramaDemoPlayInfo {
         demo_no: 101,
         id: "no_answer",
@@ -217,7 +219,7 @@ pub const BFW_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         stream_no: 60150,
         stream_start: 30,
         stream_seek_frames: 0,
-        anm_frame_offset: 0,
+        anm_frame_offset: 5102,
         offset_x: 0.0,
         offset_z: 0.0,
         sequence_chain: &[],
@@ -240,6 +242,8 @@ pub const BFW_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: &[],
     },
+    // `hhh_mar.anm` and `b_d1x.anm` (8787 frames each) concatenate `what_amy` (8037) + `what_amy_ato` (750);
+    // `sh2pc.exe` `0x008bbbc8 = 0x300468` (`hhh_mar`) and `0x008baf5c = 0x8700` (`b_d1x`) -> frame `8037` (`SH2-536`).
     DramaDemoPlayInfo {
         demo_no: 103,
         id: "what_amy_ato",
@@ -253,7 +257,7 @@ pub const BFW_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         stream_no: 60158,
         stream_start: 0,
         stream_seek_frames: 0,
-        anm_frame_offset: 0,
+        anm_frame_offset: 8037,
         offset_x: 0.0,
         offset_z: 0.0,
         sequence_chain: &[],

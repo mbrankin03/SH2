@@ -177,11 +177,13 @@ fn sh2_409_eddie_room1_damage_counters_and_approach_firearm_gate() {
 
 #[test]
 fn sh2_409_eddie_punch_facing_abort_post_punch_evasion_and_hidden_meat_cover() {
-    // 1. Punch `sub 1/2` facing-angle abort (`enEDBCtrlPunch` `0x0014b6a0:1158-1170`):
-    //    `|eddie.yaw - target.yaw| < 30 deg` at `< 1000 mm` -> Room 1 aborts to `Approach`.
+    // 1. Retail PC `enEDBCtrlPunch` (`sh2pc.exe` `0x004b3af0`, `0x004b3d80..0x004b3dc0`):
+    //    removed `SLUS_202.28` `0x0014b6a0:1158-1170` `< 30°` facing-angle abort to `Approach`;
+    //    Room 1 `sub 1/2` remains in `Punch` while `timer_ticks > 0` and exits to `Away` on timeout.
     let mut eddie_r1 = EddieController::new(1, Vec3::ZERO, 0.0, false, DifficultyLevel::Normal);
     eddie_r1.state = EdbState::Punch;
     eddie_r1.sub_state = 2;
+    eddie_r1.timer_ticks = 60.0;
     eddie_r1.yaw = 0.0;
     let aligned_player = PerceivableTarget::new(Vec3::new(0.0, 0.0, 800.0), 0.1, true, false);
     eddie_r1.update_with_context(
@@ -194,7 +196,19 @@ fn sh2_409_eddie_punch_facing_abort_post_punch_evasion_and_hidden_meat_cover() {
         false,
         DT_60HZ,
     );
-    assert_eq!(eddie_r1.state, EdbState::Approach);
+    assert_eq!(eddie_r1.state, EdbState::Punch);
+    eddie_r1.timer_ticks = 1.0;
+    eddie_r1.update_with_context(
+        &aligned_player,
+        DifficultyLevel::Normal,
+        AiWallSource::Slice(&[]),
+        None,
+        0.0,
+        WeaponGrip::Handgun,
+        false,
+        DT_60HZ,
+    );
+    assert_eq!(eddie_r1.state, EdbState::Away);
 
     // 2. Room 2 post-punch evasion (`sub 3 -> 5 -> 6`, `enEDBCtrlPunch` `0x0014b6a0:1194-1255`).
     let mut eddie = EddieController::new(1, Vec3::ZERO, 0.0, true, DifficultyLevel::Normal);

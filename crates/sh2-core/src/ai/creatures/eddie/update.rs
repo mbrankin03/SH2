@@ -120,7 +120,16 @@ impl EddieController {
         let body_radius = self.radius_mm;
         let phase = self.phase;
         let check_ray = |from: Vec3, to: Vec3| -> f32 {
-            let wall_d = check_path_ray_with_source(from, to, body_radius, wall_source, forbidden);
+            // `enCheckPath` (`SLUS_202.28` `0x00145350` / `sh2pc.exe` `0x004aac90`): elevate
+            // horizontal ray by `y - 50.0 mm` for grounded `PathEnemyType::Eddie`.
+            let wall_d = check_path_ray_for_enemy(
+                PathEnemyType::Eddie,
+                from,
+                to,
+                body_radius,
+                wall_source,
+                forbidden,
+            );
             if phase != 1 {
                 return wall_d;
             }
@@ -129,7 +138,10 @@ impl EddieController {
                 (true, true) => wall_d.min(meat_d),
                 (true, false) => wall_d,
                 (false, true) => meat_d,
-                (false, false) => -1.0,
+                // Preserve negative clear distance (`wall_d == -dist`) so `enEDBGetNearMeat`
+                // (`sh2pc.exe` `0x004b1ad0`) selects the nearest clear carcass instead of tying
+                // every clear candidate at `-1.0`.
+                (false, false) => wall_d,
             }
         };
 

@@ -61,6 +61,17 @@ pub const EDB_PIVOT_TURN_THRESHOLD_RAD: f32 = 0.872_664_63;
 /// Retail PC `Punch` approach timeout (`300` ticks = `0x12c`, `sh2pc.exe` `0x004b3c0f`;
 /// `SLUS_202.28` `0x0014b6a0:1110` used `90` = `0x5a`).
 pub const EDB_PUNCH_TIMER_PC_TICKS: f32 = 300.0;
+/// Retail PC `Punch` circling breakout timer threshold (`180` ticks = `0xb4`, `sh2pc.exe`
+/// `0x004b3de6`): in `sub 1 | 2`, when `|angle_diff(yaw, player_dir)| > PI/2` and
+/// `timer_ticks < 180.0` (2.0 s elapsed out of 5.0 s), Eddie aborts rushing and enters `Shoot`.
+pub const EDB_PUNCH_CIRCLING_BREAKOUT_TICKS: f32 = 180.0;
+/// Retail PC `Search` state timeout (`600` ticks = `0x258` = `10.0` s, `sh2pc.exe` `0x004b32d8`;
+/// `SLUS_202.28` `0x0014ac80` had no `Search` timer).
+pub const EDB_SEARCH_TIMER_PC_TICKS: f32 = 600.0;
+/// Retail PC `Search` close-range rush gate (`450` ticks = `0x1c2`, `sh2pc.exe` `0x004b337d`):
+/// when `see == 0` (or `see == 1` at punch limit) and `dist < 1500.0`, transitions to `Punch`
+/// only once `timer_ticks < 450.0` (after 2.5 s of searching).
+pub const EDB_SEARCH_CLOSE_PUNCH_GATE_TICKS: f32 = 450.0;
 /// Retail PC Room 2 low-HP hide percentage threshold (`30.0%`, `sh2pc.exe` `0x004b34a0`,
 /// `0x004b4190`; `SLUS_202.28` used `20.0%`).
 pub const EDB_LOW_HP_HIDE_PCT_PC: f32 = 30.0;

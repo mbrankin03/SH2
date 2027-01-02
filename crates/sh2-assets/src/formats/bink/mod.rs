@@ -37,9 +37,11 @@ pub use header::{
     probe_video_container, BinkAudioTrack, BinkHeader, BINK_MAGICS, MP4_FTYP_MAGIC,
 };
 pub use subtitles_retail::{
-    active_subtitle_text, active_subtitle_text_for_language, game_root_from_movie_path,
-    load_retail_subtitles, load_retail_subtitles_for_language, parse_mes_messages,
-    retail_messages_available, RetailSubtitleCue, RetailSubtitleTable, RETAIL_FMV_SUBTITLES,
+    active_subtitle_text, active_subtitle_text_for_language,
+    active_subtitle_text_for_language_with_sh2ee, game_root_from_movie_path, load_retail_subtitles,
+    load_retail_subtitles_for_language, load_retail_subtitles_for_language_with_sh2ee,
+    parse_mes_messages, retail_messages_available, RetailSubtitleCue, RetailSubtitleTable,
+    RETAIL_FMV_SUBTITLES,
 };
 pub use subtitles_static::{active_subtitle_for_frame, fmv_subtitles_for_movie, FmvSubtitleCue};
 pub use video::BinkVideoStream;

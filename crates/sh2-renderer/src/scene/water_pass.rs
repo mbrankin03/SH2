@@ -203,28 +203,34 @@ impl RenderContext {
             return;
         }
 
-        self.ensure_water_refraction_allocated();
-        if let Ok(refract_guard) = self.water_refraction_target.read() {
-            if let Some(ref refract) = *refract_guard {
-                encoder.copy_texture_to_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: target_texture,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &refract.texture,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    wgpu::Extent3d {
-                        width: self.config.width.max(1),
-                        height: self.config.height.max(1),
-                        depth_or_array_layers: 1,
-                    },
-                );
+        let needs_refraction = (draw_lake && self.water_pipeline.needs_refraction())
+            || (draw_forest && self.forest_water_pipeline.needs_refraction())
+            || (draw_toluca && self.toluca_water_pipeline.needs_refraction())
+            || (draw_indoor && self.indoor_water_pipeline.needs_refraction());
+        if needs_refraction {
+            self.ensure_water_refraction_allocated();
+            if let Ok(refract_guard) = self.water_refraction_target.read() {
+                if let Some(ref refract) = *refract_guard {
+                    encoder.copy_texture_to_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: target_texture,
+                            mip_level: 0,
+                            origin: wgpu::Origin3d::ZERO,
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &refract.texture,
+                            mip_level: 0,
+                            origin: wgpu::Origin3d::ZERO,
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        wgpu::Extent3d {
+                            width: self.config.width.max(1),
+                            height: self.config.height.max(1),
+                            depth_or_array_layers: 1,
+                        },
+                    );
+                }
             }
         }
 

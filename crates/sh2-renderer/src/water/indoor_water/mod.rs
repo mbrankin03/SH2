@@ -26,6 +26,7 @@ pub struct IndoorWaterPipeline {
     pub vertex_buffer: wgpu::Buffer,
     pub index_buffer: wgpu::Buffer,
     pub index_count: u32,
+    needs_refraction: std::sync::atomic::AtomicBool,
 }
 
 impl IndoorWaterPipeline {
@@ -236,6 +237,7 @@ impl IndoorWaterPipeline {
             vertex_buffer,
             index_buffer,
             index_count: init_idxs.len() as u32,
+            needs_refraction: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -360,7 +362,19 @@ impl IndoorWaterPipeline {
 
     /// Uploads updated [`IndoorWaterUniforms`] to the GPU.
     pub fn update_uniforms(&self, queue: &wgpu::Queue, uniforms: &IndoorWaterUniforms) {
+        self.needs_refraction.store(
+            uniforms.enhance_params[0] > 0.0,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(uniforms));
+    }
+
+    /// Returns `true` when the last uploaded uniforms require refraction (`enhance_params[0] > 0.0`).
+    #[inline]
+    #[must_use]
+    pub fn needs_refraction(&self) -> bool {
+        self.needs_refraction
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Encodes the indoor water draw call inside an active read-only-depth render pass.

@@ -105,6 +105,12 @@ fn test_retail_subtitles_when_rip_present() {
     assert_eq!(cues[0].text, "Mary?");
     assert_eq!(cues[7].text, "My name... is Maria.");
     assert!(load_retail_subtitles(&root, "toilet").is_none());
+
+    // `SH2-544`: strict Vanilla (`prefer_sh2ee = false`) still loads retail `data/etc/message`
+    // without consulting `sh2e/etc/message`.
+    let vanilla_cues = load_retail_subtitles_for_language_with_sh2ee(&root, "deai", 'e', false)
+        .expect("vanilla deai cues");
+    assert_eq!(vanilla_cues.len(), 9);
 }
 
 #[test]

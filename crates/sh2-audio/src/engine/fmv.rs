@@ -79,7 +79,8 @@ impl AudioEngine {
             .ok_or_else(|| AudioError::InitError("No fmv/bgm track".into()))?
             .id();
 
-        let effective_vol = (volume * self.bgm_volume * self.master_volume).max(0.0);
+        // `fmv_track` applies live `bgm_volume * master_volume` scaling (`SH2-544`).
+        let effective_vol = volume.max(0.0);
         let sound_data =
             StreamingFmvSoundData::from_bink_stream(stream, effective_vol, fmv_track_id);
 
@@ -124,11 +125,10 @@ impl AudioEngine {
                 kira::Frame::new(l, r)
             })
             .collect();
+        // `fmv_track` applies live `bgm_volume * master_volume` scaling (`SH2-544`).
         let settings = StaticSoundSettings::new()
             .output_destination(fmv_track)
-            .volume(Volume::Amplitude(
-                (volume * self.bgm_volume * self.master_volume) as f64,
-            ));
+            .volume(Volume::Amplitude(volume.max(0.0) as f64));
 
         let sound_data = StaticSoundData {
             sample_rate,

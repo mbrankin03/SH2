@@ -86,6 +86,31 @@ impl AppState {
                         .filter(|s| s.player.step != sh2_core::cutscene::DramaDemoStep::Finished)
                         .map(|s| u32::from(s.player.info.demo_no))
                 });
+            flags.game_mode = if self.menu_ctrl.pause_menu.is_open
+                || self.ingame_menus.is_any_open()
+                || matches!(
+                    self.campaign_orchestrator.as_ref().map(|o| &o.phase),
+                    Some(sh2_core::campaign::CampaignPhase::OverlayMenu(_))
+                ) {
+                5
+            } else if let Some(sh2_core::campaign::CampaignPhase::EndingCredits {
+                showing_results,
+                ..
+            }) = self.campaign_orchestrator.as_ref().map(|o| &o.phase)
+            {
+                if *showing_results {
+                    0x0b
+                } else {
+                    0x0a
+                }
+            } else if matches!(
+                self.campaign_orchestrator.as_ref().map(|o| &o.phase),
+                Some(sh2_core::campaign::CampaignPhase::GameOver)
+            ) {
+                0x0c
+            } else {
+                4
+            };
             return (stage_id, flags);
         }
 

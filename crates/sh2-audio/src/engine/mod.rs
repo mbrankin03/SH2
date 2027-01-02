@@ -156,14 +156,20 @@ impl AudioEngine {
             .map_err(|e| AudioError::InitError(e.to_string()))?;
 
         let bgm_track = manager
-            .add_sub_track(TrackBuilder::default())
+            .add_sub_track(TrackBuilder::new().volume(Volume::Amplitude(
+                (DEFAULT_BGM_VOL * DEFAULT_MASTER_VOL) as f64,
+            )))
             .map_err(|e| AudioError::ResourceLimit(e.to_string()))?;
 
         let fmv_track = manager
-            .add_sub_track(TrackBuilder::default())
+            .add_sub_track(TrackBuilder::new().volume(Volume::Amplitude(
+                (DEFAULT_BGM_VOL * DEFAULT_MASTER_VOL) as f64,
+            )))
             .map_err(|e| AudioError::ResourceLimit(e.to_string()))?;
 
-        let mut sfx_track_builder = TrackBuilder::default();
+        let mut sfx_track_builder = TrackBuilder::new().volume(Volume::Amplitude(
+            (DEFAULT_SFX_VOL * DEFAULT_MASTER_VOL) as f64,
+        ));
         let reverb_handle =
             sfx_track_builder.add_effect(ReverbBuilder::new().feedback(0.5).damping(0.4).mix(0.0));
         let sfx_track = manager
@@ -485,18 +491,20 @@ impl AudioEngine {
         crate::device_routing::migrate_stream_to_device(device_name);
     }
 
-    /// Sets the background music volume level in `[0.0, 1.0]`.
+    /// Sets the background music volume level in `[0.0, 1.0]` (also scales live FMV audio on `fmv_track`).
     pub fn set_bgm_volume(&mut self, volume: f32) {
         self.bgm_volume = volume.clamp(0.0, 1.0);
+        let tween = Tween {
+            duration: Duration::from_millis(50),
+            easing: Easing::Linear,
+            ..Default::default()
+        };
+        let amp = Volume::Amplitude((self.bgm_volume * self.master_volume) as f64);
         if let Some(ref mut track) = self.bgm_track {
-            track.set_volume(
-                Volume::Amplitude((self.bgm_volume * self.master_volume) as f64),
-                Tween {
-                    duration: Duration::from_millis(50),
-                    easing: Easing::Linear,
-                    ..Default::default()
-                },
-            );
+            track.set_volume(amp, tween);
+        }
+        if let Some(ref mut fmv_track) = self.fmv_track {
+            fmv_track.set_volume(amp, tween);
         }
     }
 

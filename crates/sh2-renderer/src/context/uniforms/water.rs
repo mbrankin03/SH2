@@ -41,7 +41,9 @@ impl RenderContext {
         self.water_pipeline.update_grid(&self.queue, heights_mm);
         self.store_water_plane_height_if_finite(uniforms.params[0]);
         self.lake_water_enabled.store(true, Ordering::Relaxed);
-        self.ensure_water_refraction_allocated();
+        if uniforms.enhance_params[0] > 0.0 {
+            self.ensure_water_refraction_allocated();
+        }
         self.water_reflection_pass_enabled
             .store(enable_reflections, Ordering::Relaxed);
     }
@@ -66,7 +68,9 @@ impl RenderContext {
             .update_heights(&self.queue, heights_mm);
         self.store_water_plane_height_if_finite(uniforms.origin_spacing[1]);
         self.forest_water_enabled.store(true, Ordering::Relaxed);
-        self.ensure_water_refraction_allocated();
+        if uniforms.enhance_params[0] > 0.0 {
+            self.ensure_water_refraction_allocated();
+        }
         self.water_reflection_pass_enabled
             .store(enable_reflections, Ordering::Relaxed);
     }
@@ -103,7 +107,9 @@ impl RenderContext {
             .update_heights(&self.queue, heights_mm);
         self.store_water_plane_height_if_finite(uniforms.origin_spacing[1]);
         self.toluca_water_enabled.store(true, Ordering::Relaxed);
-        self.ensure_water_refraction_allocated();
+        if uniforms.enhance_params[0] > 0.0 {
+            self.ensure_water_refraction_allocated();
+        }
         self.water_reflection_pass_enabled
             .store(enable_reflections, Ordering::Relaxed);
     }
@@ -127,7 +133,9 @@ impl RenderContext {
         self.indoor_water_pipeline
             .update_uniforms(&self.queue, &uniforms);
         self.indoor_water_enabled.store(true, Ordering::Relaxed);
-        self.ensure_water_refraction_allocated();
+        if uniforms.enhance_params[0] > 0.0 {
+            self.ensure_water_refraction_allocated();
+        }
     }
 
     /// Disables the Flooded Hotel Basement / indoor water pass.

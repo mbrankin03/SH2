@@ -38,11 +38,11 @@ impl AudioEngine {
         self.output_ringbuffer
             .push_frames(&prepared.frames[..prepared.frames.len().min(512)]);
 
+        // `sfx_track` already applies `sfx_volume * master_volume`, so pass raw per-sound `volume`
+        // without double-attenuating (`SH2-544`).
         let mut settings = StaticSoundSettings::new()
             .output_destination(sfx_track)
-            .volume(Volume::Amplitude(
-                (volume * self.sfx_volume * self.master_volume) as f64,
-            ));
+            .volume(Volume::Amplitude(volume.max(0.0) as f64));
 
         if let Some(region) = prepared.loop_region {
             settings = settings.loop_region(region.to_kira_region());
@@ -90,11 +90,10 @@ impl AudioEngine {
         self.output_ringbuffer
             .push_frames(&prepared.frames[..prepared.frames.len().min(512)]);
 
+        // `sfx_track` already applies `sfx_volume * master_volume` (`SH2-544`).
         let mut settings = StaticSoundSettings::new()
             .output_destination(sfx_track)
-            .volume(Volume::Amplitude(
-                (volume.max(0.0) * self.sfx_volume * self.master_volume) as f64,
-            ));
+            .volume(Volume::Amplitude(volume.max(0.0) as f64));
 
         if let Some(region) = prepared.loop_region {
             settings = settings.loop_region(region.to_kira_region());
@@ -122,7 +121,7 @@ impl AudioEngine {
             easing: Easing::Linear,
             ..Default::default()
         };
-        let target_vol = (volume.max(0.0) * self.sfx_volume * self.master_volume) as f64;
+        let target_vol = volume.max(0.0) as f64;
         handle.set_volume(Volume::Amplitude(target_vol), tween);
     }
 
@@ -232,11 +231,10 @@ impl AudioEngine {
         self.output_ringbuffer
             .push_frames(&prepared.frames[..prepared.frames.len().min(512)]);
 
+        // `sfx_track` already applies `sfx_volume * master_volume` (`SH2-544`).
         let mut settings = StaticSoundSettings::new()
             .output_destination(sfx_track)
-            .volume(Volume::Amplitude(
-                (volume * self.sfx_volume * self.master_volume) as f64,
-            ))
+            .volume(Volume::Amplitude(volume.max(0.0) as f64))
             .panning(pan_01);
 
         if let Some(region) = prepared.loop_region {
@@ -281,7 +279,7 @@ impl AudioEngine {
             easing: Easing::Linear,
             ..Default::default()
         };
-        let target_vol = (volume.max(0.0) * self.sfx_volume * self.master_volume) as f64;
+        let target_vol = volume.max(0.0) as f64;
         let pan_01 = self.effective_pan_01(stereo_pan);
         handle.set_volume(Volume::Amplitude(target_vol), tween);
         handle.set_panning(pan_01, tween);

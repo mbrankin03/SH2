@@ -29,6 +29,8 @@ pub struct LakeWaterPipeline {
     /// Last uploaded water plane Y height in PS2 world mm (`WaterUniforms::params[0]`,
     /// defaulting to `DEFAULT_WATER_HEIGHT_MM` / `sh2pc.exe` `0x0053efa0`).
     plane_height_mm: AtomicU32,
+    /// True when the last uploaded uniforms require screen refraction (`enhance_params[0] > 0.0`, `SH2-544`).
+    needs_refraction: std::sync::atomic::AtomicBool,
 }
 
 impl LakeWaterPipeline {
@@ -189,6 +191,7 @@ impl LakeWaterPipeline {
             index_buffer,
             index_count,
             plane_height_mm: AtomicU32::new(DEFAULT_WATER_HEIGHT_MM.to_bits()),
+            needs_refraction: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -293,8 +296,17 @@ impl LakeWaterPipeline {
                 "Ignoring non-finite WaterUniforms::params[0]; retaining previous plane height"
             );
         }
+        self.needs_refraction
+            .store(uniforms.enhance_params[0] > 0.0, Ordering::Relaxed);
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(uniforms));
         queue.write_buffer(&self.ripple_buffer, 0, bytemuck::bytes_of(ripples));
+    }
+
+    /// Returns `true` when the last uploaded uniforms require refraction (`enhance_params[0] > 0.0`).
+    #[inline]
+    #[must_use]
+    pub fn needs_refraction(&self) -> bool {
+        self.needs_refraction.load(Ordering::Relaxed)
     }
 
     /// Returns the last uploaded water plane Y height in PS2 world mm (`WaterUniforms::params[0]`).

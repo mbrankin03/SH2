@@ -372,7 +372,9 @@ fn evaluate_environ_and_mat4_specular(inp: EnvironSpecInput) -> vec3<f32> {
         let env_v_axis = normalize(cross(env_dir, env_u_axis));
         let env_uv = clamp(vec2<f32>(0.5 * dot(inp.norm, env_u_axis) + 0.5, 0.5 * dot(inp.norm, env_v_axis) + 0.5), vec2<f32>(0.0), vec2<f32>(1.0));
         let env_sample = textureSampleLevel(specular_sphere_tex, specular_sphere_sampler, env_uv, 0.0).rgb;
-        final_rgb = final_rgb + env_sample * spotlight.reflection_color.xyz * material.specular_cull.xyz * spotlight.reflection_color.w;
+        // `MakeEnvironPacket` (`SLUS_202.28` `0x0012cf20`): GS vertex RGB = `[0x80, 0x80, 0x80]` (1.0),
+        // alpha weight = `*(byte*)(part + 0x45) / 128.0` (`material._reserved.x`, `SH2-544`).
+        final_rgb = final_rgb + env_sample * spotlight.reflection_color.xyz * material._reserved.x * spotlight.reflection_color.w;
     }
 
     // Material Type 4 (`SLUS_202.28` `mdl_SpecularMappingMakeTexture` `0x0012f0c0`,

@@ -191,7 +191,9 @@ fn sh2_427_go_to_ura_chain_transitions_to_hp170_with_retail_flags_and_pose() {
         );
 
         // Finishing `go_to_ura_a` (42) must run Stage 22 #3's post-demo cleanup (despawn Flesh
-        // Lips `0x0a..=0x0c`, set flags `213`/`215`, clear `521`) AND chain into `go_to_ura_b` (43).
+        // Lips `0x0a..=0x0c`, set flags `213`/`215`, clear `521`) AND pre-load `hp170` via
+        // `DoorTransition` BEFORE `go_to_ura_b` (43) starts (matching retail `Event_List[4]`
+        // `act_type = 5` `MovePlusProgram` `0x008d6e58`, `SH2-524`).
         let input = CampaignTickInput {
             drama_demo_finished: true,
             ..CampaignTickInput::default()
@@ -210,29 +212,6 @@ fn sh2_427_go_to_ura_chain_transitions_to_hp170_with_retail_flags_and_pose() {
             })
             .collect();
         assert_eq!(despawned_ids, vec![0x0a, 0x0b, 0x0c]);
-        assert!(matches!(
-            orch.phase,
-            CampaignPhase::DramaDemo {
-                demo_no: STG22_GO_TO_URA_B_DEMO_NO,
-                chain_cursor: 1,
-                ..
-            }
-        ));
-
-        // Finishing `go_to_ura_b` (43) sets flags 212 & 214, restores `can_quicksave = true`,
-        // overrides any `hp37` caller pose with `0x008d73a4`, and transitions into `hp170`
-        // under full black fade.
-        orch.step_into(&mut sim, &input, 1.0 / 60.0, &mut effects);
-        assert!(sim.scenario.flags.get(STG22_FLAG_GO_TO_URA_B_EVENT_DONE));
-        assert!(sim.scenario.flags.get(STG22_FLAG_GO_TO_URA_B_DONE));
-        assert!(sim.scenario.can_quicksave);
-        assert_eq!(
-            sim.scenario.player_position.to_array(),
-            STG22_GO_TO_URA_B_POST_POS_MM
-        );
-        assert!((sim.scenario.player_yaw - (-FRAC_PI_2)).abs() < 1e-6);
-        assert!((STG22_GO_TO_URA_B_POST_YAW_RAD - (-FRAC_PI_2)).abs() < 1e-6);
-        assert_eq!(orch.fade.black_alpha(), 1.0);
         match &orch.phase {
             CampaignPhase::DoorTransition {
                 command,
@@ -243,8 +222,60 @@ fn sh2_427_go_to_ura_chain_transitions_to_hp170_with_retail_flags_and_pose() {
                 assert_eq!(resolved_room, STG22_GO_TO_URA_B_ROOM_ID);
                 assert_eq!(command.dest_pos, STG22_GO_TO_URA_B_POST_POS_MM);
             }
-            other => panic!("expected DoorTransition to hp170, got {other:?}"),
+            other => panic!("expected pre-demo DoorTransition to hp170, got {other:?}"),
         }
+
+        // Drive `connectMain` for `hp170` to completion; it must launch `go_to_ura_b` (43)
+        // with `hp170` already resident as `active_manifest`.
+        let idle = CampaignTickInput::default();
+        for _ in 0..16 {
+            orch.step_into(&mut sim, &idle, 1.0 / 60.0, &mut effects);
+            if effects.load_room.is_some() {
+                orch.notify_room_assets_loaded();
+            }
+            if matches!(orch.phase, CampaignPhase::DramaDemo { .. }) {
+                break;
+            }
+        }
+        assert!(matches!(
+            orch.phase,
+            CampaignPhase::DramaDemo {
+                demo_no: STG22_GO_TO_URA_B_DEMO_NO,
+                chain_cursor: 1,
+                ..
+            }
+        ));
+        assert_eq!(
+            orch.active_manifest.as_ref().map(|m| m.room_id.as_str()),
+            Some(STG22_GO_TO_URA_B_ROOM_ID)
+        );
+
+        // Advance past the initial fade-in during `go_to_ura_b` playback (`~16s` / 490 frames).
+        for _ in 0..120 {
+            orch.step_into(&mut sim, &idle, 1.0 / 60.0, &mut effects);
+        }
+        assert_eq!(orch.fade.black_alpha(), 0.0);
+
+        // Finishing `go_to_ura_b` (43) sets flags 212 & 214, restores `can_quicksave = true`,
+        // places James at `0x008d73a4` yaw `-PI/2`, and cuts SEAMLESSLY into `ActiveGameplay`
+        // with zero black fade and zero redundant `DoorTransition` disk reload (`SH2-524`).
+        orch.step_into(&mut sim, &input, 1.0 / 60.0, &mut effects);
+        assert!(sim.scenario.flags.get(STG22_FLAG_GO_TO_URA_B_EVENT_DONE));
+        assert!(sim.scenario.flags.get(STG22_FLAG_GO_TO_URA_B_DONE));
+        assert!(sim.scenario.can_quicksave);
+        assert_eq!(
+            sim.scenario.player_position.to_array(),
+            STG22_GO_TO_URA_B_POST_POS_MM
+        );
+        assert!((sim.scenario.player_yaw - (-FRAC_PI_2)).abs() < 1e-6);
+        assert!((STG22_GO_TO_URA_B_POST_YAW_RAD - (-FRAC_PI_2)).abs() < 1e-6);
+        assert_eq!(orch.fade.black_alpha(), 0.0);
+        assert!(
+            matches!(orch.phase, CampaignPhase::ActiveGameplay),
+            "expected seamless ActiveGameplay in hp170, got {:?}",
+            orch.phase
+        );
+        assert!(effects.load_room.is_none());
     }
 }
 

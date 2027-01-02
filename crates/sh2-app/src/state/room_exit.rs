@@ -77,6 +77,7 @@ impl AppState {
         self.vfx.clear_room_vfx();
         self.blood_system.reset_all();
         self.rain_system.clear();
+        self.hp170_rain_ramp_secs = 0.0;
         self.glass_system.clear();
         self.dust_system.clear();
         self.gun_fx_system.clear();

@@ -315,6 +315,7 @@ pub(crate) fn bootstrap_app_state(event_loop: &ActiveEventLoop, cli: &CliArgs) -
         dust_spotlight: sh2_core::lighting::DustSpotlightParams::default(),
         blood_system: sh2_core::effects::BloodEffectSystem::new(),
         rain_system: sh2_core::effects::RainDropSystem::default(),
+        hp170_rain_ramp_secs: 0.0,
         glass_system: sh2_core::effects::GlassBreakSystem::default(),
         gun_fx_system: sh2_core::effects::GunFxSystem::default(),
         vfx: crate::rooms::combat_arena::render::RuntimeVfxState::default(),

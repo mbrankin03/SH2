@@ -34,7 +34,35 @@ impl CampaignOrchestrator {
         chain_cursor: usize,
         effects: &mut CampaignEffects,
     ) {
-        tick_demo_stage_hooks(demo_no, input.drama_demo_frame, &mut sim.scenario.flags);
+        tick_demo_stage_hooks(
+            sim.scenario.current_stage,
+            demo_no,
+            input.drama_demo_frame,
+            &mut sim.scenario.flags,
+        );
+        // Stage 22 `EvMain` (`sh2pc.exe` `0x0058c005..0x0058c130`): tick Room `0x49` (`hp170`)
+        // siren `0x2716` fade-out and rain SE `0x4db8` fade-in during `go_to_ura_b` once
+        // `flag(214)` flips at frame `> 430.0`.
+        if sim.scenario.current_stage == 22 && demo_no == STG22_GO_TO_URA_B_DEMO_NO {
+            let demo_dt = input
+                .drama_demo_dt_secs
+                .filter(|&d| d > 0.0)
+                .unwrap_or(1.0 / 60.0);
+            let _ = self.stage_audio.tick_all_time_full(
+                22,
+                super::super::stage_audio::ROOM_HOSPITAL_1FW_B_COURTYARD,
+                sim.scenario.player_position.to_array(),
+                sim.scenario.player_yaw,
+                0.0,
+                demo_dt,
+                true,
+                &[],
+                &mut sim.scenario.flags,
+                &mut self.horror_triggers,
+                &mut self.rng,
+                effects,
+            );
+        }
         if input.cancel_pressed {
             // `sh2pc.exe` `0x0059d52b..0x0059d53f -> 0x0059d419 -> step 0x0d`: skipping
             // `machi.dds` (`demo_no == 42`) aborts the remaining `ev_prog[3]` post-demo
@@ -132,17 +160,48 @@ impl CampaignOrchestrator {
                         &mut self.rng,
                     );
                     apply_post_demo_stage_effects(demo_no, sim, effects);
-                    self.start_drama_demo_at_cursor(
-                        DramaDemoTrigger {
-                            demo_no: u32::from(next_demo),
-                            demo_id: find_drama_demo_for_stage(stage_id, next_demo).map(|d| d.id),
-                            post_pos,
-                            post_yaw,
-                            restore_policy,
-                        },
-                        effective_cursor + 1,
-                        effects,
-                    );
+                    let next_trigger = DramaDemoTrigger {
+                        demo_no: u32::from(next_demo),
+                        demo_id: find_drama_demo_for_stage(stage_id, next_demo).map(|d| d.id),
+                        post_pos,
+                        post_yaw,
+                        restore_policy,
+                    };
+                    // Retail Stage 22 `Event_List[4]` (`0x008d6e58`, `act_type = 5`
+                    // `MovePlusProgram`): load `hp170` *before* `go_to_ura_b` (`demo_no == 43`)
+                    // starts under the black screen at the end of `go_to_ura_a`, so frame 490 of
+                    // `go_to_ura_b` cuts seamlessly into `hp170` gameplay with zero black fade or
+                    // redundant disk reload (`SH2-524`).
+                    if stage_id == 22
+                        && u32::from(next_demo) == STG22_GO_TO_URA_B_DEMO_NO
+                        && self.active_manifest.as_ref().is_none_or(|m| {
+                            !m.room_id.eq_ignore_ascii_case(STG22_GO_TO_URA_B_ROOM_ID)
+                        })
+                    {
+                        let cmd = StageTransitionCommand {
+                            dest_stage: 22,
+                            stage_change_mode: 22,
+                            is_connected_stage: false,
+                            observation_mode: false,
+                            dest_pos: STG22_GO_TO_URA_B_POST_POS_MM,
+                            dest_rot_y: STG22_GO_TO_URA_B_POST_YAW_RAD,
+                        };
+                        self.pending_post_transition_demo =
+                            Some((next_trigger, effective_cursor + 1));
+                        self.fade = ScreenFadeState::new_black();
+                        self.request_transition(
+                            22,
+                            cmd,
+                            Some(STG22_GO_TO_URA_B_ROOM_ID.to_string()),
+                        );
+                        effects.fade_alpha = self.fade.black_alpha();
+                    } else {
+                        self.start_drama_demo_at_cursor(
+                            next_trigger,
+                            effective_cursor + 1,
+                            effects,
+                        );
+                    }
                 }
                 _ => {
                     for rule in AUTO_STAGE_DEMO_RULES {
@@ -211,30 +270,6 @@ impl CampaignOrchestrator {
             effective_yaw,
             restore_policy,
         );
-
-        // When `go_to_ura_b` finishes while a different room (e.g. `hp37`) is still loaded as the
-        // campaign room manifest, trigger a same-stage black transition into `hp170` so gameplay
-        // never resumes on `hp37.map` (`SH2-427`).
-        if demo_no == STG22_GO_TO_URA_B_DEMO_NO
-            && sim.scenario.current_stage == 22
-            && self
-                .active_manifest
-                .as_ref()
-                .is_none_or(|m| !m.room_id.eq_ignore_ascii_case(STG22_GO_TO_URA_B_ROOM_ID))
-        {
-            let cmd = StageTransitionCommand {
-                dest_stage: 22,
-                stage_change_mode: 22,
-                is_connected_stage: false,
-                observation_mode: false,
-                dest_pos: STG22_GO_TO_URA_B_POST_POS_MM,
-                dest_rot_y: STG22_GO_TO_URA_B_POST_YAW_RAD,
-            };
-            self.request_transition(22, cmd, Some(STG22_GO_TO_URA_B_ROOM_ID.to_string()));
-            self.fade = ScreenFadeState::new_black();
-            effects.fade_alpha = self.fade.black_alpha();
-            return;
-        }
 
         // `Patches/ChangeClosetSpawn.cpp:61-64`: restore camera projection (`448.0`) on the frame
         // `CS_APT_RPT_CLOSET` (`0x0E`) transitions back to gameplay (`curr_cutscene_id = 0`).

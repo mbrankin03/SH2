@@ -64,19 +64,52 @@ pub const STG22_GO_TO_URA_B_POST_POS_MM: [f32; 3] = [-68_146.0, 0.0, f32::from_b
 /// Stage 22 `ev_prog[4]` (`sh2pc.exe` `0x0058b908`: `0xbfc90fdb`) post-`go_to_ura_b` yaw (`-PI/2`).
 pub const STG22_GO_TO_URA_B_POST_YAW_RAD: f32 = -std::f32::consts::FRAC_PI_2;
 
+/// Stage 22 `ev_prog[3]` (`sh2pc.exe` `0x0058b850..0x0058b881`, `0x007307d0` = `132.0f`):
+/// mid-cutscene frame threshold where `go_to_ura_a` (`demo_no == 42`) raises `flag(213)`
+/// (`0x01f7a9f8 |= 0x200000`).
+pub const STG22_GO_TO_URA_A_FLAG213_FRAME: f32 = 132.0;
+
+/// Stage 22 `ev_prog[4]` (`sh2pc.exe` `0x0058b9cf..0x0058b9e9`, `0x006388e8` = `430.0f`):
+/// mid-cutscene frame threshold where `go_to_ura_b` (`demo_no == 43`) raises `flag(214)`
+/// (`0x01f7a9f8 |= 0x400000`), triggering Room `0x49` stagepart `0xab`, siren `0x2716` fade-out,
+/// rain SE `0x4db8` fade-in, and rain particle ramp (`EvMain` `0x0058c005..0x0058c0c6`).
+pub const STG22_GO_TO_URA_B_FLAG214_FRAME: f32 = 430.0;
+
 /// Stage 22 Otherworld 1F Garden room ID corresponding to [`STG22_GO_TO_URA_B_POST_POS_MM`].
 pub const STG22_GO_TO_URA_B_ROOM_ID: &str = "hp170";
 
 /// Evaluates per-frame mid-cutscene stage hooks during an active `DramaDemo`.
 ///
-/// For `tenbou` (`demo_no == 2`, `stg_ovservation.c` `0x005a0936..0x005a0955`), sets
-/// `flag(517)` (`0x01f7aa20 |= 0x20`) as soon as `demo_frame > 1400.0` (`0x006b61d8`),
-/// causing `EvBgmControl` (`0x005a1390`) to switch from `0x04` to `0x0e`.
-pub fn tick_demo_stage_hooks(demo_no: u32, demo_frame: Option<f32>, flags: &mut EventFlags) {
-    if demo_no == CS_OB_VIEW_NEIGHBORHOOD_DEMO_NO as u32
-        && demo_frame.is_some_and(|frame| frame > TENBOU_BGM_SWITCH_FRAME)
-    {
+/// - `tenbou` (`demo_no == 2`, `stg_ovservation.c` `0x005a0936..0x005a0955`): sets `flag(517)`
+///   (`0x01f7aa20 |= 0x20`) once `demo_frame > 1400.0` (`0x006b61d8`), switching `EvBgmControl`
+///   (`0x005a1390`) from `0x04` to `0x0e`.
+/// - Stage 22 `go_to_ura_a` (`demo_no == 42`, `sh2pc.exe` `0x0058b850..0x0058b881`): sets
+///   `flag(213)` (`0x01f7a9f8 |= 0x200000`) once `demo_frame > 132.0` (`0x007307d0`). Guarded by
+///   `stage_id == 22` so Stage 5 `machi.dds` (`demo_no == 42`) is never affected.
+/// - Stage 22 `go_to_ura_b` (`demo_no == 43`, `sh2pc.exe` `0x0058b9cf..0x0058b9e9`): sets
+///   `flag(214)` (`0x01f7a9f8 |= 0x400000`) once `demo_frame > 430.0` (`0x006388e8`), enabling
+///   Room `0x49` stagepart `0xab`, siren `0x2716` fade-out, and rain SE `0x4db8` / particle ramp.
+pub fn tick_demo_stage_hooks(
+    stage_id: u16,
+    demo_no: u32,
+    demo_frame: Option<f32>,
+    flags: &mut EventFlags,
+) {
+    let Some(frame) = demo_frame else {
+        return;
+    };
+    if demo_no == CS_OB_VIEW_NEIGHBORHOOD_DEMO_NO as u32 && frame > TENBOU_BGM_SWITCH_FRAME {
         flags.set(TENBOU_BGM_SWITCH_FLAG, true);
+    } else if stage_id == 22
+        && demo_no == STG22_GO_TO_URA_A_DEMO_NO
+        && frame > STG22_GO_TO_URA_A_FLAG213_FRAME
+    {
+        flags.set(STG22_FLAG_GO_TO_URA_A_DONE, true);
+    } else if stage_id == 22
+        && demo_no == STG22_GO_TO_URA_B_DEMO_NO
+        && frame > STG22_GO_TO_URA_B_FLAG214_FRAME
+    {
+        flags.set(STG22_FLAG_GO_TO_URA_B_DONE, true);
     }
 }
 

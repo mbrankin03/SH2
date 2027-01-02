@@ -183,6 +183,7 @@ pub(super) fn step_cutscene_player(
             // `EvBgmControl` `0x005a1390` from Situation `4` to `14` Mute so `forest/bgm_114_b.aix`
             // Track 1 fades out instead of overlapping `voice.afs[118]` narration/music, `SH2-160`).
             sh2_core::campaign::cutscene_handoff::tick_demo_stage_hooks(
+                state.sim_core.scenario.current_stage,
                 u32::from(session.player.info.demo_no),
                 Some(session.player.msg_frame.max(session.player.scene_frame)),
                 &mut state.sim_core.scenario.flags,

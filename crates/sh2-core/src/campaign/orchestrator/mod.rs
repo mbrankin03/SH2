@@ -26,6 +26,8 @@ use crate::world::OutdoorTileStreamer;
 use super::boat_state::CampaignBoatTracker;
 use super::cutscene_handoff::{
     pre_demo_fmv_for_demo_no, DramaDemoTrigger, FmvTrigger, AUTO_STAGE_DEMO_RULES,
+    STG22_GO_TO_URA_B_DEMO_NO, STG22_GO_TO_URA_B_POST_POS_MM, STG22_GO_TO_URA_B_POST_YAW_RAD,
+    STG22_GO_TO_URA_B_ROOM_ID,
 };
 use super::io::{CampaignEffects, CampaignTickInput};
 use super::stage_audio::StageAudioCoordinator;
@@ -87,6 +89,11 @@ pub struct CampaignOrchestrator {
     pub(super) cached_stage_items_id: Option<u16>,
     /// Stage 38 Toluca Lake rowboat lifecycle & `EvAllTime` (`0x0057e690`) camera tracker.
     pub boat_tracker: CampaignBoatTracker,
+    /// Optional chained `DramaDemo` + `sequence_chain` cursor launched immediately when an
+    /// intermediate `DoorTransition` (`connectMain`) finishes (e.g. Stage 22 `Event_List[4]`
+    /// `act_type = 5` `MovePlusProgram` `0x008d6e58`: load `hp170` *before* `go_to_ura_b` so
+    /// frame 490 cuts seamlessly into gameplay with zero black fade or disk reload).
+    pub(super) pending_post_transition_demo: Option<(DramaDemoTrigger, usize)>,
 }
 
 impl CampaignOrchestrator {
@@ -152,6 +159,7 @@ impl CampaignOrchestrator {
             scratch_stage_items: Vec::new(),
             cached_stage_items_id: None,
             boat_tracker: CampaignBoatTracker::default(),
+            pending_post_transition_demo: None,
         }
     }
 
@@ -199,6 +207,7 @@ impl CampaignOrchestrator {
             scratch_stage_items: Vec::new(),
             cached_stage_items_id: None,
             boat_tracker: CampaignBoatTracker::default(),
+            pending_post_transition_demo: None,
         }
     }
 
@@ -300,6 +309,25 @@ impl CampaignOrchestrator {
                 },
                 effects,
             );
+            return;
+        }
+        if trigger.demo_no == STG22_GO_TO_URA_B_DEMO_NO
+            && self.active_manifest.as_ref().is_some_and(|m| {
+                m.stage_id == 22 && !m.room_id.eq_ignore_ascii_case(STG22_GO_TO_URA_B_ROOM_ID)
+            })
+        {
+            let cmd = StageTransitionCommand {
+                dest_stage: 22,
+                stage_change_mode: 22,
+                is_connected_stage: false,
+                observation_mode: false,
+                dest_pos: STG22_GO_TO_URA_B_POST_POS_MM,
+                dest_rot_y: STG22_GO_TO_URA_B_POST_YAW_RAD,
+            };
+            self.pending_post_transition_demo = Some((trigger, initial_cursor));
+            self.fade = ScreenFadeState::new_black();
+            self.request_transition(22, cmd, Some(STG22_GO_TO_URA_B_ROOM_ID.to_string()));
+            effects.fade_alpha = self.fade.black_alpha();
             return;
         }
         self.start_drama_demo_at_cursor(trigger, initial_cursor, effects);

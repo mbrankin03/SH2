@@ -380,9 +380,13 @@ impl CampaignOrchestrator {
                 self.start_fmv(fmv, effects);
             }
             ConnectStepOutcome::EnterGameplay => {
-                self.player_locked = false;
-                self.phase = CampaignPhase::ActiveGameplay;
-                effects.allow_gameplay_sim = true;
+                if let Some((demo, cursor)) = self.pending_post_transition_demo.take() {
+                    self.start_drama_demo_at_cursor(demo, cursor, effects);
+                } else {
+                    self.player_locked = false;
+                    self.phase = CampaignPhase::ActiveGameplay;
+                    effects.allow_gameplay_sim = true;
+                }
             }
         }
     }

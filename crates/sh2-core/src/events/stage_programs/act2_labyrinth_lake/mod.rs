@@ -13,7 +13,7 @@ use crate::inventory::InventoryManager;
 
 use super::super::{EventFlags, ProgContext, PuzzleState};
 use super::cutaway_helpers::{tick_cutaway_msg_prog, tick_ufo_slides_prog, CutawayMsgSpec};
-use super::{ProgTickOut, StaticProgSpec};
+use super::{PickupAnimContext, ProgTickOut, StaticProgSpec};
 
 /// Returns the binary-verified `sh2pc.exe` `ev_prog` table for `stage` (`34..=38`).
 #[must_use]
@@ -36,6 +36,7 @@ pub(super) fn tick_bespoke(
     inventory: &mut InventoryManager,
     overlay: &mut CutawayOverlayEngine,
     riddle: RiddleDifficulty,
+    pickup_anim_ctx: PickupAnimContext,
     out: &mut ProgTickOut,
 ) -> bool {
     match (p.stage, p.prog_no) {
@@ -115,7 +116,16 @@ pub(super) fn tick_bespoke(
         _ => {}
     }
     match p.stage {
-        34..=36 => labyrinth::tick_bespoke(p, down, flags, puzzle, inventory, riddle, out),
+        34..=36 => labyrinth::tick_bespoke(
+            p,
+            down,
+            flags,
+            puzzle,
+            inventory,
+            riddle,
+            pickup_anim_ctx,
+            out,
+        ),
         37..=38 => {
             let _ = (down, puzzle, inventory, overlay, riddle);
             eddie_lake::tick_bespoke(p, flags, out)

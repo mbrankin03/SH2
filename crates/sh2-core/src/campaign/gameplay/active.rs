@@ -70,9 +70,21 @@ pub(crate) fn run_active_gameplay(
         return GameplayStepOutcome::EnterGameOver;
     }
 
-    // 2. Check overlay menu toggle (`PlayerEventButtonCheck` `0x001a78cc` / `PauseSetType` `0x0020b854`)
-    if let Some(menu_kind) = input.overlay_toggle {
-        return GameplayStepOutcome::OpenOverlay(menu_kind);
+    // 2. Check overlay menu toggle (`PlayerEventButtonCheck` `0x001a78cc` / `PauseSetType` `0x0020b854`).
+    //    Retail `sh2pc.exe` `FUN_0048e800` (`0x0048e800`, `sh2pc_00480000.c:9041`: `if (DAT_01f7a958 == 0)`)
+    //    and `FUN_00401d10` (`0x00401d10`, `sh2pc_00400000.c:2835`: `if (DAT_01f7a958 != 0) return 1;`):
+    //    suppress Inventory/Map/Pause overlay toggles whenever an event program, 2D cutaway,
+    //    cutaway fade, multi-floor elevator, or player-locked event is active (`SH2-521`).
+    let event_blocks_overlay = *player_locked
+        || sim.scenario.prog_runner.is_running()
+        || sim.scenario.cutaway_overlay.active_picture().is_some()
+        || sim.scenario.active_elevator.is_some()
+        || !matches!(cutaway_fade, CutawayFadeState::Idle)
+        || event_engine.step_state.ev_m_step != crate::events::engine::EventExecMode::Idle;
+    if !event_blocks_overlay {
+        if let Some(menu_kind) = input.overlay_toggle {
+            return GameplayStepOutcome::OpenOverlay(menu_kind);
+        }
     }
 
     // 3. Advance cutaway black fade-out/fade-in wrapper (`SLUS_202.28` `EvSubPictureDisplay`

@@ -55,6 +55,8 @@ pub(super) fn step_active_stage_program(
     }
     let pickup_anim_ctx = crate::events::stage_programs::PickupAnimContext {
         player_y: sim.scenario.player_position.y,
+        player_pos: sim.scenario.player_position.to_array(),
+        player_yaw: sim.scenario.player_yaw,
         anim_success_frame: sim.is_event_anim_at_success_frame(),
         anim_ended: sim.is_event_anim_finished(),
         live_sim: true,

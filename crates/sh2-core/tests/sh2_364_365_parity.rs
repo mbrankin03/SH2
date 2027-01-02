@@ -291,6 +291,7 @@ fn sh2_365_fire_escape_key_and_canned_juice_crouch_pause_sfx_and_finish() {
         anim_success_frame: false,
         anim_ended: false,
         live_sim: true,
+        ..PickupAnimContext::default()
     });
     assert!(runner.tick(
         0,
@@ -316,6 +317,7 @@ fn sh2_365_fire_escape_key_and_canned_juice_crouch_pause_sfx_and_finish() {
         anim_success_frame: true,
         anim_ended: false,
         live_sim: true,
+        ..PickupAnimContext::default()
     });
     assert!(runner.tick(
         0,
@@ -360,6 +362,7 @@ fn sh2_365_fire_escape_key_and_canned_juice_crouch_pause_sfx_and_finish() {
         anim_success_frame: true,
         anim_ended: true,
         live_sim: true,
+        ..PickupAnimContext::default()
     });
     assert!(runner.tick(
         0,
@@ -391,6 +394,7 @@ fn sh2_365_fire_escape_key_and_canned_juice_crouch_pause_sfx_and_finish() {
         anim_success_frame: false,
         anim_ended: false,
         live_sim: true,
+        ..PickupAnimContext::default()
     });
     assert!(runner.tick(
         0,

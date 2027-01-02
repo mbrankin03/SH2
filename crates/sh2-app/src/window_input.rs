@@ -147,6 +147,24 @@ pub(crate) fn handle_mouse_input(
         && !state.ingame_menus.is_any_open()
         && state.is_3d_gameplay_room()
     {
+        if crate::rooms::campaign_room::input::is_cutaway_or_prog_active(state) {
+            if pressed {
+                if button == MouseButton::Right {
+                    let _ = crate::rooms::campaign_room::apply_campaign_confirm_or_cancel(
+                        &mut state.campaign_messages,
+                        &mut state.campaign_pending_input,
+                        false,
+                        false,
+                        true,
+                    );
+                }
+            } else if button == MouseButton::Right {
+                state.key_ready_held = false;
+            } else if button == MouseButton::Left {
+                state.key_attack_held = false;
+            }
+            return;
+        }
         let combat_active = state.active_test_room == TestRoomKind::CombatArena
             || state.campaign_orchestrator.is_some();
         if button == MouseButton::Right {

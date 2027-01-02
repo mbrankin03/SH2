@@ -206,21 +206,13 @@ impl ApplicationHandler for SilentHillApp {
                         && state.menu_ctrl.in_game_active
                         && state.is_3d_gameplay_room()
                     {
-                        // `SLUS_202.28` `EventMain` (`0x001a7810`, `Event/event.c:258-302`):
-                        // suppress Inventory and Map hotkeys while player is dying/dead, in
-                        // Game Over / Save fade, in FMV/DramaDemo, or during DoorTransition /
-                        // RoomLoading (`SH2-226`, `SH2-340`).
-                        let hotkeys_suppressed = matches!(
-                            state.combat_arena.player.mode,
-                            sh2_core::combat::CombatMode::Dying
-                                | sh2_core::combat::CombatMode::Dead
-                        ) || state
-                            .drama_demo_session
-                            .as_ref()
-                            .is_some_and(|s| s.player.locks_gameplay_input())
-                            || crate::gamepad_routing::suppresses_gameplay_hotkeys_for_phase(
-                                state.campaign_orchestrator.as_ref().map(|o| &o.phase),
-                            );
+                        // `sh2pc.exe` `FUN_00401d10` (`0x00401d10`) & `FUN_0048e800` (`0x0048e800`,
+                        // `DAT_01f7a958 == 0`): suppress Inventory and Map hotkeys while player is
+                        // dying/dead, in Game Over / Save fade, in FMV/DramaDemo, during
+                        // DoorTransition/RoomLoading, or while any cutaway/stage-program/elevator/
+                        // message locks gameplay (`SH2-226`, `SH2-340`, `SH2-521`).
+                        let hotkeys_suppressed =
+                            crate::gamepad_routing::suppresses_gameplay_menus(state);
                         match key_code {
                             winit::keyboard::KeyCode::Tab | winit::keyboard::KeyCode::KeyI
                                 if !hotkeys_suppressed =>

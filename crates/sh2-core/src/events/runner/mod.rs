@@ -37,6 +37,9 @@ pub struct ProgContext {
     /// `true` when `EventEngine::step` already removed `triggered_item_id` (`consume_item == 1`)
     /// before starting this program (`SH2-352`).
     pub triggered_item_consumed: bool,
+    /// Saved player `(pos_mm, yaw_rad)` restored on exit by 3D closeup puzzles such as
+    /// `EvProgControlCube` (`sh2pc.exe` `0x00581d69..0x00581d9e`, `0x00582408..0x00582431`, `SH2-521`).
+    pub saved_player_pose: Option<([f32; 3], f32)>,
 }
 
 impl ProgContext {
@@ -66,6 +69,7 @@ impl ProgContext {
             work: [0; 4],
             triggered_item_id,
             triggered_item_consumed,
+            saved_player_pose: None,
         }
     }
 

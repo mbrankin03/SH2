@@ -25,6 +25,8 @@ pub mod puzzles_act2;
 pub mod static_runner;
 #[cfg(test)]
 mod tests_puzzles_elevator;
+#[cfg(test)]
+mod tests_sh2_521;
 
 pub use elevator::{
     build_active_puzzle_hud, elevator_cutaway_picture, elevator_dest_stage_flag,
@@ -49,6 +51,11 @@ use crate::events::engine::PlayerAnimSignal;
 pub struct PickupAnimContext {
     /// Live player Y in PS2 world mm (`_sh2jms + 0x24` PS2 / `+ 0x20` PC).
     pub player_y: f32,
+    /// Live player world position `[x, y, z]` in PS2 mm (saved/restored by 3D closeup puzzles
+    /// such as `EvProgControlCube` `sh2pc.exe` `0x00581d69`, `SH2-521`).
+    pub player_pos: [f32; 3],
+    /// Live player yaw in radians (`_sh2jms + 0x30` PC, saved/restored by `EvProgControlCube`).
+    pub player_yaw: f32,
     /// `true` when `PlayerEventAnimeSuccessFrame()` (`0x002838c0`) has reached frame `9`.
     pub anim_success_frame: bool,
     /// `true` when `shCharacterAnimeIsEnd(_sh2jms)` has finished frame `19`.
@@ -62,6 +69,8 @@ impl Default for PickupAnimContext {
     fn default() -> Self {
         Self {
             player_y: 0.0,
+            player_pos: [0.0; 3],
+            player_yaw: 0.0,
             anim_success_frame: true,
             anim_ended: true,
             live_sim: false,
@@ -422,7 +431,15 @@ pub(crate) fn dispatch_stage_program(
             act2_society_prison::tick_bespoke(p, down, flags, puzzle, inventory, overlay, &mut out)
         }
         34..=38 => act2_labyrinth_lake::tick_bespoke(
-            p, down, flags, puzzle, inventory, overlay, riddle, &mut out,
+            p,
+            down,
+            flags,
+            puzzle,
+            inventory,
+            overlay,
+            riddle,
+            pickup_anim_ctx,
+            &mut out,
         ),
         39..=47 => act2_hotel::tick_bespoke(
             p,

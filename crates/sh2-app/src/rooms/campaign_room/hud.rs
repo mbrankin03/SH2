@@ -295,6 +295,7 @@ pub(super) fn render_hud(
         .map(<[(u8, String)]>::to_vec);
     let active_yes_no = state.campaign_messages.active_yes_no_selected();
 
+    let show_puzzle_hud = fade_is_fully_clear && cutaway_fade_idle && drama_fade_alpha <= 0.005;
     let show_cutaway_cursor = cutaway::should_render_cutaway_cursor(
         has_cutaway,
         fade_is_fully_clear,
@@ -304,7 +305,7 @@ pub(super) fn render_hud(
     let active_elevator = show_cutaway_cursor
         .then(|| state.sim_core.scenario.active_elevator.clone())
         .flatten();
-    let active_puzzle_hud = show_cutaway_cursor
+    let active_puzzle_hud = show_puzzle_hud
         .then(|| {
             state.sim_core.scenario.prog_runner.active_puzzle_hud(
                 &state.sim_core.scenario.flags,
@@ -313,12 +314,13 @@ pub(super) fn render_hud(
             )
         })
         .flatten();
-    let has_interactive_overlay = active_elevator.is_some() || active_puzzle_hud.is_some();
+    let has_cursor_eligible_overlay =
+        active_elevator.is_some() || (show_cutaway_cursor && active_puzzle_hud.is_some());
 
     if fade_alpha <= 0.005
         && !show_red_cross
         && !has_cutaway
-        && !has_interactive_overlay
+        && !has_cursor_eligible_overlay
         && active_msg.is_none()
     {
         CombatArenaRoomController::render_hud(state, encoder, surface_view);
@@ -330,11 +332,11 @@ pub(super) fn render_hud(
     }
 
     let needs_hud_pass = (show_red_cross && !has_cutaway)
-        || has_interactive_overlay
+        || has_cursor_eligible_overlay
         || active_msg.is_some()
         || fade_alpha > 0.005;
     if needs_hud_pass {
-        let cutaway_cursor_rect = if show_cutaway_cursor && has_interactive_overlay {
+        let cutaway_cursor_rect = if show_cutaway_cursor && has_cursor_eligible_overlay {
             cutaway::active_cutaway_cursor_rect(
                 state,
                 state.menu_rasterizer.width,

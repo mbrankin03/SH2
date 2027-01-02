@@ -105,6 +105,8 @@ pub(crate) fn sync_host_input_and_handoffs(state: &mut AppState) {
         gamepad_snapshot.raw_left_stick_y = 0.0;
         gamepad_snapshot.strafe_left = false;
         gamepad_snapshot.strafe_right = false;
+        gamepad_snapshot.quick_turn_pressed = false;
+        state.sim_core.input.clear_pending_quick_turn();
     }
     state
         .sim_core

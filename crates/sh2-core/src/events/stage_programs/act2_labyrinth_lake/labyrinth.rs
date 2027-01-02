@@ -10,7 +10,9 @@ use crate::events::stages_act2::{
 use crate::inventory::InventoryManager;
 
 use super::super::super::{EventFlags, ProgContext, PuzzleState};
-use super::super::{puzzles_act2, ProgTickOut, StaticItemGetSpec, StaticProgSpec};
+use super::super::{
+    puzzles_act2, PickupAnimContext, ProgTickOut, StaticItemGetSpec, StaticProgSpec,
+};
 
 /// Stage 35 `#3` (`sh2pc.exe` `0x00580dab..0x00580df1`): James post-`demo 67` (`papa_agl_a`) pose
 /// (`0x469ccff3`, `0.0`, `0x47688900`, yaw `0x3f145c79`).
@@ -226,6 +228,7 @@ pub const LABYRINTH_SPECS: &[StaticProgSpec] = &[
 
 /// Bespoke interactive & boss-lifecycle handlers for Stages `34..=36` (`stg_labyrinth_w`,
 /// `stg_labyrinth_e`, `stg_labyrinth_n`).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn tick_bespoke(
     p: &mut ProgContext,
     down: u32,
@@ -233,12 +236,13 @@ pub(super) fn tick_bespoke(
     puzzle: &mut PuzzleState,
     inventory: &mut InventoryManager,
     riddle: RiddleDifficulty,
+    pickup_anim_ctx: PickupAnimContext,
     out: &mut ProgTickOut,
 ) -> bool {
     match (p.stage, p.prog_no) {
         // Stage 34 `#3`: Labyrinth Rotating Face Cube (`sh2pc.exe` `0x00581c50`)
         (34, 3) => {
-            puzzles_act2::tick_labyrinth_cube(p, down, flags, out);
+            puzzles_act2::tick_labyrinth_cube(p, down, flags, pickup_anim_ctx, out);
             true
         }
         // Stage 34 `#7`: Wire Cutter gate (`sh2pc.exe` `0x00582810`, `demo 65` `harigane.dds`)

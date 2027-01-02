@@ -11,7 +11,7 @@ pub(crate) use cutscene::is_cutscene_input_locked;
 
 use winit::keyboard::KeyCode;
 
-use crate::gamepad_routing::suppresses_gameplay_hotkeys_for_phase;
+use crate::gamepad_routing::suppresses_gameplay_menus;
 use crate::state::AppState;
 use sh2_audio::{play_menu_sound, SoundCueKind};
 
@@ -59,16 +59,11 @@ pub(super) fn handle_combat_arena_key_input(
 
     match key_code {
         KeyCode::Escape | KeyCode::Backspace if pressed => {
-            // `SLUS_202.28` `EventMain` (`0x001a7810`, `Event/event.c:258-302`): suppress Pause
-            // menu during player death collapse, Game Over, Save fade, or room/door transitions
-            // (`SH2-226`, `SH2-340`).
-            let pause_suppressed = matches!(
-                state.combat_arena.player.mode,
-                sh2_core::combat::CombatMode::Dying | sh2_core::combat::CombatMode::Dead
-            ) || suppresses_gameplay_hotkeys_for_phase(
-                state.campaign_orchestrator.as_ref().map(|o| &o.phase),
-            );
-            if pause_suppressed {
+            // `sh2pc.exe` `FUN_00401d10` (`0x00401d10`) & `FUN_0048e800` (`0x0048e800`,
+            // `DAT_01f7a958 == 0`): suppress Pause menu during player death collapse, Game Over,
+            // Save fade, room/door transitions, or any active cutaway/stage-program/elevator/
+            // message lock (`SH2-226`, `SH2-340`, `SH2-521`).
+            if suppresses_gameplay_menus(state) {
                 return;
             }
             state.clear_held_gameplay_keys();
@@ -121,6 +116,9 @@ pub(super) fn handle_combat_arena_key_input(
             state.sim_core.input.state.is_running = pressed;
         }
         KeyCode::KeyV if pressed && !repeat => {
+            if suppresses_gameplay_menus(state) {
+                return;
+            }
             let next_mode = state
                 .sim_core
                 .active_camera_mode()
@@ -133,6 +131,9 @@ pub(super) fn handle_combat_arena_key_input(
             );
         }
         KeyCode::KeyX if pressed && !repeat => {
+            if suppresses_gameplay_menus(state) {
+                return;
+            }
             let next_shoulder = state.sim_core.modern_camera.ots.shoulder_side.toggle();
             state.sim_core.input.press_shoulder_swap();
             tracing::info!(
@@ -142,6 +143,9 @@ pub(super) fn handle_combat_arena_key_input(
             );
         }
         KeyCode::KeyQ if pressed && !repeat => {
+            if suppresses_gameplay_menus(state) {
+                return;
+            }
             state.sim_core.input.press_quick_turn();
             tracing::info!("[Camera] Triggered 180° Quick Turn");
         }

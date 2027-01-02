@@ -102,6 +102,13 @@ impl InputManager {
         self.pending_quick_turn = true;
     }
 
+    /// Clears any queued or active 180-degree quick-turn trigger while gameplay input is locked
+    /// (`sh2pc.exe` `FUN_0048e800` `0x0048e800`, `DAT_01f7a958 != 0`, `SH2-521`).
+    pub fn clear_pending_quick_turn(&mut self) {
+        self.pending_quick_turn = false;
+        self.state.quick_turn_pressed = false;
+    }
+
     /// Supplies held desktop keyboard/mouse axes (`WASD`, `IJKL`, `Shift`, `R`/Right-Click) in normalized
     /// `[-1.0, 1.0]` units so 60 Hz ticks merge keyboard and gamepad state cleanly (`SH2-93`, `SH2-145`).
     pub fn set_host_keyboard_state(

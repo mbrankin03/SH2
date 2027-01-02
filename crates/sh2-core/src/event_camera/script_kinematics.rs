@@ -63,7 +63,11 @@ impl ScriptedCameraShot {
     /// Converts a 64-byte stage `EventCamSetData` (`Event_CamSetData`, e.g. `APART_E3FE_ROOM13_CAMERA`)
     /// into a [`ScriptedCameraShot`].
     pub fn from_event_cam_set_data(data: &EventCamSetData) -> Self {
-        let projection_scr_z = if data.fov > 1.0 {
+        let projection_scr_z = if data.fov >= 180.0 {
+            // Retail PS2/PC `scr_z` focal length written directly to `DAT_01f80fc0`
+            // (e.g. `EvProgControlCube` `sh2pc.exe` `0x00581dca`, `0x008d1534 = 400.0`).
+            Some(data.fov)
+        } else if data.fov > 1.0 {
             let half_rad = (data.fov.to_radians() * 0.5).clamp(0.15, 1.35);
             Some(crate::camera::kinematics::PC_PROJECTION_HALF_HEIGHT_PX / half_rad.tan())
         } else {

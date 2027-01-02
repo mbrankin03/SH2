@@ -42,7 +42,7 @@ pub use draw_env::{
     env_flash_off_level, lookup_draw_env, lookup_draw_env_for_time, resolve_room_far_clip_mm,
     DrawEnvBgSpotlight, DrawEnvData, DrawEnvDirectionalLight, DrawEnvPointLight,
     DRAW_ENV_ROOM_DAYTIME_WILDCARD, DRAW_ENV_ROOM_WILDCARD, ENV_FLASH_OFF_POST_PICKUP,
-    ENV_FLASH_OFF_PRE_PICKUP, FLAG_WOODSIDE_FLASHLIGHT_PICKUP,
+    ENV_FLASH_OFF_PRE_PICKUP, FLAG_WOODSIDE_FLASHLIGHT_PICKUP, PS2_DEFAULT_CLIP_NEAR_MM,
 };
 pub use draw_env_tables::{StageDrawEnvTable, ALL_STAGE_DRAW_ENV_TABLES};
 pub use dust::{

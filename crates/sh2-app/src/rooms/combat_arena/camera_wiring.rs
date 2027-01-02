@@ -7,8 +7,9 @@ mod lighting;
 pub(crate) use lighting::{update_spotlight_uniforms, RuntimeShadowPassState};
 
 use crate::state::AppState;
+use sh2_core::lighting::{DrawEnvData, PS2_DEFAULT_CLIP_NEAR_MM};
 use sh2_core::modern_camera::{
-    ExternalCameraHandoff, PlayerMeshVisibility, STANDARD_NEAR_CLIP_UNITS,
+    ExternalCameraHandoff, GameplayCameraMode, PlayerMeshVisibility, STANDARD_NEAR_CLIP_UNITS,
 };
 use sh2_core::scenario::PlayableCharacter;
 use sh2_core::CutsceneCameraSnapshot;
@@ -255,12 +256,15 @@ pub(crate) fn sync_player_pose_and_visibility(state: &mut AppState) {
 }
 
 /// Uploads the active sub-frame view/projection matrices, FOV, eye position, and perspective
-/// near-clip (`8.0` FPS vs `25.0` Rail/OTS) to `RenderContext` (`SH2-93`).
+/// near-clip (`DrawEnvData::effective_clip_near()` in Rail/cutscenes, `8.0` FPS, `25.0` OTS)
+/// to `RenderContext` (`SH2-93`, `SH2-522`).
 pub(crate) fn update_camera_uniforms(
     state: &mut AppState,
     alpha: f32,
     cutscene_camera_override: Option<CutsceneCameraSnapshot>,
 ) {
+    let resolved_near_clip = resolve_active_camera_near_clip_mm(state, alpha);
+
     #[cfg(feature = "dev-tools")]
     let photo_cam_override = state.photo_mode.active.then(|| {
         let cam = &state.photo_mode.camera;
@@ -275,15 +279,8 @@ pub(crate) fn update_camera_uniforms(
     let photo_cam_override: Option<(glam::Mat4, f32, glam::Vec3, f32)> = None;
 
     #[cfg(feature = "dev-tools")]
-    let mirror_cam_override =
-        crate::retail_mirror_hud::active_mirror_camera_override(state).map(|c| {
-            (
-                c.view_matrix(),
-                c.fov_y_radians,
-                c.eye,
-                STANDARD_NEAR_CLIP_UNITS,
-            )
-        });
+    let mirror_cam_override = crate::retail_mirror_hud::active_mirror_camera_override(state)
+        .map(|c| (c.view_matrix(), c.fov_y_radians, c.eye, resolved_near_clip));
     #[cfg(not(feature = "dev-tools"))]
     let mirror_cam_override: Option<(glam::Mat4, f32, glam::Vec3, f32)> = None;
 
@@ -304,14 +301,14 @@ pub(crate) fn update_camera_uniforms(
                     cs_cam.view_matrix(),
                     cs_cam.fov_y_radians,
                     cs_cam.eye,
-                    STANDARD_NEAR_CLIP_UNITS,
+                    resolved_near_clip,
                 )
             }
             _ => (
                 state.sim_core.active_view_matrix(alpha),
                 state.sim_core.active_fov_y(alpha),
                 state.sim_core.active_camera_eye(alpha),
-                state.sim_core.active_near_clip(alpha),
+                resolved_near_clip,
             ),
         }
     };
@@ -322,6 +319,51 @@ pub(crate) fn update_camera_uniforms(
     state
         .render_ctx
         .update_camera(proj * view, inv_proj, cam_pos);
+}
+
+/// Resolves the active camera perspective near-clip distance in PS2 world mm (`SH2-522`),
+/// mirroring [`resolve_active_camera_far_clip_mm`]:
+/// - In `ClassicPs2Rail` and locked `DramaDemo` / `ScriptedEventLocked` cutscene cameras, uses
+///   [`DrawEnvData::effective_clip_near`] (`SLUS_202.28` `SetupDrawEnvData` `0x00251370:399-402`,
+///   `sh2pc.exe` `FUN_0047b990` `0x0047b990:9215-9220`: `DrawEnvData+0x98` or `100.0` mm default).
+/// - In `FirstPerson` (`8.0` mm `FIRST_PERSON_NEAR_CLIP_UNITS`) and `OverTheShoulder` (`25.0` mm
+///   `STANDARD_NEAR_CLIP_UNITS`), delegates to [`sh2_core::SimulationCore::active_near_clip`].
+pub(crate) fn resolve_active_camera_near_clip_mm(state: &AppState, alpha: f32) -> f32 {
+    let active_demo = state
+        .drama_demo_session
+        .as_ref()
+        .filter(|s| s.player.locks_gameplay_input());
+    let locked_ps2_camera = active_demo.is_some()
+        || matches!(
+            state.sim_core.modern_camera.handoff,
+            ExternalCameraHandoff::CutsceneLocked { .. }
+                | ExternalCameraHandoff::ScriptedEventLocked { .. }
+        );
+    let effective_room_code = active_demo
+        .map(|s| s.player.info.stage_name)
+        .unwrap_or(state.sim_core.scenario.current_room.as_str());
+    resolve_camera_near_clip_mm(
+        effective_room_code,
+        state.sim_core.active_camera_mode(),
+        locked_ps2_camera,
+        state.sim_core.active_near_clip(alpha),
+    )
+}
+
+/// Pure near-clip resolver backing [`resolve_active_camera_near_clip_mm`] (`SH2-522`).
+#[inline]
+pub(crate) fn resolve_camera_near_clip_mm(
+    effective_room_code: &str,
+    camera_mode: GameplayCameraMode,
+    locked_ps2_camera: bool,
+    modern_near_clip: f32,
+) -> f32 {
+    if locked_ps2_camera || camera_mode == GameplayCameraMode::ClassicPs2Rail {
+        let (stage_code, room_num) = parse_ps2_stage_and_room(effective_room_code);
+        return sh2_core::lighting::lookup_draw_env(stage_code, room_num)
+            .map_or(PS2_DEFAULT_CLIP_NEAR_MM, DrawEnvData::effective_clip_near);
+    }
+    modern_near_clip
 }
 
 /// Resolves the active camera perspective far-clip distance in PS2 world mm for the current room,

@@ -138,7 +138,7 @@ fn render_camera_and_player_telemetry(
     let cam_eye = active_snap.eye;
     let cam_tgt = active_snap.target;
     let cam_fov = active_snap.fov_y.to_degrees();
-    let near_clip = state.sim_core.active_near_clip(1.0);
+    let near_clip = super::camera_wiring::resolve_active_camera_near_clip_mm(state, 1.0);
     let active_mode = state.sim_core.active_camera_mode();
     let active_rec = state.sim_core.camera.active_road_index;
     let mv_type = state.sim_core.camera.mv_type;

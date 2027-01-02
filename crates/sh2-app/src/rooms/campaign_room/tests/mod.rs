@@ -59,5 +59,6 @@ mod sh2_517_foot_ik_visual_proof;
 mod sh2_518_corpse_settle_visual_proof;
 mod sh2_519_hit_react_visual_proof;
 mod sh2_520_ragdoll_visual_proof;
+mod sh2_522_hp25_near_clip_visual_proof;
 mod stage4_visuals;
 mod stage5_visuals;

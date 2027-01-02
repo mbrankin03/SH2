@@ -387,7 +387,8 @@ fn update_flashlight_lens_flare(
         // Use the exact Reverse-Z projection (`RenderContext::perspective_projection`) matching
         // `scene_depth` so `LensFlarePipeline::fs_main` compares identical NDC Z values (`SH2-420`).
         let fov_y = state.sim_core.active_fov_y(alpha);
-        let near_clip = state.sim_core.active_near_clip(alpha);
+        let near_clip =
+            super::super::camera_wiring::resolve_active_camera_near_clip_mm(state, alpha);
         let (proj_mat, _) =
             state
                 .render_ctx

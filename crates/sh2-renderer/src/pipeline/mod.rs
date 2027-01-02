@@ -4,6 +4,7 @@ mod builders;
 mod debug_line;
 mod layouts;
 mod msaa;
+mod msaa_fog_resolve;
 mod reflected;
 mod state;
 pub(crate) use builders::{map_vertex_buffer_layout, primitive_state_for};
@@ -20,6 +21,14 @@ pub struct GeometryPipeline {
     pub pipeline_msaa4x_a2c: Option<wgpu::RenderPipeline>,
     /// Opt-in 8x MSAA + Alpha-to-Coverage opaque & alpha-cutout level geometry pipeline (`SH2-433`).
     pub pipeline_msaa8x_a2c: Option<wgpu::RenderPipeline>,
+    /// Opt-in 4x MSAA coplanar decal pipeline drawn before per-sample depth-fog resolve (`SH2-529`).
+    pub decal_msaa4x_pipeline: Option<wgpu::RenderPipeline>,
+    /// Opt-in 8x MSAA coplanar decal pipeline drawn before per-sample depth-fog resolve (`SH2-529`).
+    pub decal_msaa8x_pipeline: Option<wgpu::RenderPipeline>,
+    /// Opt-in 4x MSAA semi-transparent pipeline drawn before per-sample depth-fog resolve (`SH2-529`).
+    pub transparent_msaa4x_pipeline: Option<wgpu::RenderPipeline>,
+    /// Opt-in 8x MSAA semi-transparent pipeline drawn before per-sample depth-fog resolve (`SH2-529`).
+    pub transparent_msaa8x_pipeline: Option<wgpu::RenderPipeline>,
     /// Stenciled planar mirror reflected opaque pipeline (`FrontFace::Cw`, `Depth24PlusStencil8`, `stencil == 1`).
     pub mirror_reflected_pipeline: wgpu::RenderPipeline,
     /// Stenciled planar mirror reflected coplanar decal pipeline (`FrontFace::Cw`, `Depth24PlusStencil8`, `stencil == 1`, `SH2-397`).
@@ -133,6 +142,62 @@ impl GeometryPipeline {
                 cache,
             )
         });
+        let decal_msaa4x_pipeline = msaa4x_supported.then(|| {
+            msaa_fog_resolve::create_blended_msaa_pipeline(
+                device,
+                pipeline_layout,
+                &shader,
+                &vertex_buffer_layout,
+                color_format,
+                depth_format,
+                decal_state,
+                4,
+                "Decal",
+                cache,
+            )
+        });
+        let decal_msaa8x_pipeline = msaa8x_supported.then(|| {
+            msaa_fog_resolve::create_blended_msaa_pipeline(
+                device,
+                pipeline_layout,
+                &shader,
+                &vertex_buffer_layout,
+                color_format,
+                depth_format,
+                decal_state,
+                8,
+                "Decal",
+                cache,
+            )
+        });
+        let transparent_msaa4x_pipeline = msaa4x_supported.then(|| {
+            msaa_fog_resolve::create_blended_msaa_pipeline(
+                device,
+                pipeline_layout,
+                &shader,
+                &vertex_buffer_layout,
+                color_format,
+                depth_format,
+                transparent_state,
+                4,
+                "Transparent",
+                cache,
+            )
+        });
+        let transparent_msaa8x_pipeline = msaa8x_supported.then(|| {
+            msaa_fog_resolve::create_blended_msaa_pipeline(
+                device,
+                pipeline_layout,
+                &shader,
+                &vertex_buffer_layout,
+                color_format,
+                depth_format,
+                transparent_state,
+                8,
+                "Transparent",
+                cache,
+            )
+        });
 
         let reflected = reflected::create_reflected_geometry_pipelines(
             device,
@@ -151,6 +216,10 @@ impl GeometryPipeline {
             pipeline: forward.pipeline,
             pipeline_msaa4x_a2c,
             pipeline_msaa8x_a2c,
+            decal_msaa4x_pipeline,
+            decal_msaa8x_pipeline,
+            transparent_msaa4x_pipeline,
+            transparent_msaa8x_pipeline,
             mirror_reflected_pipeline: reflected.mirror_reflected_pipeline,
             mirror_decal_pipeline: reflected.mirror_decal_pipeline,
             mirror_transparent_pipeline: reflected.mirror_transparent_pipeline,
@@ -171,6 +240,28 @@ impl GeometryPipeline {
         match sample_count {
             4 => self.pipeline_msaa4x_a2c.as_ref(),
             8 => self.pipeline_msaa8x_a2c.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Returns the coplanar decal MSAA pipeline matching `sample_count` (`4` or `8`, `SH2-529`).
+    #[inline]
+    #[must_use]
+    pub fn decal_msaa_pipeline(&self, sample_count: u32) -> Option<&wgpu::RenderPipeline> {
+        match sample_count {
+            4 => self.decal_msaa4x_pipeline.as_ref(),
+            8 => self.decal_msaa8x_pipeline.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Returns the semi-transparent MSAA pipeline matching `sample_count` (`4` or `8`, `SH2-529`).
+    #[inline]
+    #[must_use]
+    pub fn transparent_msaa_pipeline(&self, sample_count: u32) -> Option<&wgpu::RenderPipeline> {
+        match sample_count {
+            4 => self.transparent_msaa4x_pipeline.as_ref(),
+            8 => self.transparent_msaa8x_pipeline.as_ref(),
             _ => None,
         }
     }

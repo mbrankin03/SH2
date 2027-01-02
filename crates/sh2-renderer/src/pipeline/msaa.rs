@@ -174,6 +174,9 @@ pub struct MsaaTargetResources {
     pub depth_view: wgpu::TextureView,
     /// Bind group sampling [`Self::depth_view`] for the Reverse-Z depth resolve pass.
     pub depth_resolve_bind_group: wgpu::BindGroup,
+    /// Bind group sampling [`Self::color_view`] + [`Self::depth_view`] + `fog`/`camera`/`spotlight`
+    /// for per-sample `ClassicPs2` depth-fog + Reverse-Z depth resolve (`SH2-529`).
+    pub color_fog_resolve_bind_group: wgpu::BindGroup,
     /// Bind group sampling single-sample `hdr_color_view` to seed [`Self::color_view`] in mirror rooms.
     pub color_seed_bind_group: wgpu::BindGroup,
 }
@@ -192,6 +195,8 @@ pub struct MsaaResolvePipeline {
     pub depth_resolve_bind_group_layout: wgpu::BindGroupLayout,
     /// Bind group layout for mirror color-seed passes.
     pub color_seed_bind_group_layout: wgpu::BindGroupLayout,
+    /// Per-sample `ClassicPs2` depth-fog + Reverse-Z depth resolve pipelines (`SH2-529`).
+    pub(crate) color_fog_resolve: super::msaa_fog_resolve::MsaaFogResolvePipelines,
 }
 
 impl MsaaResolvePipeline {
@@ -338,6 +343,13 @@ impl MsaaResolvePipeline {
         });
         let color_seed_4x_pipeline = build_color_seed(4);
         let color_seed_8x_pipeline = msaa8x_supported.then(|| build_color_seed(8));
+        let color_fog_resolve = super::msaa_fog_resolve::MsaaFogResolvePipelines::new(
+            device,
+            color_format,
+            depth_format,
+            msaa8x_supported,
+            cache,
+        );
 
         Self {
             depth_resolve_4x_pipeline,
@@ -346,6 +358,7 @@ impl MsaaResolvePipeline {
             color_seed_8x_pipeline,
             depth_resolve_bind_group_layout,
             color_seed_bind_group_layout,
+            color_fog_resolve,
         }
     }
 
@@ -371,6 +384,13 @@ impl MsaaResolvePipeline {
         }
     }
 
+    /// Returns the per-sample depth-fog + depth resolve pipeline matching `sample_count` (`4` or `8`).
+    #[inline]
+    #[must_use]
+    pub fn color_fog_resolve_pipeline(&self, sample_count: u32) -> Option<&wgpu::RenderPipeline> {
+        self.color_fog_resolve.pipeline(sample_count)
+    }
+
     /// Allocates 4x or 8x MSAA HDR color and Reverse-Z depth targets plus resolve/seed bind groups.
     #[allow(clippy::too_many_arguments)]
     #[must_use]
@@ -382,6 +402,9 @@ impl MsaaResolvePipeline {
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
         single_sample_hdr_view: &wgpu::TextureView,
+        fog_buffer: &wgpu::Buffer,
+        camera_buffer: &wgpu::Buffer,
+        spotlight_buffer: &wgpu::Buffer,
         sample_count: u32,
     ) -> MsaaTargetResources {
         let extent = wgpu::Extent3d {
@@ -397,7 +420,7 @@ impl MsaaResolvePipeline {
             sample_count,
             dimension: wgpu::TextureDimension::D2,
             format: color_format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
@@ -431,6 +454,15 @@ impl MsaaResolvePipeline {
             }],
         });
 
+        let color_fog_resolve_bind_group = self.color_fog_resolve.create_bind_group(
+            device,
+            &color_view,
+            &depth_sample_view,
+            fog_buffer,
+            camera_buffer,
+            spotlight_buffer,
+        );
+
         let color_seed_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("MSAA Mirror Color Seed Bind Group (SH2-433)"),
             layout: &self.color_seed_bind_group_layout,
@@ -447,6 +479,7 @@ impl MsaaResolvePipeline {
             depth_texture,
             depth_view,
             depth_resolve_bind_group,
+            color_fog_resolve_bind_group,
             color_seed_bind_group,
         }
     }

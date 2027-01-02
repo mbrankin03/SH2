@@ -28,15 +28,16 @@ pub use tables::{
     EDB_AWAY_SIDE_PROBE_MM, EDB_AWAY_WALL_THRESHOLD_MM, EDB_DEF_AFFORD, EDB_ENDURANCE,
     EDB_HOLD_SPEED_PC, EDB_HP_ROOM1_PC, EDB_HP_ROOM2_PC, EDB_IN_PLACE_TURN_RATE_RAD_S,
     EDB_LOW_HP_HIDE_PCT_PC, EDB_MEAT_COVER_OFFSET_MM, EDB_MEAT_FLANK_ANGLE_RAD,
-    EDB_MEAT_MIN_PLAYER_DIST_MM, EDB_PIVOT_TURN_THRESHOLD_RAD, EDB_PUNCH_LIMIT_PC,
-    EDB_PUNCH_TIMER_PC_TICKS, EDB_ROOM1_DOOR_POS, EDB_ROOM2_CORNERS, EDB_RUN_SPEED_MULT_PC,
+    EDB_MEAT_MIN_PLAYER_DIST_MM, EDB_PIVOT_TURN_THRESHOLD_RAD, EDB_PUNCH_CIRCLING_BREAKOUT_TICKS,
+    EDB_PUNCH_LIMIT_PC, EDB_PUNCH_TIMER_PC_TICKS, EDB_ROOM1_DOOR_POS, EDB_ROOM2_CORNERS,
+    EDB_RUN_SPEED_MULT_PC, EDB_SEARCH_CLOSE_PUNCH_GATE_TICKS, EDB_SEARCH_TIMER_PC_TICKS,
     EDB_TURN_ROTATE_START_SECS, EDB_TURN_STEP_RAD, EDB_WALK_SPEED_MULT_PC, NIK_MEAT_HEIGHT_MM,
     NIK_MEAT_POSITIONS_MM, NIK_MEAT_RADIUS_MM,
 };
 
 use crate::ai::creatures::{xz_dist, CreatureStats};
 use crate::ai::pathfinding::{
-    check_path2_ray, check_path_ray_with_source, EnemyPathState, PathEnemyType, RoomForbiddenAreas,
+    check_path2_ray, check_path_ray_for_enemy, EnemyPathState, PathEnemyType, RoomForbiddenAreas,
 };
 use crate::ai::sensory::{normalize_angle, AiWallSource, DifficultyLevel, PerceivableTarget};
 use crate::combat::attack_list::WeaponGrip;

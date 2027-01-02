@@ -5,9 +5,13 @@ use super::away_hidden::EdbTickCtx;
 use super::*;
 
 impl EddieController {
-    /// `enEDBCtrlPunch` (`SLUS_202.28` `0x0014b6a0` / `sh2pc.exe` `0x004b3af0`, `en_edb.c:1061-1279`):
-    /// melee rush with Great Knife caution, facing-angle abort (`< 30°` at `< 1000 mm`),
-    /// reload-if-empty (`sub 4`), and Room 2 post-punch ±50° evasion turn + run (`sub 5/6/7`).
+    /// `enEDBCtrlPunch` (`SLUS_202.28` `0x0014b6a0` / retail PC `sh2pc.exe` `0x004b3af0`):
+    /// melee rush with Great Knife caution, unconditional `enReduceTimer` in both phases
+    /// (`phase 0 -> Away`, `phase 1 -> Shoot`), circling breakout
+    /// (`|angle_diff(yaw, player_dir)| > PI/2 && timer_ticks < 180 -> Shoot`, replacing `SLUS`'s
+    /// removed `< 30°` facing-angle abort), non-stagger firearm counter-shot (`dist > 750.0` on
+    /// all sub-states except `3 | 4`), reload-if-empty (`sub 4`), and Room 2 post-punch ±50°
+    /// evasion turn + run (`sub 5/6/7`).
     pub(super) fn step_punch(
         &mut self,
         c: &EdbTickCtx<'_>,
@@ -15,7 +19,14 @@ impl EddieController {
     ) {
         if self.non_stagger_hit_pending {
             self.non_stagger_hit_pending = false;
-            if self.sub_state == 6 && c.dist > 750.0 && c.player_weapon != WeaponGrip::None {
+            // Retail PC `sh2pc.exe` `0x004b3b3c..0x004b3b8c`: non-stagger firearm counter-shot
+            // (`enCheckPlayerWeapon() != 0` at `0x004a66c0`, `dist > 750.0` at `0x006a8478`)
+            // applies on all `Punch` sub-states except `3` (punching) and `4` (reloading).
+            // (`SLUS_202.28` `0x0014b6a0:1085` only checked `sub 6` and `weapon != 0`.)
+            if !matches!(self.sub_state, 3 | 4)
+                && c.dist > 750.0
+                && Self::is_player_firearm(c.player_weapon)
+            {
                 self.transition(EdbState::Shoot);
                 return;
             }
@@ -66,22 +77,24 @@ impl EddieController {
                     self.position.z += self.yaw.cos() * spd * c.dt;
                 }
 
-                // `enEDBCtrlPunch` `0x0014b6a0:1158-1170`: facing-angle abort when aligned within
-                // `30°` (`0.5235988` rad) of James's facing yaw at `< 1000 mm`.
-                if normalize_angle(self.yaw - c.target.yaw).abs() < FRAC_PI_6 && c.dist < 1000.0 {
+                // Retail PC `sh2pc.exe` `0x004b3d80..0x004b3e05`:
+                // 1. Removed `SLUS_202.28` `0x0014b6a0:1158-1170` `< 30°` facing-angle abort.
+                // 2. Unconditionally decrements `timer_ticks` (`enReduceTimer` `0x004a7070`) in
+                //    BOTH phases: `phase 0` timeout -> `Away`, `phase 1` timeout -> `Shoot`.
+                // 3. While `timer_ticks > 0`, if `|angle_diff(yaw, player_dir)| > PI/2`
+                //    (`0x006a14e4`) and `timer_ticks < 180` (`0xb4` at `0x004b3de6`), break out
+                //    of circling into `Shoot`.
+                self.timer_ticks -= c.ticks;
+                if self.timer_ticks <= 0.0 {
                     if self.phase == 0 {
-                        self.transition(EdbState::Approach);
-                        return;
-                    } else if c.hp_pct < EDB_LOW_HP_HIDE_PCT_PC {
-                        self.transition(EdbState::Hidden);
-                        return;
-                    }
-                }
-                if self.phase == 0 {
-                    self.timer_ticks -= c.ticks;
-                    if self.timer_ticks <= 0.0 {
                         self.transition(EdbState::Away);
+                    } else {
+                        self.transition(EdbState::Shoot);
                     }
+                } else if normalize_angle(self.yaw - c.player_dir).abs() > FRAC_PI_2
+                    && self.timer_ticks < EDB_PUNCH_CIRCLING_BREAKOUT_TICKS
+                {
+                    self.transition(EdbState::Shoot);
                 }
             }
             3 => {

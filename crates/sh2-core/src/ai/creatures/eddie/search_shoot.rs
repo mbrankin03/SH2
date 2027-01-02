@@ -1,36 +1,58 @@
 //! Eddie Dombrowski Boss (`en_edb.c`) `Search` & `Shoot` state handlers:
-//! - `enEDBCtrlSearch` (`SLUS_202.28` `0x0014ac80`, `en_edb.c:775-839`)
+//! - `enEDBCtrlSearch` (`SLUS_202.28` `0x0014ac80` / retail PC `sh2pc.exe` `0x004b3220`)
 //! - `enEDBCtrlShoot` (`SLUS_202.28` `0x0014af50` / retail PC `sh2pc.exe` `FUN_004b34a0` `0x004b34a0`)
 
 use super::away_hidden::EdbTickCtx;
 use super::*;
 
 impl EddieController {
-    /// `enEDBCtrlSearch` (`SLUS_202.28` `0x0014ac80`, `en_edb.c:775-839`):
+    /// `enEDBCtrlSearch` (`SLUS_202.28` `0x0014ac80` / retail PC `sh2pc.exe` `0x004b3220`):
     /// wanders using a damped `shSway1f(-1 deg, 0.02)` probe `1000 mm` ahead at
-    /// `yaw + search_sway_ang`, resetting sway angle/velocity when blocked.
+    /// `yaw + search_sway_ang`, resetting sway angle/velocity when blocked and updating sway
+    /// post-`enSetPath` when clear (`0x004b33f6..0x004b3442`).
+    ///
+    /// Retail PC drift (`0x004b3220..0x004b349d`) vs `SLUS_202.28` (`0x0014ac80`):
+    /// - Non-stagger hit counter-shot (`0x004b324b..0x004b3299`): `dist > 750.0 && idx >= 2 &&
+    ///   |angle_diff(yaw, player_dir)| > PI/2 -> Shoot`.
+    /// - `sub 0` initializes `timer_ticks = 600` (`0x258`, `0x004b32d8`) and resets
+    ///   `punch_count = 0` (`0x004b330d`).
+    /// - Close-range blind rush (`dist < 1500.0 -> Punch`) is gated by `timer_ticks < 450`
+    ///   (`0x1c2`, `0x004b337d`) and also reachable when `see == 1` at `punch_count >= limit`.
+    /// - Post-`enSetPath` `!blocked` sway uses `ang * 0.001` (`0x0063cff0`, `0x004b3428`).
+    /// - Decrements `timer_ticks` at end of tick (`0x004b347b`): `timer_ticks <= 0 -> Punch`.
     pub(super) fn step_search(
         &mut self,
         c: &EdbTickCtx<'_>,
         check_ray: &impl Fn(Vec3, Vec3) -> f32,
     ) {
+        if self.non_stagger_hit_pending {
+            self.non_stagger_hit_pending = false;
+            // Retail PC `sh2pc.exe` `0x004b324b..0x004b3299`: non-stagger hit from behind
+            // (`|angle_diff(yaw, player_dir)| > PI/2` at `0x006a14e4`) on Normal+ (`idx >= 2`
+            // at `0x004b3263`) beyond `750.0 mm` (`0x006a8478`) counters with `Shoot`.
+            if c.dist > 750.0
+                && c.idx >= 2
+                && normalize_angle(self.yaw - c.player_dir).abs() > FRAC_PI_2
+            {
+                self.transition(EdbState::Shoot);
+                return;
+            }
+        }
+
         if self.sub_state == 0 {
             self.path.init(self.yaw);
+            self.timer_ticks = EDB_SEARCH_TIMER_PC_TICKS;
             self.mark_ring = [-1, -1, -1];
             self.mark_idx = 0;
             self.search_sway_vel = 0.0;
             self.search_sway_ang = 0.0;
+            self.punch_count = 0;
             self.sub_state = 1;
         }
-        // `enEDBCtrlSearch` `0x0014ac80:799-802`:
-        // `vel = ((vel + sway) - ang * 0.0001) * 0.9; ang += vel;`
-        let s = c.dt * crate::ai::creatures::PS2_ENEMY_TICK_HZ;
-        let next_vel = ((self.search_sway_vel + c.search_sway_sample * s.sqrt())
-            - self.search_sway_ang * 0.0001 * s)
-            * 0.9_f32.powf(s);
-        self.search_sway_vel = next_vel;
-        self.search_sway_ang += next_vel * s;
 
+        // Retail PC `sh2pc.exe` `0x004b3316..0x004b3393`:
+        // `see == 1` with `punch_count >= limit` falls through to the `0.001` random `Shoot`
+        // and `dist < 1500.0 && timer_ticks < 450` `Punch` checks alongside `see == 0`.
         match c.see {
             1 if self.punch_count < EDB_PUNCH_LIMIT_PC[c.idx] => {
                 self.transition(EdbState::Punch);
@@ -44,17 +66,16 @@ impl EddieController {
                 self.transition(EdbState::Punch);
                 return;
             }
-            0 => {
+            _ => {
                 if c.search_rand_f32 < 0.001 {
                     self.transition(EdbState::Shoot);
                     return;
                 }
-                if c.dist < 1500.0 {
+                if c.dist < 1500.0 && self.timer_ticks < EDB_SEARCH_CLOSE_PUNCH_GATE_TICKS {
                     self.transition(EdbState::Punch);
                     return;
                 }
             }
-            _ => {}
         }
 
         let probe_ang = self.yaw + self.search_sway_ang;
@@ -76,6 +97,16 @@ impl EddieController {
             self.path.lock_timer = 0;
             self.search_sway_vel = 0.0;
             self.search_sway_ang = 0.0;
+        } else {
+            // Retail PC `sh2pc.exe` `0x004b340a..0x004b3442`:
+            // `vel = ((vel + sway) - ang * 0.001) * 0.9; ang += vel;` (runs post-`enSetPath`
+            // only when `!blocked`; `0x0063cff0` = `0.001f`, `0x0069f3a8` = `0.9f`).
+            let s = c.dt * crate::ai::creatures::PS2_ENEMY_TICK_HZ;
+            let next_vel = ((self.search_sway_vel + c.search_sway_sample * s.sqrt())
+                - self.search_sway_ang * 0.001 * s)
+                * 0.9_f32.powf(s);
+            self.search_sway_vel = next_vel;
+            self.search_sway_ang += next_vel * s;
         }
         let diff = normalize_angle(self.path.target_angle - self.path.cur_angle);
         let step = diff.clamp(-EDB_TURN_STEP_RAD * c.ticks, EDB_TURN_STEP_RAD * c.ticks);
@@ -83,6 +114,12 @@ impl EddieController {
         self.yaw = self.path.cur_angle;
         self.position.x += self.yaw.sin() * 1000.0 * c.dt;
         self.position.z += self.yaw.cos() * 1000.0 * c.dt;
+
+        // Retail PC `sh2pc.exe` `0x004b347a..0x004b348e`: `enReduceTimer` -> `timer <= 0 -> Punch`.
+        self.timer_ticks -= c.ticks;
+        if self.timer_ticks <= 0.0 {
+            self.transition(EdbState::Punch);
+        }
     }
 
     /// `enEDBCtrlShoot` (`SLUS_202.28` `0x0014af50` / retail PC `sh2pc.exe` `FUN_004b34a0`):

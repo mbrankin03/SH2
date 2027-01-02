@@ -30,6 +30,7 @@ mod eval;
 mod final_boss;
 mod gating;
 pub mod particles;
+mod room_ids;
 mod types;
 pub mod wind;
 

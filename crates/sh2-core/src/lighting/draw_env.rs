@@ -4,6 +4,13 @@
 
 use super::draw_env_tables::ALL_STAGE_DRAW_ENV_TABLES;
 
+/// Default PS2 / retail PC camera perspective near-clip plane in PS2 world mm (`100.0` mm)
+/// when `DrawEnvData::clip_near` (`+0x98`) is `0.0` (`SLUS_202.28` `SetupDrawEnvData`
+/// `0x00251370`, `GFW/sh2_DrawEnvData.c:399-402` `DAT_002ad7dc = 100.0`; retail `sh2pc.exe`
+/// `FUN_0047b990` `0x0047b990`, `sh2pc_00470000.c:9215-9220` `DAT_0094294c = 0x42c80000`,
+/// copied into active projection `DAT_01f80fdc` at `0x0047cba0` / `0x0047cbe0`).
+pub const PS2_DEFAULT_CLIP_NEAR_MM: f32 = 100.0;
+
 /// Event flag index (`625`) indicating the Wood Side Room 205 mannequin flashlight pickup
 /// (`sh2pc.exe` `0x50a010` / `env_flash_off_level`).
 pub const FLAG_WOODSIDE_FLASHLIGHT_PICKUP: u16 = 625;
@@ -383,6 +390,25 @@ impl DrawEnvData {
             }
         } else {
             (self.fog_far, self.fog_near, self.fog_max, self.fog_min)
+        }
+    }
+
+    /// Resolves the camera projection near-clip plane in PS2 mm matching `SLUS_202.28`
+    /// `SetupDrawEnvData` (`0x00251370`, `GFW/sh2_DrawEnvData.c:399-402`, `DAT_002ad7dc`) and
+    /// retail `sh2pc.exe` `FUN_0047b990` (`0x0047b990`, `sh2pc_00470000.c:9215-9220`,
+    /// `DAT_0094294c = 0x42c80000` when `DrawEnvData+0x98 == 0.0`).
+    ///
+    /// - When `self.clip_near > 0.0` (e.g. `OB_DrawEnvData` `500.0` mm, `PS[16]` `ps189` `2.0` mm),
+    ///   returns `self.clip_near` verbatim.
+    /// - When `self.clip_near <= 0.0` (e.g. `HP_DrawEnvData` `hp25`), returns
+    ///   [`PS2_DEFAULT_CLIP_NEAR_MM`] (`100.0` mm).
+    #[inline]
+    #[must_use]
+    pub const fn effective_clip_near(&self) -> f32 {
+        if self.clip_near > 0.0 {
+            self.clip_near
+        } else {
+            PS2_DEFAULT_CLIP_NEAR_MM
         }
     }
 

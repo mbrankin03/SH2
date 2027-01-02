@@ -319,3 +319,28 @@ fn draw_env_shadow_dense_color_and_force_light_match_slus_and_sh2pc() {
     assert_eq!(ap88.shadow_dense, -1);
     assert!(!ap88.uses_drop_shadow_mode());
 }
+
+#[test]
+fn effective_clip_near_matches_setup_draw_env_data_and_sh2pc_0047b990() {
+    // `HP_DrawEnvData` wildcard (`0x007f9900`, used by `hp25` Brookhaven Elevator):
+    // `clip_near (+0x98) == 0.0` -> defaults to `100.0` mm (`0x42c80000`, `DAT_0094294c`).
+    let hp25 = lookup_draw_env("HP", 25).expect("HP room 25");
+    assert_eq!(hp25.clip_near, 0.0);
+    assert_eq!(hp25.effective_clip_near(), PS2_DEFAULT_CLIP_NEAR_MM);
+    assert_eq!(hp25.effective_clip_near(), 100.0);
+
+    // `OB_DrawEnvData` (`ob01` Observation Deck): explicit `clip_near == 500.0` mm.
+    let ob01 = lookup_draw_env("OB", 0).expect("OB room 0");
+    assert_eq!(ob01.clip_near, 500.0);
+    assert_eq!(ob01.effective_clip_near(), 500.0);
+
+    // `PS[16]` (`ps189` Eddie Meat Locker): explicit `clip_near == 2.0` mm.
+    let ps189 = lookup_draw_env("PS", 189).expect("PS room 189");
+    assert_eq!(ps189.clip_near, 2.0);
+    assert_eq!(ps189.effective_clip_near(), 2.0);
+
+    // Synthetic non-positive fallback returns `PS2_DEFAULT_CLIP_NEAR_MM`.
+    let mut neg = *hp25;
+    neg.clip_near = -10.0;
+    assert_eq!(neg.effective_clip_near(), PS2_DEFAULT_CLIP_NEAR_MM);
+}

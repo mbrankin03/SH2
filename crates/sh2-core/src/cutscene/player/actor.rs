@@ -58,15 +58,32 @@ pub struct CutsceneActorRuntime {
     /// `SLUS_202.28` `shCharacterHumanBOTAnimeSet` `0x0026ed40`, `sh2pc.exe` `0x00540480` +
     /// `DAT_008bb790[1]`).
     pub anm_byte_offset: usize,
+    /// Optional `(subclip_start_scene_frame, anm_frame_delta)` applied to `.anm` sampling once
+    /// `base_frame >= subclip_start_scene_frame`, without affecting `.cls` facial morph timing.
+    ///
+    /// Gated directly on `base_frame >= start_frame` (rather than `subclip_index >= 1`) because
+    /// `DemoDdsEvaluator::sample_at` pre-loads `floor(scene_frame) + 1` for interpolation, which
+    /// increments `subclip_index` one frame early at `start_frame - 1`.
+    ///
+    /// Used by `reizouko` (`demo_no == 47`, `data/demo/reizouko/reizouko.dds`), where sub-clip 1
+    /// starts at scene frame `758` and retail `sh2pc.exe` advances both `hhh_mar.anm`
+    /// (`0x008bbb40 = 0x0`, `0x008bbb44 = 0x413dc` -> frame `778`) and `i_lring.anm`
+    /// (`0x008bac7c = 0x0`, `0x008bac80 = 0x1560` -> frame `778`) by `+20` frames while `.cls`
+    /// stays aligned at `0`/`758` (`SH2-536`).
+    pub anm_subclip_delta: Option<(u16, u16)>,
 }
 
 impl CutsceneActorRuntime {
     /// Returns the continuous global 30 FPS frame index inside the actor's `.anm` file
-    /// (`base_frame + anm_frame_offset`).
+    /// (`base_frame + anm_frame_offset + subclip_delta`).
     #[inline]
     pub fn global_anm_frame(&self, scene_frame: f32) -> f32 {
         let base_frame = self.anm_frame_override.unwrap_or(scene_frame.max(0.0));
-        base_frame + (self.anm_frame_offset as f32)
+        let subclip_delta = match self.anm_subclip_delta {
+            Some((start_frame, delta)) if base_frame >= (start_frame as f32) => delta as f32,
+            _ => 0.0,
+        };
+        base_frame + (self.anm_frame_offset as f32) + subclip_delta
     }
 
     /// Returns the continuous global 30 FPS frame index inside the actor's `.cls` facial morph file
@@ -163,6 +180,15 @@ pub(super) fn build_cutscene_actors(
             // the 12-byte trailer), `hagureru.dds` `n_frames = 1423`: `i_mtablet_1_pos` uses
             // [0..1423), `i_mtablet_2_pos` uses [1423..2846).
             1423u16
+        } else if info.dds_path.ends_with("gekijou_b.dds")
+            && (clean_actor.eq_ignore_ascii_case("hhh_mar_pos")
+                || clean_actor.eq_ignore_ascii_case("hhl_jms_pos"))
+        {
+            // In `data/demo/gekijou_a/`, `hhh_mar.{anm,cls}` and `hhl_jms.{anm,cls}` (1,398 frames)
+            // concatenate `gekijou_a` (560) + `gekijou_b` (838), whereas `i_keyspe.anm` (838 frames)
+            // is absent from `gekijou_a` and starts at frame `0` (`sh2pc.exe` `0x008bbb64 = 0x24c64`,
+            // `0x008bbf9c = 0x253ac`, `0x008bacd4 = 0x0`, `SH2-536`).
+            560u16
         } else {
             0u16
         };
@@ -200,11 +226,15 @@ pub(super) fn build_cutscene_actors(
                 72u16
             } else if info.dds_path.contains("/mar_ikiteruka/") {
                 168u16
-            } else if info.dds_path.contains("/reizouko/") {
-                20u16
             } else {
                 0u16
             }
+        } else if clean_actor.eq_ignore_ascii_case("b_rei_pos")
+            && info.dds_path.contains("/reizouko/")
+        {
+            // `data/demo/reizouko/b_rei.anm` (1,068 frames) prepends a 4-frame gameplay base clip:
+            // `sh2pc.exe` `0x008bac6c = 0xa0` (frame `4`), `0x008bac70 = 0xf78` (frame `762 = 758 + 4`, `SH2-536`).
+            4u16
         } else if clean_actor.eq_ignore_ascii_case("lau_pos")
             || clean_actor.eq_ignore_ascii_case("i_letter_pos")
         {
@@ -250,6 +280,21 @@ pub(super) fn build_cutscene_actors(
                 0
             };
 
+        // 4. Per-subclip `.anm` frame delta when a cutscene's second `Key 0x11` sub-clip skips
+        // extra frames inside `.anm` that are absent from `.cls`: in `data/demo/reizouko/`,
+        // sub-clip 0 (`0..758`) starts at frame `0` (`0x008bbb40 = 0x0`, `0x008bac7c = 0x0`), while
+        // sub-clip 1 (`scene_frame >= 758`, `subclip_index >= 1`) starts at frame `778 = 758 + 20`
+        // (`sh2pc.exe` `0x008bbb44 = 0x413dc` for `hhh_mar.anm`, `0x008bac80 = 0x1560` for
+        // `i_lring.anm`; `.cls` stays aligned at `0`/`758`, `SH2-536`).
+        let anm_subclip_delta = if info.dds_path.contains("/reizouko/")
+            && (clean_actor.eq_ignore_ascii_case("hhh_mar_pos")
+                || clean_actor.eq_ignore_ascii_case("i_lring_pos"))
+        {
+            Some((758u16, 20u16))
+        } else {
+            None
+        };
+
         let cls_frame_offset = info.anm_frame_offset.saturating_add(extra_subclip_offset);
         let anm_frame_offset = cls_frame_offset.saturating_add(anm_gameplay_prefix);
         let bounding_sphere = ActorBoundingSphere::for_actor(name, anim_info);
@@ -272,6 +317,7 @@ pub(super) fn build_cutscene_actors(
             anm_frame_offset,
             cls_frame_offset,
             anm_byte_offset,
+            anm_subclip_delta,
         });
     }
     actors

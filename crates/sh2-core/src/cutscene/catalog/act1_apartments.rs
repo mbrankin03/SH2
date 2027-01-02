@@ -273,7 +273,8 @@ pub(super) const DEMOS: &[DramaDemoPlayInfo] = &[
         sequence_chain: &[],
     },
     // `sh2pc.exe` Stage 13 `#4` (`0x00595cbd`), `DramaDemoPlayInfo` `0x008dea44` (`stream_no = 0xeadb`):
-    // Wood Side -> Blue Creek fire-escape jump (`tobira_b.dds` on `bg/cb/cb68.map`, `SH2-353`).
+    // Wood Side -> Blue Creek fire-escape jump (`tobira_b.dds` on `bg/cb/cb68.map`, `SH2-353`, `SH2-536`).
+    // `hhh_jms.anm` (532 frames) concatenates `tobira_a` (266) + `tobira_b` (266); `sh2pc.exe` `0x008bbda8 = 0x11430` (frame `266`).
     DramaDemoPlayInfo {
         demo_no: 16,
         id: "tobira_b",
@@ -287,7 +288,7 @@ pub(super) const DEMOS: &[DramaDemoPlayInfo] = &[
         stream_no: 60123,
         stream_start: 0,
         stream_seek_frames: 0,
-        anm_frame_offset: 0,
+        anm_frame_offset: 266,
         offset_x: 0.0,
         offset_z: 0.0,
         sequence_chain: &[],

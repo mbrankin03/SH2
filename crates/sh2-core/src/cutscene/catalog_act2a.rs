@@ -259,7 +259,8 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         sequence_chain: SEQ_ROUYA,
     },
     // Stage 34 `#4` (`0x005826c8`, `DramaDemoPlayInfo` @ `0x008d1600`):
-    // Maria Behind Bars Part 2
+    // Maria Behind Bars Part 2 (`sh2pc.exe` `0x008bbe04 = 0x5424c` -> frame `1218`; `hhh_mar_pos`
+    // retains its `+168` gameplay `.anm` prefix -> `1386`, while `.cls` starts at `1218`, `SH2-536`).
     DramaDemoPlayInfo {
         demo_no: 64,
         id: "ikiteruka_2",
@@ -273,7 +274,7 @@ pub const ACT2A_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         stream_no: 60093,
         stream_start: 6,
         stream_seek_frames: 0,
-        anm_frame_offset: 0,
+        anm_frame_offset: 1218,
         offset_x: 0.0,
         offset_z: 0.0,
         sequence_chain: SEQ_ROUYA,

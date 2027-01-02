@@ -116,6 +116,8 @@ pub const DRAMA_DEMO_CATALOG_ACT1B: &[DramaDemoPlayInfo] = &[
         sequence_chain: &[],
     },
     // Stage 16 #2 (`sh2pc.exe` `0x00590ea0`, info `0x008da76c`): Maria unlocks Heaven's Night backdoor.
+    // `anm_frame_offset` stays `0` because `i_keyspe.anm` (838 frames) starts at `0` (`0x008bacd4 = 0x0`);
+    // `hhh_mar_pos` (`0x008bbb64`) and `hhl_jms_pos` (`0x008bbf9c`) apply `+560` per-actor in `player/actor.rs` (`SH2-536`).
     DramaDemoPlayInfo {
         demo_no: 30,
         id: "gekijou_b",
@@ -439,6 +441,8 @@ pub const DRAMA_DEMO_CATALOG_ACT1B: &[DramaDemoPlayInfo] = &[
         sequence_chain: SEQ_MAR_DEAD,
     },
     // Stage 27 #6 (`sh2pc.exe` `0x00587df3`, info `0x008d4c50`): Basement Corridor Elevator Escape Part 2.
+    // `hhh_jms.anm`, `b_d05.anm`, and `oni.anm` (1510 frames each) concatenate `mar_dead_a` (794) + `mar_dead_b` (716);
+    // `sh2pc.exe` `0x008bbe18 = 0x4f778` (`hhh_jms`) and `0x008bad64 = 0x7478` (`b_d05`) both start at frame `794` (`SH2-536`).
     DramaDemoPlayInfo {
         demo_no: 49,
         id: "mar_dead_b",
@@ -452,7 +456,7 @@ pub const DRAMA_DEMO_CATALOG_ACT1B: &[DramaDemoPlayInfo] = &[
         stream_no: 60085,
         stream_start: 0,
         stream_seek_frames: 0,
-        anm_frame_offset: 0,
+        anm_frame_offset: 794,
         offset_x: 0.0,
         offset_z: 0.0,
         sequence_chain: &[],

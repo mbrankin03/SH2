@@ -176,8 +176,8 @@ fn sweep_all_cataloged_dds_cutscenes_playback_camera_voice_and_actors() {
 
     let total_cataloged = drama_demo_catalog_len();
     assert_eq!(
-        total_cataloged, 107,
-        "Expected 107 cataloged .dds cutscenes across all 5 catalogs (incl. demo 85 red_ceo)"
+        total_cataloged, 108,
+        "Expected 108 cataloged .dds cutscenes across all 5 catalogs (SH2-541: -1 dup fukatsu_d, +2 edi_korosu_c/e)"
     );
 
     // Load voice.afs index once to verify every voice_afs_index() bound.

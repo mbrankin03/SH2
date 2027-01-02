@@ -171,7 +171,9 @@ fn mid_demo_fmvs_hei_korosu_rouya_murder_chain_correctly() {
     );
     assert_eq!(orch.phase, CampaignPhase::ActiveGameplay);
 
-    // 2. `edi_korosu` (`demo_no = 56`) -> `korosu_a.bik` -> `korosu_b.bik` -> ActiveGameplay.
+    // 2. `edi_korosu` (`demo_no = 56`, `0x00584e9a`) -> `korosu_a.bik` (`0x00584f0d`) ->
+    //    `edi_korosu_c` (`0x00584f87`, `60008`) -> `korosu_b.bik` (`0x00584fda`) ->
+    //    `edi_korosu_e` (`0x0058504e`, `60009`) -> ActiveGameplay (`SH2-541`).
     let (mut sim, mut orch) = make_active_orch(31, "ps01");
     let mut eff = Default::default();
     orch.start_drama_demo(
@@ -201,11 +203,35 @@ fn mid_demo_fmvs_hei_korosu_rouya_murder_chain_correctly() {
         },
         1.0 / 60.0,
     );
+    assert_eq!(
+        e.start_drama_demo.as_ref().map(|d| (d.demo_no, d.demo_id)),
+        Some((56, Some("edi_korosu_c")))
+    );
+    let e = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            drama_demo_finished: true,
+            ..Default::default()
+        },
+        1.0 / 60.0,
+    );
     assert_eq!(e.start_fmv.as_ref().map(|f| f.movie_id), Some("korosu_b"));
-    let _ = orch.step(
+    let e = orch.step(
         &mut sim,
         &CampaignTickInput {
             fmv_finished: true,
+            ..Default::default()
+        },
+        1.0 / 60.0,
+    );
+    assert_eq!(
+        e.start_drama_demo.as_ref().map(|d| (d.demo_no, d.demo_id)),
+        Some((56, Some("edi_korosu_e")))
+    );
+    let _ = orch.step(
+        &mut sim,
+        &CampaignTickInput {
+            drama_demo_finished: true,
             ..Default::default()
         },
         1.0 / 60.0,

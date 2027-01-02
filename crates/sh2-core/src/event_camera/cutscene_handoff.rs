@@ -71,8 +71,18 @@ impl CutsceneCameraHandoff {
             .position(|step| {
                 matches!(
                     step,
-                    CutsceneSequenceStep::InEngineDemo { demo_no } if *demo_no == demo.info.demo_no
+                    CutsceneSequenceStep::InEngineDemoById { demo_no, id }
+                        if *demo_no == demo.info.demo_no && id.eq_ignore_ascii_case(demo.info.id)
                 )
+            })
+            .or_else(|| {
+                self.sequence_chain.iter().position(|step| {
+                    matches!(
+                        step,
+                        CutsceneSequenceStep::InEngineDemo { demo_no }
+                            if *demo_no == demo.info.demo_no
+                    )
+                })
             })
             .unwrap_or(0);
         self.pending_player_handoff = None;
@@ -277,7 +287,8 @@ impl CutsceneCameraHandoff {
         if let Some(&next_step) = self.sequence_chain.get(next_idx) {
             self.chain_cursor = next_idx;
             self.phase = match next_step {
-                CutsceneSequenceStep::InEngineDemo { demo_no } => {
+                CutsceneSequenceStep::InEngineDemo { demo_no }
+                | CutsceneSequenceStep::InEngineDemoById { demo_no, .. } => {
                     CutsceneHandoffPhase::InEngineDemo {
                         demo_no,
                         sync_state: DemoFrameSyncState::AwaitingFirstFrame,

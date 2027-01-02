@@ -31,7 +31,7 @@ pub use act2::{
     SUBTITLES_MAR_SAIKAI, SUBTITLES_MRY_YARINAOSHI_A, SUBTITLES_PAPA_AGL, SUBTITLES_PIANO_LAU,
     SUBTITLES_PIANO_LAU_E, SUBTITLES_RADIO_GERO, SUBTITLES_TOMATTA, SUBTITLES_VTR,
 };
-pub(in crate::cutscene) use sequences::{SEQ_EDI_KOROSU, SEQ_REBIRTH_ENDING, SEQ_ROUYA};
+pub(in crate::cutscene) use sequences::{SEQ_EDI_KOROSU, SEQ_ROUYA};
 
 use serde::{Deserialize, Serialize};
 
@@ -72,6 +72,11 @@ impl SubtitleWindow {
 pub enum CutsceneSequenceStep {
     /// Play an in-engine real-time 3D `.dds` cutscene (`demo_no`).
     InEngineDemo { demo_no: u16 },
+    /// Play an in-engine real-time 3D `.dds` cutscene disambiguated by short catalog `id` when
+    /// multiple retail segments share the same `demo_no` (e.g. `demo_no = 56`:
+    /// `edi_korosu_a` -> `korosu_a.bik` -> `edi_korosu_c` -> `korosu_b.bik` -> `edi_korosu_e`,
+    /// `sh2pc.exe` `0x00584e9a` / `0x00584f87` / `0x0058504e`, `SH2-541`).
+    InEngineDemoById { demo_no: u16, id: &'static str },
     /// Play a pre-rendered Bink `.bik` / `.mp4` FMV movie (`"deai.bik"`, `"murder.bik"`, etc.).
     FmvMovie { movie_id: &'static str },
     /// Play a voice-only `.mes` subtitle sequence without a `.dds` script (`SubtitlesExec`).
@@ -80,6 +85,21 @@ pub enum CutsceneSequenceStep {
         mes_path: &'static str,
         msg_start: u16,
     },
+}
+
+impl CutsceneSequenceStep {
+    /// Returns the `demo_no` if this step is an in-engine `.dds` cutscene (`InEngineDemo` or
+    /// `InEngineDemoById`).
+    #[inline]
+    #[must_use]
+    pub const fn in_engine_demo_no(&self) -> Option<u16> {
+        match *self {
+            Self::InEngineDemo { demo_no } | Self::InEngineDemoById { demo_no, .. } => {
+                Some(demo_no)
+            }
+            Self::FmvMovie { .. } | Self::VoiceOnly { .. } => None,
+        }
+    }
 }
 
 /// Static descriptor for an in-engine real-time 3D cutscene (`DramaDemoPlayInfo` in `Event/demoview.c`).

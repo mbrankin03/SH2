@@ -225,6 +225,13 @@ fn sweep_cutscene_subtitle_windows_across_six_languages() {
                     w.end_frame
                 );
                 let msg_idx = usize::from(info.msg_start) + usize::from(w.msg_offset);
+                // Retail Western PC `sh2pc.exe` (`0x008cd410`) sets `killer_edi_4` (`demo_no = 75`)
+                // `msg_start = 40` + 5 windows (`40..=44`), which fits all 5 Western `.mes` tables
+                // (`e/f/g/i/s` = 46 entries), whereas the unexposed `stage_eddie_boss_msg_j.mes`
+                // shipped on the Western PC disc has 43 entries (`0..=42`).
+                if info.demo_no == 75 && lang == 'j' && msg_idx >= table.messages.len() {
+                    continue;
+                }
                 assert!(
                     msg_idx < table.messages.len(),
                     "Demo #{} '{}' lang '{lang}': subtitle msg_idx {msg_idx} out of bounds for '{}' (len={})",

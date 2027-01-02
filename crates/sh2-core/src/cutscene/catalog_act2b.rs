@@ -5,7 +5,24 @@
 //! Every `demo_no`, `dds_path`, `msg_start`, `stream_no`, and `stream_start` is verified 1:1
 //! against `sh2pc.exe` `DramaDemo` structs and retail `data/demo/` assets on disk.
 
-use super::catalog::{CutsceneSequenceStep, DramaDemoPlayInfo};
+use super::catalog::{CutsceneSequenceStep, DramaDemoPlayInfo, SubtitleWindow};
+
+/// `demo_no == 97` (`fukatsu_d` — Rebirth Ending: Toluca Lake Rowboat Epilogue).
+///
+/// Extracted 1:1 from `sh2pc.exe` `DramaDemoPlayInfo` @ `0x008cca5c` (`p_msg = 0x008cca34`,
+/// `msg_start = 2`, `stream_no = 60012` -> `voice.afs[12]`, `stream_start = 0.0f`,
+/// `stage_lake_msg_e.mes` entries `2..=10`, terminated by `(0xFFFF, 0xFFFF)`).
+pub const SUBTITLES_FUKATSU_D: &[SubtitleWindow] = &[
+    SubtitleWindow::new(0, 642, 717),
+    SubtitleWindow::new(1, 717, 924),
+    SubtitleWindow::new(2, 924, 1089),
+    SubtitleWindow::new(3, 1089, 1212),
+    SubtitleWindow::new(4, 1212, 1356),
+    SubtitleWindow::new(5, 1356, 1497),
+    SubtitleWindow::new(6, 1497, 1662),
+    SubtitleWindow::new(7, 1662, 1803),
+    SubtitleWindow::new(8, 2067, 2238),
+];
 
 /// Leave Ending epilogue chain (`stg_forest.c` `0x0059f6e0`, `demo_no = 90`):
 /// `mry_yarinaoshi_i` -> `end.bik` (track `3`, `0x0059f956`) -> `credits.bik` (`0x0059f9a8`).
@@ -231,6 +248,9 @@ pub const ACT2B_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         offset_z: 0.0,
         sequence_chain: SEQ_IN_WATER_EPILOGUE,
     },
+    // `sh2pc.exe` Stage 38 `#4` (`0x0057de41`, `DramaDemoPlayInfo` @ `0x008cca5c`,
+    // `stream_no = 60012` -> `voice.afs[12]`, `msg_start = 2`, `p_msg = 0x008cca34` 9 windows):
+    // Rebirth Ending on Toluca Lake (`data/demo/fukatsu_d/end_rebirth_d.dds`, `SH2-541`).
     DramaDemoPlayInfo {
         demo_no: 97,
         id: "fukatsu_d",
@@ -239,9 +259,9 @@ pub const ACT2B_DRAMA_DEMO_CATALOG: &[DramaDemoPlayInfo] = &[
         stage_map_path: "bg/cd/cd01.map",
         stage_name: "cd01",
         mes_path: "data/etc/message/stage_lake_msg_e.mes",
-        msg_start: 0,
-        subtitle_windows: &[],
-        stream_no: 0,
+        msg_start: 2,
+        subtitle_windows: SUBTITLES_FUKATSU_D,
+        stream_no: 60012,
         stream_start: 0,
         stream_seek_frames: 0,
         anm_frame_offset: 0,

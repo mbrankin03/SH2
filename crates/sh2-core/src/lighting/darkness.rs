@@ -333,24 +333,13 @@ pub const fn packed_map_id_from_draw_env(env: &DrawEnvData) -> Option<u32> {
     }
 }
 
-/// Resolves a runtime room code (e.g. `"tw01"`, `"ap07"`, `"ma01"`) into the corresponding
-/// SH2:EE `Patches.h` room ID (`room_ids::R_*`) for [`env_ee_room_level`], delegating first to
-/// [`crate::fog::room_id_from_stage_code`] and supplementing motorhome, lake, and Born From a Wish
-/// mansion entrance room codes.
+/// Resolves a runtime room code (e.g. `"tw01"`, `"ap07"`, `"ma81"`, `"cd01"`) into the
+/// corresponding retail `sh2pc.exe` `FUN_00494900` / SH2:EE `Patches.h` room ID (`room_ids::R_*`)
+/// for [`env_ee_room_level`], delegating directly to [`crate::fog::room_id_from_stage_code`].
 #[must_use]
 pub fn darkness_room_id_from_code(room_code: &str) -> Option<u32> {
     let fog_id = crate::fog::room_id_from_stage_code(room_code);
-    if fog_id != 0 {
-        return Some(fog_id);
-    }
-    let lower = room_code.to_ascii_lowercase();
-    match lower.as_str() {
-        "mh01" | "saul_mh" => Some(room_ids::R_MOTORHOME),
-        "lk01" | "tl01" => Some(room_ids::R_TOWN_LAKE),
-        "ma01" => Some(room_ids::R_MAN_OUTSIDE_ENTRANCE),
-        "ma02" => Some(room_ids::R_MAN_BLUE_CREEK_ENTRANCE),
-        _ => None,
-    }
+    (fog_id != 0).then_some(fog_id)
 }
 
 /// Evaluates authentic 1:1 room darkness modulation, ambient scaling (`c19`), camera fill

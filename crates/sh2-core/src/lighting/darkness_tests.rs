@@ -127,14 +127,19 @@ fn darkness_room_id_from_code_maps_ee_override_rooms() {
         Some(room_ids::R_TOWN_LAKE)
     );
     assert_eq!(
-        darkness_room_id_from_code("ma01"),
+        darkness_room_id_from_code("cd01"),
+        Some(room_ids::R_TOWN_LAKE)
+    );
+    assert_eq!(
+        darkness_room_id_from_code("ma81"),
         Some(room_ids::R_MAN_OUTSIDE_ENTRANCE)
     );
     assert_eq!(
-        darkness_room_id_from_code("ma02"),
+        darkness_room_id_from_code("ma85"),
         Some(room_ids::R_MAN_BLUE_CREEK_ENTRANCE)
     );
-    assert_eq!(darkness_room_id_from_code("ap34"), None);
+    assert_eq!(darkness_room_id_from_code("ap34"), Some(0x16));
+    assert_eq!(darkness_room_id_from_code("unknown_room"), None);
 }
 
 #[test]

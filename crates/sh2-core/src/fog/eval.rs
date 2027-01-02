@@ -8,34 +8,7 @@ use crate::cutscene::{
     R_HTL_RM_312_ID,
 };
 
-/// Maps a lowercase stage/map code (e.g. `"ob01"`, `"ca11"`, `"wp01"`, `"ru73"`) to its canonical PS2/PC `room_id`.
-#[must_use]
-pub fn room_id_from_stage_code(stage_code: &str) -> u32 {
-    let lower = stage_code.to_ascii_lowercase();
-    match lower.as_str() {
-        "er01" => R_RESTROOM_START_ID,
-        "ob01" => R_OBSV_DECK_ID,
-        "wp01" => R_FOREST_CEMETERY_ID,
-        s if s.starts_with("ca") => R_FOREST_CEMETERY_ID,
-        "tw01" | "tw02" => R_TOWN_EAST_ID,
-        s if s.starts_with("cb") => R_TOWN_EAST_ID,
-        "tw11" | "tw12" => R_TOWN_WEST_ID,
-        s if s.starts_with("cc") => R_TOWN_WEST_ID,
-        "ap07" => R_APT_E_COURTYARD_ID,
-        "ap18" => crate::world::ROOM_APT_E_RM_208 as u32,
-        "ap22" => 0x10,
-        "ap28" | "bc209" => R_APT_W_RM_208_209_ID,
-        "ap30" => 0x17,
-        "ps137" => crate::world::R_BUG_RM_ID,
-        "ps185" => R_EDI_BOSS_CORRIDOR_ID,
-        "ed01" | "ps189" => R_EDI_BOSS_RM_1_ID,
-        "ed02" | "ps193" => R_EDI_BOSS_RM_2_ID,
-        "rr91" | "hp99" => R_HTL_RM_312_ID,
-        "ru69" => crate::endings::ROOM_HOTEL_CORRIDOR_MONOLOGUE as u32,
-        "ru73" => R_FINAL_BOSS_RM_ID,
-        _ => 0,
-    }
-}
+pub use super::room_ids::room_id_from_stage_code;
 
 /// Evaluates 1:1 PS2-accurate room fog parameters for the given [`RoomFogContext`].
 ///

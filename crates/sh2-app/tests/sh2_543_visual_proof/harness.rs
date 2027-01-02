@@ -2,8 +2,19 @@
 
 use std::path::PathBuf;
 
+use sh2_assets::formats::TextureLoader;
+use sh2_assets::AssetPathResolver;
 use sh2_renderer::ui_2d::{Ui2dRawQuad, Ui2dRawTri};
 use sh2_renderer::{SurfaceBlitter, Ui2dDrawBatch, Ui2dRenderer};
+
+pub fn load_retail_tex(path: &str, prefer_sh2ee: bool) -> Option<(usize, usize, Vec<u8>)> {
+    let resolver = AssetPathResolver::resolve();
+    let loader = TextureLoader::new(&resolver.data_dir, resolver.sh2e_dir.as_deref());
+    loader
+        .load_texture_for_quality(path, prefer_sh2ee, false)
+        .ok()
+        .map(|t| (t.width, t.height, t.rgba))
+}
 
 pub const PROOF_W: u32 = 3840;
 pub const PROOF_H: u32 = 2160;
